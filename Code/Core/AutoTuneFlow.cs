@@ -145,7 +145,7 @@ namespace Iroca {
         /// checkLeaks = false なら漏れの確かめをしない(ハーネスの --autotune。前から確かめない口なので。製品は常に true)。
         /// keepSelection = true なら、漏れの塊探しで回した選択を流れ専用の選択キャッシュへ保存し、終わった後に
         /// <see cref="HandOverSelection"/> で塗る側へ引き渡せるようにする(引き渡す先がある呼び手だけが立てる。保存の間、選択 1 本ぶん
-        /// — 4K で 64MB — を持つ)。
+        /// — 行ごとのランレングスで畳んだもの。最悪は 4K で 64MB 余り — を持つ)。
         /// </summary>
         public AutoTuneFlow(ColorZone zoneCopy, NativePixels pixels, NativeBools excluded, int maskW, int maskH,
                             in RecolorSettings settings, MaskSnapshot masks, bool checkLeaks = true, bool keepSelection = false) {

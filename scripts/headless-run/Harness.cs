@@ -1635,7 +1635,7 @@ namespace Iroca {
             Check(IrocaNativeMemory.PeakBytesOf(NativeUsage.Palette) >= (long)N * N * sizeof(int), "palette peak recorded");
             Check(IrocaNativeMemory.PeakBytesOf(NativeUsage.Work) > 0, "work pool peak recorded");
 
-            // 6) 選択キャッシュの強さ(NativeFloatBuffer。NativeBuffer の参照の数)。写している途中に辞書から外されても、
+            // 6) 選択キャッシュの強さ(NativeRunLengthFloats。NativeBuffer の参照の数)。写している途中に辞書から外されても、
             //    写し終えるまで解放されず、写し終えた時点で解放される。Dispose の後は何も残らない。
             {
                 const int SW = 64, SH = 32;
@@ -1651,8 +1651,10 @@ namespace Iroca {
                         cache.StoreFrom("z", "k", sp, default, storedCommon, null, SW, SH, SW, SH);
                     }
                 }
+                // 強さは行ごとのランレングス(NativeRunLengthFloats)で持つ。この並びは隣どうしがみな違う値なので畳めず、
+                // 全画素の float に行の表(SH+1 語)と行ごとのヘッダ(SH 語)を足した大きさを超えない。
                 long sel = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
-                Check(sel == (long)SW * SH * sizeof(float), $"selection: stored (live={sel})");
+                Check(sel > 0 && sel <= ((long)SW * SH + 2L * SH + 1) * sizeof(float), $"selection: stored (live={sel})");
                 var copied = new float[SW * SH];
                 bool hit;
                 unsafe {
@@ -1676,7 +1678,7 @@ namespace Iroca {
                         cache.StoreFrom("z", "k2", sp, default, null, null, 0, 0, SW, SH);   // 同じ寸法なら使い回す
                     }
                 }
-                Check(IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == (long)SW * SH * sizeof(float),
+                Check(IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == sel,
                     "selection: the same zone reuses its buffer");
                 cache.Dispose();
                 Check(IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == 0 && IrocaNativeMemory.FinalizedCount(NativeUsage.Selection) == 0,

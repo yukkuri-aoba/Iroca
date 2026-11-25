@@ -120,8 +120,9 @@ namespace Iroca {
             NativeMemoryLifecycle.WorkStarted();
             try {
                 // 読む画素: 割合を数える粗い格子(先頭の coverageCount 個)と、聞かれた場所(その後ろに 1 つずつ)。
-                // 選択は、この画素の値だけを控える(SelectionCache.ForSamples)。全画素を控えると、ゾーンの数 × 4K で 64MB・
-                // 8K で 256MB を持つ(8K・6 ゾーンで約 1.5GB だった)。控える値は計算した強さそのものなので、結果は同じ。
+                // 選択は、この画素の値だけを控える(SelectionCache.ForSamples)。全画素を控えると、ゾーンの数だけ選択を持つ
+                // (行ごとのランレングスで畳むが、大きさは選択の形しだいで、最悪は 1 ゾーン 4K で 64MB・8K で 256MB 余り。全画素の
+                // float で持っていたころは 8K・6 ゾーンで約 1.5GB だった)。控える値は計算した強さそのものなので、結果は同じ。
                 int[] samples = null;
                 int coverageCount = 0;
                 float[][] strengths = null;

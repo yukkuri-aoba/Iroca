@@ -47,6 +47,7 @@ SCOPE_EXCLUDE = {
     # メモリ管理とキャッシュ（出力を変えない）
     "Code/Core/IrocaNativeMemory.cs": "メモリ管理",
     "Code/Core/NativeFloatBuffer.cs": "メモリ管理",
+    "Code/Core/NativeRunLengthFloats.cs": "メモリ管理（可逆の入れ物。戻す値はどの定数でも同じ）",
     "Code/Core/NativeBuffer.cs": "メモリ管理",
     "Code/Core/NativeBitMask.cs": "メモリ管理",
     "Code/Core/NativeBools.cs": "メモリ管理",

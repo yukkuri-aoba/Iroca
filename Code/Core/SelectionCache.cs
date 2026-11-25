@@ -25,9 +25,12 @@ namespace Iroca {
     /// 復元結果が「同一入力でフル計算した strength」と完全一致するので出力はビット不変。
     /// テクスチャ/寸法変更時は呼び出し側(PreviewPipeline)が Clear する。
     ///
-    /// strength のコピーは Mono のヒープの外(<see cref="NativeFloatBuffer"/>)に置く(1 ゾーン 4K で 64MB・8K で 256MB)。
+    /// strength のコピーは Mono のヒープの外に、行ごとのランレングス(<see cref="NativeRunLengthFloats"/>。可逆でビットまで同じに
+    /// 戻る)で置く。選択の強さは 0 と 1 の長い連なりが大半なので、全画素の float(1 ゾーン 4K で 64MB・8K で 256MB)より
+    /// 小さく畳める。全部ばらばらの値でも、全画素の float に行の表とヘッダを足した大きさで収まる。標本だけを控える作り
+    /// (<see cref="ForSamples"/>)は、標本の並びのまま <see cref="NativeFloatBuffer"/> に置く。
     /// Mono のヒープは縮まないので、ヒープに置くとテクスチャを替えてもウィンドウを閉じても OS へ戻らない。
-    /// 配列は外へ渡さず、中身を写す。写すのは lock の外(64〜256MB を写す間、メインスレッドの Clear・RetainOnly を
+    /// 配列は外へ渡さず、中身を戻して写す。写すのは lock の外(全画素を戻す間、メインスレッドの Clear・RetainOnly を
     /// 待たせない)で、写している間は写す側が強さの参照を 1 つ持つ(NativeBuffer と同じ参照の数)。辞書から外すときは
     /// 辞書の分の参照を返すので、写している途中なら、写し終えて返した時点で解放される。
     /// Clear・Dispose の後に、それより前に始まった Store が終わっても保存しない(世代で見分ける)。Clear の後に始まった
@@ -49,7 +52,11 @@ namespace Iroca {
 
         private sealed class Entry {
             public string Key;
-            public NativeFloatBuffer Strength;   // マスクを掛ける直前の strength のコピー(len=w*h)。辞書が参照を 1 つ持つ
+            // マスクを掛ける直前の strength のコピー(w×h。通常の作り)。辞書が参照を 1 つ持つ
+            public NativeRunLengthFloats Strength;
+            // 標本だけを控える作り(ForSamples)の、標本の並びの strength(長さは標本の数)。辞書が参照を 1 つ持つ。
+            // Strength と SampleValues は、どちらか一方だけを持つ。
+            public NativeFloatBuffer SampleValues;
             public PostBox Box;
             // この選択が正しい除外マスク(MaskSnapshot の層。参照を 1 つ持つ。編集側は書く前に写すので中身は変わらない)。
             // 判定を通って使い回したら、そのときのマスクに差し替える(次の判定の差分を小さくする)。
@@ -69,8 +76,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 選択の強さを、画素 <paramref name="indices"/>(作業座標の y*w+x)の値だけ控える作り。全画素の控え(1 ゾーンで 4K 64MB・
-        /// 8K 256MB)を持たずに、決まった画素の強さを知りたいときに使う(自動化の調査が、粗い格子と聞かれた場所だけを読む)。
+        /// 選択の強さを、画素 <paramref name="indices"/>(作業座標の y*w+x)の値だけ控える作り。全画素の控え(ランレングスで
+        /// 畳んだもの。大きさは選択の形しだいで、最悪は 1 ゾーン 4K で 64MB・8K で 256MB 余り)を持たずに、決まった画素の強さを知りたいときに使う(自動化の調査が、粗い格子と聞かれた場所だけを読む)。
         /// 控えるのは計算した強さそのものなので、<see cref="TryReadSamples"/> が返す値は、全画素を控えて
         /// <see cref="TryReadLatest"/> で同じ画素を読んだ値とビットまで同じ。
         /// この作りでは選択を使い回せない(<see cref="TryCopy"/> はいつも外れ、選択は毎回計算する)。<see cref="TryReadLatest"/> も使えない。
@@ -146,7 +153,7 @@ namespace Iroca {
                     reused = true;
                 }
                 if (strengthDst != null) {
-                    e.Strength.CopyTo(strengthDst, w * h);
+                    e.Strength.CopyTo(strengthDst, w, h);
                 }
             } finally {
                 if (reused) {
@@ -197,37 +204,59 @@ namespace Iroca {
             }
             // 標本だけを控える作りでは、控える長さは標本の数。
             int len = _samples != null ? _samples.Length : w * h;
+            // 通常の作りは、畳んだ大きさを先に数える(1 回目の走査)。lock の外で、前のエントリを辞書に置いたまま数える
+            // (数えている間も前の選択を読める。前の領域を持ったまま数える山も作らない)。
+            NativeRunLengthFloats.Layout layout = null;
+            if (_samples == null) {
+                if (ct.IsCancellationRequested) {
+                    return;
+                }
+                layout = NativeRunLengthFloats.Measure(strength, w, h);
+            }
             int epoch;
-            NativeFloatBuffer buf = null;
+            NativeFloatBuffer sampleBuf = null;
+            NativeRunLengthFloats runBuf = null;
             lock (_gate) {
                 if (_disposed || ct.IsCancellationRequested) {
                     return;
                 }
                 epoch = _epoch;
-                // 同じゾーンの前のエントリを外す。誰も写していなくて(参照が辞書の分だけ)寸法が同じなら、辞書の分の
-                // 参照ごと領域を使い回す。辞書から外した後は誰も参照を足さない(足すのは辞書にある間だけ)。
+                // 同じゾーンの前のエントリを外す。誰も写していなくて(参照が辞書の分だけ)大きさが合えば、辞書の分の
+                // 参照ごと領域を使い回す。そうでなければ先に返す(古いのと新しいのを同時に持つ山を作らない)。
+                // 辞書から外した後は誰も参照を足さない(足すのは辞書にある間だけ)。
                 if (_byZone.TryGetValue(zoneId, out var old)) {
                     _byZone.Remove(zoneId);
                     ReleaseMasks(old);
-                    if (old.Strength.RefCount == 1 && old.Strength.Length == len) {
-                        buf = old.Strength;
-                    } else {
-                        old.Strength.Release();
+                    if (old.SampleValues != null) {
+                        if (_samples != null && old.SampleValues.RefCount == 1 && old.SampleValues.Length == len) {
+                            sampleBuf = old.SampleValues;
+                        } else {
+                            old.SampleValues.Release();
+                        }
+                    }
+                    if (old.Strength != null) {
+                        if (layout != null && old.Strength.RefCount == 1 && FitsForReuse(old.Strength.CapacityWords, layout.TotalWords)) {
+                            runBuf = old.Strength;
+                        } else {
+                            old.Strength.Release();
+                        }
                     }
                 }
             }
             bool published = false;
             Entry pending = null;
             try {
-                buf ??= new NativeFloatBuffer(len);
                 if (_samples != null) {
-                    buf.GatherFrom(strength, (long)w * h, _samples);
+                    sampleBuf ??= new NativeFloatBuffer(len);
+                    sampleBuf.GatherFrom(strength, (long)w * h, _samples);
                 } else {
-                    buf.CopyFrom(strength, len);
+                    runBuf ??= new NativeRunLengthFloats(layout.TotalWords);
+                    runBuf.Write(strength, layout);
                 }
                 var entry = new Entry {
                     Key = key,
-                    Strength = buf,
+                    Strength = runBuf,
+                    SampleValues = sampleBuf,
                     Box = box,
                     Common = common?.AddRef(),
                     ZoneMask = zoneMask?.AddRef(),
@@ -256,7 +285,8 @@ namespace Iroca {
                 // 載せなかった領域を返す(中断中は NativeBuffer が解放せずにアンロードまで持つ。並列で写している途中の
                 // 領域を、ほかのスレッドがまだ書いていることがある)。
                 if (!published) {
-                    buf?.Release();
+                    sampleBuf?.Release();
+                    runBuf?.Release();
                     if (pending != null) {
                         ReleaseMasks(pending);
                     }
@@ -288,6 +318,12 @@ namespace Iroca {
             }
         }
 
+        // 前の領域を使い回すか。足りて、かつ要る大きさの 2 倍以下のときだけ(大きく余らせた領域を持ち続けない。
+        // 選択の形で大きさが毎回変わるので、ぴったりの一致は求めない)。
+        private static bool FitsForReuse(long capacityWords, long neededWords) {
+            return capacityWords >= neededWords && capacityWords <= 2 * neededWords;
+        }
+
         /// <summary>
         /// 標本だけを控える作り(<see cref="ForSamples"/>)で、ゾーンの最後に保存した選択の強さを、標本の並びのまま dst へ写す
         /// (dst の長さは標本の数以上)。<see cref="TryReadLatest"/> と同じく、除外の画素は 0 にして返す(含めるマスクは掛けない)。
@@ -298,10 +334,10 @@ namespace Iroca {
                 return false;
             }
             lock (_gate) {
-                if (_disposed || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h || e.Strength == null) {
+                if (_disposed || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h || e.SampleValues == null) {
                     return false;
                 }
-                e.Strength.CopyTo(dst, _samples.Length);
+                e.SampleValues.CopyTo(dst, _samples.Length);
                 ZeroExcluded(e, _samples, dst, w, h);
                 return true;
             }
@@ -448,7 +484,7 @@ namespace Iroca {
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。
-        /// ゾーン削除後もエントリ(4K で 64MB)が恒久残留するのを防ぐ。
+        /// ゾーン削除後もエントリ(畳んだ選択。最悪は 4K で 64MB 余り)が恒久残留するのを防ぐ。
         /// プレビュー生成のたびにセッションの全ゾーン id を渡して呼ぶ。</summary>
         public void RetainOnly(ICollection<string> liveZoneIds) {
             if (liveZoneIds == null) {
@@ -491,7 +527,8 @@ namespace Iroca {
         // その読み手が返した時点で解放される。
         private static void Detach(Entry e) {
             ReleaseMasks(e);
-            e.Strength.Release();
+            e.Strength?.Release();
+            e.SampleValues?.Release();
         }
 
         private static void ReleaseMasks(Entry e) {

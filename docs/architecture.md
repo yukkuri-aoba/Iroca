@@ -196,7 +196,8 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
 - ヒープの外の部品（今）: 確保の窓口 `IrocaNativeMemory.Alloc(bytes, 用途)` / `Free`（用途 `NativeUsage` ごとに今の量・
   最大値・ファイナライザで解放した数を数える）、持ち主の型 `NativeBuffer`、作業配列のプール `NativeWorkPool<T>`
   （`Rent` / `Return`。中身は前の持ち主の値が残るので、借りた側が書いてから読む）、原本と出力の `NativePixels`、
-  色の表、選択キャッシュの `NativeFloatBuffer`。どれも中身は `NativeBuffer` で持つ（0.4.0 の 2-2）。
+  色の表、選択キャッシュの `NativeRunLengthFloats`（全画素の強さを行ごとのランレングスで畳む。可逆）と
+  `NativeFloatBuffer`（標本だけを控える作り）。どれも中身は `NativeBuffer` で持つ（0.4.0 の 2-2）。
 - 作業配列のプールは、手元に持つ量（貸し出し中 + 空き）を直近の貸し出し中の最大量の 1.5 倍までにする（新しい塊を作る
   ときに、空きを大きい順に手放す）。`WorkPools` の 5 つのプール（float・bool・byte・Color32・int）は、空きの塊の置き場
   `NativeBlockStore` を共有し、区分はバイト数で切る。int のプールが返した 64MB の塊を float のプールがそのまま借りられ、

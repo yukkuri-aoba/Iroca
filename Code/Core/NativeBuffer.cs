@@ -134,7 +134,7 @@ namespace Iroca {
         /// ヒープの外の大きい塊どうし(または管理配列との間)の一括の写し。bytes バイトを src から dst へ写す(重ならないこと)。
         /// 大きいときは帯に分けて並列に写す(帯の数は <see cref="CoreParallelism.Max"/> まで、1 本は
         /// <see cref="CopyMinBandBytes"/> 以上)。写すだけなので、どう分けても中身は同じ。
-        /// 画素(<see cref="NativePixels.CopyFrom"/>)と選択キャッシュの強さ(<see cref="NativeFloatBuffer"/>)が使う。
+        /// 画素(<see cref="NativePixels.CopyFrom"/>)と、float の並び(<see cref="NativeFloatBuffer"/>)が使う。
         /// メインスレッドから呼んでよい(呼んだスレッドも帯を受け持ち、終わるまで戻らない)。
         /// </summary>
         internal static unsafe void CopyParallel(void* src, void* dst, long bytes) {

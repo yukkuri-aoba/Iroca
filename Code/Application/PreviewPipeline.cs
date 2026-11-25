@@ -823,7 +823,7 @@ namespace Iroca {
             _displayBuffers = null;
             NativeMemoryLifecycle.IdleTrimmed -= OnIdleTrimmed;
             _idleTrimHooked = false;
-            // 選択キャッシュ(ゾーンごとに 4K で 64MB・8K で 256MB)はネイティブメモリなので、閉じる・リロードの前に
+            // 選択キャッシュ(ゾーンごとに畳んだ選択。最悪は 4K で 64MB・8K で 256MB 余り)はネイティブメモリなので、閉じる・リロードの前に
             // ここで解放すれば OS へ戻る。取り消した計算が後から Store しても残らない(Dispose 済みは保存しない)。
             _selectionCache?.Dispose();
             _selectionCache = null;

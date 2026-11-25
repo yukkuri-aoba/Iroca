@@ -5,7 +5,8 @@ using System.Threading;
 
 namespace Iroca {
     /// <summary>
-    /// ネイティブメモリに置いた float の並び(選択キャッシュの強さ)。中身の出し入れは配列・ポインタとの一括コピーだけ。
+    /// ネイティブメモリに置いた float の並び(標本だけを控える選択キャッシュの強さ。全画素の強さは
+    /// <see cref="NativeRunLengthFloats"/> で畳んで持つ)。中身の出し入れは配列・ポインタとの一括コピーだけ。
     /// 持ち方は <see cref="NativeBuffer"/> と同じ参照の数: 作った側が 1 つ目を持ち、写している間の読み手は
     /// <see cref="AddRef"/> して持ち、<see cref="Release"/> で返す。返し忘れは NativeBuffer のファイナライザが解放する。
     /// </summary>

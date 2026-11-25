@@ -2063,6 +2063,236 @@ namespace Iroca.UnitRun {
             Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
         }
 
+        // ─────────────── 選択キャッシュの強さのランレングス(NativeRunLengthFloats) ───────────────
+        // 畳んで戻した値が、全画素・点の読みのどちらでもビットまで元と同じこと(−0・NaN も)。行をまたいで畳まないこと。
+        // 大きさが「全画素の float + 行の表 + 行ごとのヘッダ」を超えないこと。選択キャッシュが領域を使い回す決まり。
+
+        private static bool SameBits(float[] a, float[] b, int n) =>
+            MemoryMarshal.AsBytes(a.AsSpan(0, n)).SequenceEqual(MemoryMarshal.AsBytes(b.AsSpan(0, n)));
+
+        // 大きさの上限(語): 行の表 h+1 と、1 行あたり画素数 + ヘッダ 1 語。
+        private static long RunLengthWordBound(int w, int h) => (long)w * h + 2L * h + 1;
+
+        private static float[] RunLengthRandomBits(int n, int seed) {
+            var rng = new Random(seed);
+            var s = new float[n];
+            for (int i = 0; i < n; i++) {
+                s[i] = BitConverter.Int32BitsToSingle(rng.Next() ^ (rng.Next() << 1));   // NaN・−0 の並びも混ざる
+            }
+            return s;
+        }
+
+        // 選択らしい並び: 円の外は 0、内は 1、縁の帯は途中の値。−0 と NaN の短い・長い連なりも混ぜる。
+        private static float[] RunLengthSelectionLike(int w, int h, int seed) {
+            var rng = new Random(seed);
+            var s = new float[w * h];
+            double cx = w * 0.45, cy = h * 0.55, r = Math.Min(w, h) * 0.35;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - r;
+                    float v = d <= -2 ? 1f : d >= 2 ? 0f : (float)((2 - d) / 4);
+                    s[y * w + x] = v;
+                }
+            }
+            for (int k = 0; k < 40; k++) {
+                int at = rng.Next(s.Length), len = 1 + rng.Next(9);
+                float v = (k % 3) switch {
+                    0 => -0f,
+                    1 => BitConverter.Int32BitsToSingle(unchecked((int)0xFFC00001u)),
+                    _ => float.NaN,
+                };
+                for (int i = at; i < Math.Min(s.Length, at + len); i++) {
+                    s[i] = v;
+                }
+            }
+            return s;
+        }
+
+        // 畳んで、全画素の戻し・全画素を昇順に渡した点の読みが元と同じかを、並列度を変えて見る。
+        private static void RunLengthCheckRoundTrip(float[] src, int w, int h, string what) {
+            int n = w * h;
+            int saved = CoreParallelism.Override;
+            try {
+                foreach (int degree in s_copyDegrees) {
+                    CoreParallelism.Override = degree;
+                    using (var rl = NativeRunLengthFloats.Encode(src, w, h)) {
+                        Check.True(rl.UsedWords == rl.CapacityWords, $"{what}(並列度 {degree}): ちょうどの大きさで確保していない");
+                        Check.True(rl.UsedWords <= RunLengthWordBound(w, h), $"{what}(並列度 {degree}): 語数 {rl.UsedWords} が上限を超えた");
+                        Check.Equal(rl.CapacityWords * sizeof(uint), rl.Bytes, $"{what}: 確保したバイト数");
+                        var back = new float[n];
+                        Array.Fill(back, 123.25f);   // 宛先の中身は不定(前の値に依らないこと)
+                        rl.CopyTo(back, w, h);
+                        Check.True(SameBits(src, back, n), $"{what}(並列度 {degree}): 戻した値が元とビットで違う");
+                        var all = Enumerable.Range(0, n).ToArray();
+                        var pts = new float[n];
+                        rl.ReadAt(all, pts);
+                        Check.True(SameBits(src, pts, n), $"{what}(並列度 {degree}): 点の読みが元とビットで違う");
+                    }
+                }
+            } finally {
+                CoreParallelism.Override = saved;
+            }
+        }
+
+        public static void RunLength_RoundTripsShapes() {
+            long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
+            foreach (var (w, h) in new[] { (1, 1), (7, 3), (1, 37), (37, 1), (64, 64), (1023, 1025), (1531, 1777) }) {
+                int n = w * h;
+                RunLengthCheckRoundTrip(new float[n], w, h, $"{w}x{h} 全部 0");
+                var same = new float[n];
+                Array.Fill(same, 0.375f);
+                RunLengthCheckRoundTrip(same, w, h, $"{w}x{h} 全部同じ値");
+                RunLengthCheckRoundTrip(RunLengthRandomBits(n, w * 31 + h), w, h, $"{w}x{h} 全部ばらばら");
+                RunLengthCheckRoundTrip(RunLengthSelectionLike(w, h, w + h), w, h, $"{w}x{h} 選択らしい並び");
+                // 長さ 1〜5 の連なりを順に並べる(繰り返しにする最短の長さの前後)。
+                var steps = new float[n];
+                for (int i = 0, k = 0; i < n; k++) {
+                    for (int j = 0; j < 1 + k % 5 && i < n; j++, i++) {
+                        steps[i] = k;
+                    }
+                }
+                RunLengthCheckRoundTrip(steps, w, h, $"{w}x{h} 長さ 1〜5 の連なり");
+            }
+            Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
+        }
+
+        public static void RunLength_SplitsRunsAtRowEnds() {
+            // 全部同じ値でも、行ごとに 1 つの繰り返し(ヘッダと値)に切れる: 行の表 h+1 語 + 2h 語。
+            const int W = 50, H = 9;
+            var same = new float[W * H];
+            Array.Fill(same, 1f);
+            using (var rl = NativeRunLengthFloats.Encode(same, W, H)) {
+                Check.Equal((long)(H + 1) + 2L * H, rl.UsedWords, "全部同じ値の語数");
+            }
+            // 行の終わりの 2 画素と次の行の初めの 2 画素が同じ値(合わせて 4 でも、行をまたいで畳まない)。
+            var cross = RunLengthRandomBits(W * H, 7);
+            for (int y = 0; y + 1 < H; y++) {
+                cross[y * W + W - 2] = cross[y * W + W - 1] = cross[(y + 1) * W] = cross[(y + 1) * W + 1] = 0.5f;
+            }
+            RunLengthCheckRoundTrip(cross, W, H, "行をまたぐ同じ値");
+            using (var rl = NativeRunLengthFloats.Encode(cross, W, H)) {
+                Check.Equal(RunLengthWordBound(W, H), rl.UsedWords, "行をまたぐ 4 画素は繰り返しにしない");
+            }
+            // 行をまたいで続く長い連なり(前の行の後半から次の行の前半まで)も、行ごとに切れて戻る。
+            var longCross = new float[W * H];
+            for (int i = W / 2; i < W * H - W / 2; i++) {
+                longCross[i] = 0.75f;
+            }
+            RunLengthCheckRoundTrip(longCross, W, H, "行をまたぐ長い連なり");
+        }
+
+        public static void RunLength_KeepsNegativeZeroAndNaNBits() {
+            const int W = 40, H = 3;
+            uint[] patterns = { 0x80000000u, 0x00000000u, 0x7FC00000u, 0xFFC00000u, 0x7FC00001u, 0x7F800001u, 0x3F800000u };
+            var src = new float[W * H];
+            int at = 0;
+            // 同じビットの連なり(長いもの・短いもの)を、ビットが違うだけの値(−0 と +0、NaN の種類)と隣り合わせる。
+            foreach (int len in new[] { 6, 1, 4, 3, 5, 2 }) {
+                foreach (uint p in patterns) {
+                    for (int j = 0; j < len && at < src.Length; j++) {
+                        src[at++] = BitConverter.Int32BitsToSingle(unchecked((int)p));
+                    }
+                }
+            }
+            RunLengthCheckRoundTrip(src, W, H, "−0・NaN");
+        }
+
+        public static void RunLength_ReadAtAnyOrder() {
+            const int W = 97, H = 61;
+            var src = RunLengthSelectionLike(W, H, 3);
+            using (var rl = NativeRunLengthFloats.Encode(src, W, H)) {
+                var rng = new Random(11);
+                var idx = new int[5000];
+                for (int i = 0; i < idx.Length; i++) {
+                    idx[i] = rng.Next(W * H);
+                }
+                // 同じ行の中で後戻りする・同じ画素を続けて読む・行を下から上へ読む並びも混ぜる。
+                idx[0] = W * 5 + 90; idx[1] = W * 5 + 3; idx[2] = W * 5 + 3; idx[3] = W * 60; idx[4] = 0; idx[5] = W * H - 1;
+                var got = new float[idx.Length];
+                rl.ReadAt(idx, got);
+                for (int i = 0; i < idx.Length; i++) {
+                    Check.True(BitConverter.SingleToInt32Bits(got[i]) == BitConverter.SingleToInt32Bits(src[idx[i]]),
+                        $"点の読み {i}(画素 {idx[i]})が元と違う");
+                }
+                var desc = Enumerable.Range(0, W * H).Reverse().ToArray();
+                var gotDesc = new float[desc.Length];
+                rl.ReadAt(desc, gotDesc);
+                for (int i = 0; i < desc.Length; i++) {
+                    Check.True(BitConverter.SingleToInt32Bits(gotDesc[i]) == BitConverter.SingleToInt32Bits(src[desc[i]]),
+                        $"逆順の点の読み(画素 {desc[i]})が元と違う");
+                }
+                Check.Throws<ArgumentOutOfRangeException>(() => rl.ReadAt(new[] { -1 }, new float[1]), "負の添字");
+                Check.Throws<ArgumentOutOfRangeException>(() => rl.ReadAt(new[] { W * H }, new float[1]), "w*h の添字");
+                Check.Throws<ArgumentException>(() => rl.CopyTo(new float[W * H], W - 1, H), "寸法の違う戻し");
+            }
+        }
+
+        public static void RunLength_RandomInputStaysWithinRawPlusOverhead() {
+            foreach (var (w, h) in new[] { (1, 1), (1, 200), (200, 1), (513, 257) }) {
+                var src = RunLengthRandomBits(w * h, w ^ h);
+                using (var rl = NativeRunLengthFloats.Encode(src, w, h)) {
+                    Check.True(rl.UsedWords <= RunLengthWordBound(w, h),
+                        $"{w}x{h}: 語数 {rl.UsedWords} が 全画素 + 2h + 1 = {RunLengthWordBound(w, h)} を超えた");
+                }
+            }
+        }
+
+        // 選択キャッシュの StoreFrom。参照が辞書の分だけで、容量が足りて要る量の 2 倍以下なら使い回し、そうでなければ返してから
+        // 確保し直す(大きい → 小さい → 大きい)。写している間(参照が 2 つ)に同じゾーンへ保存しても、写す側は前の値を読み切る。
+        public static void SelectionCache_RunLengthReuse() {
+            long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
+            const int W = 61, H = 23;
+            var big = RunLengthRandomBits(W * H, 21);
+            var big2 = RunLengthRandomBits(W * H, 22);
+            var zeros = new float[W * H];
+            long Live() => IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) - before;
+            long bigBytes = RunLengthWordBound(W, H) * sizeof(uint);
+            long zeroBytes = (3L * H + 1) * sizeof(uint);
+            using (var c = new SelectionCache()) {
+                c.Store("z", "big", big, W, H);
+                Check.Equal(bigBytes, Live(), "大きい選択を保存した大きさ");
+                c.Store("z", "big2", big2, W, H);
+                Check.Equal(bigBytes, Live(), "同じ大きさは使い回す");
+                c.Store("z", "zeros", zeros, W, H);
+                Check.Equal(zeroBytes, Live(), "要る量の 2 倍を超える領域は返して確保し直す");
+                var back = new float[W * H];
+                Check.True(c.TryGet("z", "zeros", W, H, back) && SameBits(zeros, back, W * H), "小さい選択が戻る");
+                c.Store("z", "big", big, W, H);
+                Check.Equal(bigBytes, Live(), "足りない領域は返して確保し直す");
+                Check.True(c.TryGet("z", "big", W, H, back) && SameBits(big, back, W * H), "大きい選択が戻る");
+                Check.True(!c.TryGet("z", "zeros", W, H), "前の鍵は外れる");
+                Check.True(RunLengthCopyWhileStoring(c, W, H, big, big2), "写している間に保存しても、写す側は前の値を読み切る");
+                Check.Equal(bigBytes, Live(), "写していた領域は写し終えた時点で返る");
+                Check.True(c.TryGet("z", "big2", W, H, back) && SameBits(big2, back, W * H), "写している間に保存した選択が引ける");
+                var idx = new[] { 0, 5, W * H - 1, W + 2 };
+                var pts = new float[idx.Length];
+                Check.True(c.TryReadLatest("z", W, H, idx, pts), "点の読み");
+                for (int i = 0; i < idx.Length; i++) {
+                    Check.True(BitConverter.SingleToInt32Bits(pts[i]) == BitConverter.SingleToInt32Bits(big2[idx[i]]), $"点の読み {idx[i]}");
+                }
+            }
+            Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
+        }
+
+        // 除外マスクを変えて TryCopy し、使えるかの判定(lock の外・写す側が参照を持っている間)の中で同じゾーンへ別の選択を
+        // 保存する。保存は前の領域を使い回せない(参照が 2 つ)ので新しく確保し、写す側は前の値を読む。
+        private static unsafe bool RunLengthCopyWhileStoring(SelectionCache c, int w, int h, float[] stored, float[] next) {
+            var other = NativeBitMask.Allocate(w, h);
+            try {
+                var dst = new float[w * h];
+                bool hit;
+                fixed (float* dp = dst) {
+                    hit = c.TryCopy("z", "big", w, h, dp, other, null, (sc, sz) => {
+                        c.Store("z", "big2", next, w, h);
+                        return true;
+                    }, out _);
+                }
+                return hit && SameBits(stored, dst, w * h);
+            } finally {
+                other.Release();
+            }
+        }
+
         // ─────────────── 選択キャッシュの引き取り(SelectionCache.TryAdopt) ───────────────
         // 自動調整の漏れの確かめで回した選択を、塗る側(プレビューの確定段・ハーネスのセッション)のキャッシュへ写さずに移す口。
         // 世代・原本のハッシュ・寸法が合わなければ引き取らないこと、引き取った後は元が持たないこと、引き取った項目がそのまま
