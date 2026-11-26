@@ -227,6 +227,8 @@ namespace Iroca {
         [System.NonSerialized] private Vector2 _previewScrollPos;
         // スクロールの上限(Draw が枠と内容の大きさから求める。パンがこの先へ書かないように)。
         [System.NonSerialized] private Vector2 _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
+        // 前の描画で測ったプレビューの枠の大きさ(スクロールの上限を、レイアウトが丸めた実際の枠で求めるため)。
+        [System.NonSerialized] private Vector2 _previewFrameSize;
 
         /// <summary>
         /// スクロールビューのスクロールの上限(内容の幅と高さ − 見えている幅と高さ。0 未満にしない)。見えている幅と高さは
@@ -246,6 +248,17 @@ namespace Iroca {
                 }
             }
             return new Vector2(Mathf.Max(0f, content.x - clipW), Mathf.Max(0f, content.y - clipH));
+        }
+
+        /// <summary>
+        /// スクロールの上限に使う枠の大きさ。前の描画で測った枠(<paramref name="measured"/>)が、いま指定した大きさ
+        /// (<paramref name="requested"/>)とレイアウトの丸めの分(1 未満)しか違わなければ測った方を、違えば(窓の大きさが
+        /// 変わった・まだ測っていないなど)指定した方を使う。向きごとに決める。
+        /// </summary>
+        internal static Vector2 MeasuredFrameSize(Vector2 requested, Vector2 measured) {
+            return new Vector2(
+                Mathf.Abs(measured.x - requested.x) < 1f ? measured.x : requested.x,
+                Mathf.Abs(measured.y - requested.y) < 1f ? measured.y : requested.y);
         }
 
         // ── Undo/Redo で巻き戻さないビュー状態 ───────────────────────
@@ -646,8 +659,11 @@ namespace Iroca {
                 bool hOverflow = imagesW + scrollPad.horizontal > clientW + 0.5f;
                 maxViewH = Mathf.Min(contentH + (hOverflow ? hBarReserve : FitSlack), budget);
                 overflowsFrame = hOverflow || contentH > maxViewH - (hOverflow ? hBarReserve : 0f) + 0.5f;
+                // 枠の大きさは、前の描画で測った実際の枠の大きさがあればそれで比べる。レイアウトは枠の大きさを丸めるので、
+                // 指定した値では上限が実際と 1 未満ずれ、端の先を書いて戻されるたびに拡大表示を作り直していた(逆向きにずれると
+                // 端まで届かなかった)。丸め方は窓の大きさや画面の拡大率で変わるので、決め方を写さずに測った値を使う。
                 _previewScrollMax = MaxScroll(new Vector2(imagesW + scrollPad.horizontal, contentH),
-                    new Vector2(frameW, maxViewH), vBarReserve, hBarStyle.fixedHeight + hBarStyle.margin.top);
+                    MeasuredFrameSize(new Vector2(frameW, maxViewH), _previewFrameSize), vBarReserve, hBarStyle.fixedHeight + hBarStyle.margin.top);
             } else {
                 // 枠の大きさが分からない初回フレーム・カラム寸法を渡さないホスト: 等倍の自然サイズ。
                 contentH = Mathf.Min(displayH, previewTexture.height) + scrollPad.vertical
@@ -851,6 +867,7 @@ namespace Iroca {
             if (Event.current.type == EventType.Repaint) {
                 var frame = GUILayoutUtility.GetLastRect();
                 _previewFrameScreenRect = new Rect(GUIUtility.GUIToScreenPoint(frame.position), frame.size);
+                _previewFrameSize = frame.size;
             }
 
             // スクロールビューの実幅を測り、次フレームの詳細クロップ可視範囲に使う。

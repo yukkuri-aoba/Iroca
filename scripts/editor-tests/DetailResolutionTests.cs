@@ -98,6 +98,19 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Vector2.zero, PreviewView.MaxScroll(new Vector2(100f, 100f), frame, 15f, 15f), "収まる");
         }
 
+        // スクロールの上限は、レイアウトが丸めた実際の枠(前の描画で測った大きさ)で求める。指定した 455.8 の枠が 456 に
+        // 丸められると、上限は 1585 − 456 = 1129(指定のままだと 1129.2 で、端の先を書いては戻されていた)。測った値が
+        // 丸めの分より離れていれば(窓の大きさが変わった・まだ測っていない)、指定した大きさのまま。
+        [Test]
+        public void MeasuredFrameSize_UsesTheRoundedFrameOnlyWhenClose() {
+            var size = PreviewView.MeasuredFrameSize(new Vector2(400.4f, 455.8f), new Vector2(400.4f, 456f));
+            Assert.AreEqual(new Vector2(400.4f, 456f), size);
+            Assert.AreEqual(1129f, PreviewView.MaxScroll(new Vector2(300f, 1585f), size, 15f, 15f).y, 1e-3f);
+            Assert.AreEqual(new Vector2(400f, 300f), PreviewView.MeasuredFrameSize(new Vector2(400f, 300f), Vector2.zero), "まだ測っていない");
+            Assert.AreEqual(new Vector2(400f, 300f), PreviewView.MeasuredFrameSize(new Vector2(400f, 300f), new Vector2(420f, 280f)),
+                "窓の大きさが変わった");
+        }
+
         [SetUp]
         public void SetUp() {
             _fullResHadKey = EditorPrefs.HasKey(PreviewView.DetailFullResolutionPrefKey);
