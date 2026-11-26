@@ -9,8 +9,13 @@ Unity 6（6000.0）の検証ホストは `docs/development-setup.md`、再読み
 
 ## 1. いつ直すか
 
-VRChat SDK は 3.10.6（2026-10-30）でも Unity 2022.3 のまま。Unity 6 版の SDK は QA 中で、公開日も Unity の版も未発表。
-**版が発表された時点で、次の表で判断する。**
+**2026-11-19 に、Unity 6 版の VRChat SDK がオープンベータになった: SDK 3.11.0-beta.1・Unity 6000.0.67f1・Creator Companion 2.5.0-beta.3**
+（2026-11-27 に確認。正式版の日付と、その後に 6.3 以降へ進むかは書かれていない。Built-in Render Pipeline のまま）。
+6000.0 なので、下の表では「不要」に当たる。6000.0.67f1 は、いろかの Unity 6 の検証ホスト `Iroca_U6` と同じ版で、
+開発機とテスト用 PC の両方に入っている（`docs/development-setup.md`）。どちらも Windows のビルドだけで、Quest 向けに要る
+Android Build Support は入れていない。安定版の SDK は 3.10.6（2026-10-30）で Unity 2022.3 のまま。
+**まだ確かめていないのは、ベータの SDK を入れたプロジェクトでの動作**（NDMF 連携・SDK のビルド経路の台本 `-SdkBuild`）。
+**正式版の版が 6000.0 から変わったら、次の表で判断し直す。**
 
 | VRChat の SDK が使う版 | 対応 |
 |---|---|
@@ -146,4 +151,5 @@ Unity を入れなくても、DLL だけで確かめられる。
 - [Path to CoreCLR, 2026: Upgrade Guide](https://discussions.unity.com/t/path-to-coreclr-2026-upgrade-guide/1714279)
 - [The path to a single Render Pipeline in Unity 7](https://unity.com/topics/the-path-to-a-single-render-pipeline-in-unity-7)
 - [Inference Engine の変更履歴](https://docs.unity3d.com/Packages/com.unity.ai.inference@2.6/changelog/CHANGELOG.html)
+- [Developer Update 2026-11-19（Unity 6 の SDK のオープンベータ）](https://ask.vrchat.com/t/developer-update-19-november-2026/49409)・[Creator Companion 2.5.0-beta.3](https://vcc.docs.vrchat.com/news/release-2.5.0/)
 - [VRChat SDK 3.10.6](https://creators.vrchat.com/releases/release-3-10-6/)・[VRChat 2026.3.3](https://docs.vrchat.com/docs/vrchat-202633)・[Developer Update 2026-08-27](https://ask.vrchat.com/t/developer-update-27-august-2026/48877)
