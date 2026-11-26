@@ -1565,5 +1565,66 @@ namespace Iroca.EditorTests {
             Object.DestroyImmediate(win);
             Assert.IsTrue(doc == null, "閉じたら文書も手放す");
         }
+
+        // 通知の 1 行の上限(全角の文字数)。窓の幅から決め、狭すぎ・広すぎの窓では下限・上限で止める。
+        [Test]
+        public void NotificationLineUnits_FollowTheWindowWidth() {
+            Assert.AreEqual(11f, NotificationText.LineUnits(420f));
+            Assert.AreEqual(14f, NotificationText.LineUnits(500f));
+            Assert.AreEqual(24f, NotificationText.LineUnits(728f));
+            Assert.AreEqual(35f, NotificationText.LineUnits(1000f));
+            Assert.AreEqual((float)NotificationText.MinLineUnits, NotificationText.LineUnits(200f));
+            Assert.AreEqual((float)NotificationText.MaxLineUnits, NotificationText.LineUnits(3000f));
+        }
+
+        // 収まる文はそのまま。元の改行は残す。
+        [Test]
+        public void NotificationWrap_KeepsShortLinesAndNewlines() {
+            const string text = "プリセットを読み込みました（Ctrl+Z で戻せます）";
+            Assert.AreEqual(text, NotificationText.Wrap(text, 1000f));
+            Assert.AreEqual("あいう\nえお", NotificationText.Wrap("あいう\nえお", 420f));
+            Assert.AreEqual("", NotificationText.Wrap("", 420f));
+            Assert.IsNull(NotificationText.Wrap((string)null, 420f));
+        }
+
+        // 長い行は上限で折る。文字は落とさず、行の頭に句読点・閉じかっこ、行の終わりに開きかっこを置かない。
+        [Test]
+        public void NotificationWrap_BreaksLongJapaneseLinesWithinTheLimit() {
+            const string text = "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）";
+            foreach (float width in new[] { 420f, 500f, 728f }) {
+                string wrapped = NotificationText.Wrap(text, width);
+                var lines = wrapped.Split('\n');
+                Assert.Greater(lines.Length, 1, $"幅 {width} で折られていない");
+                Assert.AreEqual(text, wrapped.Replace("\n", ""), "折るときに文字を落とした");
+                foreach (var line in lines) {
+                    Assert.LessOrEqual(line.Length, NotificationText.LineUnits(width), $"幅 {width} で長すぎる行: {line}");
+                    Assert.IsFalse("、。）」".IndexOf(line[0]) >= 0, $"行の頭に句読点・閉じかっこ: {line}");
+                    Assert.IsFalse("（「".IndexOf(line[line.Length - 1]) >= 0, $"行の終わりに開きかっこ: {line}");
+                }
+            }
+        }
+
+        // 読点・句点の後で折れるなら、そこで折る。
+        [Test]
+        public void NotificationWrap_PrefersBreakingAfterPunctuation() {
+            // 幅 420 の上限は 11 文字。上限で折ると「あいうえおかき、くけこ」だが、読点の後で折る。
+            const string text = "あいうえおかき、くけこさしすせそたちつてと";
+            Assert.AreEqual("あいうえおかき、", NotificationText.Wrap(text, 420f).Split('\n')[0]);
+            // 開きかっこの前でも折る。
+            Assert.AreEqual("あいうえおかきく", NotificationText.Wrap("あいうえおかきく（けこさしすせそ）", 420f).Split('\n')[0]);
+        }
+
+        // 英語は空白で折り、単語の途中で折らない。
+        [Test]
+        public void NotificationWrap_BreaksEnglishAtSpaces() {
+            const string text = "To paint another part too, right-click it and choose \"Paint here too\" (using \"Paint only this part\" again replaces the part)";
+            string wrapped = NotificationText.Wrap(text, 420f);
+            var lines = wrapped.Split('\n');
+            Assert.Greater(lines.Length, 1);
+            Assert.AreEqual(text, string.Join(" ", lines), "空白の所だけで折る");
+            foreach (var line in lines) {
+                Assert.AreEqual(line.Trim(), line);
+            }
+        }
     }
 }

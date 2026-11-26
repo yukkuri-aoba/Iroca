@@ -489,6 +489,14 @@ namespace Iroca {
             return true;
         }
 
+        /// <summary>
+        /// 通知を出す。Unity の通知は長い行に合わせて文字を縮める(狭い窓では読めない)ので、窓の幅で折り返してから出す。
+        /// 窓の中も、ビュー(_host.ShowNotification)からも、通知は全部ここを通す。
+        /// </summary>
+        internal new void ShowNotification(GUIContent notification) {
+            base.ShowNotification(NotificationText.Wrap(notification, position.width));
+        }
+
         // internal は WindowRestoreTests が Unity の再起動後の復元を再現するために呼ぶため(Unity からの呼び出しは変わらない)。
         internal void OnEnable() {
             // 開いている編集の一覧に載せる(別ウィンドウ・自動化・非破壊ビルドはここから探す)。OnDisable の最後で外す。

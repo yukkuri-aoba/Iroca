@@ -467,14 +467,14 @@ namespace Iroca {
         public static string NotifyClearHereNothing => IsJapanese ? "ここに消すマスクはありません" : "There is no mask to clear here";
         // 「この部分だけ塗る」の部分の内側にはマスクが無い(外側だけが「塗らない」)。外側の「塗らない」を消したい人への案内。
         public static string NotifyClearHereOutsideHint => IsJapanese
-            ? "このゾーンの「塗らない」は別の所にあります（「この部分だけ塗る」の後なら、部分の外側）。消すときは、その場所を右クリックして選んでください"
-            : "This zone's \"don't paint\" is elsewhere (after \"Paint only this part\", it is outside the part). To clear it, right-click there";
+            ? "このゾーンの「塗らない」は別の所（「この部分だけ塗る」の後なら、部分の外側）にあります。その場所を右クリックして消してください"
+            : "This zone's \"don't paint\" is elsewhere (after \"Paint only this part\", outside the part). Right-click there to clear it";
         public static string NotifyOnlyThisPartAnotherHint => IsJapanese
-            ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと、部分が置き換わります）"
+            ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）"
             : "To paint another part too, right-click it and choose \"Paint here too\" (using \"Paint only this part\" again replaces the part)";
         public static string NotifyZoneDisabledHint => IsJapanese
-            ? "このゾーンは無効（チェックが外れている）なので、有効にするまで見た目は変わりません"
-            : "This zone is disabled (unchecked), so nothing changes on screen until you enable it";
+            ? "このゾーンは無効なので、チェックを入れるまで見た目は変わりません"
+            : "This zone is disabled, so nothing changes until you check it";
         public static string NotifyOnlyThisPartFormat => IsJapanese
             ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)";
         public static string NotifyCommonOverlap => IsJapanese
