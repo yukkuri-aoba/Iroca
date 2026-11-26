@@ -102,6 +102,33 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 右クリックの提案がエラーで届かなかったら、マスク編集の窓を開いていなくても失敗の印が立つ(窓の通知で知らせる)。
+        // Esc の取り消しは失敗ではない。
+        [Test]
+        public void RightClickProposalFailed_IsMarked_ButCancelIsNot() {
+            string prefKey = IrocaWindow.LastTextureGuidPrefKey;
+            string prefBefore = UnityEditor.EditorPrefs.HasKey(prefKey) ? UnityEditor.EditorPrefs.GetString(prefKey) : null;
+            UnityEditor.EditorPrefs.DeleteKey(prefKey);
+            var win = UnityEngine.ScriptableObject.CreateInstance<IrocaWindow>();
+            try {
+                var ctl = win._maskView.SuggestController;
+                var dest = new MaskPaintView.MaskDestination(null, MaskRegionOp.PaintHere);
+                Assert.IsTrue(ctl.RequestProposal(0.5f, 0.5f, dest, null, "k"));
+                Assert.IsTrue(ctl.CancelPending());
+                Assert.IsFalse(ctl.LastProposalFailed, "取り消しを失敗とした");
+
+                Assert.IsTrue(ctl.RequestProposal(0.5f, 0.5f, dest, null, "k"));
+                _svc.Set(MaskSuggestPhase.Error);
+                Assert.IsTrue(ctl.LastProposalFailed, "エラーで届かなかったのに印が立たない");
+                Assert.AreEqual(0, ctl.PendingClicks.Count, "待ちの印が残った");
+            } finally {
+                UnityEngine.Object.DestroyImmediate(win);
+                if (prefBefore != null) {
+                    UnityEditor.EditorPrefs.SetString(prefKey, prefBefore);
+                }
+            }
+        }
+
         [Test]
         public void ProposalsGoBackToWhoAskedInOrder() {
             MaskSuggestProposal gotA = null, gotB = null;

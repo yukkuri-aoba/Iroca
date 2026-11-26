@@ -928,6 +928,16 @@ namespace Iroca {
         public static string AiSuggestEmptyProposal => IsJapanese
             ? "AI が領域を返しませんでした。別の場所を右クリックするか、右クリックの「小さめの部分で」「大きめの部分で」も試してください。\nどこを右クリックしても同じ場合は、内部コンパイル（Burst）の初期化に失敗している可能性があります。Unity を再起動すると直ります。"
             : "The AI returned no region. Try right-clicking elsewhere, or try \"As a smaller part\" / \"As a larger part\" in the right-click menu.\nIf every click behaves this way, the internal compiler (Burst) may have failed to initialize — restarting Unity fixes it.";
+        // 右クリックの AI 提案の結果を窓の通知で知らせる(マスク編集の窓を閉じていても気づけるように)。英語の例外の文は入れない。
+        public static string NotifyAiSuggestFailed => IsJapanese
+            ? "AI 提案に失敗しました（マスクは変わっていません）。右クリックからもう一度選ぶとやり直します。直らないときは Unity を再起動してください（詳しくはマスク編集の窓）"
+            : "The AI suggestion failed (the mask is unchanged). Choose it again from the right-click menu to retry. If it keeps failing, restart Unity (details in the mask editing window).";
+        public static string NotifyAiSuggestNotReceived => IsJapanese
+            ? "AI 提案を受け取れませんでした（マスクは変わっていません）。右クリックからもう一度選んでください"
+            : "The AI suggestion did not arrive (the mask is unchanged). Choose it again from the right-click menu.";
+        public static string NotifyAiSuggestEmpty => IsJapanese
+            ? "AI がこの場所で部分を見つけられませんでした（マスクは変わっていません）。別の場所か、右クリックの「小さめの部分で」「大きめの部分で」を試してください"
+            : "The AI found no part at this spot (the mask is unchanged). Try another spot, or \"As a smaller part\" / \"As a larger part\" in the right-click menu.";
         public static string AiSuggestBurstFailed => IsJapanese
             ? "この Unity では内部コンパイル（Burst）が失敗しているため、AI が部分を見分けられず、右クリックしてもマスクが変わりません。Unity を再起動すると直ります。"
             : "The internal compiler (Burst) failed in this Unity session, so the AI cannot find regions and right-clicks won't change the mask. Restarting Unity fixes it.";

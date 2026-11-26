@@ -60,6 +60,9 @@ namespace Iroca {
         /// </summary>
         public bool LastProposalEmpty { get; private set; }
 
+        /// <summary>直近のクリックの提案が届かなかった(エラー・待ちが捨てられた。取り消しは含まない)。</summary>
+        public bool LastProposalFailed { get; private set; }
+
         /// <summary>
         /// 直近の「ここも塗る」で、右クリックした所の色に近い所がもう全部塗れていて、色の違う所は足さなかった
         /// (<see cref="LastCommitEmpty"/> も立つ)。色の違う所を足す道(小さめ・大きめの部分で)を案内するのに使う。
@@ -102,11 +105,12 @@ namespace Iroca {
             return true;
         }
 
-        // 待ちの要求を取り消し、手元の列を空にする。
+        // 待ちの要求を取り消し、手元の列を空にする。列を先に空にする(取り消すと待ちへ「来ない」が返る。列に残っていると
+        // 失敗として知らせてしまう)。
         void ClearQueues() {
-            AiSuggestBroker.Cancel(this);
             _pending.Clear();
             _pendingClicks.Clear();
+            AiSuggestBroker.Cancel(this);
         }
 
         /// <summary>
@@ -160,8 +164,21 @@ namespace Iroca {
             if (_host == null) {
                 return;
             }
+            // 失敗・空の提案は窓の通知でも知らせる(エラーの文と再起動の案内を描くのはマスク編集の窓だけで、右クリックは
+            // その窓を開かずに使うので、閉じていると「押したのに何も起きない」になる)。例外の文は通知に入れない。
             if (proposal != null) {
+                LastProposalFailed = false;
                 CommitProposalToMask(proposal, click, click.at);
+                if (LastProposalEmpty) {
+                    _host.ShowNotification(new GUIContent(Localization.NotifyAiSuggestEmpty));
+                }
+            } else {
+                // 取り消し(Esc・Undo・切り替え)は先に手元の列から外すのでここへ来ない。来るのはエラーと、ほかの要求が
+                // 元を切り替えて待ちが捨てられたとき。
+                LastProposalFailed = true;
+                var svc = MaskSuggestBridge.Service;
+                bool error = svc != null && svc.Phase == MaskSuggestPhase.Error;
+                _host.ShowNotification(new GUIContent(error ? Localization.NotifyAiSuggestFailed : Localization.NotifyAiSuggestNotReceived));
             }
             _host.RequestRepaint();
         }
@@ -344,18 +361,21 @@ namespace Iroca {
             LastClickFloodWarning = false;
             LastCommitEmpty = false;
             LastProposalEmpty = false;
+            LastProposalFailed = false;
             LastCommitNearColorDone = false;
         }
 
         /// <summary>テクスチャ切替・ウィンドウ破棄時の後始末。</summary>
         public void OnSourceChangedOrClosing() {
-            // ほかの要求(別のウィンドウ・自動化)が無ければ、サービスの処理も止めて元の参照を手放させる。
-            AiSuggestBroker.Release(this);
+            // 手元の列を先に空にする(手放すと待ちへ「来ない」が返る。列に残っていると失敗として知らせてしまう)。
             _pending.Clear();
             _pendingClicks.Clear();
+            // ほかの要求(別のウィンドウ・自動化)が無ければ、サービスの処理も止めて元の参照を手放させる。
+            AiSuggestBroker.Release(this);
             LastClickFloodWarning = false;
             LastCommitEmpty = false;
             LastProposalEmpty = false;
+            LastProposalFailed = false;
             LastCommitNearColorDone = false;
         }
     }
