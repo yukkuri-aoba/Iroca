@@ -19,8 +19,9 @@ namespace Iroca {
     public partial class IrocaWindow {
         // 自動化 API の窓口の実体(EditingWindows。自動化は UI の型を知らない)。
         private sealed class AutomationWindows : IEditingWindows {
-            public void OpenRecipe(IrocaRecipe recipe) => IrocaWindow.OpenRecipe(recipe);
-            public void OpenTexture(Texture2D texture) => IrocaWindow.OpenTexture(texture);
+            // 自動化からは確認を出さない(答える人がいない)。保存に失敗したまま切り替えたら false を返して警告にしてもらう。
+            public bool OpenRecipe(IrocaRecipe recipe) => IrocaWindow.OpenRecipe(recipe, interactive: false);
+            public bool OpenTexture(Texture2D texture) => IrocaWindow.OpenTexture(texture);
             public bool IsShowing(Texture2D texture, out IrocaRecipe boundRecipe) => IrocaWindow.IsShowing(texture, out boundRecipe);
             public IrocaSessionState EditingStateOf(Texture2D texture) => IrocaWindow.EditingStateOf(texture);
             public void ReloadFromRecipe(IrocaRecipe recipe, string undoName) => IrocaWindow.ReloadFromRecipe(recipe, undoName);
@@ -42,10 +43,13 @@ namespace Iroca {
         /// <summary>今のテクスチャに結び付いたレシピ(無ければ null)。</summary>
         internal IrocaRecipe BoundRecipe => EditingSession.BoundRecipeOf(Doc);
 
-        /// <summary>インスペクタの「いろかで開く」から: レシピの元テクスチャを開き、そのレシピに結び付ける。</summary>
-        internal static void OpenRecipe(IrocaRecipe recipe) {
+        /// <summary>
+        /// インスペクタの「いろかで開く」から: レシピの元テクスチャを開き、そのレシピに結び付ける。
+        /// 前のテクスチャの編集を保存できないまま切り替えたら false(<paramref name="interactive"/> なら切り替える前に確かめる)。
+        /// </summary>
+        internal static bool OpenRecipe(IrocaRecipe recipe, bool interactive = true) {
             if (recipe == null || recipe.sourceTexture == null) {
-                return;
+                return true;
             }
             // メニューと同じ開き方にする(素の GetWindow だとタブ名が型名になり、大きさも既定にならない)
             ShowWindow();
@@ -53,18 +57,19 @@ namespace Iroca {
             win.Show();
             win.Focus();
             if (win.SourceTexture == recipe.sourceTexture && win.BoundRecipe == recipe) {
-                return;
+                return true;
             }
-            win.SwitchSourceTexture(recipe.sourceTexture, recipe);
+            win.SwitchSourceTexture(recipe.sourceTexture, recipe, interactive);
+            return !win._lastSaveFailed;
         }
 
         /// <summary>
         /// 自動化 API(MCP)から: テクスチャを開く(そのテクスチャのレシピがプロジェクトに 1 つだけならそれに結び付く)。
-        /// 既に開いていれば何もしない。
+        /// 既に開いていれば何もしない。確認は出さず、前のテクスチャの編集を保存できないまま切り替えたら false。
         /// </summary>
-        internal static void OpenTexture(Texture2D texture) {
+        internal static bool OpenTexture(Texture2D texture) {
             if (texture == null) {
-                return;
+                return true;
             }
             // メニューと同じ開き方にする(素の GetWindow だとタブ名が型名になり、大きさも既定にならない)
             ShowWindow();
@@ -72,19 +77,29 @@ namespace Iroca {
             win.Show();
             win.Focus();
             if (win.SourceTexture == texture) {
-                return;
+                return true;
             }
             win.SwitchSourceTexture(texture);
+            return !win._lastSaveFailed;
         }
 
         /// <summary>
         /// 編集するテクスチャを切り替える(今のテクスチャを保存 → 差し替え → 保存済みの編集内容を読む)。
         /// <paramref name="recipe"/> を渡すと、そのレシピに結び付けて読む。
+        /// <paramref name="interactive"/> は利用者の操作から呼ぶとき: 保存に失敗したら、切り替える前に確かめる
+        /// (<see cref="ConfirmSwitchAfterSaveFailure"/>)。自動化・テストの入口では確かめずに切り替え、通知だけ出す。
+        /// 切り替えたら true(確かめてやめたら false)。
         /// </summary>
-        internal void SwitchSourceTexture(Texture2D newTex, IrocaRecipe recipe = null) {
-            // 保存の失敗はユーザーに通知（黙って消えないように）。
+        internal bool SwitchSourceTexture(Texture2D newTex, IrocaRecipe recipe = null, bool interactive = false) {
+            // 保存の失敗は黙って進めない(前のテクスチャの編集は Undo の中にしか残らない)。
             if (!SavePersistedSessionForCurrentTexture()) {
-                ShowNotification(new GUIContent($"{Localization.Error}: {Localization.EditSaveFailed}"));
+                if (interactive && (SaveFailedSwitchChoiceForTests != null || !Application.isBatchMode)) {
+                    if (!ConfirmSwitchAfterSaveFailure()) {
+                        return false;
+                    }
+                } else {
+                    ShowNotification(new GUIContent($"{Localization.Error}: {Localization.EditSaveFailed}"));
+                }
             }
             // Session をまるごと差し替えるため、深い Undo (RegisterCompleteObjectUndo) を使う。
             Editing.RecordMaskEdit("Change Source Texture");
@@ -113,6 +128,33 @@ namespace Iroca {
             _maskView.ResetActiveTarget();
             RememberLastEditedTexture();
             Repaint();
+            return true;
+        }
+
+        // テストが確認の画面を出さずに答える(0 = 再試行、1 = やめる、2 = 保存せずに切り替える。画面の戻り値と同じ)。
+        // batchmode では画面が出ずに 0 が返るので、答えが無ければ確かめない(再試行が終わらなくなる)。
+        internal static System.Func<int> SaveFailedSwitchChoiceForTests;
+
+        /// <summary>
+        /// 保存に失敗したまま切り替えようとしたときの確認。「再試行」で保存できれば切り替える。まだ失敗なら、もう一度聞く。
+        /// 切り替えてよければ true(保存できた・保存せずに切り替えると選んだ)、やめるなら false。
+        /// </summary>
+        private bool ConfirmSwitchAfterSaveFailure() {
+            while (true) {
+                string name = SourceTexture != null ? SourceTexture.name : "";
+                int choice = SaveFailedSwitchChoiceForTests?.Invoke() ?? EditorUtility.DisplayDialogComplex(
+                    Localization.EditSaveFailed, string.Format(Localization.SwitchAfterSaveFailedFormat, name),
+                    Localization.Retry, Localization.Cancel, Localization.SwitchWithoutSaving);
+                if (choice == 1) {
+                    return false;
+                }
+                if (choice == 2) {
+                    return true;
+                }
+                if (SavePersistedSessionForCurrentTexture()) {
+                    return true;
+                }
+            }
         }
 
         /// <summary>

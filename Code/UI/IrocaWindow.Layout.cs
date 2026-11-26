@@ -819,7 +819,7 @@ namespace Iroca {
             _pendingSourceTextureSet = false;
             _pendingSourceTexture = null;
             if (tex != SourceTexture) {
-                SwitchSourceTexture(tex);
+                SwitchSourceTexture(tex, interactive: true);
                 // ゾーンの並びが替わった。名前欄・色の窓の入力先を、描く前に手放す。
                 ReleaseZoneFields();
             }

@@ -488,6 +488,8 @@ namespace Iroca {
             _previewView ??= new PreviewView();
             _previewView.Initialize(this);
             _savedAtDisable = false;
+            // 保存の失敗の印は直列化されて再読み込みを越える。閉じる前の確認もそれに合わせる。
+            SyncUnsavedChangesWithSaveFailure();
             // 編集の合図(プレビュー・重ね表示・自動保存)。この後の読み込みも編集として受ける。
             SubscribeEditChanges();
             EnsureAllZoneIds();
@@ -768,7 +770,32 @@ namespace Iroca {
                 RequestRepaintIfAlive();
             }
             _lastSaveFailed = !ok;
+            SyncUnsavedChangesWithSaveFailure();
             return ok;
+        }
+
+        /// <summary>
+        /// 保存に失敗している間だけ、Unity に「保存していない変更がある」と知らせる(窓を閉じる前に Unity 標準の確認が出る)。
+        /// 確認なしに閉じると、閉じる処理が文書と Undo の記録を手放すので、Ctrl+Z でも戻せない。保存が通っている間は立てない
+        /// (タブに「*」が出て、閉じるたびに確認が出るのを避ける)。
+        /// </summary>
+        private void SyncUnsavedChangesWithSaveFailure() {
+            if (this == null || hasUnsavedChanges == _lastSaveFailed) {
+                return;
+            }
+            saveChangesMessage = Localization.EditSaveFailedCloseMessage;
+            hasUnsavedChanges = _lastSaveFailed;
+        }
+
+        /// <summary>
+        /// 閉じる前の確認で「保存」を選んだとき: 保存をもう一度試す。失敗したら印を立てたままにして、閉じない
+        /// (Unity は、ここから戻った後も <c>hasUnsavedChanges</c> が立っていれば閉じるのをやめる)。
+        /// 「破棄」は既定のまま(印を下ろして閉じる。選んだ人は保存していない編集を失ってよいと言っている)。
+        /// </summary>
+        public override void SaveChanges() {
+            if (SavePersistedSessionForCurrentTexture()) {
+                base.SaveChanges();
+            }
         }
 
         // 閉じる途中(OnDestroy)の保存からも呼ばれる。

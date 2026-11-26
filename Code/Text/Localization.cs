@@ -749,8 +749,18 @@ namespace Iroca {
         public static string EditSaveFailed => IsJapanese ? "編集内容の保存に失敗しました" : "Failed to save your edits";
         // 窓の上の帯。保存の失敗は Console だけでは気づけない。
         public static string EditSaveFailedBanner => IsJapanese
-            ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。Unity を閉じると、保存していない編集は消えます。"
-            : "Your edits could not be saved to a file. Check the free disk space and the permissions of the project's UserSettings folder (they are written at the next save once fixed). Edits that are not saved are lost when Unity closes.";
+            ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。窓か Unity を閉じる・テクスチャを切り替えると、保存していない編集は消えます（その前に確かめます）。"
+            : "Your edits could not be saved to a file. Check the free disk space and the permissions of the project's UserSettings folder (they are written at the next save once fixed). Edits that are not saved are lost when you close the window or Unity, or switch textures (you are asked first).";
+        // 保存に失敗したまま窓を閉じるときの、Unity 標準の確認(保存/破棄/キャンセル)の文。
+        public static string EditSaveFailedCloseMessage => IsJapanese
+            ? "いろか: 編集内容をファイルに保存できていません。「保存」でもう一度保存を試します（失敗したら閉じません）。「破棄」で閉じると、保存していない編集は消え、Ctrl+Z でも戻せません。"
+            : "Iroca: Your edits could not be saved to a file. Choose Save to try again (the window stays open if it fails). If you discard, the unsaved edits are lost and cannot be undone.";
+        // 保存に失敗したままテクスチャを切り替えるときの確認。{0} = 今のテクスチャの名前。
+        public static string SwitchAfterSaveFailedFormat => IsJapanese
+            ? "「{0}」の編集内容をファイルに保存できませんでした（ほかのソフトが使っている・ディスクの空きが無いなど）。保存せずに切り替えると、その編集は Ctrl+Z で戻ったときにしか残らず、窓か Unity を閉じると消えます。"
+            : "The edits of '{0}' could not be saved to a file (another app may be using it, or the disk may be full). If you switch without saving, they remain only in Ctrl+Z, and are lost when the window or Unity closes.";
+        public static string Retry => IsJapanese ? "再試行" : "Retry";
+        public static string SwitchWithoutSaving => IsJapanese ? "保存せずに切り替える" : "Switch Without Saving";
         public static string EditLoadFailedBanner => IsJapanese
             ? "保存してあった編集内容のファイルを読めなかったので、読めた分だけで開いています（ほかのソフトが使っていた・壊れているなど）。元のファイルは残してあり、上書きするときは .bak に残します（場所: プロジェクトの UserSettings/Iroca）。読めるようになっていれば、テクスチャを選び直すと読み込めます。"
             : "A saved file with your edits could not be read, so this opened with only what could be read (another program may have had it open, or it may be broken). The file is kept, and a .bak copy is made before it is overwritten (under UserSettings/Iroca in the project). If it becomes readable, select the texture again to load it.";

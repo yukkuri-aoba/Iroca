@@ -9,11 +9,14 @@ namespace Iroca {
     /// <see cref="EditingWindows.Current"/> へ登録する。メインスレッド専用。
     /// </summary>
     internal interface IEditingWindows {
-        /// <summary>レシピを開く(既に開いていれば何もしない)。</summary>
-        void OpenRecipe(IrocaRecipe recipe);
+        /// <summary>
+        /// レシピを開く(既に開いていれば何もしない)。窓で前に開いていたテクスチャの編集を保存できないまま
+        /// 切り替えたら false(確認は出さない)。
+        /// </summary>
+        bool OpenRecipe(IrocaRecipe recipe);
 
-        /// <summary>テクスチャを開く(既に開いていれば何もしない)。</summary>
-        void OpenTexture(Texture2D texture);
+        /// <summary>テクスチャを開く(既に開いていれば何もしない)。戻り値は <see cref="OpenRecipe"/> と同じ。</summary>
+        bool OpenTexture(Texture2D texture);
 
         /// <summary>テクスチャを表示している窓があれば true と、その窓が結び付いているレシピを返す。</summary>
         bool IsShowing(Texture2D texture, out IrocaRecipe boundRecipe);

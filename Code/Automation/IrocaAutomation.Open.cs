@@ -15,6 +15,7 @@ namespace Iroca {
             public string texture = "";
             public string recipe = "";
             public string note = "";
+            public List<string> warnings = new List<string>();
         }
 
         /// <summary>
@@ -28,10 +29,13 @@ namespace Iroca {
                     r.error = error;
                     return JsonUtility.ToJson(r);
                 }
-                if (recipe != null) {
-                    EditingWindows.Current.OpenRecipe(recipe);
-                } else {
-                    EditingWindows.Current.OpenTexture(tex);
+                bool savedPrevious = recipe != null
+                    ? EditingWindows.Current.OpenRecipe(recipe)
+                    : EditingWindows.Current.OpenTexture(tex);
+                // 窓で開いていた前のテクスチャの編集を保存できないまま切り替えた(その編集は利用者の Ctrl+Z の中にしか残らない)。
+                if (!savedPrevious) {
+                    r.warnings.Add("The edits of the texture that was open in the Iroca window could not be saved before switching "
+                        + "(the window shows a red banner). They remain only in the user's undo history (Ctrl+Z) until the window or Unity closes.");
                 }
                 r.ok = true;
                 r.texture = AssetDatabase.GetAssetPath(tex);

@@ -119,7 +119,8 @@
       "note",
       "ok",
       "recipe",
-      "texture"
+      "texture",
+      "warnings"
     ],
     "IrocaAutomation.PointInfo": [
       "afterHex",

@@ -184,7 +184,13 @@ namespace Iroca {
             }
             _sceneOtherTexture = null;
             _sceneOtherHit = null;
-            SwitchSourceTexture(tex);
+            // 保存に失敗していて、確認でやめたら案内を残す(もう一度「開く」を押せる)。
+            if (!SwitchSourceTexture(tex, interactive: true)) {
+                _sceneOtherTexture = tex;
+                _sceneOtherHit = hit;
+                RequestRepaint();
+                return;
+            }
             if (hit != null) {
                 ShowSceneHit(hit);
             }

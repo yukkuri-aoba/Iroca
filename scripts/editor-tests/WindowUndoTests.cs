@@ -548,6 +548,67 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.LastSaveFailed);
         }
 
+        // 保存に失敗したまま窓の操作でテクスチャを切り替えるときは確かめる(再試行してまだ失敗ならもう一度聞く・やめたら切り替えない)。
+        // 自動化・テストの入口(interactive なし)は確かめずに切り替える。
+        [Test]
+        public void SaveFailure_SwitchFromTheWindowAsksFirst() {
+            AddZones("服");
+            string other = _assets.WritePng("save-failed-other", TestAssets.Solid(W, H, Color.white), W, H);
+            var otherTex = AssetDatabase.LoadAssetAtPath<Texture2D>(other);
+            string file = Path.Combine(SessionFileStore.CacheDir, _guid + ".iroca-session.json");
+            Directory.CreateDirectory(file);   // 同じ名前のフォルダがあるとファイルを書けない
+            var answers = new Queue<int>(new[] { 0, 1 });   // 再試行 → やめる
+            int asked = 0;
+            IrocaWindow.SaveFailedSwitchChoiceForTests = () => {
+                asked++;
+                return answers.Dequeue();
+            };
+            try {
+                LogAssert.ignoreFailingMessages = true;
+                Assert.IsFalse(_win.SwitchSourceTexture(otherTex, interactive: true), "やめたのに切り替えた");
+                Assert.AreEqual(2, asked, "再試行でまだ失敗なら、もう一度聞く");
+                Assert.AreEqual(_tex, AssetDatabase.GetAssetPath(_win.SourceTexture));
+                Assert.AreEqual(1, _win.Session.zones.Count, "やめたのに編集が替わった");
+
+                IrocaWindow.SaveFailedSwitchChoiceForTests = () => {
+                    asked++;
+                    return 1;
+                };
+                Assert.IsTrue(_win.SwitchSourceTexture(otherTex), "自動化の入口は確かめずに切り替える");
+                Assert.AreEqual(2, asked, "自動化の入口で確かめた");
+                Assert.AreEqual(other, AssetDatabase.GetAssetPath(_win.SourceTexture));
+            } finally {
+                IrocaWindow.SaveFailedSwitchChoiceForTests = null;
+                LogAssert.ignoreFailingMessages = false;
+                Directory.Delete(file);
+                CleanOther(other);
+            }
+        }
+
+        // 保存に失敗している間だけ、閉じる前に Unity 標準の確認を出す。「保存」で保存をもう一度試し、失敗なら閉じない(印が残る)。
+        [Test]
+        public void SaveFailure_KeepsTheWindowFromClosingUntilSaved() {
+            AddZones("服");
+            Assert.IsTrue(_win.SavePersistedSessionForCurrentTexture());
+            Assert.IsFalse(_win.hasUnsavedChanges, "保存が通っている間に閉じる前の確認を出す");
+            string file = Path.Combine(SessionFileStore.CacheDir, _guid + ".iroca-session.json");
+            File.Delete(file);
+            Directory.CreateDirectory(file);
+            try {
+                LogAssert.ignoreFailingMessages = true;
+                Assert.IsFalse(_win.SavePersistedSessionForCurrentTexture());
+                Assert.IsTrue(_win.hasUnsavedChanges, "保存に失敗したのに、確認なしで閉じる");
+                _win.SaveChanges();   // 確認で「保存」(まだ書けない)
+                Assert.IsTrue(_win.hasUnsavedChanges, "保存をやり直して失敗したのに、閉じてよいことにした");
+            } finally {
+                LogAssert.ignoreFailingMessages = false;
+                Directory.Delete(file);
+            }
+            _win.SaveChanges();   // 直った後の「保存」
+            Assert.IsFalse(_win.hasUnsavedChanges);
+            Assert.IsFalse(_win.LastSaveFailed);
+        }
+
         // 開き直した窓の宛先は先頭のゾーン。全ゾーン共通のままだと、右クリックにゾーン宛の項目が出ず、ブラシも共通へ塗る。
         [Test]
         public void ReopenedWindow_TargetsTheFirstZone() {
