@@ -1197,8 +1197,8 @@ namespace Iroca {
             : "Waiting for the AI to get ready…";
         // 自動調整は AI 提案を証拠にする。AI が無いときは従来導出へ落とさず中止して案内する。
         public static string AutoTuneNeedsAi => IsJapanese
-            ? "自動調整には AI モデルが必要です。ウィンドウ上部の案内から導入・ダウンロードしてください"
-            : "Auto-tune requires the AI models. Install/download them from the notice at the top of the window";
+            ? "自動調整には AI モデルが必要です。プレビューの右クリックの「AI を導入する…」から導入してください"
+            : "Auto-tune requires the AI models. To set them up, right-click the preview and choose \"Set up the AI…\"";
         public static string AutoTuneAiError => IsJapanese
             ? "AI を利用できないため自動調整を中止しました: {0}"
             : "Auto-tune aborted because the AI is unavailable: {0}";

@@ -565,11 +565,6 @@ namespace Iroca {
             return cancel;
         }
 
-        /// <param name="jobBlocking">
-        /// ジョブ実行中か。ヘッダー自体は DisabledScope の外に置く（言語切替・クレジットは
-        /// ジョブ中でも安全で、むしろ待ち時間に触れて困らない）が、セッション状態を破壊的に
-        /// 書き換えるリセットだけはここで無効化する。
-        /// </param>
         /// <summary>
         /// リセットの確認の文。レシピに結び付いていれば、次の自動保存でレシピも空になり、登録したアバターの色替えも消えることを足す。
         /// internal はテストが確認の画面を出さずに文を見るため。
@@ -579,6 +574,11 @@ namespace Iroca {
                 ? Localization.ResetSessionConfirm
                 : Localization.ResetSessionConfirm + "\n\n" + string.Format(Localization.ResetSessionBoundRecipeFormat, bound.name);
 
+        /// <param name="jobBlocking">
+        /// ジョブ実行中か。ヘッダー自体は DisabledScope の外に置く（言語切替・クレジットは
+        /// ジョブ中でも安全で、むしろ待ち時間に触れて困らない）が、セッション状態を破壊的に
+        /// 書き換えるリセットだけはここで無効化する。
+        /// </param>
         private void DrawHeader(bool jobBlocking) {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
 
