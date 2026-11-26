@@ -40,6 +40,12 @@ namespace Iroca {
             /// <summary>どこで見つけたか("scene" / "project" / "manual")。</summary>
             public string via;
 
+            /// <summary>
+            /// このテクスチャ(か同じ名前)を使うサブメッシュが 1 つも無く、全部のサブメッシュを使っているか
+            /// (手動指定の最後の段。<see cref="FromObject"/>)。別のテクスチャの UV の島も混ざるので、表示でそう知らせる。
+            /// </summary>
+            public bool NoneMatchedTexture => found.Count > 0 && !found.Exists(f => f.matchedTexture);
+
             public List<UvChartSource> Sources() {
                 var list = new List<UvChartSource>(found.Count);
                 foreach (var f in found) {

@@ -206,6 +206,30 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(r.found[0].matchedTexture);
         }
 
+        // 手で指定しても、このテクスチャを使うサブメッシュがあればそれだけを拾い、全部を使ったとは言わない。
+        // 1 つも無くて全部を使ったときだけ NoneMatchedTexture が立つ(表示と通知がそう知らせる)。
+        [Test]
+        public void ManualObject_ReportsWhenAllSubmeshesAreUsed() {
+            var tex = Tex("tex");
+            var other = Tex("other");
+            var mesh = TwoQuads();
+            mesh.subMeshCount = 2;
+            mesh.SetIndices(new[] { 0, 1, 2, 0, 2, 3 }, MeshTopology.Triangles, 0);
+            mesh.SetIndices(new[] { 4, 5, 6, 4, 6, 7 }, MeshTopology.Triangles, 1);
+            var go = SceneObject(mesh, MaterialWith(other, "mat_other"));
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { MaterialWith(tex, "mat"), renderer.sharedMaterial };
+
+            var matched = MeshUvLocator.FromObject(go, tex);
+            Assert.AreEqual(1, matched.found.Count, "このテクスチャを使うサブメッシュだけを拾う");
+            Assert.IsFalse(matched.NoneMatchedTexture);
+
+            renderer.sharedMaterials = new[] { renderer.sharedMaterials[1], renderer.sharedMaterials[1] };
+            var all = MeshUvLocator.FromObject(go, tex);
+            Assert.AreEqual(2, all.found.Count, "合うものが無ければ全部のサブメッシュを使う");
+            Assert.IsTrue(all.NoneMatchedTexture);
+        }
+
         // テスト用のシェーダー(欄だけを持つ)。使った後は消す。
         private static Shader ShaderWith(string name, string properties)
             => ShaderUtil.CreateShaderAsset(

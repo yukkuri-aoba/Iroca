@@ -399,7 +399,11 @@ namespace Iroca {
             } finally {
                 region?.Release();
             }
-            _host.ShowNotification(new GUIContent(maskView.DescribeRegionEdit(dest, ok, result)));
+            string text = maskView.DescribeRegionEdit(dest, ok, result);
+            if (ok && parts.Found != null && parts.Found.NoneMatchedTexture) {
+                text += Localization.NotifyMeshAllSubmeshesSuffix;
+            }
+            _host.ShowNotification(new GUIContent(text));
         }
 
         private void UseSelectedMesh(MeshPartController parts, Object obj) {

@@ -515,6 +515,12 @@ namespace Iroca {
             ? "自動（素材フォルダの Prefab から）: メッシュ {0} 個" : "Automatic (from a prefab in the asset folder): {0} mesh(es)";
         public static string MeshStatusManualFormat => IsJapanese
             ? "指定: メッシュ {0} 個" : "Chosen: {0} mesh(es)";
+        public static string MeshStatusManualAllFormat => IsJapanese
+            ? "指定: メッシュ {0} 個（このテクスチャを使う部分が見つからないので、全部の部分を使っています）"
+            : "Chosen: {0} mesh(es) (no part uses this texture, so all parts are used)";
+        public static string NotifyMeshAllSubmeshesSuffix => IsJapanese
+            ? "\n指定したメッシュにこのテクスチャを使う部分が無いので、全部の部分の形を使いました"
+            : "\nThe chosen mesh has no part using this texture, so the shapes of all its parts were used";
         public static string MeshStatusSearching => IsJapanese
             ? "メッシュを探しています…" : "Looking for meshes…";
         public static string MeshStatusNone => IsJapanese

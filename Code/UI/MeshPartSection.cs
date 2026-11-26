@@ -130,7 +130,9 @@ namespace Iroca {
                     : Localization.MeshStatusNone;
             }
             if (parts.IsManual) {
-                return string.Format(Localization.MeshStatusManualFormat, found.found.Count);
+                return string.Format(found.NoneMatchedTexture
+                    ? Localization.MeshStatusManualAllFormat
+                    : Localization.MeshStatusManualFormat, found.found.Count);
             }
             return string.Format(found.via == "scene"
                 ? Localization.MeshStatusSceneFormat
