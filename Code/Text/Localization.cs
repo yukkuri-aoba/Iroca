@@ -598,6 +598,9 @@ namespace Iroca {
         public static string ExportInterruptedByReload => IsJapanese
             ? "スクリプトの読み込みが始まったので書き出しを中止しました。ファイルは書かれていません。もう一度「適用して保存」を押してください。"
             : "The export was stopped because scripts started to reload. No file was written. Press Apply and Save again.";
+        public static string ExportDiscardedByClose => IsJapanese
+            ? "書き出しの途中でいろかのウィンドウを閉じたので、書き出しを中止しました。ファイルは書かれていません。"
+            : "The export was stopped because the Iroca window was closed during it. No file was written.";
         public static string ExportFromImportedTexture(int w, int h) => IsJapanese
             ? $"元ファイルを直接読めないため、取り込み済みテクスチャ（{w}×{h}）から書き出しました。インポート設定の縮小・圧縮が反映されます。"
             : $"The source file could not be read directly, so the output came from the imported texture ({w}×{h}). Import downscaling and compression apply.";

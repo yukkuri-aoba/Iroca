@@ -168,6 +168,30 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(File.Exists(output), "止めた書き出しが書いた");
         }
 
+        // 書き出しの途中で窓を閉じたら、書き出しは捨てるが、黙らずに Console へ残す。
+        [Test]
+        public void ExportRunning_WindowClosed_IsReportedInConsole() {
+            var export = _win._exportView;
+            export.saveAsNewFile = true;
+            export.newFileName = "scene_closed";
+            string output = ExportPipeline.SingleOutputPath(_path, true, "scene_closed");
+            UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+            try {
+                export.ApplyRecolor();
+                Assert.IsTrue(export.IsExporting, "テストの前提: 書き出しが走っている");
+            } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, "[Iroca] " + Localization.ExportDiscardedByClose);
+            export.Dispose();
+
+            Assert.IsFalse(export.IsExporting);
+            var watch = Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 500) {
+                PreviewJobMainThread.Drain();
+                Thread.Sleep(5);
+            }
+            Assert.IsFalse(File.Exists(output), "閉じた後の書き出しが書いた");
+        }
+
         // 「新規ファイルとして保存」で元と同じ名前(大小違い・拡張子つきも)を入れたら、確認へ回さずに止めて理由を出す。
         [Test]
         public void ExportAsNewFileWithTheSourceName_IsStoppedWithoutWriting() {

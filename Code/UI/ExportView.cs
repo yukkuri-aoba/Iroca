@@ -66,6 +66,10 @@ namespace Iroca {
         }
 
         public void Dispose() {
+            // 窓を閉じると書き込みの予定も消える。黙って失わないよう Console に残す。
+            if (_exportJob.IsRunning) {
+                Debug.LogWarning("[Iroca] " + Localization.ExportDiscardedByClose);
+            }
             _exportJob.Dispose();
         }
 
