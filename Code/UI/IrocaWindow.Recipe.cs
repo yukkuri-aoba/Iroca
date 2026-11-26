@@ -559,6 +559,10 @@ namespace Iroca {
             // 冒頭の「マテリアルは変わりません」は、戻すマテリアルがあるときは正しくない。
             var message = string.Format(plan.switchable > 0 ? Localization.RegisterConfirmSwitchFormat : Localization.RegisterConfirmFormat,
                 plan.target.name, texture, recipeLabel);
+            // 登録先の下に使う所が無ければ、登録しても色は変わらない。いちばん大事なので先頭に出す。
+            if (plan.usersInScope == 0) {
+                message = RegisterNoUsersMessage(plan) + "\n\n" + message;
+            }
             if (overwritesRecipe) {
                 message += "\n\n" + string.Format(Localization.RegisterRecipeOverwriteFormat, recipeLabel);
             }
@@ -590,6 +594,16 @@ namespace Iroca {
                 message += "\n\n" + string.Format(Localization.RegisterRecipeSharedFormat, NameList(plan.otherUsers));
             }
             return message;
+        }
+
+        // 登録先の下にこのテクスチャを使う Renderer が無いときの知らせ(自動で決まる登録先があればその名前と、名前を変えて
+        // 書き出した画像を差しているときの直し方)。
+        private static string RegisterNoUsersMessage(RegistrationService.Plan plan) {
+            var message = string.Format(Localization.RegisterNoUsersFormat, plan.target.name, plan.source.name);
+            if (plan.suggested != null && plan.suggested != plan.target) {
+                message += string.Format(Localization.RegisterNoUsersSuggestFormat, plan.suggested.name);
+            }
+            return message + string.Format(Localization.RegisterNoUsersRenamedFormat, plan.source.name);
         }
 
         /// <summary>

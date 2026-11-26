@@ -107,6 +107,15 @@ namespace Iroca {
                         + "assets are restored (for example with Git) or the entries are removed from the Iroca Recolor component "
                         + "(registering from the Iroca window removes them after asking).");
                 }
+                // 登録先の下に使う所が無ければ、登録しても色は変わらない(窓の確認画面と同じ知らせ)。
+                if (plan.usersInScope == 0) {
+                    string where = plan.suggested != null
+                        ? $" The texture is used under '{HierarchyPath(plan.suggested.transform)}'; pass that as 'avatar', or omit 'avatar'."
+                        : "";
+                    r.warnings.Add($"no renderer under '{r.avatar}' uses '{tex.name}' (or an image exported from it), so the "
+                        + $"registered recolor does not change any colors.{where} If a material uses an exported image that was "
+                        + "renamed, Iroca cannot tell it is an exported image: set the material's texture back to the source texture.");
+                }
                 foreach (var m in plan.shared) {
                     string label = AssetDatabase.GetAssetPath(m);
                     if (string.IsNullOrEmpty(label)) {

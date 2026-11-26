@@ -17,7 +17,7 @@ namespace Iroca {
         /// </summary>
         public static GameObject SuggestTarget(Texture2D texture, GameObject selected) {
             if (selected != null) {
-                return IsSceneObject(selected) && IsInsideAvatar(selected.transform) ? selected : null;
+                return IsSceneObject(selected) && (IsInsideAvatar(selected.transform) || IsInPrefabStage(selected)) ? selected : null;
             }
             if (texture == null) {
                 return null;
@@ -64,6 +64,33 @@ namespace Iroca {
 #else
             return t != null;
 #endif
+        }
+
+        /// <summary>
+        /// <paramref name="go"/> がプレハブの編集画面(Prefab モード)の中にあるか。衣装のプレハブはあとでアバターの下に置くので、
+        /// アバターの外でも登録先にしてよい(インスペクタの「アバターの外」の警告も、ここでは出さない)。
+        /// </summary>
+        internal static bool IsInPrefabStage(GameObject go)
+            => go != null && UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(go) != null;
+
+        /// <summary>
+        /// <paramref name="scope"/> とその子の Renderer のうち、<paramref name="texture"/> か <paramref name="exports"/>(いろかで
+        /// 書き出した画像。登録のときに元へ戻す)を使っているものの数。0 なら、そこに登録しても色は変わらない。
+        /// </summary>
+        internal static int CountRenderersUsing(GameObject scope, Texture2D texture, HashSet<Texture> exports) {
+            int count = 0;
+            if (scope == null || texture == null) {
+                return count;
+            }
+            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {
+                foreach (var m in r.sharedMaterials) {
+                    if (m != null && (MaterialTextureSlots.References(m, texture) || MaterialTextureSlots.ReferencesAny(m, exports))) {
+                        count++;
+                        break;
+                    }
+                }
+            }
+            return count;
         }
 
         /// <summary>

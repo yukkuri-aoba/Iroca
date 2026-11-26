@@ -128,6 +128,55 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 登録先の下にそのテクスチャを使う Renderer が無ければ、確認画面で知らせる(登録しても色は変わらない)。自動で決まる
+        // 登録先があればその名前と、名前を変えて書き出した画像を差しているときの直し方も出す。使っていれば知らせない。
+        [Test]
+        public void Describe_TargetWithoutUsers_IsWarnedInTheConfirmation() {
+            var src = Png("costume");
+            var avatar = AvatarRoot("avatar");
+            var mat = new Material(Shader.Find("Standard")) { mainTexture = src };
+            AssetDatabase.CreateAsset(mat, _assets.Folder + "/costume.mat");
+            var body = Make("body", avatar);
+            body.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            var hair = Make("hair", avatar);
+            hair.AddComponent<MeshRenderer>();
+
+            var empty = RegistrationService.Describe(hair, src, null);
+            Assert.AreEqual(0, empty.usersInScope);
+            Assert.AreSame(body, empty.suggested, "自動で決まる登録先");
+            string message = IrocaWindow.RegisterMessage(empty, "recipe", overwritesRecipe: false);
+            StringAssert.Contains(string.Format(Localization.RegisterNoUsersFormat, hair.name, src.name), message);
+            StringAssert.Contains(string.Format(Localization.RegisterNoUsersSuggestFormat, body.name), message);
+            StringAssert.Contains(string.Format(Localization.RegisterNoUsersRenamedFormat, src.name), message);
+
+            var used = RegistrationService.Describe(avatar, src, null);
+            Assert.AreEqual(1, used.usersInScope);
+            Assert.IsNull(used.suggested);
+            StringAssert.DoesNotContain(string.Format(Localization.RegisterNoUsersFormat, avatar.name, src.name),
+                IrocaWindow.RegisterMessage(used, "recipe", overwritesRecipe: false));
+        }
+
+        // プレハブの編集画面(Prefab モード)の中は、アバターの外でも登録先にできる(インスペクタと同じ扱い。衣装のプレハブは
+        // あとでアバターの下に置く)。
+        [Test]
+        public void Prepare_InPrefabStage_DoesNotRefuseOutsideAvatar() {
+            var src = Png("costume");
+            var root = Make("costume");
+            string path = _assets.Folder + "/costume.prefab";
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            var stage = UnityEditor.SceneManagement.PrefabStageUtility.OpenPrefab(path);
+            try {
+                var inStage = stage.prefabContentsRoot;
+                Assert.IsTrue(RecipeRegistration.IsInPrefabStage(inStage), "テストの前提: プレハブの編集画面の中");
+                var prep = RegistrationService.Prepare(src, inStage, null, true, false, true);
+                Assert.AreEqual(RegistrationService.Refusal.None, prep.refusal);
+                Assert.AreSame(inStage, prep.target);
+                Assert.IsFalse(RecipeRegistration.IsInPrefabStage(root), "シーンの物は編集画面の中ではない");
+            } finally {
+                UnityEditor.SceneManagement.StageUtility.GoToMainStage();
+            }
+        }
+
         [Test]
         public void ChooseRecipe_BoundThenTargetsOwnThenTheOnlyOneInTheProject() {
             var src = Png("costume");

@@ -1576,6 +1576,19 @@ namespace Iroca {
         public static string RegisterRecipeSharedFormat => IsJapanese
             ? "このレシピは、開いているシーンの{0}でも使われています。内容は共通なので、登録したあとの編集はそちらの色にも効きます。"
             : "This recipe is also used by {0} in the open scenes. The content is shared, so edits after registering also change their colors.";
+        // 登録先の下にこのテクスチャを使う Renderer が無いとき。{0} = 登録先、{1} = テクスチャ。
+        public static string RegisterNoUsersFormat => IsJapanese
+            ? "「{0}」とその子には、「{1}」を使っているマテリアルがありません。このまま登録しても色は変わりません。"
+            : "Nothing under \"{0}\" uses \"{1}\" in its materials. Registering there does not change any colors.";
+        // 下の 2 つは RegisterNoUsersFormat の後ろへ続けるので、英語は空白で始める。
+        // {0} = 選んでいなければ決まる登録先(このテクスチャを使っている所の共通の親)。
+        public static string RegisterNoUsersSuggestFormat => IsJapanese
+            ? "このテクスチャを使っているのは「{0}」です。Hierarchy で「{0}」を選ぶか、選択を外してから押してください。"
+            : " This texture is used under \"{0}\". Select \"{0}\" in the Hierarchy, or clear the selection, and try again.";
+        // {0} = 元のテクスチャ。
+        public static string RegisterNoUsersRenamedFormat => IsJapanese
+            ? "書き出した画像の名前を変えてマテリアルに差している場合は、いろかはそれを書き出した画像と見分けられません。マテリアルのテクスチャを元の「{0}」に差し替えてから登録してください。"
+            : " If a material uses an exported image that you renamed, Iroca cannot tell it is an exported image. Set the material's texture back to the original \"{0}\" and register again.";
         public static string NameQuoteFormat => IsJapanese ? "「{0}」" : "\"{0}\"";
         public static string NameListSeparator => IsJapanese ? "" : ", ";
         // {0} = 並べた名前、{1} = 残りの数。

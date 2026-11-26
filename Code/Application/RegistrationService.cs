@@ -67,7 +67,9 @@ namespace Iroca {
                 p.refusal = Refusal.NotInScene;
                 return p;
             }
-            if (selected != null && !RecipeRegistration.IsInsideAvatar(selected.transform)) {
+            // プレハブの編集画面の中(衣装のプレハブ。あとでアバターの下に置く)は、アバターの外でも登録できる(インスペクタと同じ)。
+            if (selected != null && !RecipeRegistration.IsInsideAvatar(selected.transform)
+                && !RecipeRegistration.IsInPrefabStage(selected)) {
                 p.refusal = Refusal.OutsideAvatar;
                 return p;
             }
@@ -170,6 +172,16 @@ namespace Iroca {
             /// 外し、自動化は外さずに警告する。
             /// </summary>
             public int lostSlots;
+            /// <summary>
+            /// 登録先の下で、元のテクスチャ(か書き出した画像)を使っている Renderer の数。0 なら登録しても色は変わらない
+            /// (選んだ物の下に無い・名前を変えて書き出した画像を差している)ので、確認画面と警告で知らせる。
+            /// </summary>
+            public int usersInScope;
+            /// <summary>
+            /// <see cref="usersInScope"/> が 0 のとき、選んでいなければ決まる登録先(このテクスチャを使っている所の共通の親)。
+            /// 決まらなければ null。
+            /// </summary>
+            public GameObject suggested;
         }
 
         /// <summary><paramref name="target"/> に <paramref name="recipe"/>(null = 新しく作る)を登録するときの計画。</summary>
@@ -186,6 +198,10 @@ namespace Iroca {
             plan.shared = RecipeRegistration.UsedOutside(target, plan.exportUsers, out plan.sharedPlaces);
             plan.otherUsers = RecipeRegistration.OtherUsers(recipe, target);
             plan.lostSlots = RecipeRegistration.LostSlots(target);
+            plan.usersInScope = RecipeRegistration.CountRenderersUsing(target, source, plan.exports);
+            if (plan.usersInScope == 0) {
+                plan.suggested = RecipeRegistration.SuggestTarget(source, null);
+            }
             return plan;
         }
 
