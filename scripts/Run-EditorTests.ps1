@@ -19,8 +19,9 @@
     ホスト Unity プロジェクトのルート。既定は Documents\Avatar_Projects\Iroca_Dev。
 
 .PARAMETER UnityExe
-    Unity.exe のパス。既定は UNITY_EDITOR_PATH（...\Editor\Data\Managed）から導出し、
-    無ければ Unity Hub の既定インストール先（2022.3.22f1）。
+    Unity.exe のパス。既定は、ホストの ProjectSettings\ProjectVersion.txt に書いてある版が Unity Hub の既定の
+    インストール先に入っていればそれ。無ければ UNITY_EDITOR_PATH（...\Editor\Data\Managed）から導出し、
+    それも無ければ Unity Hub の既定インストール先の 2022.3.22f1。
 
 .PARAMETER BuildTarget
     Unity をこのビルド対象で起動する（-buildTarget。例: Android、StandaloneWindows64）。プラットフォームごとの
@@ -137,6 +138,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
+if (-not $UnityExe) {
+    # ホストが作られた版の Unity が入っていれば、それで開く。別の版で開くと、パッケージの解決で止まって
+    # packages-lock.json だけが書き換わる（Unity 6 のホストを 2022.3 で開いた事故が 2026-11-11 にあった）。
+    $versionFile = Join-Path $HostProject 'ProjectSettings\ProjectVersion.txt'
+    if (Test-Path $versionFile) {
+        $m = Select-String -LiteralPath $versionFile -Pattern '^m_EditorVersion:\s*(\S+)' | Select-Object -First 1
+        if ($m) {
+            $byHost = "C:\Program Files\Unity\Hub\Editor\$($m.Matches[0].Groups[1].Value)\Editor\Unity.exe"
+            if (Test-Path $byHost) { $UnityExe = $byHost }
+        }
+    }
+}
 if (-not $UnityExe) {
     if ($env:UNITY_EDITOR_PATH) {
         # ...\Editor\Data\Managed → ...\Editor\Unity.exe

@@ -662,6 +662,19 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
     `AutomationMaskTests.RealAi_DontPaint_FinishesThroughPolling`・`AutomationTests.Recolor_AutoTune_ClickedZone_UsesAiEvidenceWhenAvailable`
     （後者は AI の無いホストでは「飛ばして知らせる」側の分岐を見る）。突き合わせの書き出し `SamParityDumpTests`（2 件）は
     `-SamParity` のときだけ回り、普段はスキップに加わる（上の「製品の推論（Sentis）とハーネスの推論（onnxruntime）の突き合わせ」）。
+- **Unity 6 のホスト `Iroca_U6` も相手にある**（2026-11-27〜。相手に Unity 6000.0.67f1 を入れた。相手に前からある 6000.6 は、
+  いろかがまだコンパイルできない版なので使わない。`docs/unity-version-migration.md`）。
+  ```powershell
+  .\.venv\Scripts\python.exe tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload   # 再読み込みと Undo の台本
+  .\.venv\Scripts\python.exe tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6               # EditMode の全体
+  ```
+  - Unity の版は Run-EditorTests.ps1 がホストの `ProjectSettings\ProjectVersion.txt` から選ぶので、`-UnityExe` は要らない
+    （その版が Unity Hub の既定の場所に入っているとき。別の版で開くと、パッケージの解決で止まって packages-lock.json だけが変わる）。
+  - 中身は `com.unity.ai.inference` 2.4.1 と test-framework 1.4.6 だけ。作り方は `Iroca_U2022` と同じ（開発機の `Iroca_U6` から
+    `ProjectSettings`・`Packages\manifest.json`・`packages-lock.json`・`Assets\IrocaEditorTests.meta` を写して、相手でリンク）。
+    Unity は相手の `unity install 6000.0.67f1 -c 78a1c2bbeb6a`（Unity Hub 4 のコマンド。約 4GB）で入れた。
+  - 実測（2026-11-27、G83）: `-UndoReload` はパッケージの取得と取り込み込みの初回で 79 秒・失敗 0。EditMode の全体は 845 件・成功 771・
+    失敗 0・スキップ 74・135 秒（`-nographics`）。
   - `MemoryBenchTests` の `aiSuggest`（`-MemCases`）もこのホストで回せる。ホストの Packages を変えたら、上と同じく写し直す。
 - Unity のライセンスは相手の PC で人が Unity Hub にサインインして取る（Personal。こちらからは取れない）。
   切れると Unity が起動直後に終わり、結果が出ずに失敗する（unity.log にライセンスの行が出る）。
@@ -1144,7 +1157,7 @@ Mono 上の出力は検証できない。`scripts/editor-tests/`（`Iroca.Editor
 | `MemoryBenchTests` | プレビュー相当の処理や、製品の経路の場面（ケースの `scenario`: `maskPaint`・`recipeBuild`・`autoTune`・`mcpRecolor`・`aiSuggest`）を繰り返したときの Mono ヒープとプロセスのメモリと、最後にプール・キャッシュを手放して OS へ返るか（`Memory` カテゴリ）。`-MemCases <json>` のときだけ回る（1 回の起動に 1 ケース）。`aiSuggest` は Sentis とモデルのあるホストで `-Graphics` をつけて回す。`recipeBuild` のケースに `"windowOpen": true` を書くと、同じテクスチャをいろかのウィンドウで編集している最中にビルドする（開いた時点・ビルドの間の最大・ウィンドウを開いたまま待った後を記録）。基準と結果は dev_safe の `Tests/Baselines/`（ケースは `scripts/make_bench_cases.py`） |
 | `HiResSmokeTests` | 8K・16K のテクスチャを製品の経路（取り込み〜色替え〜PNG の書き出しと読み戻し・NDMF の差し替えテクスチャなど）に 1 回ずつ通し、各段の時間とメモリを記録する（`HiRes` カテゴリ。品質は見ない）。`-HiResCases <json>` のときだけ回る（GPU の段は `-Graphics`。16K は 20GB 前後使う） |
 | `WindowUndoTests`・`MaskHistoryTests` | Undo/Redo で戻るのが編集内容だけなこと（ズーム・開閉は戻らない）、いま直しているゾーンを指し続けること、文書にマスクの文字列が入らないこと、マスクの履歴（版へ戻す・層の共有・やり直しの分と上限で手放す・退避の往復・壊れたファイルは読まない） |
-| `UndoReloadScenario`（テストではなく台本） | 再読み込み・Play をまたいだ編集と Undo。Unity 2022.3 はスクリプトのオブジェクトの Undo を再読み込みで捨て、Unity 6 は残す。テストランナーの中と batchmode の 2022.3 では履歴が全部空になるので、ランナーなし・画面あり（最小化）の台本にした。`-UndoReload` で回す。**Undo や保存の形を変えたら 2022.3 と Unity 6 の両方のホストで回す**（2 分ほど） |
+| `UndoReloadScenario`（テストではなく台本） | 再読み込み・Play をまたいだ編集と Undo。Unity 2022.3 はスクリプトのオブジェクトの Undo を再読み込みで捨て、Unity 6 は残す。テストランナーの中と batchmode の 2022.3 では履歴が全部空になるので、ランナーなし・画面あり（最小化）の台本にした。`-UndoReload` で回す。**Undo や保存の形を変えたら 2022.3 と Unity 6 の両方のホストで回す**（2 分ほど。Unity 6 は `--host Iroca_U6`。どちらもテスト用 PC で回る） |
 | `Sdk/SdkBuildScenario`（テストではなく台本。合成アバターは `SdkBuildFixture`） | VRChat SDK のビルド経路（SDK の検証・ビルド前コールバック・NDMF・アセットバンドル化・テクスチャ圧縮）を通して、いろかの色替えがバンドルに入ること。`-SdkBuild`: `IVRCSdkAvatarBuilderApi.Build` でバンドルを作って読み戻し、色替え結果が圧縮の誤差の範囲で入っている・いろかのコンポーネントが残っていない・元のアセットとシーンが変わっていないを見る（アップロードしない）。`-SdkUpload`: Private でアップロードしてサーバー側を確かめる（**2026-11-10 の時点で、アップロードそのものは一度も実行していない**。ログインが無いときに skip で止まるところまでを確かめた。当面は `-SdkBuild` だけを使う。blueprint ID は公開リポの外の `dev_safe\Tests\sdk_upload\state.json` に覚えて使い回す）。SDK のパネルが要るので UndoReload と同じくランナーなし・画面ありの台本。ログインしていない・権利の同意（SDK は Unity を起動するたびに人の OK を求める。偽装しない）が無いときは失敗でなく skip（終了コード 90）。全体の制限時間を超えたら Unity を止める。ホストに VRChat SDK 3.9 以上が要る（無いホストでは asmdef の `IROCA_VRCSDK_PRESENT` でコンパイルされない） |
 
 ```powershell
