@@ -507,7 +507,9 @@ namespace Iroca {
             // 全体表示(100%)の倍率は枠の大きさで決まり、ズームの上限はそれに依存する
             // (上限は画面上の表示倍率で決まっているので、全体表示が大きいほどズームの数字は小さく済む)。
             UpdateFitScale(PanelCount, frameW);
-            float maxZoom = ComputeMaxZoom(scale) / _fitScale;
+            // 極小のテクスチャ(ランプ・パレット)は全体表示の倍率だけで上限を超えるが、100%(全体表示)には必ず届かせる
+            // (届かないと「リセット」が 50% になり、全体が見えない)。
+            float maxZoom = Mathf.Max(1f, ComputeMaxZoom(scale) / _fitScale);
 
             // テクスチャ切り替えやデシリアライズで残った半端な/上限超過のズーム値を、
             // 毎フレーム最も近い「きれいな数字」のストップへ丸める（表示倍率の見映え対策）。
