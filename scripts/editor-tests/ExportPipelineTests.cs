@@ -95,6 +95,31 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("Assets/Tex/recolored.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "  ")));
         }
 
+        // 名前の欄に拡張子まで入れても .png を二重にしない(大文字の .PNG も .png にそろえる)。
+        [Test]
+        public void SingleOutputPath_NewFileNameWithImageExtension_IsNotDoubled() {
+            Assert.AreEqual("Assets/Tex/foo.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "foo.png")));
+            Assert.AreEqual("Assets/Tex/foo.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "foo.PNG")));
+            Assert.AreEqual("Assets/Tex/foo.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "foo.jpg")));
+            Assert.AreEqual("Assets/Tex/_CON.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "CON.png")));
+            Assert.AreEqual("Assets/Tex/recolored.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, ".png")));
+            // 画像でない拡張子は名前の一部として残す。
+            Assert.AreEqual("Assets/Tex/foo.v2.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "foo.v2")));
+        }
+
+        // 「新規ファイルとして保存」の名前が元と同じなら、窓は書かずに止める。同じかは大小を区別しない。
+        [Test]
+        public void SingleOutputPath_NewFileWithTheSourceName_IsTheSourceFile() {
+            foreach (var name in new[] { "Body", "body", "Body.png", "BODY.PNG" }) {
+                Assert.IsTrue(ExportPipeline.IsSameFile(
+                    ExportPipeline.SingleOutputPath("Assets/Tex/Body.png", true, name), "Assets/Tex/Body.png"), name);
+            }
+            Assert.IsFalse(ExportPipeline.IsSameFile(
+                ExportPipeline.SingleOutputPath("Assets/Tex/Body.psd", true, "Body"), "Assets/Tex/Body.psd"));
+            Assert.IsFalse(ExportPipeline.IsSameFile(
+                ExportPipeline.SingleOutputPath("Assets/Tex/Body.png", true, "Body_recolored"), "Assets/Tex/Body.png"));
+        }
+
         [Test]
         public void BatchOutputPath_AddsSuffix()
             => Assert.AreEqual("Assets/Tex/a_recolored.png", Norm(ExportPipeline.BatchOutputPath("Assets/Tex/a.tga")));

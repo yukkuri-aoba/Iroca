@@ -610,6 +610,14 @@ namespace Iroca {
             : "The source image file is broken or in a format that cannot be read. Open it in an image editor and save it again as PNG. If Unity has imported this texture, turning on Read/Write in the import settings lets the export use the imported pixels.";
         public static string SaveAsNewFile => IsJapanese ? "新規ファイルとして保存" : "Save as new file";
         public static string FileName => IsJapanese ? "ファイル名" : "File Name";
+        // ファイル名の欄の下。入れた名前を作り替えて保存するときだけ出す。
+        public static string SavedFileName(string fileName) => IsJapanese
+            ? $"保存される名前: {fileName}"
+            : $"Saved as: {fileName}";
+        // 「新規ファイルとして保存」の名前が元のテクスチャと同じになったとき(止めて、何もしない)。
+        public static string ExportNewFileIsSource(string fileName) => IsJapanese
+            ? $"「{fileName}」は元のテクスチャと同じ名前なので、保存しませんでした。元を残すなら別の名前にしてください。元を上書きするなら「新規ファイルとして保存」を外してください。"
+            : $"\"{fileName}\" is the same name as the source texture, so nothing was saved. To keep the original, use another name. To overwrite the original, turn off \"Save as new file\".";
         public static string ApplyAndSave => IsJapanese ? "適用して保存" : "Apply & Save";
         public static string ExportPngEncodeEmpty => IsJapanese
             ? "PNG への変換結果が空でした" : "PNG encoding returned no data";

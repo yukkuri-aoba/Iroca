@@ -188,6 +188,13 @@ namespace Iroca {
             }
             // 欄の名前(「ファイル名」)は書かず、説明はツールチップで出す(欄の上に、イベントを取らない透明なラベルを重ねる)。
             GUI.Label(nameRect, TempContent.Of("", Localization.FileNameTooltip), GUIStyle.none);
+            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す(高さは TextureExportOptionsHeight と対)。
+            string savedName = SavedNameHint();
+            if (savedName != null) {
+                var hintRow = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
+                EditorGUI.LabelField(new Rect(hintRow.x + toggleW, hintRow.y, Mathf.Max(0f, hintRow.width - toggleW), hintRow.height),
+                    Localization.SavedFileName(savedName), EditorStyles.miniLabel);
+            }
 
             EditorGUILayout.BeginHorizontal();
             inheritImportSettings = EditorGUILayout.ToggleLeft(inheritContent, inheritImportSettings, GUILayout.Width(toggleW));
@@ -296,11 +303,23 @@ namespace Iroca {
         private float TextureExportOptionsHeight() {
             float lineH = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
             float h = lineH * 2f;     // 新規ファイル＋ファイル名 / インポート設定＋フォルダを開く・Project で表示
+            if (SavedNameHint() != null) {
+                h += lineH;           // 保存される名前
+            }
             // HelpBox は内容と幅で高さが変わるので、文で測る(HelpBoxHeight)。
             if (_host != null && _host.SoloZone != null) {
                 h += HelpBoxHeight(Localization.ExportSoloWarning);   // ソロ表示中の注意
             }
             return h;
+        }
+
+        // 新規ファイルの名前を作り替える(拡張子を外す・使えない文字を直す・空なら既定の名前)ときの、保存される名前。そのままなら null。
+        private string SavedNameHint() {
+            if (!saveAsNewFile) {
+                return null;
+            }
+            string saved = ExportPipeline.NewFileName(newFileName);
+            return saved == (newFileName ?? "") + ".png" ? null : saved;
         }
 
         private float RegisterDetailsHeight() {
@@ -424,6 +443,11 @@ namespace Iroca {
             }
             string outputPath = ExportPipeline.SingleOutputPath(srcPath, saveAsNewFile, newFileName);
             if (saveAsNewFile) {
+                // 新規ファイルを選んだ人は元が残ると思っている。名前が元と同じになったら、上書きの確認へ回さずに止める。
+                if (ExportPipeline.IsSameFile(outputPath, srcPath)) {
+                    NotifyError(Localization.ExportNewFileIsSource(Path.GetFileName(outputPath)));
+                    return;
+                }
                 if (File.Exists(outputPath)) {
                     if (!EditorUtility.DisplayDialog(Localization.Confirm,
                         Localization.FileExistsConfirm(outputPath), Localization.Overwrite, Localization.Cancel)) {

@@ -65,7 +65,7 @@ namespace Iroca {
             PathUtils.ToAssetsRelativeOrNull(srcPath) != null;
 
         /// <summary>
-        /// 単体書き出しの出力先。新規ファイルなら名前を <see cref="PathUtils.SanitizeFileName"/> で直して
+        /// 単体書き出しの出力先。新規ファイルなら名前を <see cref="NewFileName"/> で直して
         /// 元と同じフォルダへ（元が Assets の外なら <see cref="PathUtils.ExportFolderFor"/>）、上書きなら元の拡張子を
         /// .png に替えたパス（元が PNG なら、拡張子の大小も含めて元そのもの）。
         /// </summary>
@@ -78,10 +78,23 @@ namespace Iroca {
                 }
                 return Path.ChangeExtension(srcPath, ".png");
             }
-            // 区切り文字も置換するのでパストラバーサルはできない。予約名("CON" 等)や
-            // 末尾の '.' / ' ' もプリセット保存と同じ規則で直す。
-            string safeName = PathUtils.SanitizeFileName(newFileName, "recolored");
-            return InExportFolder(srcPath, safeName + ".png");
+            return InExportFolder(srcPath, NewFileName(newFileName));
+        }
+
+        // 名前の欄に拡張子まで入れる人がいる。画像の拡張子なら外して .png を付ける(foo.png.png にしない)。
+        private static readonly string[] s_imageExtensions = { ".png", ".jpg", ".jpeg", ".psd", ".tga" };
+
+        /// <summary>
+        /// 「新規ファイルとして保存」の名前の欄から、書き出すファイル名(拡張子 .png つき)を作る。画像の拡張子は外して付け直し、
+        /// 区切り文字・予約名("CON" 等)・末尾の '.' / ' ' はプリセット保存と同じ規則で直す(区切りも置換するのでフォルダの外へ出られない)。
+        /// </summary>
+        internal static string NewFileName(string newFileName) {
+            string name = (newFileName ?? "").TrimEnd();
+            string ext = Path.GetExtension(name);
+            if (ext.Length > 0 && Array.IndexOf(s_imageExtensions, ext.ToLowerInvariant()) >= 0) {
+                name = name.Substring(0, name.Length - ext.Length);
+            }
+            return PathUtils.SanitizeFileName(name, "recolored") + ".png";
         }
 
         /// <summary>

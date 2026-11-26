@@ -168,6 +168,21 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(File.Exists(output), "止めた書き出しが書いた");
         }
 
+        // 「新規ファイルとして保存」で元と同じ名前(大小違い・拡張子つきも)を入れたら、確認へ回さずに止めて理由を出す。
+        [Test]
+        public void ExportAsNewFileWithTheSourceName_IsStoppedWithoutWriting() {
+            byte[] before = File.ReadAllBytes(_path);
+            var export = _win._exportView;
+            export.saveAsNewFile = true;
+            export.newFileName = "SCENE.png";
+            string message = Localization.ExportNewFileIsSource("SCENE.png");
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Error, "[Iroca] " + message);
+            export.ApplyRecolor();
+            Assert.IsFalse(export.IsExporting, "書き出しを始めた");
+            Assert.AreEqual(message, export.LastError);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_path), "元のテクスチャが変わった");
+        }
+
         // ───────────── 経路 ─────────────
 
         // 非破壊ビルドと同じ入口。窓が保存するのと同じく、編集用のマスクを保存形式(maskState)へ書いてから当てる。
