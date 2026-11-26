@@ -1206,13 +1206,18 @@ namespace Iroca {
         public static string PickAutoTuneCancelledByEdit => IsJapanese
             ? "編集内容が戻った・切り替わったので、スポイトで取った色を当てずに中止しました"
             : "Stopped without applying the picked color because the edit was undone or replaced";
+        // スポイトのクリックの自動調整を待っている間の進み具合のボタン(「キャンセル」の代わり)。
+        public static string PaintWithoutTune => IsJapanese ? "調整せずに塗る" : "Paint without tuning";
+        public static string PaintWithoutTuneTooltip => IsJapanese
+            ? "自動調整を待たずに、クリックした色で今すぐ塗ります（許容範囲は 0.20。あとでゾーンの「自動調整」を押せます）。塗りたくなかったときは Ctrl+Z で戻せます"
+            : "Paint the clicked color right away without waiting for auto-tune (tolerance 0.20; you can press the zone's \"Auto-tune\" later). Press Ctrl+Z if you did not want it.";
         // Preferences の「いろか」の項目。
         public static string AutoTuneOnPickToggle => IsJapanese
             ? "スポイトで色を選んだら自動調整する"
             : "Auto-tune when picking a color";
         public static string AutoTuneOnPickToggleTooltip => IsJapanese
-            ? "オンにすると、スポイトでプレビューをクリックしたとき、AI でそのパーツを見分けて許容範囲などを合わせてから塗ります（数秒かかります。待つ間は「キャンセル」で取りやめられます）。\n既にあるゾーンで色を取り直したときも、調整の値を手で変えていなければ合わせ直します。\nオフにすると、クリックしてすぐ許容範囲 0.20 で塗ります。どちらでも、ゾーンの「自動調整」でやり直せます。\nAI が使えないときは、オンでも自動調整せずに塗ります。"
-            : "When on, clicking the preview with the eyedropper lets the AI find that part and fits the tolerance and related settings before painting (takes a few seconds; press \"Cancel\" while waiting to stop).\nRe-picking the color of an existing zone fits it again, unless you have changed its settings by hand.\nWhen off, the color is painted right away with tolerance 0.20. Either way, the zone's \"Auto-tune\" redoes the fitting.\nIf the AI is unavailable, the color is painted without auto-tune even when this is on.";
+            ? "オンにすると、スポイトでプレビューをクリックしたとき、AI でそのパーツを見分けて許容範囲などを合わせてから塗ります（数秒かかります。待つ間に「調整せずに塗る」を押すと、待たずに許容範囲 0.20 で塗ります）。\n既にあるゾーンで色を取り直したときも、調整の値を手で変えていなければ合わせ直します。\nオフにすると、クリックしてすぐ許容範囲 0.20 で塗ります。どちらでも、ゾーンの「自動調整」でやり直せます。\nAI が使えないときは、オンでも自動調整せずに塗ります。"
+            : "When on, clicking the preview with the eyedropper lets the AI find that part and fits the tolerance and related settings before painting (takes a few seconds; press \"Paint without tuning\" while waiting to paint right away with tolerance 0.20).\nRe-picking the color of an existing zone fits it again, unless you have changed its settings by hand.\nWhen off, the color is painted right away with tolerance 0.20. Either way, the zone's \"Auto-tune\" redoes the fitting.\nIf the AI is unavailable, the color is painted without auto-tune even when this is on.";
         public static string AnalyzingTexture => IsJapanese ? "テクスチャを解析中…" : "Analyzing texture…";
         public static string AutoTuneTooltip => IsJapanese
             ? "サンプルカラーと変更先カラーから、テクスチャを解析して許容範囲・彩度制限などのパラメータを自動的に決定します。\nスポイトで色を選んだときにも自動でかかります（Preferences の「いろか」でオフにできます）。調整し直したいときに押してください。下の項目が結果で上書きされます。"

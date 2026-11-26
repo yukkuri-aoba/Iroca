@@ -370,16 +370,68 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0, Zones.Count, "1 回の Undo で戻らない");
         }
 
+        // 中止(窓の無効化・Undo・テクスチャの切り替えが呼ぶもの)では塗らない。
         [Test]
         public void PickCancelled_LeavesNoZone() {
             _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
             Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: 待っている");
-            _win.CancelAutoTune();   // 進み具合の「キャンセル」
+            _win.CancelAutoTune();
             Assert.IsFalse(_win.IsJobBlockingUI);
             Assert.IsFalse(_win.PickAutoTunePending, "取り消した後も当て先が残った");
             Assert.IsFalse(AiSuggestBroker.HasLive, "AI への要求が残った");
             _win.TickAutoTune();
             Assert.AreEqual(0, Zones.Count, "取り消したのにゾーンができた");
+        }
+
+        // 待っている間の進み具合のボタン「調整せずに塗る」: 待ちを止め、クリックした色で許容範囲の初期値で塗る(Undo 1 回で消える)。
+        [Test]
+        public void PaintWithoutWaiting_AddsTheZoneWithTheInitialTolerance() {
+            Undo.IncrementCurrentGroup();
+            _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
+            Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: 待っている");
+            var run = _win.RunningAutoTune;
+            _win.PaintPickWithoutWaiting();
+            Assert.IsFalse(_win.IsJobBlockingUI, "待ちの印が残った");
+            Assert.IsFalse(_win.PickAutoTunePending, "当て先が残った");
+            Assert.AreEqual(AutoTuneService.Status.Failed, run.Status, "自動調整が止まっていない");
+            Assert.IsFalse(AiSuggestBroker.HasLive, "AI への要求が残った");
+            Assert.AreEqual(1, Zones.Count, "塗らなかった");
+            Assert.AreEqual(EditingSession.NewZoneInitialTolerance, Zones[0].tolerance, 1e-6f);
+            Assert.AreEqual(LeakScene.ClickUv, Zones[0].sampleUV);
+            Assert.IsFalse(_win.TryGetAutoTuneInput(Zones[0].id, out _), "自動調整していないのに入力を覚えた");
+            _win.TickAutoTune();
+            Assert.AreEqual(1, Zones.Count, "後から自動調整の結果を当てた");
+            Undo.PerformUndo();
+            Assert.AreEqual(0, Zones.Count, "1 回の Undo で消えない");
+        }
+
+        // 取り直しの待ちで「調整せずに塗る」: 色と位置だけを替える(調整の値は変えない。Undo 1 回で戻る)。
+        [Test]
+        public void PaintWithoutWaiting_Repick_OnlyChangesTheColor() {
+            IrocaWindow.AutoTuneOnPick = false;
+            Undo.IncrementCurrentGroup();
+            _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
+            Undo.IncrementCurrentGroup();
+            var zone = Zones[0];
+            var before = zone.Clone();
+            IrocaWindow.AutoTuneOnPick = true;
+
+            var picked = ColorAt(40, 10);
+            var uv = UvAt(40, 10);
+            _win.ApplyEyedropperSample(zone, picked, uv);
+            Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: 調整し直しを待っている");
+            _win.PaintPickWithoutWaiting();
+            Assert.IsFalse(_win.IsJobBlockingUI);
+            Assert.IsFalse(AiSuggestBroker.HasLive, "AI への要求が残った");
+            Assert.AreEqual(1, Zones.Count);
+            Assert.AreEqual(picked, zone.sampleColor, "色を取り直していない");
+            Assert.AreEqual(uv, zone.sampleUV);
+            Assert.AreEqual(before.tolerance, zone.tolerance, 1e-6f, "調整の値を変えた");
+
+            Undo.PerformUndo();
+            zone = Zones[0];
+            Assert.AreEqual(before.sampleColor, zone.sampleColor, "1 回の Undo で色が戻らない");
+            Assert.AreEqual(before.sampleUV, zone.sampleUV, "1 回の Undo で位置が戻らない");
         }
 
         [Test]

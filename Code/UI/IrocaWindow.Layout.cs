@@ -521,8 +521,18 @@ namespace Iroca {
                 string label = run.Status == AutoTuneService.Status.WaitingForEvidence
                     ? $"{Localization.AutoTune}  {(run.EvidencePreparing ? Localization.AutoTuneEvidencePreparing : Localization.AutoTuneEvidenceFetching)}"
                     : $"{Localization.AutoTune}  {Mathf.RoundToInt(pct * 100f)}%";
-                if (DrawJobProgressRow(pct, label)) {
-                    CancelAutoTune();
+                // スポイトのクリックの待ちでは、止めるとクリックごと無くなるので、ボタンは「調整せずに塗る」にする
+                // (待てない人は待たずに塗りたい。押し間違いは Ctrl+Z 1 回で消える)。
+                bool pick = _pickTune != null;
+                var button = pick
+                    ? TempContent.Of(Localization.PaintWithoutTune, Localization.PaintWithoutTuneTooltip)
+                    : TempContent.Of(Localization.Cancel, Localization.CancelActionTooltip);
+                if (DrawJobProgressRow(pct, label, button)) {
+                    if (pick) {
+                        PaintPickWithoutWaiting();
+                    } else {
+                        CancelAutoTune();
+                    }
                 }
             }
         }
@@ -541,14 +551,16 @@ namespace Iroca {
 
         /// <summary>
         /// ジョブオーバーレイの 1 行（進捗バー＋キャンセルボタン）を描画し、キャンセルが押されたら true を返す。
+        /// button = ボタンの文言とツールチップ(null = 「キャンセル」)。
         /// 書き出し・自動調整の解析中・証拠待ちで共通。キャンセル処理は呼び出し側が行う
         /// （どの処理も GUILayout を呼ばないので、後ろの Space の後で行ってもコントロール列は変わらない）。
         /// </summary>
-        internal static bool DrawJobProgressRow(float progress, string label) {
+        internal static bool DrawJobProgressRow(float progress, string label, GUIContent button = null) {
             EditorGUILayout.Space(2);
             var rect = EditorGUILayout.GetControlRect(false, JobProgressBarHeight);
             EditorGUI.ProgressBar(rect, progress, label);
-            bool cancel = GUILayout.Button(TempContent.Of(Localization.Cancel, Localization.CancelActionTooltip), GUILayout.Height(JobCancelButtonHeight));
+            bool cancel = GUILayout.Button(button ?? TempContent.Of(Localization.Cancel, Localization.CancelActionTooltip),
+                GUILayout.Height(JobCancelButtonHeight));
             EditorGUILayout.Space(2);
             return cancel;
         }

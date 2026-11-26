@@ -383,6 +383,31 @@ namespace Iroca {
                 var ex = run.Error;
                 Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}");
             }
+            bool repick = PaintPickAsIs(pick);
+            NotifyPickWithoutTune(PickSkipReason(run), repick);
+            RequestRepaint();
+        }
+
+        /// <summary>
+        /// スポイトのクリックの自動調整を待っている間の「調整せずに塗る」。待ちを止め、クリックした位置と色で、自動調整しない
+        /// ときと同じに塗る(新しいゾーンは許容範囲の初期値)。窓の無効化・Undo・テクスチャの切り替えの中止
+        /// (<see cref="CancelAutoTune"/>)では塗らない。スポイトのクリックの待ちでなければ、ただ中止する。
+        /// internal は EditMode テストが、進み具合のボタンと同じ操作を呼ぶため。
+        /// </summary>
+        internal void PaintPickWithoutWaiting() {
+            var pick = _pickTune;
+            CancelAutoTune();
+            if (pick == null) {
+                return;
+            }
+            bool repick = PaintPickAsIs(pick);
+            ShowNotification(new GUIContent(PickPaintedText(repick)));
+            RequestRepaint();
+        }
+
+        // スポイトのクリックを、自動調整しないときと同じに塗る(新しいゾーンを足すか、取り直しなら色と位置だけを替える)。
+        // 戻り値 = 取り直しだったか。
+        private bool PaintPickAsIs(PickTune pick) {
             bool repick = pick.newZone == null;
             // 待っている間の別の操作とは別の「元に戻す」1 回分にする。
             SeparateUndo.Record(repick ? "Sample Color" : "Add Zone", () => {
@@ -396,8 +421,7 @@ namespace Iroca {
                     zonesFoldout = true;
                 }
             });
-            NotifyPickWithoutTune(PickSkipReason(run), repick);
-            RequestRepaint();
+            return repick;
         }
 
         // 自動調整できなかった理由(知らせの 1 行目)。「自動調整」ボタンの知らせと同じ文言を使う。
@@ -419,12 +443,14 @@ namespace Iroca {
         }
 
         private void NotifyPickWithoutTune(string reason, bool repick) {
-            string painted = repick
-                ? Localization.PickAutoTuneSkippedRepick
-                : string.Format(Localization.PickAutoTuneSkippedFormat,
-                    EditingSession.NewZoneInitialTolerance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
-            ShowNotification(new GUIContent(reason + "\n" + painted));
+            ShowNotification(new GUIContent(reason + "\n" + PickPaintedText(repick)));
         }
+
+        // 自動調整せずに塗ったことの知らせ(新しいゾーンは許容範囲の初期値)。
+        private static string PickPaintedText(bool repick) => repick
+            ? Localization.PickAutoTuneSkippedRepick
+            : string.Format(Localization.PickAutoTuneSkippedFormat,
+                EditingSession.NewZoneInitialTolerance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
 
         /// <summary>
         /// 導出パラメータが「ユーザーの手調整を含まない」状態か(<see cref="AutoTuneService.UntouchedByUser"/>。
@@ -647,7 +673,8 @@ namespace Iroca {
         }
 
         // 自動調整の中止（ユーザーの中止・ウィンドウ無効化/破棄）。証拠待ちなら解析は始めない。スポイトのクリックの自動調整なら、
-        // ゾーンを足さず色も替えない(クリックの前のまま)。internal は EditMode テストが、進み具合の「キャンセル」と同じ中止を呼ぶため。
+        // ゾーンを足さず色も替えない(クリックの前のまま。進み具合の「調整せずに塗る」は PaintPickWithoutWaiting)。
+        // internal は EditMode テストが、進み具合の「キャンセル」と同じ中止を呼ぶため。
         internal void CancelAutoTune() {
             var run = _autoTune;
             if (run == null) {
