@@ -145,14 +145,19 @@ namespace Iroca {
                         // カーソル下に掴んだ点が常にカーソルへ追従する（ズーム倍率に依らず一定）。
                         // 以前は e.delta に previewZoom を掛けて「1 ストロークで全幅横断」を狙って
                         // いたが、高ズームほど画像がカーソルの何倍も飛んで感度が高すぎたため廃止。
-                        _previewScrollPos -= e.delta;
-                        _previewScrollPos.x = Mathf.Max(0f, _previewScrollPos.x);
-                        _previewScrollPos.y = Mathf.Max(0f, _previewScrollPos.y);
-                        // パンで見えている範囲が変わるので拡大表示を作り直させる。
-                        DetailView.OnViewMoved();
+                        // 端の先へは書かない(書くと次の描画でスクロールビューが端へ戻し、表示が動かないのに
+                        // 端を越えて動かし続ける間ずっと拡大表示を作り直させていた)。
+                        var scroll = _previewScrollPos - e.delta;
+                        scroll.x = Mathf.Clamp(scroll.x, 0f, _previewScrollMax.x);
+                        scroll.y = Mathf.Clamp(scroll.y, 0f, _previewScrollMax.y);
                         e.Use();
-                        // 動くのはプレビューの中だけ。切り出しているときに本体の窓全体を描き直さない。
-                        _host.RequestPreviewRepaint();
+                        if (scroll != _previewScrollPos) {
+                            _previewScrollPos = scroll;
+                            // パンで見えている範囲が変わるので拡大表示を作り直させる。
+                            DetailView.OnViewMoved();
+                            // 動くのはプレビューの中だけ。切り出しているときに本体の窓全体を描き直さない。
+                            _host.RequestPreviewRepaint();
+                        }
                     }
                     break;
 

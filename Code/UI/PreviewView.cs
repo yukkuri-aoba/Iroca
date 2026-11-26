@@ -209,6 +209,28 @@ namespace Iroca {
             }
         }
         [System.NonSerialized] private Vector2 _previewScrollPos;
+        // スクロールの上限(Draw が枠と内容の大きさから求める。パンがこの先へ書かないように)。
+        [System.NonSerialized] private Vector2 _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
+
+        /// <summary>
+        /// スクロールビューのスクロールの上限(内容の幅と高さ − 見えている幅と高さ。0 未満にしない)。見えている幅と高さは
+        /// IMGUI のスクロールビュー(GUI.BeginScrollView)と同じ決め方で、内容が枠からはみ出す向きのバーの分だけ減らす
+        /// (縦のバーが出て幅が減ると、横もはみ出すことがある)。
+        /// </summary>
+        internal static Vector2 MaxScroll(Vector2 content, Vector2 frame, float vBarWidth, float hBarHeight) {
+            float clipW = frame.x, clipH = frame.y;
+            bool hBar = content.x > clipW;
+            if (hBar) {
+                clipH -= hBarHeight;
+            }
+            if (content.y > clipH) {
+                clipW -= vBarWidth;
+                if (!hBar && content.x > clipW) {
+                    clipH -= hBarHeight;
+                }
+            }
+            return new Vector2(Mathf.Max(0f, content.x - clipW), Mathf.Max(0f, content.y - clipH));
+        }
 
         // ── Undo/Redo で巻き戻さないビュー状態 ───────────────────────
         // Unity の Undo はウィンドウのシリアライズ状態を丸ごと記録・書き戻すため、
@@ -608,6 +630,8 @@ namespace Iroca {
                 bool hOverflow = imagesW + scrollPad.horizontal > clientW + 0.5f;
                 maxViewH = Mathf.Min(contentH + (hOverflow ? hBarReserve : FitSlack), budget);
                 overflowsFrame = hOverflow || contentH > maxViewH - (hOverflow ? hBarReserve : 0f) + 0.5f;
+                _previewScrollMax = MaxScroll(new Vector2(imagesW + scrollPad.horizontal, contentH),
+                    new Vector2(frameW, maxViewH), vBarReserve, hBarStyle.fixedHeight + hBarStyle.margin.top);
             } else {
                 // 枠の大きさが分からない初回フレーム・カラム寸法を渡さないホスト: 等倍の自然サイズ。
                 contentH = Mathf.Min(displayH, previewTexture.height) + scrollPad.vertical
@@ -615,6 +639,7 @@ namespace Iroca {
                 maxViewH = contentH + Mathf.Max(IrocaConsts.Preview.ViewportMargin, hBarReserve);
                 overflowsFrame = displayH > maxViewH - hBarReserve
                                  || imagesW > DetailView.lastViewportW - vBarReserve;
+                _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
             }
             // 高さは GUILayout.Height で固定なので maxViewH が実値。
             DetailView.lastViewportH = maxViewH;

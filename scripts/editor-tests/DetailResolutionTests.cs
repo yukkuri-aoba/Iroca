@@ -86,6 +86,18 @@ namespace Iroca.EditorTests {
             } finally { Object.DestroyImmediate(tex); }
         }
 
+        // パンが止まるスクロールの上限は、内容から見えている幅・高さを引いたもの(0 未満にしない)。はみ出す向きのバーの分
+        // だけ見えている所が減り、縦のバーで幅が減ると横もはみ出すことがある(IMGUI のスクロールビューと同じ)。
+        [Test]
+        public void MaxScroll_IsContentMinusTheVisibleArea() {
+            var frame = new Vector2(400f, 300f);
+            Assert.AreEqual(new Vector2(615f, 515f), PreviewView.MaxScroll(new Vector2(1000f, 800f), frame, 15f, 15f), "両方はみ出す");
+            Assert.AreEqual(new Vector2(0f, 500f), PreviewView.MaxScroll(new Vector2(300f, 800f), frame, 15f, 15f), "縦だけ");
+            Assert.AreEqual(new Vector2(5f, 515f), PreviewView.MaxScroll(new Vector2(390f, 800f), frame, 15f, 15f),
+                "縦のバーで幅が減って横もはみ出す");
+            Assert.AreEqual(Vector2.zero, PreviewView.MaxScroll(new Vector2(100f, 100f), frame, 15f, 15f), "収まる");
+        }
+
         [SetUp]
         public void SetUp() {
             _fullResHadKey = EditorPrefs.HasKey(PreviewView.DetailFullResolutionPrefKey);
