@@ -395,6 +395,15 @@ namespace Iroca.EditorTests {
             CollectionAssert.IsEmpty(UnityEditor.AssetDatabase.FindAssets("t:IrocaRecipe", new[] { _assets.Folder }));
         }
 
+        [Test]
+        public void Recolor_ThatChangesAlmostNothing_SucceedsWithAWarning() {
+            // テクスチャに無い色を from に渡した色替えは、失敗にはせず(登録・書き出しは済む)、塗れていないことを warnings で知らせる。
+            string src = _assets.WritePng("red", Enumerable.Repeat(Red, 32 * 16).ToArray(), 32, 16);
+            var r = RecolorOk(Request(src, "preview", "[{\"name\":\"blue\",\"from\":\"#1E28C8\",\"to\":\"#FFAA00\"}]"));
+            Assert.Less(r.changedFraction, 0.0002f);
+            Assert.IsTrue(r.warnings.Any(w => w.Contains("changed almost nothing")), string.Join("\n", r.warnings));
+        }
+
         // プリセットのスポイトの位置は、同じテクスチャで作ったプリセットのときだけ残す(窓の読み込みと同じ規則)。
         [Test]
         public void Recolor_Preset_KeepsSamplePositionOnlyOnTheSameTexture() {

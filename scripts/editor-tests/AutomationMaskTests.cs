@@ -453,6 +453,7 @@ namespace Iroca.EditorTests {
                     StringAssert.StartsWith("skipped: time budget", z.autoTune, z.name);
                 }
                 Assert.IsTrue(r.warnings.Any(w => w.Contains("time budget")), string.Join("\n", r.warnings));
+                StringAssert.Contains("'autoTune' starts with 'skipped'", r.note, "調整していないゾーンが初期値のままであることを note で知らせる");
             } finally {
                 IrocaAutomation.RequestBudgetSecondsForTests = 0;
             }

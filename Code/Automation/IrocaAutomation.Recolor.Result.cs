@@ -69,6 +69,11 @@ namespace Iroca {
             r.largestComponentFraction = c.metrics.largestComponentFraction;
             r.changeComponentCount = c.metrics.componentCount;
             r.preview = WriteRecolorPanel(c, r.texture, r.warnings);
+            // 失敗にはしない(登録・書き出しは済む)が、塗れていないことを AI が見落とさないように知らせる。しきい値は iroca_inspect の coverage と同じ。
+            if (c.metrics.changedFraction < NoCoverage) {
+                r.warnings.Add("this recolor changed almost nothing: the 'from' color may not be in this texture, another zone earlier "
+                    + "in the list may take its pixels, or its masks exclude them. Check with iroca_inspect ('points' or coverage=true).");
+            }
             AddZoneInfos(r.zones, job.state, z => {
                 if (job.tune != null && job.tune.How.TryGetValue(z.id ?? "", out var h)) {
                     return h;
@@ -154,6 +159,10 @@ namespace Iroca {
                     + "To retry a part, send a change with the same 'name' (it replaces that zone). "
                     + "To keep a same-colored part unpainted or paint only one part, use 'masks'. "
                     + "To see which zone paints a spot and why, call iroca_inspect with 'points'.";
+                if (r.zones.Any(z => z.autoTune != null && z.autoTune.StartsWith("skipped", StringComparison.Ordinal))) {
+                    r.note += " A zone whose 'autoTune' starts with 'skipped' was not tuned: it keeps its settings as they were "
+                        + "(a new zone keeps the initial tolerance), so highlights or shadows may be missed.";
+                }
                 if (r.apply == ApplyAvatar) {
                     r.note += " The recolor is registered non-destructively and shows in the Scene view (NDMF preview); "
                         + "the user can undo it with Ctrl+Z, or fine-tune it in the Iroca window (iroca_open).";
