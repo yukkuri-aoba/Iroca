@@ -455,6 +455,10 @@ namespace Iroca {
                     }
                 }
             } else {
+                if (InPlaceOverwriteRefused(srcPath, HasRecipe(sourceTexture))) {
+                    NotifyError(Localization.OverwriteRefusedRecipe);
+                    return;
+                }
                 var (confirmMessage, confirmOk) = InPlaceSaveConfirm(srcPath, outputPath, File.Exists(outputPath));
                 if (!EditorUtility.DisplayDialog(Localization.Confirm, confirmMessage, confirmOk, Localization.Cancel)) {
                     return;
@@ -705,6 +709,18 @@ namespace Iroca {
             }
             return (Localization.OverwriteNonPngConfirm(Path.GetFileName(outputPath)), Localization.OK);
         }
+
+        /// <summary>
+        /// 「新しいファイルにしない」で元を上書きするのを断るか。レシピのある(アバターに非破壊で登録したことがある)テクスチャの
+        /// 元の PNG を色替え済みの画像にすると、ビルドのときにレシピがもう一度かかる。PNG 以外は隣に別の .png を作るので断らない。
+        /// internal は ExportPipelineTests が確かめるため。
+        /// </summary>
+        internal static bool InPlaceOverwriteRefused(string srcPath, bool hasRecipe) =>
+            hasRecipe && string.Equals(Path.GetExtension(srcPath), ".png", System.StringComparison.OrdinalIgnoreCase);
+
+        // このテクスチャのレシピがあるか(結び付いたもの、またはプロジェクトのどこかにあるもの)。押したときだけ探す。
+        private bool HasRecipe(Texture2D texture) =>
+            _host.BoundRecipe != null || RecipeStore.FindForTexture(texture).Count > 0;
 
         /// <summary>エクスポート失敗をログ＋UI 通知へ流す（BG 側と apply 側で共有）。</summary>
         private void ReportExportFailure(System.Exception ex) {

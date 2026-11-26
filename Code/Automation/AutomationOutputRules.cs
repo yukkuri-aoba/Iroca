@@ -51,7 +51,7 @@ namespace Iroca {
                     : $"the default output ({path}) is outside Assets/; pass 'output' (a .png path under Assets/).";
             }
             // 出力先が元のテクスチャそのものだと、色替えの結果で原本を上書きして戻せなくなる。UI の「上書き保存」は
-            // 明示の操作+確認+Undo があるが、自動化には何も無い。比べ方は大小無視(取りこぼして原本を壊すより断る)。
+            // 明示の操作と確認がある(Undo は無い)が、自動化には何も無い。比べ方は大小無視(取りこぼして原本を壊すより断る)。
             if (sourceAbs != null && string.Equals(outAbs, sourceAbs, StringComparison.OrdinalIgnoreCase)) {
                 outAbs = null;
                 return "output must differ from the source texture "

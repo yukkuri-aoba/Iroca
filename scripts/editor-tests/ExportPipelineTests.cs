@@ -88,6 +88,16 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.Overwrite, psdWithPng.ok);
         }
 
+        // レシピのある(非破壊で登録したことがある)テクスチャの元の PNG は上書きしない(ビルドで色替えが二重にかかる)。
+        // PNG 以外は隣に別の .png を作るので断らない。
+        [Test]
+        public void InPlaceOverwrite_IsRefusedForPngWithRecipe() {
+            Assert.IsTrue(ExportView.InPlaceOverwriteRefused("Assets/Tex/a.png", hasRecipe: true));
+            Assert.IsTrue(ExportView.InPlaceOverwriteRefused("Assets/Tex/a.PNG", hasRecipe: true));
+            Assert.IsFalse(ExportView.InPlaceOverwriteRefused("Assets/Tex/a.png", hasRecipe: false));
+            Assert.IsFalse(ExportView.InPlaceOverwriteRefused("Assets/Tex/a.psd", hasRecipe: true));
+        }
+
         [Test]
         public void SingleOutputPath_NewFileNameIsSanitized() {
             Assert.AreEqual("Assets/Tex/_CON.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "CON")));

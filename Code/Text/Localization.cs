@@ -641,9 +641,14 @@ namespace Iroca {
         public static string FileExistsConfirm(string path) => IsJapanese
             ? $"{path} は既に存在します。上書きしますか？"
             : $"{path} already exists. Overwrite?";
+        // 元が PNG のときの上書き。戻せないことと、ゾーンが残るのでプレビューでは二重にかかって見えることを先に伝える。
         public static string OverwriteConfirm => IsJapanese
-            ? "元のテクスチャファイルを上書きします。よろしいですか？"
-            : "This will overwrite the original texture file. Are you sure?";
+            ? "元のテクスチャファイルを、色替えした画像で上書きします。\n\nこの上書きは Ctrl+Z で戻せません。元の画像が要るなら、先に別の場所へ写しておいてください。\n今のゾーンはかかったままなので、上書きした画像にもう一度色替えがかかって見えます（要らなければ、上書きの後にゾーンを外してください）。\n\n上書きしますか？"
+            : "This overwrites the original texture file with the recolored image.\n\nThis cannot be undone with Ctrl+Z. If you need the original image, copy it somewhere else first.\nThe current zones stay on, so the overwritten image is shown recolored once more (remove the zones after overwriting if you do not want that).\n\nOverwrite?";
+        // レシピのあるテクスチャ(非破壊で登録したことがある)では、元の PNG への上書きを断る。
+        public static string OverwriteRefusedRecipe => IsJapanese
+            ? "このテクスチャにはレシピがあります（アバターに非破壊で登録したことがあります）。元の画像を上書きすると、アバターのビルドのときに色替えがもう一度かかるので、上書きしませんでした。書き出すなら「新規ファイルとして保存」で別のファイルにしてください。"
+            : "This texture has a recipe (it has been registered to an avatar non-destructively). Overwriting the original image would recolor it once more when the avatar is built, so it was not overwritten. To export, use \"Save as new file\" to write another file.";
         // ソースが PNG でない（.jpg/.tga 等）ときの上書きは、元ファイルを上書きせず隣に .png を
         // 新規作成する挙動になる。マテリアルは自動で切り替わらない旨を明示して誤解を防ぐ。
         public static string OverwriteNonPngConfirm(string newFileName) => IsJapanese
