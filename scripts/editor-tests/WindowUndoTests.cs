@@ -679,6 +679,21 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("先に作った", _win.Session.zones[0].name);
         }
 
+        // 開いているテクスチャを Project で消してから別のテクスチャを選んでも、消したテクスチャのゾーンは持ち込まない
+        // (テクスチャを選ぶ前に作ったゾーンとは違う)。
+        [Test]
+        public void ZonesOfADeletedTexture_AreNotCarriedToTheNextTexture() {
+            AddZones("消したテクスチャの服");
+            string other = _assets.WritePng("deleted-next", TestAssets.Solid(W, H, Color.white), W, H);
+            Assert.IsTrue(AssetDatabase.DeleteAsset(_tex));
+            Assert.IsTrue(_win.SourceTexture == null, "テストの前提: 消したテクスチャは == null");
+            Assert.IsFalse(ReferenceEquals(_win.SourceTexture, null), "テストの前提: 参照は残っている");
+
+            _win.SwitchSourceTexture(AssetDatabase.LoadAssetAtPath<Texture2D>(other));
+            Assert.AreEqual(0, _win.Session.zones.Count, "消したテクスチャのゾーンを持ち込んだ");
+            CleanOther(other);
+        }
+
         // テクスチャの切り替えを Undo したら、そのテクスチャで直していたゾーンへ戻る。
         [Test]
         public void UndoOfTextureSwitch_RestoresTheTargetZone() {

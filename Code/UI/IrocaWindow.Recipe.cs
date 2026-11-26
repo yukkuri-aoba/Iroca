@@ -88,8 +88,12 @@ namespace Iroca {
             }
             // Session をまるごと差し替えるため、深い Undo (RegisterCompleteObjectUndo) を使う。
             Editing.RecordMaskEdit("Change Source Texture");
+            // AI 提案の待ちは前のテクスチャのもの。マスクを読み直す道(RestoreFromSession)はテクスチャが無いと取り消さないので、
+            // 「×」で閉じたときも残らないようにここで手放す。
+            _maskView?.SuggestControllerIfCreated?.OnSourceChangedOrClosing();
             // テクスチャを選ぶ前に作ったゾーン・読んだプリセットは、そのテクスチャに編集内容が無ければ引き継ぐ。
-            var carried = SourceTexture == null && !SessionFileStore.IsEmpty(Session) ? Session : null;
+            // Project で消したテクスチャ(参照は残るが == null)のゾーンは、そのテクスチャの編集なので引き継がない。
+            var carried = ReferenceEquals(SourceTexture, null) && !SessionFileStore.IsEmpty(Session) ? Session : null;
             // Undo でこのテクスチャへ戻ったときに、同じゾーンを直す対象へ戻す。
             _maskView.RememberTargetOf(SourceTexture);
             SourceTexture = newTex;

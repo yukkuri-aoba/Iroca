@@ -53,6 +53,29 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // テクスチャ欄の「×」(テクスチャ無しへの切り替え)でも、窓の待ちを取り消して、サービスに古い原本を手放させる。
+        [Test]
+        public void ClosingTheTexture_CancelsTheWindowsPendingRequests() {
+            string prefKey = IrocaWindow.LastTextureGuidPrefKey;
+            string prefBefore = UnityEditor.EditorPrefs.HasKey(prefKey) ? UnityEditor.EditorPrefs.GetString(prefKey) : null;
+            UnityEditor.EditorPrefs.DeleteKey(prefKey);
+            var win = UnityEngine.ScriptableObject.CreateInstance<IrocaWindow>();
+            try {
+                var owner = win._maskView.SuggestController;
+                bool told = false;
+                Assert.IsTrue(AiSuggestBroker.Enqueue(owner, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => told = p == null));
+                win.SwitchSourceTexture(null);
+                Assert.IsTrue(told, "閉じても待ちが残っている(「来ない」が返らない)");
+                Assert.IsFalse(AiSuggestBroker.HasLive);
+                Assert.IsNull(_svc.sourceKey, "サービスが古い原本を持ったまま");
+            } finally {
+                UnityEngine.Object.DestroyImmediate(win);
+                if (prefBefore != null) {
+                    UnityEditor.EditorPrefs.SetString(prefKey, prefBefore);
+                }
+            }
+        }
+
         // 状態も待ちの数も変わらない知らせ(埋め込みの計算の進み)では、本体とプレビューは描き直さない(見た目が変わらない)が、
         // 本体の状態の版は進める: 進みの棒を描くマスク編集の窓は、版が進んだのを見て自分を描き直す。
         [Test]
