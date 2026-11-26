@@ -98,6 +98,18 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(ExportView.InPlaceOverwriteRefused("Assets/Tex/a.psd", hasRecipe: true));
         }
 
+        // 「保存される名前」は、入れた名前と違うときだけ出す。拡張子まで入れた名前がそのまま保存されるときは出さない。
+        [Test]
+        public void SavedNameHint_OnlyWhenTheSavedNameDiffersFromTheTypedOne() {
+            Assert.IsNull(ExportView.SavedNameHintFor("foo"));
+            Assert.IsNull(ExportView.SavedNameHintFor("foo.png"));
+            Assert.IsNull(ExportView.SavedNameHintFor("foo.png "));
+            Assert.IsNull(ExportView.SavedNameHintFor("foo "));
+            Assert.AreEqual("foo.png", ExportView.SavedNameHintFor("foo.PNG"));
+            Assert.AreEqual("foo.png", ExportView.SavedNameHintFor("foo.psd"));
+            Assert.AreEqual("recolored.png", ExportView.SavedNameHintFor(""));
+        }
+
         [Test]
         public void SingleOutputPath_NewFileNameIsSanitized() {
             Assert.AreEqual("Assets/Tex/_CON.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "CON")));

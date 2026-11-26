@@ -331,8 +331,15 @@ namespace Iroca {
             if (!saveAsNewFile) {
                 return null;
             }
+            return SavedNameHintFor(newFileName);
+        }
+
+        // 入れた名前と保存される名前が違うときだけ、保存される名前を返す。前後の空白は無視する。
+        // 拡張子まで入れた名前(foo.png)は、そのまま保存されるので出さない(大小が違う foo.PNG は出す)。
+        internal static string SavedNameHintFor(string newFileName) {
             string saved = ExportPipeline.NewFileName(newFileName);
-            return saved == (newFileName ?? "") + ".png" ? null : saved;
+            string typed = (newFileName ?? "").Trim();
+            return saved == typed + ".png" || saved == typed ? null : saved;
         }
 
         private float RegisterDetailsHeight() {
