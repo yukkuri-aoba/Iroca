@@ -146,7 +146,7 @@ namespace Iroca {
 
         // 自動調整の入力と由来はテクスチャ固有。テクスチャの読み込み・リセット・Undo でのテクスチャの復元で空にする
         // (プリセットやレシピの複製では別のテクスチャも同じ id のゾーンを持つので、id の刈り込みでは落ちない)。
-        private void ForgetAutoTuneRecords() {
+        internal void ForgetAutoTuneRecords() {
             _autoTuneInputs?.Clear();
             _autoTuneProvenance?.Clear();
         }

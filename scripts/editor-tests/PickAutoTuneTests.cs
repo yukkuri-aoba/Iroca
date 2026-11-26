@@ -501,6 +501,28 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before.tolerance, zone.tolerance, 1e-6f, "1 回の Undo で値が戻らない");
         }
 
+        // 窓が覚える自動調整の入力は、再読み込み・窓の開き直しで消える。その後も、自動調整の値のままのゾーンは取り直しで
+        // 調整し直す(ゾーンと一緒に保存した印で見る。以前は既定と違う値を手調整と見て、黙って色だけ替えていた)。
+        [Test]
+        public void Repick_AfterTheWindowForgotTheAutoTune_TunesAgain() {
+            _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
+            DriveAndApply();
+            var zone = Zones[0];
+            Assume.That(AutoTuneService.UserOverwrittenSettings(zone), Is.Not.Empty, "テストの前提: 自動調整で既定と違う値が入る");
+            _win.ForgetAutoTuneRecords();
+            Assert.IsFalse(_win.TryGetAutoTuneInput(zone.id, out _), "テストの前提: 入力を忘れた");
+
+            var picked = ColorAt(40, 10);
+            var uv = UvAt(40, 10);
+            Assume.That(picked, Is.Not.EqualTo(zone.sampleColor), "テストの前提: 色が変わる");
+            _win.ApplyEyedropperSample(zone, picked, uv);
+            Assert.IsTrue(_win.IsJobBlockingUI, "自動調整の値のままなのに調整し直さない: " + _win.RunningAutoTune?.Failure);
+
+            var run = DriveAndApply();
+            Assert.AreEqual(uv, zone.sampleUV, "取り直した位置");
+            Assert.IsTrue(AutoTuneService.ValuesIntact(zone, run.Result), "調整し直した値が入っていない");
+        }
+
         // 手で調整したゾーンは、今までどおり色と位置だけを取り直す(調整し直さない)。
         [Test]
         public void Repick_ZoneAdjustedByHand_OnlyChangesTheColor() {

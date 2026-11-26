@@ -238,8 +238,8 @@ namespace Iroca {
         ///   （<see cref="EditingSession.NewZoneInitialTolerance"/>）だけが ZoneAutoTuner の既定と違うなら、それは置いた値で
         ///   あって手調整ではない(<see cref="UserOverwrittenSettings"/> が空)。入力は Undo では消えないので、適用値と違う
         ///   からといって手調整とは決めない(以前は決めていて、自動調整 → Undo → 自動調整で確認が出た。点検 自-1)。
-        /// 自動調整の入力はドメインリロードで失われるため、リロード直後の 1 回だけは
-        /// 調整済みゾーンでも「手調整あり」と見えるが、安全側（確認を出す側）に倒れる。
+        /// 入力はドメインリロード・窓の開き直しで失われる。そのときは、ゾーンと一緒に保存した自動調整の値の印
+        /// (<see cref="ColorZone.autoTunedStamp"/>)と今の値が合えば手調整なしとみなす。
         /// </summary>
         internal static bool UntouchedByUser(ColorZone zone, Input lastInput) {
             if (zone == null) {
@@ -254,6 +254,9 @@ namespace Iroca {
                 if (ValuesIntact(zone, applied) || ValuesIntact(zone, IslandCleared(applied))) {
                     return true;
                 }
+            }
+            if (ZoneAutoTuner.AutoTunedStampMatches(zone)) {
+                return true;
             }
             return UserOverwrittenSettings(zone).Count == 0;
         }

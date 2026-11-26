@@ -46,6 +46,7 @@ SELECTION_IRRELEVANT = {
     "sampleColorSet",  # 自動調整の可否判定のみ(マッチ経路では未参照)
     "targetColorSet",  # UI の手順案内のみ(選択・再着色では未参照)
     "derivedValueBlend",  # 自動調整が導いた模様保持の控え。塗り先を変えたときの導き直し(ZoneEdits.SetTarget)だけが読む
+    "autoTunedStamp",  # 自動調整が入れた値の印。手で触ったかの判定(AutoTuneService.UntouchedByUser)だけが読む
     "layerIndex",      # 非推奨(優先度はリスト並び順へ移行済み)
     "detailFoldout",   # UI 折りたたみ状態(NonSerialized)
 }

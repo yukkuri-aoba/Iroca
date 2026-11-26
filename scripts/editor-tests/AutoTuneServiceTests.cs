@@ -326,6 +326,50 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, input), "手で入れた値");
         }
 
+        // 窓が覚える入力は再読み込み・窓の開き直しで消える。そのときは、ゾーンと一緒に保存した自動調整の値の印で
+        // 「手で触っていない」かを見る(以前は既定と違う値を手調整と見て、スポイトの取り直しが黙って調整を飛ばした)。
+        [Test]
+        public void UntouchedByUser_WithoutTheInput_UsesTheStampSavedWithTheZone() {
+            var zone = RedZone(clicked: false);
+            var run = Start(zone, "k");
+            WaitForAnalysis(run);
+            var applied = run.ToInput().applied;
+            // 証拠つきの導出が入れる島の値(この絵の従来の導出は入れないので、既定と違う値として足す)。
+            applied.partHueBand = 0.12f;
+            applied.matchCutoff = 0.04f;
+            applied.ApplyTo(zone);
+            Assume.That(AutoTuneService.UserOverwrittenSettings(zone), Is.Not.Empty, "テストの前提: 既定と違う値が入る");
+            Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, null), "当てた直後");
+
+            var state = IrocaSessionState.CreateDefault();
+            state.zones.Clear();
+            state.zones.Add(zone);
+            var back = JsonUtility.FromJson<IrocaSessionState>(JsonUtility.ToJson(state)).zones[0];
+            Assert.AreEqual(zone.autoTunedStamp, back.autoTunedStamp);
+            Assert.IsTrue(AutoTuneService.UntouchedByUser(back, null), "保存して読み直した後");
+
+            var repicked = back.Clone();
+            EditingSession.ClearIslandDerived(repicked);
+            Assert.IsTrue(ZoneAutoTuner.AutoTunedStampMatches(repicked), "色を取り直して島の値を戻しただけで印が外れた");
+            Assert.IsTrue(AutoTuneService.UntouchedByUser(repicked, null), "色を取り直しただけで手調整と見た");
+            repicked.SetToleranceManually(repicked.tolerance + 0.05f);
+            Assert.IsFalse(AutoTuneService.UntouchedByUser(repicked, null), "色を取り直した後に許容範囲を手で動かした");
+
+            back.SetToleranceManually(back.tolerance + 0.05f);
+            Assert.IsFalse(AutoTuneService.UntouchedByUser(back, null), "許容範囲を手で動かした");
+
+            var blend = zone.Clone();
+            blend.valueBlend = blend.valueBlend > 0.5f ? 0.2f : 0.8f;
+            Assert.IsFalse(AutoTuneService.UntouchedByUser(blend, null), "模様保持を手で動かした");
+
+            zone.ResetTuningToDefault();
+            Assert.IsEmpty(zone.autoTunedStamp, "既定へ戻した値は自動調整が入れたものではない");
+
+            // 古い版の保存(印の欄が無い)は、印なしとして読む。
+            var legacy = JsonUtility.FromJson<IrocaSessionState>("{\"zones\":[{\"name\":\"z\"}]}");
+            Assert.IsEmpty(legacy.zones[0].autoTunedStamp);
+        }
+
         // 照合の上限距離は自動調整の適用だけが入れる。許容範囲を手で動かすと外れ(ColorZone.SetToleranceManually)、
         // それは手調整として見る(許容範囲が適用値と違う)。上限だけが適用値と違うゾーンも、適用値のままとは見ない。
         [Test]

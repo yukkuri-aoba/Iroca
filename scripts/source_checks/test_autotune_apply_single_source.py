@@ -13,9 +13,9 @@
      ゾーンへ直接代入していない
   2. ApplyTo 本体が TuneResult の「ゾーンへ写すべきフィールド」を全部代入している
      (TuneResult に per-zone フィールドを足して ApplyTo に書き忘れたら落ちる)
-  3. ApplyTo のほかにゾーン単位の項目(tolerance … chromaCeiling)を手書きで並べている 7 か所
+  3. ApplyTo のほかにゾーン単位の項目(tolerance … chromaCeiling)を手書きで並べている 8 か所
      (既定値・解析結果の初期化子、上書き確認のラベル、閉ループ検証の模擬ゾーン、
-     手調整の判定、ハーネスの AUTOTUNE 出力、詳細設定のリセット)が全項目を並べている
+     手調整の判定、自動調整が入れた値の印、ハーネスの AUTOTUNE 出力、詳細設定のリセット)が全項目を並べている
      (並べないのが意図の項目は理由つきの許可リストで明示し、許可リストの陳腐化も検出する)
 
 を固定する。ハーネス不要・常時実行。
@@ -124,7 +124,7 @@ def test_window_and_automation_do_not_map_results_themselves(path: Path):
 
 
 # ─────────────────── ゾーン単位の項目の列挙箇所 ───────────────────
-# ゾーン単位の項目は ApplyTo のほかにも 7 か所で 1 つずつ手書きされている。項目を足して
+# ゾーン単位の項目は ApplyTo のほかにも 8 か所で 1 つずつ手書きされている。項目を足して
 # 1 か所でも書き忘れると、上書き確認に出ない・手調整の判定が壊れる・ハーネスの
 # JSON に出ず回帰で測れない、といった漏れがどのゲートにも掛からずに入る。
 
@@ -172,6 +172,10 @@ _SITES = [
     ("harness-json", "Harness.cs の AUTOTUNE 出力(JSON)",
      _harness_autotune_block,
      (r"\b{f}\s*=\s*z\.{f}\b",), {}),
+    ("auto-tuned-stamp", "ZoneAutoTuner.AutoTunedStampOf(自動調整が入れた値の印)",
+     lambda: _nested_block(TUNER_CS, r"string\s+AutoTunedStampOf\s*\("),
+     (r"\bzone\.{f}\b",),
+     {"valueBlend": "塗り先を変えると導き直すので印に入れず、ColorZone.ValueBlendIsDerived で見る"}),
     ("reset-tuning", "ColorZone.ResetTuningToDefault",
      lambda: _nested_block(COLORZONE_CS, r"void\s+ResetTuningToDefault\s*\("),
      (r"\b{f}\s*=\s*d\.{f}\b",),

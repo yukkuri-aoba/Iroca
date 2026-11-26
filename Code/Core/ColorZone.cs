@@ -96,6 +96,14 @@ namespace Iroca {
         /// <summary>模様保持が自動調整の導いた値のまま(利用者が手で触っていない)か(<see cref="derivedValueBlend"/>)。</summary>
         public bool ValueBlendIsDerived => derivedValueBlend >= 0f && Mathf.Abs(valueBlend - derivedValueBlend) <= 1e-5f;
 
+        // 自動調整が入れた値の印(空 = 入れていない: 新しいゾーン・既定へ戻したゾーン・この項目の無い古いデータ)。
+        // 今の値の印(ZoneAutoTuner.AutoTunedStampOf)と同じなら、自動調整が入れた値を利用者が手で触っていない。窓が覚える
+        // 自動調整の入力は再読み込み・窓の開き直しで消えるので、その後も「触っていない」と言えるように値と一緒に保存する
+        // (AutoTuneService.UntouchedByUser。スポイトの取り直しで調整し直すか、「自動調整」で上書きを確かめるか)。
+        // 書くのは自動調整の適用(ZoneAutoTuner.TuneResult.ApplyTo)と、色の取り直しで島から導いた値を戻したとき
+        // (ZoneEdits.ClearIslandDerived)だけ。選択・再着色は読まない。
+        public string autoTunedStamp = "";
+
         // 出力彩度スケール（1.0=従来の鮮やかさ維持）。1.0未満で再着色後の彩度を比例的に下げ、
         // 純色 target でも明度グラデーション（立体感）が出るようにする。
         [Range(0f, 1f)]
@@ -279,6 +287,7 @@ namespace Iroca {
             var d = new ColorZone();
             valueBlend = d.valueBlend;
             derivedValueBlend = d.derivedValueBlend;   // 既定へ戻した値は自動調整が導いたものではない
+            autoTunedStamp = d.autoTunedStamp;
             outputSaturation = d.outputSaturation;
             edgeSoftness = d.edgeSoftness;
             saturationStrictness = d.saturationStrictness;

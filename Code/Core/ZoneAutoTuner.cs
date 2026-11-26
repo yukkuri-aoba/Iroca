@@ -53,6 +53,51 @@ namespace Iroca {
             zone.matchCutoff = DefaultMatchCutoff;
         }
 
+        // ─────────────────── 自動調整が入れた値の印 ───────────────────
+
+        /// <summary>
+        /// 自動調整が入れた値の印(<see cref="ColorZone.autoTunedStamp"/>)。<see cref="TuneResult.ApplyTo"/> が書く調整の項目
+        /// (模様保持を除く 14 項目)の値のビット列を FNV-1a(64bit)で畳んだ 16 桁の 16 進。保存して読み直しても、Unity の Mono と
+        /// ハーネスの .NET でも同じ値になる計算にする(string・float の GetHashCode は実行環境で違う)。模様保持は塗り先を変えると
+        /// 導き直すので印に入れず、<see cref="ColorZone.ValueBlendIsDerived"/> で見る(<see cref="AutoTunedStampMatches"/>)。
+        /// サンプル色・内部サンプルは入れない(色を取り直しただけでは手調整と見ない)。
+        /// </summary>
+        internal static string AutoTunedStampOf(ColorZone zone) {
+            ulong h = 14695981039346656037UL;   // FNV-1a 64bit の初期値
+            h = StampMix(h, zone.tolerance);
+            h = StampMix(h, zone.saturationStrictness);
+            h = StampMix(h, zone.saturationGuard);
+            h = StampMix(h, zone.chromaThreshold);
+            h = StampMix(h, zone.highlightRecovery ? 1f : 0f);
+            h = StampMix(h, zone.edgeSoftness);
+            h = StampMix(h, zone.shadowDesaturation);
+            h = StampMix(h, zone.shadowForgivenessSatMin);
+            h = StampMix(h, zone.shadowValueFloor);
+            h = StampMix(h, zone.partSatCeiling);
+            h = StampMix(h, zone.partHueBand);
+            h = StampMix(h, zone.chromaCeiling);
+            h = StampMix(h, zone.holeFillMargin);
+            h = StampMix(h, zone.matchCutoff);
+            return h.ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private static ulong StampMix(ulong h, float v) {
+            if (v == 0f) {
+                v = 0f;   // -0 を 0 にそろえる(同じ値を違う印にしない)
+            }
+            uint bits = unchecked((uint)BitConverter.SingleToInt32Bits(v));
+            for (int i = 0; i < 4; i++) {
+                h ^= (bits >> (8 * i)) & 0xFF;
+                h *= 1099511628211UL;   // FNV-1a 64bit の素数
+            }
+            return h;
+        }
+
+        /// <summary>ゾーンの調整の値が、自動調整が入れた値のまま(印と今の値が合い、模様保持も導いた値のまま)か。</summary>
+        internal static bool AutoTunedStampMatches(ColorZone zone) =>
+            zone != null && !string.IsNullOrEmpty(zone.autoTunedStamp) && zone.ValueBlendIsDerived
+            && zone.autoTunedStamp == AutoTunedStampOf(zone);
+
         /// <summary>適用値のうち、島から導く 6 項目を既定へ戻したもの。</summary>
         internal static TuneResult ResetIslandDerived(TuneResult r) {
             r.shadowValueFloor = DefaultShadowValueFloor;
@@ -196,6 +241,8 @@ namespace Iroca {
                 // 代わりにアルゴリズムがパーツの濃淡を自動取得した結果で、選択（マッチング）の和集合に
                 // 使われる。出力色は主サンプル基準のまま変わらない。
                 zone.extraSamples = autoSamples ?? new List<Color>();
+                // 入れた値の印(再読み込みの後も、手で触っていないと分かるように。ColorZone.autoTunedStamp)。
+                zone.autoTunedStamp = AutoTunedStampOf(zone);
             }
         }
 

@@ -70,8 +70,13 @@ namespace Iroca {
             if (zone == null) {
                 return;
             }
+            // 自動調整が入れた値のままなら、戻した後の値に印を付け直す(手で触ったのではないので、取り直しで調整し直せる)。
+            bool stamped = ZoneAutoTuner.AutoTunedStampMatches(zone);
             zone.extraSamples?.Clear();
             ZoneAutoTuner.ResetIslandDerived(zone);   // 6 項目の一覧は Core に 1 つだけ置く
+            if (stamped) {
+                zone.autoTunedStamp = ZoneAutoTuner.AutoTunedStampOf(zone);
+            }
         }
 
         /// <summary>
