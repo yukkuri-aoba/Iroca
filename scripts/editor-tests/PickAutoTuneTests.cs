@@ -161,6 +161,7 @@ namespace Iroca.EditorTests {
         private string _prefBefore;
         private bool _pickHadKey;
         private bool _pickBefore;
+        private bool _notifiedBefore;
         private IrocaWindow _win;
         private IMaskSuggestService _saved;
         private FakeMaskSuggestService _svc;
@@ -171,6 +172,8 @@ namespace Iroca.EditorTests {
             _pickHadKey = EditorPrefs.HasKey(IrocaPrefs.AutoTuneOnPick);
             _pickBefore = IrocaWindow.AutoTuneOnPick;
             IrocaWindow.AutoTuneOnPick = true;
+            _notifiedBefore = IrocaWindow.PickNeedsAiNotified;
+            IrocaWindow.PickNeedsAiNotified = false;
             _assets = TestAssets.Create();
             string tex = _assets.WritePng("pick", LeakScene.Image(), W, H);
             _guid = AssetDatabase.AssetPathToGUID(tex);
@@ -197,6 +200,7 @@ namespace Iroca.EditorTests {
             MaskSuggestBridge.Service = _saved;
             AiSuggestBroker.EnsureSubscribed();
             IrocaWindow.AutoTuneOnPick = _pickBefore;
+            IrocaWindow.PickNeedsAiNotified = _notifiedBefore;
             if (!_pickHadKey) {
                 EditorPrefs.DeleteKey(IrocaPrefs.AutoTuneOnPick);
             }
@@ -326,6 +330,21 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.IsJobBlockingUI, "AI が無いのに待った");
             Assert.AreEqual(1, Zones.Count, "AI が無いときに塗らなかった");
             Assert.AreEqual(EditingSession.NewZoneInitialTolerance, Zones[0].tolerance, 1e-6f);
+        }
+
+        // AI が無いときは、クリックのたびに塗り、知らせは Unity のセッションで 1 回だけ(印が立つ)。
+        [Test]
+        public void PickWithoutAi_Twice_PaintsBothTimes_AndMarksTheNotice() {
+            MaskSuggestBridge.Service = null;
+            AiSuggestBroker.EnsureSubscribed();
+            _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
+            Assert.AreEqual(1, Zones.Count, "1 回目に塗らなかった");
+            Assert.IsTrue(IrocaWindow.PickNeedsAiNotified, "知らせた印が立たない");
+            _win.AddZoneByEyedropper(ColorAt(40, 10), UvAt(40, 10));
+            Assert.IsFalse(_win.IsJobBlockingUI, "AI が無いのに待った");
+            Assert.AreEqual(2, Zones.Count, "2 回目に塗らなかった");
+            Assert.AreEqual(EditingSession.NewZoneInitialTolerance, Zones[1].tolerance, 1e-6f);
+            Assert.IsTrue(IrocaWindow.PickNeedsAiNotified);
         }
 
         // 待っている間に AI が失敗・期限切れになったら、自動調整しないときと同じに塗る(自分の「元に戻す」1 回分)。

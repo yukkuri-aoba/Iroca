@@ -36,6 +36,7 @@ namespace Iroca {
                 Localization.UpdateNoticeHowTo,
                 Localization.UpdateNoticeDismiss,
                 Localization.AiBannerDismiss,
+                Localization.AiBannerHide,
                 Localization.AiSuggestRestartNow,
                 Localization.AiSuggestRestartLater,
             }) {

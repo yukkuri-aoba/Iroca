@@ -78,6 +78,15 @@ namespace Iroca {
             }
         }
 
+        /// <summary>
+        /// AI が無いのでスポイトで自動調整せずに塗ったことを、この Unity のセッションで知らせたか(SessionState)。
+        /// internal は EditMode テストが確かめ・戻すため。
+        /// </summary>
+        internal static bool PickNeedsAiNotified {
+            get => SessionState.GetBool(IrocaPrefs.PickNeedsAiNotified, false);
+            set => SessionState.SetBool(IrocaPrefs.PickNeedsAiNotified, value);
+        }
+
         /// <summary>走っている自動調整(テストが進めるため。null = 走っていない)。</summary>
         internal AutoTuneService.Run RunningAutoTune => _autoTune;
 
@@ -249,9 +258,13 @@ namespace Iroca {
                 return false;
             }
             bool repick = existing != null;
-            // AI(Sentis とモデル)が無ければ待たない。導入の案内は窓の上の帯が出している。
+            // AI(Sentis とモデル)が無ければ待たない。知らせは Unity を開いている間に 1 回だけ(AI を入れない人のクリックの
+            // たびに出さない。導入は窓の上の案内と右クリックの「AI を導入する…」から)。
             if (!MaskSuggestBridge.Available || !MaskSuggestSection.ToolReady) {
-                NotifyPickWithoutTune(Localization.AutoTuneNeedsAi, repick);
+                if (!PickNeedsAiNotified) {
+                    PickNeedsAiNotified = true;
+                    NotifyPickWithoutTune(Localization.PickAutoTuneNeedsAi, repick);
+                }
                 return false;
             }
 

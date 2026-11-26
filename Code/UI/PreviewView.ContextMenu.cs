@@ -144,10 +144,15 @@ namespace Iroca {
             // AI が判定した部分に当てる。推論は非同期で、結果は選んだ時点の宛先へ入る。
             var ai = maskView.SuggestController;
             bool aiReady = ai != null && MaskSuggestSection.ToolReady;
-            if (ai == null) {
-                menu.AddDisabledItem(new GUIContent(Localization.CtxAiNoSentis));
-            } else if (!aiReady) {
-                menu.AddDisabledItem(new GUIContent(Localization.CtxAiNoModel));
+            if (!aiReady) {
+                // AI(Sentis かモデル)が無い: 導入のダイアログへ行ける項目にする(窓の上の案内を閉じた・今後表示しないに
+                // した人も、ここから導入できる)。導入・ダウンロードの途中は押せない。
+                if (MaskSuggestInstall.InProgress || MaskSuggestModelDownload.InProgress) {
+                    menu.AddDisabledItem(new GUIContent(Localization.CtxAiSetupInProgress));
+                } else {
+                    menu.AddItem(new GUIContent(Localization.CtxAiSetup, Localization.CtxAiSetupTooltip), false,
+                        () => MaskSuggestSetupPrompt.PromptIfNeeded());
+                }
             } else {
                 // メニューを読んでいる間に画像の解析を先行させる(準備済みなら no-op)。
                 if (EnsureTrueSource(_host.SourceTexture) && TrueSourceW > 0) {

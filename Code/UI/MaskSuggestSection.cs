@@ -32,9 +32,19 @@ namespace Iroca {
         }
 
         // バナーを「このセッションでは閉じた」フラグ。SessionState なので Unity 再起動で戻る。
-        // 消えたままにしないのは、自動調整がこの準備に依存しているため（次に Unity を開けば
-        // また案内が出る）。
         const string BannerDismissedKey = IrocaPrefs.AiSetupBannerDismissed;
+
+        // バナーを「今後表示しない」にしたか(EditorPrefs。AI を使わないと決めた人に毎回出さない)。消えても導入へは、
+        // プレビューの右クリックの「AI を導入する…」と「自動調整」ボタンのダイアログから行ける。
+        static bool? s_bannerHidden;
+
+        internal static bool BannerHidden {
+            get => s_bannerHidden ??= EditorPrefs.GetBool(IrocaPrefs.AiSetupBannerHidden, false);
+            set {
+                s_bannerHidden = value;
+                EditorPrefs.SetBool(IrocaPrefs.AiSetupBannerHidden, value);
+            }
+        }
 
         /// <summary>
         /// メインウィンドウ上部（元テクスチャ欄の下）に描く AI の準備バナー。
@@ -75,16 +85,20 @@ namespace Iroca {
             if (!needsSentis && !needsModel) {
                 return;
             }
-            if (SessionState.GetBool(BannerDismissedKey, false)) {
+            if (SessionState.GetBool(BannerDismissedKey, false) || BannerHidden) {
                 return;
             }
 
             EditorGUILayout.Space(2);
-            // 「閉じる」は案内の右(上部のほかの案内とそろえる。NoticeBox)。導入・ダウンロードの操作は本文の下に全幅で置く
-            // (進み具合の棒や、版を含む長い文言のボタンがあるため)。
-            if (NoticeBox.Draw(needsSentis ? Localization.AiBannerSentis : Localization.AiBannerModel, MessageType.Info,
-                    TempContent.Of(Localization.AiBannerDismiss, Localization.AiBannerDismissTooltip)) == 0) {
+            // 「閉じる」「今後表示しない」は案内の右(上部のほかの案内とそろえる。NoticeBox)。導入・ダウンロードの操作は
+            // 本文の下に全幅で置く(進み具合の棒や、版を含む長い文言のボタンがあるため)。
+            int pressed = NoticeBox.Draw(needsSentis ? Localization.AiBannerSentis : Localization.AiBannerModel, MessageType.Info,
+                TempContent.Of(Localization.AiBannerDismiss, Localization.AiBannerDismissTooltip),
+                TempContent.Of(Localization.AiBannerHide, Localization.AiBannerHideTooltip));
+            if (pressed == 0) {
                 SessionState.SetBool(BannerDismissedKey, true);
+            } else if (pressed == 1) {
+                BannerHidden = true;
             }
 
             if (needsSentis) {

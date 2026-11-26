@@ -416,12 +416,13 @@ namespace Iroca {
         // AI の部分の大きさを、その 1 回だけ変えるサブメニュー(中身は「ここも塗る」などと同じ)。
         public static string CtxAiFineRoot => IsJapanese ? "小さめの部分で" : "As a smaller part";
         public static string CtxAiCoarseRoot => IsJapanese ? "大きめの部分で" : "As a larger part";
-        public static string CtxAiNoSentis => IsJapanese
-            ? "AI が使えません（本体ウィンドウ上部の案内から導入。メッシュの形では使えます）"
-            : "AI unavailable (set up from the notice at the top of the main window; mesh shapes still work)";
-        public static string CtxAiNoModel => IsJapanese
-            ? "AI モデルが未取得です（本体ウィンドウ上部の案内から取得。メッシュの形では使えます）"
-            : "AI model not downloaded (get it from the notice at the top of the main window; mesh shapes still work)";
+        // AI(Sentis かモデル)が無いときの項目。押すと導入・ダウンロードのダイアログを出す。
+        public static string CtxAiSetup => IsJapanese ? "AI を導入する…" : "Set up the AI…";
+        public static string CtxAiSetupTooltip => IsJapanese
+            ? "AI で部分を見分ける項目と自動調整に要る準備（Unity Sentis の導入か AI モデルのダウンロード）を始めます。メッシュの形の項目は AI が無くても使えます"
+            : "Starts the setup needed by the AI part items and auto-tune (installing Unity Sentis or downloading the AI models). The mesh shape items work without the AI.";
+        // 導入・ダウンロードの途中(終わるまで押せない)。
+        public static string CtxAiSetupInProgress => IsJapanese ? "AI を導入しています…" : "Setting up the AI…";
         // メッシュの形(UV の島)で当てるサブメニュー。{0} = ここも塗る 等、{1} = メッシュ名。
         public static string CtxMeshRoot => IsJapanese ? "メッシュの形で" : "By mesh shape";
         public static string CtxMeshIslandFormat => IsJapanese ? "{0}（{1} のこの島）" : "{0} (this island of {1})";
@@ -1188,6 +1189,10 @@ namespace Iroca {
         public static string AutoTuneEvidenceCancelled => IsJapanese
             ? "AI 提案を取得できなかったため自動調整を中止しました"
             : "Auto-tune aborted: the AI suggestion could not be obtained";
+        // スポイトのクリックで、AI が無いので自動調整しなかったとき(Unity を開いている間に 1 回だけ出す)。
+        public static string PickAutoTuneNeedsAi => IsJapanese
+            ? "AI が無いため、スポイトでは自動調整せずに塗ります（このお知らせは Unity を閉じるまで出しません。AI の導入はプレビューの右クリックの「AI を導入する…」から）"
+            : "The AI is not set up, so picking a color paints without auto-tune (this notice is not shown again until Unity restarts; to set up the AI, right-click the preview and choose \"Set up the AI…\")";
         // スポイトのクリックで自動調整できなかったとき(AI が無い・エラー・期限切れなど)、理由の次の行に足す。
         // 新しいゾーンは許容範囲の初期値で塗る。{0} = 許容範囲。
         public static string PickAutoTuneSkippedFormat => IsJapanese
@@ -1288,6 +1293,10 @@ namespace Iroca {
         public static string AiBannerDismissTooltip => IsJapanese
             ? "この案内をこの Unity セッション中は表示しません。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this Unity session. It comes back the next time you open Unity.";
+        public static string AiBannerHide => IsJapanese ? "今後表示しない" : "Don't show again";
+        public static string AiBannerHideTooltip => IsJapanese
+            ? "この案内を今後は表示しません。AI はあとからでも、プレビューの右クリックの「AI を導入する…」か、ゾーンの「自動調整」から導入できます。"
+            : "Never show this notice again. You can still set up the AI later from \"Set up the AI…\" in the preview's right-click menu, or from the zone's \"Auto-tune\".";
 
         // ─────────────────────────────────────────────────────────────
         // プレビューの操作モード表示（1 行）

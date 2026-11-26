@@ -21,6 +21,8 @@ namespace Iroca {
         internal const string PreviewDetailFullResolution = "Iroca.PreviewDetailFullResolution";
         // スポイトでクリックしたら、その場で自動調整までかけてから塗るか(Preferences の「いろか」。既定はオン。2026-11-23)
         internal const string AutoTuneOnPick = "Iroca.AutoTuneOnPick";
+        // 窓の上の AI の導入の案内を「今後表示しない」にした(導入は右クリックの「AI を導入する…」と「自動調整」ボタンから)
+        internal const string AiSetupBannerHidden = "Iroca.AiSetup.BannerHidden";
         internal const string LastTextureGuidPrefix = "Iroca.LastTextureGuid.";          // + プロジェクトのパスのハッシュ
         internal const string MaskBrushWindowPlacedPrefix = "Iroca.MaskBrushWindowPlaced:";  // + プロジェクトのパス
         internal const string AiSuggestPerfLog = "Iroca.AiSuggestPerfLog";
@@ -53,6 +55,8 @@ namespace Iroca {
         internal const string LargeSourceDismissedPrefix = "Iroca.LargeSource.Dismissed:";     // + テクスチャのパス
         internal const string PngGammaDismissedPrefix = "Iroca.PngGamma.Dismissed:";           // + テクスチャのパス
         internal const string AiSetupBannerDismissed = "Iroca.AiSetup.BannerDismissed";
+        // AI が無いのでスポイトで自動調整せずに塗ったことを、このセッションで知らせた(毎回は出さない)
+        internal const string PickNeedsAiNotified = "Iroca.AutoTune.PickNeedsAiNotified";
         internal const string BurstCompileFailed = "Iroca.Burst.CompileFailed";
         internal const string SentisRestartRecommended = "Iroca.Sentis.RestartRecommended";
     }

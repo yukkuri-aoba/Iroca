@@ -47,6 +47,8 @@ PREFS_KEYS = {
     "Iroca.ReproDump.LastDir",
     # 2026-11-23 追加: スポイトでクリックしたら自動調整までかける(Preferences の「いろか」)
     "Iroca.AutoTuneOnPick",
+    # 2026-11-26 追加: AI の導入の案内を「今後表示しない」
+    "Iroca.AiSetup.BannerHidden",
     # 2026-11-12 追加: UV の詳しい表示(開発者向け)
     "Iroca.UvDetail.Fill",
     "Iroca.UvDetail.Wire",
@@ -63,6 +65,8 @@ PREFS_KEYS = {
     "Iroca.LargeSource.Dismissed:",      # + テクスチャのパス
     "Iroca.PngGamma.Dismissed:",         # + テクスチャのパス
     "Iroca.AiSetup.BannerDismissed",
+    # 2026-11-26 追加: AI が無いのでスポイトで自動調整せずに塗ったことを知らせた(セッションで 1 回)
+    "Iroca.AutoTune.PickNeedsAiNotified",
     "Iroca.Burst.CompileFailed",
     "Iroca.Sentis.RestartRecommended",
 }
