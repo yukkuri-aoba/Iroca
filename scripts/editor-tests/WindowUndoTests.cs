@@ -854,6 +854,19 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(NoticeBox.ShouldCollapse(0, 0f, 400f, 480f), "無し");
         }
 
+        // まとめる判断の入力(お知らせ無しのカラムの高さ)は、まとめた描画(上部にまとめた行 22)と開いた描画(上部にお知らせ 138)で
+        // 同じになる。違うと、まとめる → 開く → まとめる…と描画ごとに入れ替わる。
+        [Test]
+        public void ClosableNotices_FoldInputIsTheSameFoldedOrExpanded() {
+            const float topAndMiddle = 780f, topWithout = 70f;
+            float folded = IrocaWindow.ColumnHeightWithoutClosableNotices(topAndMiddle, topWithout + 22f, 22f);
+            float expanded = IrocaWindow.ColumnHeightWithoutClosableNotices(topAndMiddle, topWithout + 138f, 138f);
+            Assert.AreEqual(topAndMiddle - topWithout, folded, 1e-4f);
+            Assert.AreEqual(folded, expanded, 1e-4f);
+            Assert.AreEqual(NoticeBox.ShouldCollapse(2, 138f, folded - 200f, 480f),
+                NoticeBox.ShouldCollapse(2, 138f, expanded - 200f, 480f));
+        }
+
         // 書き出しのエラーは前のテクスチャのもの。テクスチャを切り替えたら残さない。
         [Test]
         public void ExportError_IsClearedWhenTheTextureChanges() {

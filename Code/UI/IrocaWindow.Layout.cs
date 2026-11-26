@@ -43,6 +43,8 @@ namespace Iroca {
         [System.NonSerialized] private bool _clientBottomMeasured;
         // 中ほどの領域が下限(MiddleAreaMinHeight)に張り付いている(補正しても高さが変わらない)か。
         [System.NonSerialized] private bool _middleAreaClamped;
+        // この Repaint で上部の高さ(_sideBySideTopHeight)を測り直したか。書き出し欄の下端の補正を、この描画では積まない。
+        [System.NonSerialized] private bool _topHeightRemeasured;
 
         /// <summary>
         /// ジョブ実行中で UI 操作を止めるべきか。エクスポート中と自動調整中（証拠待ちを含む）は
@@ -123,6 +125,7 @@ namespace Iroca {
             float exportH = _exportView.GetSectionHeight();
             // 上部と中ほどの領域で分ける高さ(閉じられるお知らせを 1 行にまとめるかの判断に使う)。
             _topAndMiddleH = availableContentH - exportH;
+            _topHeightRemeasured = false;
 
             if (sideBySide) {
                 DrawSideBySideLayout(availableContentH, exportH);
@@ -175,6 +178,11 @@ namespace Iroca {
                 _clientBottomMeasured = true;
             }
             if (!_clientBottomMeasured) {
+                return;
+            }
+            // 上部の高さをこの描画で測り直したときは、書き出し欄のずれはその分で、次の描画で上部の高さが直す。ここでも足すと
+            // 二重に補正し、次の描画で逆向きにずれて戻す(閉じられるお知らせをまとめる判断がその揺れで行き来し、止まらなかった)。
+            if (_topHeightRemeasured) {
                 return;
             }
             float error = (position.height - _clientBottomInset) - slack.y;
@@ -299,6 +307,13 @@ namespace Iroca {
             // horizH が過大になりエクスポートが画面外へはみ出すため。DrawTextureField 直後の
             // GetLastRect().yMax はウィンドウ最上部(y=0)からの絶対値＝上部全体高そのものなので、
             // それを Repaint 時に実測してキャッシュし、horizH 算出に使う。
+            // この描画の horizH は、測る前の値(前の描画の実測)で決める。測った値をこの Repaint で使うと、Layout と Repaint で
+            // horizH が違い、そこから決まる列の幅でプレビューの見出しが 1 行か 2 行かが変わって、並ぶ要素の数が食い違っていた
+            // (Getting control N's position…)。
+            // 未計測の初回フレームのみ決定論フォールバック（テクスチャ設定済み相当の見積もり）。
+            float fallbackTopH = EditorStyles.toolbar.fixedHeight
+                + 4f + (EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing) * 2 + 4f;
+            float topOverheadH = _sideBySideTopHeight > 1f ? _sideBySideTopHeight : fallbackTopH;
             if (Event.current.type == EventType.Repaint) {
                 float measured = GUILayoutUtility.GetLastRect().yMax;
                 // 値が変わったら追い再描画を 1 回要求する。エディタウィンドウは要求が無い限り
@@ -307,15 +322,12 @@ namespace Iroca {
                 // 実測と同方針)。上部高は horizH に依存しないため 1 回で収束しループしない。
                 if (measured > 1f && Mathf.Abs(measured - _sideBySideTopHeight) > 0.5f) {
                     _sideBySideTopHeight = measured;
+                    _topHeightRemeasured = true;
                     Repaint();
                 }
                 // 上部のうち、閉じられるお知らせ(まとめた行を含む)が使った高さ。同じ描画で測った上部の高さと対で使う。
                 _sideBySideClosableNoticesH = _closableNoticesDrawnH;
             }
-            // 未計測の初回フレームのみ決定論フォールバック（テクスチャ設定済み相当の見積もり）。
-            float fallbackTopH = EditorStyles.toolbar.fixedHeight
-                + 4f + (EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing) * 2 + 4f;
-            float topOverheadH = _sideBySideTopHeight > 1f ? _sideBySideTopHeight : fallbackTopH;
             float horizWanted = availableContentH - topOverheadH - exportH;
             _middleAreaClamped = horizWanted < IrocaUiConsts.Layout.MiddleAreaMinHeight;
             float horizH = Mathf.Max(IrocaUiConsts.Layout.MiddleAreaMinHeight, horizWanted);
@@ -1114,6 +1126,16 @@ namespace Iroca {
         /// お知らせ無しの上部の高さは「測った上部の高さ − 同じ描画でお知らせが使った高さ」、全部出した高さは見積もりで出す。
         /// プレビューを本体に描かないとき(縦並び・切り出し中・テクスチャ無し)はまとめない。
         /// </summary>
+        /// <summary>
+        /// 閉じられるお知らせを 1 つも出さないときの、横並びの中ほどの領域(プレビューのカラム)の高さ。
+        /// <paramref name="topAndMiddleH"/> = 窓の描画領域 − 書き出し欄、<paramref name="measuredTop"/> = 測った上部の高さ、
+        /// <paramref name="measuredNoticesH"/> = 同じ描画でお知らせ(まとめた行を含む)が使った高さ。まとめていても開いていても、
+        /// 上部の高さはお知らせの分だけ違うので同じ答えになる(まとめる判断の入力が、まとめたかで変わらない)。
+        /// internal はテストが見るため。
+        /// </summary>
+        internal static float ColumnHeightWithoutClosableNotices(float topAndMiddleH, float measuredTop, float measuredNoticesH)
+            => topAndMiddleH - (measuredTop - measuredNoticesH);
+
         private void DecideClosableNoticesFold() {
             _closableNoticesFolded = false;
             _closableNoticesRowText = null;
@@ -1158,8 +1180,7 @@ namespace Iroca {
                     _noticeChromeAbove = 0f;
                 }
                 _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, _previewView.ChromeAboveViewport);
-                float topWithout = _sideBySideTopHeight - _sideBySideClosableNoticesH;
-                float columnH = _topAndMiddleH - topWithout;
+                float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _sideBySideTopHeight, _sideBySideClosableNoticesH);
                 PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
                     out float byHeight, out float byWidth);
                 fold = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);
