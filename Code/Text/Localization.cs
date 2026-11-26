@@ -772,6 +772,10 @@ namespace Iroca {
         public static string ResetSessionConfirm => IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します。よろしいですか？\n（Ctrl+Z で戻せます）"
             : "This clears all zones, colors, processing settings and masks for the current texture. Continue?\n(You can undo this.)";
+        // リセットの確認に、レシピに結び付いているときだけ足す。{0} = レシピの名前。
+        public static string ResetSessionBoundRecipeFormat => IsJapanese
+            ? "レシピ「{0}」に結び付いています。登録したアバターの色替えも消えます（窓か Unity を閉じるまで Ctrl+Z で戻せます）。"
+            : "This texture is linked to the recipe '{0}'. The recoloring of the avatars it is registered to is cleared too (you can undo this with Ctrl+Z until the window or Unity closes).";
 
         // 一括書き出しの計画(ExportPipeline.PlanBatch)が見つけた、書き出し先の重なりの 1 行ずつ(ExportPipeline.DescribeConflicts)。
         // 一括適用の画面は外してあり、いまは使う画面が無い。

@@ -558,6 +558,15 @@ namespace Iroca {
         /// ジョブ中でも安全で、むしろ待ち時間に触れて困らない）が、セッション状態を破壊的に
         /// 書き換えるリセットだけはここで無効化する。
         /// </param>
+        /// <summary>
+        /// リセットの確認の文。レシピに結び付いていれば、次の自動保存でレシピも空になり、登録したアバターの色替えも消えることを足す。
+        /// internal はテストが確認の画面を出さずに文を見るため。
+        /// </summary>
+        internal static string ResetConfirmMessage(IrocaRecipe bound) =>
+            bound == null
+                ? Localization.ResetSessionConfirm
+                : Localization.ResetSessionConfirm + "\n\n" + string.Format(Localization.ResetSessionBoundRecipeFormat, bound.name);
+
         private void DrawHeader(bool jobBlocking) {
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
 
@@ -581,7 +590,7 @@ namespace Iroca {
                 if (GUILayout.Button(TempContent.Of(Localization.ResetSession, Localization.ResetSessionTooltip),
                         EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) {
                     if (EditorUtility.DisplayDialog(
-                            Localization.Confirm, Localization.ResetSessionConfirm, Localization.OK, Localization.Cancel)) {
+                            Localization.Confirm, ResetConfirmMessage(BoundRecipe), Localization.ResetSession, Localization.Cancel)) {
                         // ゾーンの数が変わるので、追加・削除と同じく次の Layout で行う(ProcessPendingZoneChanges)。この場で
                         // 行うと、同じイベントの残りが Layout と違う数のカードを描く。
                         _pendingReset = true;

@@ -740,6 +740,21 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("先に作った", _win.Session.zones[0].name);
         }
 
+        // リセットの確認は、レシピに結び付いているときだけ、登録したアバターの色替えも消えることを言う。
+        [Test]
+        public void ResetConfirm_MentionsTheBoundRecipeOnlyWhenBound() {
+            Assert.AreEqual(Localization.ResetSessionConfirm, IrocaWindow.ResetConfirmMessage(null));
+            var recipe = ScriptableObject.CreateInstance<IrocaRecipe>();
+            try {
+                recipe.name = "服のレシピ";
+                string message = IrocaWindow.ResetConfirmMessage(recipe);
+                StringAssert.StartsWith(Localization.ResetSessionConfirm, message);
+                StringAssert.Contains(string.Format(Localization.ResetSessionBoundRecipeFormat, "服のレシピ"), message);
+            } finally {
+                Object.DestroyImmediate(recipe);
+            }
+        }
+
         // 書き出しのエラーは前のテクスチャのもの。テクスチャを切り替えたら残さない。
         [Test]
         public void ExportError_IsClearedWhenTheTextureChanges() {
