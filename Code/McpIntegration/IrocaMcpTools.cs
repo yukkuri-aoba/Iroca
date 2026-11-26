@@ -127,7 +127,8 @@ namespace Iroca.McpIntegration {
         + "by:'ai'/'island' clears only inside that part instead). Masks are applied "
         + "after 'changes' and before auto-tune. apply='avatar' "
         + "(default) registers it on the avatar non-destructively (shows in the Scene view, applied at upload; needs NDMF, not in "
-        + "Play mode; Ctrl+Z undoes it); 'png' writes a PNG under Assets/ (an existing file is replaced only with overwrite=true); "
+        + "Play mode; this tool cannot unregister it: to take it back, the user presses Ctrl+Z or removes the recipe from the "
+        + "Iroca Recolor component, while 'remove'/'reset' only change the zones); 'png' writes a PNG under Assets/ (an existing file is replaced only with overwrite=true); "
         + "'preview' saves nothing. New zones are auto-tuned (uses the AI; the first run on a texture can take a minute). Open the "
         + "returned 'preview' image (left=before, middle=after, right=changed pixels in magenta) to check. Call it one at a time: "
         + "a call made while another is running is refused.",
