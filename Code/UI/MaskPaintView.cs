@@ -244,6 +244,12 @@ namespace Iroca {
             // 1. 対象ゾーン。ここに無いと「塗る直前にメインウィンドウへ視線を往復する」ことになる
             //    (元はメインの左カラムにあり、スクロールしないと見えなかった)。
             DrawMaskTargetSelector();
+            // 無効のゾーンへ塗っても合成に入らないので、塗る前に分かるようにする。
+            var paletteZones = _host.Session?.zones;
+            if (!IsCommonTarget(paletteZones) && paletteZones[activeMaskTarget] is ColorZone paletteZone
+                && !paletteZone.enabled) {
+                EditorGUILayout.HelpBox(Localization.NotifyZoneDisabledHint, MessageType.Warning);
+            }
 
             bool stateChanged = false;
             var prevBg = GUI.backgroundColor;
@@ -700,9 +706,15 @@ namespace Iroca {
                     return Localization.NotifyMaskNoChange;
                 }
                 // 消す物が無い。共通の「塗らない」が重なっていれば、塗られない理由はそちらだと知らせる。
-                return r.commonOverlap > 0
+                string nothing = r.commonOverlap > 0
                     ? Localization.NotifyClearHereNothing + "\n" + Localization.NotifyCommonOverlap
                     : Localization.NotifyClearHereNothing;
+                // ゾーンの「塗らない」がほかの所にある(「この部分だけ塗る」の内側を押したなど)。消す場所の案内を添える。
+                var clearZone = FindZone(d.zoneId);
+                if (clearZone != null && Workspace.Layer(false, clearZone.id) is NativeBitMask exclude && exclude.Any()) {
+                    nothing += "\n" + Localization.NotifyClearHereOutsideHint;
+                }
+                return nothing;
             }
             var zone = FindZone(d.zoneId);
             string name = zone == null ? null : (string.IsNullOrEmpty(zone.name) ? Localization.UnnamedZone : zone.name);
@@ -726,6 +738,14 @@ namespace Iroca {
             // 押すと部分の中だけを見て合わせ直す。
             else if (d.op == MaskRegionOp.OnlyThisPart && zone != null && _host.IsUntunedNewZone(zone)) {
                 msg += "\n" + Localization.NotifyOnlyThisAutoTuneHint;
+            }
+            // 「この部分だけ塗る」は 2 回目で置き換わる(仕様)。2 か所目は「ここも塗る」で足す。
+            if (d.op == MaskRegionOp.OnlyThisPart && zone != null) {
+                msg += "\n" + Localization.NotifyOnlyThisPartAnotherHint;
+            }
+            // 無効のゾーンのマスクは合成に入らないので、書いても見た目は変わらない。
+            if (zone != null && !zone.enabled) {
+                msg += "\n" + Localization.NotifyZoneDisabledHint;
             }
             return msg;
         }
