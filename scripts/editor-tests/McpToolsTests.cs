@@ -105,6 +105,28 @@ namespace Iroca.EditorTests {
         }
 
         [Test]
+        public void Inspect_MisspelledField_IsError_AndUnknownFieldIsWarned() {
+            // 知らない欄は ToObject が黙って捨てる。綴りだけ違う欄は断り、ほかの知らない欄は warnings で知らせて続ける。
+            string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
+            string json = Call("IrocaInspectTool", "{\"target\":\"" + src + "\",\"maxColors\":2}");
+            Assert.AreEqual("False", Token(json, "success"), json);
+            StringAssert.Contains("did you mean 'max_colors'?", Token(json, "error"), json);
+            json = Call("IrocaInspectTool", "{\"target\":\"" + src + "\",\"colours\":2}");
+            Assert.AreEqual("True", Token(json, "success"), json);
+            StringAssert.Contains("'colours'", Token(json, "data.warnings") ?? "", json);
+        }
+
+        [Test]
+        public void Recolor_MisspelledField_IsError() {
+            // JsonUtility は知らない欄を黙って捨てるので、autotune:false と書くと自動調整ありのまま通っていた。
+            string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
+            string json = Call("IrocaRecolorTool",
+                "{\"texture\":\"" + src + "\",\"apply\":\"preview\",\"autotune\":false,\"changes\":[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}]}");
+            Assert.AreEqual("False", Token(json, "success"), json);
+            StringAssert.Contains("unknown field 'autotune': did you mean 'autoTune'?", Token(json, "error"), json);
+        }
+
+        [Test]
         public void Inspect_BadPoints_BecomeError() {
             string json = Call("IrocaInspectTool", "{\"points\":[0.5,0.5]}");
             Assert.AreEqual("False", Token(json, "success"), json);

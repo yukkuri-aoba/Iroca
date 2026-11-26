@@ -8,5 +8,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("com.yukkuri-aoba.iroca.Editor.Debug")]
 // Sentis・NDMF の連携(Iroca.SentisIntegration・Iroca.NdmfIntegration)へは公開しない。どちらもこのアセンブリ(UI・Automation)を
 // 参照しておらず、Core と Services だけを使う(そちらへの公開は Code/Application/AssemblyInfo.cs と Code/Core/AssemblyInfo.cs)。
+// MCP の連携は、依頼の欄の突き合わせ（AutomationRequestFields）を iroca_inspect の引数にも使う。
+[assembly: InternalsVisibleTo("Iroca.McpIntegration")]
 // EditMode テスト（リポジトリの scripts/editor-tests。配布物には含まれない）。
 [assembly: InternalsVisibleTo("Iroca.EditorTests")]

@@ -48,12 +48,41 @@ namespace Iroca.McpIntegration {
         }
 
         public static object HandleCommand(JObject @params) {
+            // 知らない欄は ToObject が黙って捨てる(maxColors と書くと既定の色数のまま通る)。綴りの間違いは断り、ほかは warnings に。
+            // 大文字小文字だけが違う欄は ToObject が読むので、そのまま通す。
+            var unknownWarnings = new System.Collections.Generic.List<string>();
+            if (@params != null) {
+                var known = new System.Collections.Generic.List<string>();
+                foreach (var prop in typeof(Parameters).GetProperties()) {
+                    known.Add(prop.Name);
+                }
+                var keys = new System.Collections.Generic.List<string>();
+                foreach (var pair in @params) {
+                    if (!known.Exists(k => string.Equals(k, pair.Key, System.StringComparison.OrdinalIgnoreCase))) {
+                        keys.Add(pair.Key);
+                    }
+                }
+                string fieldError = AutomationRequestFields.Compare(keys, known, "", unknownWarnings);
+                if (fieldError != null) {
+                    return McpResponses.Error(fieldError);
+                }
+            }
             var p = @params != null ? @params.ToObject<Parameters>() : new Parameters();
             if (!TryReadPoints(p.points, out float[] points)) {
                 return McpResponses.Error("'points' must be an array of [u, v] pairs, like [[0.5,0.25],[0.1,0.9]].");
             }
-            return McpResponses.FromAutomationResult(
+            var response = McpResponses.FromAutomationResult(
                 IrocaAutomation.Inspect(p.target, p.max_colors ?? 0, points, p.coverage ?? false), "inspect failed");
+            if (unknownWarnings.Count > 0 && response["data"] is JObject data) {
+                if (!(data["warnings"] is JArray warnings)) {
+                    warnings = new JArray();
+                    data["warnings"] = warnings;
+                }
+                foreach (var w in unknownWarnings) {
+                    warnings.Add(w);
+                }
+            }
+            return response;
         }
 
         // [[u,v],...](文字列で送ってくるクライアントもある)を u, v の並びにする。

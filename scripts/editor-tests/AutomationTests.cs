@@ -404,6 +404,19 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(r.warnings.Any(w => w.Contains("changed almost nothing")), string.Join("\n", r.warnings));
         }
 
+        [Test]
+        public void Recolor_UnknownFields_MisspelledIsErrorAndOthersAreWarned() {
+            // JsonUtility は知らない欄を黙って捨てる。大文字小文字と '_' だけ違う欄は入れ子の中でも断り、ほかの知らない欄は warnings。
+            string src = Halves();
+            string json = IrocaAutomation.Recolor(Request(src, "preview", "[{\"from\":\"#C81E1E\",\"To\":\"#1A2B5C\"}]"));
+            var failed = JsonUtility.FromJson<IrocaAutomation.RecolorTextureResult>(json);
+            Assert.IsFalse(failed.ok, json);
+            StringAssert.Contains("unknown field 'changes[0].To': did you mean 'to'?", failed.error);
+            var r = RecolorOk(Request(src, "preview", "[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\",\"note\":\"x\"}]", ",\"comment\":\"x\""));
+            Assert.IsTrue(r.warnings.Any(w => w.Contains("'comment'")), string.Join("\n", r.warnings));
+            Assert.IsTrue(r.warnings.Any(w => w.Contains("'changes[0].note'")), string.Join("\n", r.warnings));
+        }
+
         // プリセットのスポイトの位置は、同じテクスチャで作ったプリセットのときだけ残す(窓の読み込みと同じ規則)。
         [Test]
         public void Recolor_Preset_KeepsSamplePositionOnlyOnTheSameTexture() {

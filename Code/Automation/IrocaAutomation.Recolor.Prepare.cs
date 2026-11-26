@@ -22,6 +22,11 @@ namespace Iroca {
             if (req == null) {
                 return "request JSON is empty.";
             }
+            // JsonUtility は知らない欄を黙って捨てる(autotune と書くと自動調整ありのまま通る)。
+            string fieldError = AutomationRequestFields.Check(requestJson, typeof(RecolorRequest), r.warnings);
+            if (fieldError != null) {
+                return fieldError;
+            }
             job.req = req;
             r.apply = string.IsNullOrEmpty(req.apply) ? ApplyAvatar : req.apply.Trim().ToLowerInvariant();
             if (r.apply != ApplyAvatar && r.apply != ApplyPng && r.apply != ApplyPreview) {
