@@ -55,6 +55,8 @@ namespace Iroca {
         internal const string LargeSourceDismissedPrefix = "Iroca.LargeSource.Dismissed:";     // + テクスチャのパス
         internal const string PngGammaDismissedPrefix = "Iroca.PngGamma.Dismissed:";           // + テクスチャのパス
         internal const string AiSetupBannerDismissed = "Iroca.AiSetup.BannerDismissed";
+        // 窓の上の閉じられるお知らせを 1 行にまとめているときに、利用者が開いた
+        internal const string TopNoticesExpanded = "Iroca.TopNotices.Expanded";
         // AI が無いのでスポイトで自動調整せずに塗ったことを、このセッションで知らせた(毎回は出さない)
         internal const string PickNeedsAiNotified = "Iroca.AutoTune.PickNeedsAiNotified";
         internal const string BurstCompileFailed = "Iroca.Burst.CompileFailed";

@@ -838,6 +838,22 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 閉じられるお知らせを 1 行にまとめるのは、2 つ以上あり、全部出すとプレビューの枠が小さくなるときだけ。
+        // 枠の辺は高さで決まる辺と幅で決まる辺の小さい方(ここでは幅で決まる辺を 480 とする)。
+        [Test]
+        public void ClosableNotices_FoldOnlyWhenTwoOrMoreWouldShrinkThePreview() {
+            // 低い窓: 高さで決まる辺が 400 で、お知らせ 130 の分だけ枠が縮む → まとめる。
+            Assert.IsTrue(NoticeBox.ShouldCollapse(2, 130f, 400f, 480f), "2 つ＋低い窓");
+            // 高い窓: 高さで決まる辺が 700 なら、130 増えても幅で決まる辺(480)のまま → まとめない。
+            Assert.IsFalse(NoticeBox.ShouldCollapse(2, 130f, 700f, 480f), "2 つ＋高い窓");
+            // 縮み始めの際: 高さで決まる辺が 600 で、130 増えると 470 になって 10 縮む → まとめる。
+            Assert.IsTrue(NoticeBox.ShouldCollapse(3, 130f, 600f, 480f), "際を越えて縮む");
+            Assert.IsFalse(NoticeBox.ShouldCollapse(3, 120f, 600f, 480f), "際でちょうど収まる");
+            // 1 つだけ・無しならまとめない(縦が足りなくても)。
+            Assert.IsFalse(NoticeBox.ShouldCollapse(1, 130f, 400f, 480f), "1 つ");
+            Assert.IsFalse(NoticeBox.ShouldCollapse(0, 0f, 400f, 480f), "無し");
+        }
+
         // 書き出しのエラーは前のテクスチャのもの。テクスチャを切り替えたら残さない。
         [Test]
         public void ExportError_IsClearedWhenTheTextureChanges() {

@@ -65,6 +65,8 @@ PREFS_KEYS = {
     "Iroca.LargeSource.Dismissed:",      # + テクスチャのパス
     "Iroca.PngGamma.Dismissed:",         # + テクスチャのパス
     "Iroca.AiSetup.BannerDismissed",
+    # 2026-11-26 追加: 窓の上の閉じられるお知らせを 1 行にまとめているときに、利用者が開いた
+    "Iroca.TopNotices.Expanded",
     # 2026-11-26 追加: AI が無いのでスポイトで自動調整せずに塗ったことを知らせた(セッションで 1 回)
     "Iroca.AutoTune.PickNeedsAiNotified",
     "Iroca.Burst.CompileFailed",

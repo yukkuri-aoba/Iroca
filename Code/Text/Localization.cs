@@ -174,6 +174,19 @@ namespace Iroca {
             ? "このテクスチャではこの案内を表示しません。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this texture. It comes back the next time you open Unity.";
 
+        // 閉じられるお知らせが 2 つ以上あり、縦が足りないときに 1 行へまとめた行。{0} = 件数、{1} = 短い名前の並び、{2} = ▸ か ▾。
+        public static string TopNoticesRowFormat => IsJapanese ? "お知らせ {0} 件（{1}）{2}" : "{0} notices ({1}) {2}";
+        public static string TopNoticesNameSeparator => IsJapanese ? "・" : ", ";
+        public static string TopNoticesRowTooltip => IsJapanese
+            ? "閉じられるお知らせを全部出すか、この 1 行にまとめるかを切り替えます。まとめるのは、全部出すとプレビューが小さくなるときだけです。"
+            : "Show all dismissible notices, or fold them into this one line. They are folded only when showing them all would make the preview smaller.";
+        // まとめた行に並べる短い名前。
+        public static string TopNoticeNameAiSetup => IsJapanese ? "AI の導入" : "AI setup";
+        public static string TopNoticeNameUpdate => IsJapanese ? "更新" : "Update";
+        public static string TopNoticeNamePngGamma => IsJapanese ? "PNG のガンマ" : "PNG gamma";
+        public static string TopNoticeNameLargeSource => IsJapanese ? "大きい画像" : "Large image";
+        public static string TopNoticeNameTranslation => IsJapanese ? "英語の翻訳" : "Translation";
+
         public static string ColorZones => IsJapanese ? "カラーゾーン" : "Color Zones";
         public static string ColorZonesTooltip => IsJapanese
             ? "変えたい色と変えた後の色の組を並べます。重なったところは上のゾーンが優先されます。"

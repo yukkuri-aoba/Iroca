@@ -55,8 +55,13 @@ namespace Iroca {
         /// 「あとで」を選ぶと案内ごと消えて、自動調整だけが黙って使えない状態が残った。
         /// マスク欄の中にも導線はあったが、欄を畳んでいると見えず、機能の存在にも気づけない。
         /// 常に見える非モーダルの帯へ移し、導入・ダウンロード・再起動をここへ集約している。
+        /// 帯は 2 つに分かれる: いつも出す知らせ(<see cref="DrawSetupAlerts"/>)と、閉じられる導入の案内
+        /// (<see cref="DrawSetupBanner"/>。窓の上のほかの閉じられるお知らせと一緒に、縦が足りなければ 1 行にまとめられる)。
+        ///
+        /// AI が動かない状態の知らせ(導入直後の再起動の勧め・Burst の失敗)。閉じられるお知らせ(<see cref="DrawSetupBanner"/>)と
+        /// 違い、まとめずにいつも出す。手で置いたモデルを拾うのもここ(<see cref="SetupBannerShown"/> より前に呼ぶ)。
         /// </summary>
-        public static void DrawSetupBanner() {
+        public static void DrawSetupAlerts() {
             // 導入直後の「Unity 再起動」案内は、サービスが載ったか(Burst 失敗で載らない場合も含む)に
             // かかわらず出したいので、サービス分岐より前に描く。
             DrawPostInstallRestartNoticeIfNeeded();
@@ -79,16 +84,64 @@ namespace Iroca {
                 && Event.current.type == EventType.Layout) {
                 svc.RefreshModelFiles();
             }
+        }
 
-            bool needsSentis = svc == null;
-            bool needsModel = svc != null && svc.Phase == MaskSuggestPhase.NoModel;
-            if (!needsSentis && !needsModel) {
-                return;
+        /// <summary>AI の導入の案内(<see cref="DrawSetupBanner"/>)を出すか。</summary>
+        public static bool SetupBannerShown {
+            get {
+                var svc = MaskSuggestBridge.Service;
+                bool needsSentis = svc == null;
+                bool needsModel = svc != null && svc.Phase == MaskSuggestPhase.NoModel;
+                if (!needsSentis && !needsModel) {
+                    return false;
+                }
+                return !SessionState.GetBool(BannerDismissedKey, false) && !BannerHidden;
             }
-            if (SessionState.GetBool(BannerDismissedKey, false) || BannerHidden) {
-                return;
-            }
+        }
 
+        /// <summary>
+        /// <see cref="DrawSetupBanner"/> が使う高さの見積もり(窓の上のお知らせを 1 行にまとめるかの判断に使う)。
+        /// 描く物を変えたら、ここも合わせる。
+        /// </summary>
+        public static float SetupBannerHeight(float totalWidth) {
+            bool needsSentis = MaskSuggestBridge.Service == null;
+            float h = 2f + NoticeBox.Height(needsSentis ? Localization.AiBannerSentis : Localization.AiBannerModel, MessageType.Info,
+                NoticeBox.ColumnWidth(), 2, totalWidth);
+            if (needsSentis) {
+                if (MaskSuggestInstall.InProgress) {
+                    return h + NoticeBox.HelpBoxHeight(Localization.AiSuggestInstalling, MessageType.Info, totalWidth);
+                }
+                if (MaskSuggestInstall.Error != null) {
+                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestInstallFailed, MaskSuggestInstall.Error),
+                        MessageType.Warning, totalWidth);
+                }
+                string replaced = MaskSuggestInstall.VersionThatWouldBeReplaced();
+                if (replaced != null) {
+                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestSentisVersionReplace,
+                        replaced, MaskSuggestInstall.SentisPackageVersion), MessageType.Warning, totalWidth);
+                }
+                var conflicts = MaskSuggestInstall.OnnxImporterConflicts();
+                if (conflicts.Count > 0) {
+                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestOnnxConflict,
+                        string.Join(Localization.AiOnnxConflictSeparator, conflicts)), MessageType.Warning, totalWidth);
+                }
+                return h + NoticeBox.ButtonLineHeight();
+            }
+            if (MaskSuggestModelDownload.InProgress) {
+                return h + NoticeBox.ButtonLineHeight();
+            }
+            if (MaskSuggestModelDownload.Error != null) {
+                h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestDownloadFailed, MaskSuggestModelDownload.Error),
+                    MessageType.Warning, totalWidth);
+            }
+            return h + NoticeBox.ButtonLineHeight();
+        }
+
+        /// <summary>
+        /// AI の導入の案内を描く。出すかどうかは呼ぶ側が <see cref="SetupBannerShown"/> で決める(Layout のときに決めて覚える)。
+        /// </summary>
+        public static void DrawSetupBanner() {
+            bool needsSentis = MaskSuggestBridge.Service == null;
             EditorGUILayout.Space(2);
             // 「閉じる」「今後表示しない」は案内の右(上部のほかの案内とそろえる。NoticeBox)。導入・ダウンロードの操作は
             // 本文の下に全幅で置く(進み具合の棒や、版を含む長い文言のボタンがあるため)。

@@ -94,6 +94,22 @@ namespace Iroca {
             return side + pad.horizontal + FitSlack + vBar.fixedWidth + vBar.margin.left;
         }
 
+        /// <summary>枠より上の UI の高さ(前の Repaint で測った値。まだ測っていなければ 0)。</summary>
+        internal float ChromeAboveViewport => _chromeAboveViewportH;
+
+        /// <summary>
+        /// 高さ <paramref name="columnHeight"/>・幅 <paramref name="columnWidth"/> のカラムで、正方形の画像を全体表示したときの
+        /// 枠の内側の辺を、高さで決まる辺と幅で決まる辺に分けて返す(<see cref="ColumnWidthForSquareFit"/> と同じ決め方。
+        /// 下限で丸めない)。<paramref name="chromeAbove"/> は枠より上の UI の高さ。
+        /// </summary>
+        internal static void SquareFitSides(float columnHeight, float columnWidth, float chromeAbove,
+            out float byHeight, out float byWidth) {
+            var pad = GUI.skin.scrollView.padding;
+            var vBar = GUI.skin.verticalScrollbar;
+            byHeight = columnHeight - chromeAbove - ViewportBottomPadding - pad.vertical - FitSlack;
+            byWidth = columnWidth - vBar.fixedWidth - vBar.margin.left - pad.horizontal - FitSlack;
+        }
+
         /// <summary>
         /// 全体表示(ズーム 100%)の倍率。枠の内側(スクロールビューの余白と比較モードの見出し・
         /// パネル間隔を除く)に、画像全体がスクロールバー無しで収まる最大の倍率。

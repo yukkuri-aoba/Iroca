@@ -17,8 +17,25 @@ namespace Iroca {
         /// いろかのウィンドウに出す帯。頃合いなら確認も始める(ウィンドウを開いた人だけが通信する)。
         /// 新しい版が無ければ何も描かない。
         /// </summary>
-        public static void DrawBanner() {
+        /// <summary>
+        /// 帯を出すか(窓の上の閉じられるお知らせの数に入れる)。頃合いなら確認も始める。
+        /// </summary>
+        public static bool BannerShown() {
             UpdateCheck.CheckIfDue();
+            return UpdateCheck.AvailableVersion != null;
+        }
+
+        /// <summary><see cref="DrawBanner"/> が使う高さの見積もり。描く物を変えたら、ここも合わせる。</summary>
+        public static float BannerHeight(float totalWidth) {
+            string latest = UpdateCheck.AvailableVersion;
+            if (latest == null) {
+                return 0f;
+            }
+            return 2f + NoticeBox.Height(string.Format(Localization.UpdateNoticeFormat, latest, UpdateCheck.CurrentVersion),
+                MessageType.Info, NoticeBox.ColumnWidth(), 3, totalWidth);
+        }
+
+        public static void DrawBanner() {
             string latest = UpdateCheck.AvailableVersion;
             if (latest == null) {
                 return;

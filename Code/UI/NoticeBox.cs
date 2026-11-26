@@ -125,6 +125,38 @@ namespace Iroca {
             return Mathf.Max(textH, stackH) + helpBox.margin.vertical;
         }
 
+        /// <summary>
+        /// ボタンの無い全幅の案内(EditorGUILayout.HelpBox)の高さの見積もり(上下の余白を含む)。
+        /// </summary>
+        public static float HelpBoxHeight(string text, MessageType type, float totalWidth) {
+            var helpBox = EditorStyles.helpBox;
+            float boxW = Mathf.Max(60f, totalWidth - helpBox.margin.horizontal);
+            return helpBox.CalcHeight(new GUIContent(text, Icon(type)), boxW) + helpBox.margin.vertical;
+        }
+
+        /// <summary>ふつうの高さのボタン 1 行の高さの見積もり(行の間の余白を含む)。</summary>
+        public static float ButtonLineHeight() {
+            var style = GUI.skin.button;
+            return style.CalcSize(TempContent.Of("A")).y + Mathf.Max(style.margin.top, style.margin.bottom);
+        }
+
+        /// <summary>
+        /// 閉じられるお知らせを 1 行にまとめるか。お知らせが 2 つ以上あり、全部出すとプレビューの枠がお知らせ無しのときより
+        /// 小さくなるときだけまとめる(縦に余裕があれば全部出す。ゾーンのカードを畳むのと同じ考え)。
+        /// 枠は正方形の画像を全体表示したときの辺で比べる。辺は、カラムの高さで決まる辺と幅で決まる辺の小さい方。
+        /// <paramref name="sideByHeight"/> はお知らせを 1 つも出さないときの高さで決まる辺、<paramref name="noticesHeight"/> は
+        /// お知らせを全部出したときに上部が増える高さ。どちらも今まとめているかに依らない値を渡す(まとめる → 収まる → 開く →
+        /// 収まらない、の行き来を起こさない)。
+        /// </summary>
+        public static bool ShouldCollapse(int closableCount, float noticesHeight, float sideByHeight, float sideByWidth) {
+            if (closableCount < 2) {
+                return false;
+            }
+            float without = Mathf.Min(sideByHeight, sideByWidth);
+            float with = Mathf.Min(sideByHeight - noticesHeight, sideByWidth);
+            return with < without - 0.5f;
+        }
+
         // 案内の絵(EditorGUI.HelpBox が描くものと同じ。高さの見積もりに使う)。
         static Texture Icon(MessageType type) {
             switch (type) {

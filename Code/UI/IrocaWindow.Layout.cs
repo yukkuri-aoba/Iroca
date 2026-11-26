@@ -121,6 +121,8 @@ namespace Iroca {
             // プレビューが縮んで下の欄が上下に跳ねるので、オーバーレイは下端に重ねて描く。
             float availableContentH = position.height - IrocaUiConsts.Layout.WindowChromeMargin + _bottomFitAdjust;
             float exportH = _exportView.GetSectionHeight();
+            // 上部と中ほどの領域で分ける高さ(閉じられるお知らせを 1 行にまとめるかの判断に使う)。
+            _topAndMiddleH = availableContentH - exportH;
 
             if (sideBySide) {
                 DrawSideBySideLayout(availableContentH, exportH);
@@ -307,6 +309,8 @@ namespace Iroca {
                     _sideBySideTopHeight = measured;
                     Repaint();
                 }
+                // 上部のうち、閉じられるお知らせ(まとめた行を含む)が使った高さ。同じ描画で測った上部の高さと対で使う。
+                _sideBySideClosableNoticesH = _closableNoticesDrawnH;
             }
             // 未計測の初回フレームのみ決定論フォールバック（テクスチャ設定済み相当の見積もり）。
             float fallbackTopH = EditorStyles.toolbar.fixedHeight
@@ -778,14 +782,8 @@ namespace Iroca {
         [System.NonSerialized] private bool _showTranslationNotice;
 
         // 英語表示の AI 翻訳のお知らせ(閉じるまで出す。Localization.ShowEnglishTranslationNotice)。
-        // エディタを止めるダイアログはやめ、ウィンドウの上部に閉じられる帯で出す。
+        // エディタを止めるダイアログはやめ、ウィンドウの上部に閉じられる帯で出す。出すかどうかは DrawClosableNotices が決める。
         private void DrawTranslationNotice() {
-            if (Event.current.type == EventType.Layout) {
-                _showTranslationNotice = Localization.ShowEnglishTranslationNotice;
-            }
-            if (!_showTranslationNotice) {
-                return;
-            }
             EditorGUILayout.HelpBox(Localization.EnglishTranslationNotice, MessageType.Info);
             EditorGUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
@@ -857,7 +855,6 @@ namespace Iroca {
 
         private void DrawTextureField() {
             EditorGUILayout.Space(4);
-            DrawTranslationNotice();
             // 見出し「① 元テクスチャ」をテクスチャ欄のラベルにして 1 行にする(2026-11-18。以前は見出しの行と
             // 「テクスチャ」の欄で 2 行使い、設定列とプレビューの高さを 1 行ぶん奪っていた)。
             // 済んだ手順に ✓ を付ける。番号だけでは「どこまで進んだか」が分からず、
@@ -985,8 +982,6 @@ namespace Iroca {
                 }
             }
 
-            DrawLargeSourceNotice();
-            DrawPngGammaNotice();
             // マテリアルの色の設定(メインカラー・色調補正・重ね描きなど)で、アバター上の色がテクスチャと違うとき。
             DrawMaterialColorNotice();
             DrawShadowColorNotice();
@@ -1007,44 +1002,179 @@ namespace Iroca {
                 GUILayout.Label(next, EditorStyles.wordWrappedMiniLabel);
             }
 
-            // AI(Sentis + モデル)の準備状況。未準備のときだけ非モーダルの帯で案内する
-            // （起動時モーダルの置き換え。導入・ダウンロード・再起動の導線をここへ集約した）。
-            MaskSuggestSection.DrawSetupBanner();
+            // AI(Sentis + モデル)が動かない状態の知らせ。導入の案内(閉じられる)は下のお知らせの方。
+            MaskSuggestSection.DrawSetupAlerts();
 
-            // 新しい版のお知らせ。更新は VCC / ALCOM に任せ、ここでは知らせて手順へ案内するだけ。
-            UpdateNotice.DrawBanner();
+            DrawClosableNotices();
 
             EditorGUILayout.Space(4);
+        }
+
+        // ───────────── 閉じられるお知らせ(縦が足りなければ 1 行にまとめる) ─────────────
+        // 対処の要る帯(保存・読み込みの失敗、レシピ未登録、Read/Write、元ファイルを開けない、マスクを戻せない、マテリアルの色・
+        // 影の色)はいつも出す。急がない、閉じられるお知らせ(英語の翻訳・大きい画像・PNG のガンマ・AI の導入・更新)は、
+        // 2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ「お知らせ N 件（…）▸」の 1 行にまとめ、押すと全部出す。
+
+        // 上部と中ほどの領域で分ける高さ(窓の描画領域 − 書き出し欄)。OnGUI が毎回入れる。
+        [System.NonSerialized] private float _topAndMiddleH;
+        // 閉じられるお知らせのどれを出すか。Layout のときに決め、同じフレームのほかのイベントもそれで描く。
+        [System.NonSerialized] private bool _showPngGammaNotice;
+        [System.NonSerialized] private bool _showAiSetupNotice;
+        [System.NonSerialized] private bool _showUpdateNotice;
+        // 閉じられるお知らせをまとめるか(Layout のときに決める)と、まとめた行の文言。
+        [System.NonSerialized] private bool _closableNoticesFolded;
+        [System.NonSerialized] private string _closableNoticesRowText;
+        // 閉じられるお知らせを全部出したときの高さの見積もり(Layout のときに決める)。実機で高さを見るときの欄。
+        [System.NonSerialized] private float _closableNoticesAllShownH;
+        // この描画で閉じられるお知らせ(まとめた行を含む)が使った高さ(Repaint のときに測る)と、上部の高さと同じ描画で測った値。
+        [System.NonSerialized] private float _closableNoticesDrawnH;
+        [System.NonSerialized] private float _sideBySideClosableNoticesH;
+        // 判断に使うプレビューの枠より上の UI の高さ。枠より上の見出しは列の幅で 1 行か 2 行になり、列の幅はお知らせを
+        // まとめたかで変わる。そのときの値で決めると、まとめる → 列が広がって見出しが 1 行 → 収まる → 開く…と行き来するので、
+        // 窓の幅が同じ間は測った中で高い方を使う。
+        [System.NonSerialized] private float _noticeChromeAbove;
+        [System.NonSerialized] private float _noticeChromeForWidth;
+
+        // まとめた行のボタンの書体(左寄せ)。
+        private static GUIStyle s_noticesRowStyle;
+        private static GUIStyle s_noticesRowStyleFor;
+
+        /// <summary>まとめているときに利用者が開いたか(Unity を閉じるまで覚える)。</summary>
+        private static bool ClosableNoticesExpanded {
+            get => SessionState.GetBool(IrocaPrefs.TopNoticesExpanded, false);
+            set => SessionState.SetBool(IrocaPrefs.TopNoticesExpanded, value);
+        }
+
+        /// <summary>閉じられるお知らせを 1 行にまとめているか(Layout のときに決めた値)。internal はテストが見るため。</summary>
+        internal bool ClosableNoticesFolded => _closableNoticesFolded;
+
+        private void DrawClosableNotices() {
+            // 大きい画像の文面は別スレッドの読み込みで変わるので、どのイベントでも見て、出す・出さないが変わったら描き直しを頼む。
+            string largeText = LargeSourceNoticeText();
+            if (Event.current.type == EventType.Layout) {
+                _showTranslationNotice = Localization.ShowEnglishTranslationNotice;
+                _largeSourceNoticeText = largeText;
+                _showPngGammaNotice = PngGammaNoticeShown();
+                _showAiSetupNotice = MaskSuggestSection.SetupBannerShown;
+                _showUpdateNotice = UpdateNotice.BannerShown();
+                DecideClosableNoticesFold();
+            } else if ((largeText == null) != (_largeSourceNoticeText == null)) {
+                Repaint();
+            }
+
+            bool folded = _closableNoticesFolded;
+            bool expanded = !folded || ClosableNoticesExpanded;
+            var group = EditorGUILayout.BeginVertical();
+            if (folded) {
+                var skinButton = GUI.skin.button;
+                if (s_noticesRowStyle == null || s_noticesRowStyleFor != skinButton) {
+                    s_noticesRowStyle = new GUIStyle(skinButton) { alignment = TextAnchor.MiddleLeft };
+                    s_noticesRowStyleFor = skinButton;
+                }
+                string text = string.Format(_closableNoticesRowText, expanded ? "▾" : "▸");
+                // 開閉は編集内容を変えないので、立った GUI.changed を戻す(テクスチャ欄は変更の検出に囲まれている)。
+                bool changed = GUI.changed;
+                if (GUILayout.Button(TempContent.Of(text, Localization.TopNoticesRowTooltip), s_noticesRowStyle)) {
+                    ClosableNoticesExpanded = !expanded;
+                    Repaint();
+                }
+                GUI.changed = changed;
+            }
+            if (expanded) {
+                if (_showTranslationNotice) {
+                    DrawTranslationNotice();
+                }
+                if (_largeSourceNoticeText != null) {
+                    DrawTextureNotice(LargeSourceDismissedKeyPrefix, _largeSourceNoticeText, MessageType.Warning,
+                        Localization.LargeSourceDismissTooltip);
+                }
+                if (_showPngGammaNotice) {
+                    DrawTextureNotice(IrocaPrefs.PngGammaDismissedPrefix, string.Format(Localization.PngGammaNoticeFormat, _gammaValue),
+                        MessageType.Warning, Localization.PngGammaDismissTooltip);
+                }
+                // AI(Sentis + モデル)の準備状況。未準備のときだけ非モーダルの帯で案内する
+                // （起動時モーダルの置き換え。導入・ダウンロードの導線をここへ集約した）。
+                if (_showAiSetupNotice) {
+                    MaskSuggestSection.DrawSetupBanner();
+                }
+                // 新しい版のお知らせ。更新は VCC / ALCOM に任せ、ここでは知らせて手順へ案内するだけ。
+                if (_showUpdateNotice) {
+                    UpdateNotice.DrawBanner();
+                }
+            }
+            EditorGUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint) {
+                _closableNoticesDrawnH = group.height;
+            }
+        }
+
+        /// <summary>
+        /// 閉じられるお知らせを 1 行にまとめるかを決める(Layout のときだけ呼ぶ)。全部出したと仮定した高さで、横並びのプレビューの枠が
+        /// お知らせ無しのときより小さくなるかを見る(<see cref="NoticeBox.ShouldCollapse"/>)。今まとめているかに依らないよう、
+        /// お知らせ無しの上部の高さは「測った上部の高さ − 同じ描画でお知らせが使った高さ」、全部出した高さは見積もりで出す。
+        /// プレビューを本体に描かないとき(縦並び・切り出し中・テクスチャ無し)はまとめない。
+        /// </summary>
+        private void DecideClosableNoticesFold() {
+            _closableNoticesFolded = false;
+            _closableNoticesRowText = null;
+            _closableNoticesAllShownH = 0f;
+            int count = (_showTranslationNotice ? 1 : 0) + (_largeSourceNoticeText != null ? 1 : 0) + (_showPngGammaNotice ? 1 : 0)
+                        + (_showAiSetupNotice ? 1 : 0) + (_showUpdateNotice ? 1 : 0);
+            // 1 つだけならまとめない(見積もりも要らない。Layout ごとに通るので、ほとんどの描画はここで終わる)。
+            if (count < 2) {
+                return;
+            }
+            float w = position.width;
+            float colW = NoticeBox.ColumnWidth();
+            float allH = 0f;
+            var names = new System.Collections.Generic.List<string>(count);
+            if (_showTranslationNotice) {
+                names.Add(Localization.TopNoticeNameTranslation);
+                allH += NoticeBox.HelpBoxHeight(Localization.EnglishTranslationNotice, MessageType.Info, w) + NoticeBox.ButtonLineHeight();
+            }
+            if (_largeSourceNoticeText != null) {
+                names.Add(Localization.TopNoticeNameLargeSource);
+                allH += NoticeBox.Height(_largeSourceNoticeText, MessageType.Warning, colW, 1, w);
+            }
+            if (_showPngGammaNotice) {
+                names.Add(Localization.TopNoticeNamePngGamma);
+                allH += NoticeBox.Height(string.Format(Localization.PngGammaNoticeFormat, _gammaValue), MessageType.Warning, colW, 1, w);
+            }
+            if (_showAiSetupNotice) {
+                names.Add(Localization.TopNoticeNameAiSetup);
+                allH += MaskSuggestSection.SetupBannerHeight(w);
+            }
+            if (_showUpdateNotice) {
+                names.Add(Localization.TopNoticeNameUpdate);
+                allH += UpdateNotice.BannerHeight(w);
+            }
+            _closableNoticesAllShownH = allH;
+
+            bool fold = false;
+            if (DrawsPreviewInWindow && SourceTexture != null && _sideBySideTopHeight > 1f
+                && _previewView != null && _previewView.ChromeAboveViewport > 0f) {
+                if (!Mathf.Approximately(_noticeChromeForWidth, w)) {
+                    _noticeChromeForWidth = w;
+                    _noticeChromeAbove = 0f;
+                }
+                _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, _previewView.ChromeAboveViewport);
+                float topWithout = _sideBySideTopHeight - _sideBySideClosableNoticesH;
+                float columnH = _topAndMiddleH - topWithout;
+                PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
+                    out float byHeight, out float byWidth);
+                fold = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);
+            }
+            _closableNoticesFolded = fold;
+            // {2}(▸ か ▾)は描くときに入れる。
+            _closableNoticesRowText = fold
+                ? string.Format(Localization.TopNoticesRowFormat, count, string.Join(Localization.TopNoticesNameSeparator, names), "{0}")
+                : null;
         }
 
         // 作業中の Unity が原本 1 画素あたりに使うメモリの目安(バイト)。2026-10-11 の実測で、16K の通し
         // (取り込み〜色替え〜書き出し〜NDMF)のピークが約 25GB、8K のプレビュー相当の繰り返しが約 6GB だった。
         private const double SourceBytesPerPixel = 96.0;
         private const string LargeSourceDismissedKeyPrefix = IrocaPrefs.LargeSourceDismissedPrefix;
-
-        /// <summary>
-        /// 辺が 8192 を超える元画像を開いたときの案内(<see cref="WorkingResolution.ExceedsLimit"/>)。編集・プレビュー・
-        /// 非破壊の登録は取り込み後の寸法で処理するので、元の解像度で処理する書き出しとは色がわずかに違い得る。
-        /// 書き出しは元ファイルの解像度で処理するので、書き出すときはメモリを多く使う。取り込みで小さくならない
-        /// (Max Size が元以上)なら編集中から元の解像度で処理する。16K では PC の搭載量を超え得るため、使う量の
-        /// 目安と搭載量を並べて開いた時点で知らせる。
-        /// 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。
-        /// </summary>
-        private void DrawLargeSourceNotice() {
-            // 出すかどうかと文面は Layout のときに決める(別スレッドの読み込みが Layout と Repaint の間に終わると、
-            // 同じフレームでコントロールの数が食い違う)。ほかのイベントで出す・出さないが変わっていたら、描き直しを頼む。
-            string text = LargeSourceNoticeText();
-            if (Event.current.type == EventType.Layout) {
-                _largeSourceNoticeText = text;
-            } else if ((text == null) != (_largeSourceNoticeText == null)) {
-                Repaint();
-            }
-            if (_largeSourceNoticeText == null) {
-                return;
-            }
-            DrawTextureNotice(LargeSourceDismissedKeyPrefix, _largeSourceNoticeText, MessageType.Warning,
-                Localization.LargeSourceDismissTooltip);
-        }
 
         // ───────────── 「閉じる」付きの、テクスチャごとの案内 ─────────────
         // 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。覚えは SessionState で、
@@ -1072,7 +1202,16 @@ namespace Iroca {
             return -1;
         }
 
-        // 辺が 8192 を超える元画像の案内の文面(出さないなら null)。
+        /// <summary>
+        /// 辺が 8192 を超える元画像を開いたときの案内(<see cref="WorkingResolution.ExceedsLimit"/>)の文面(出さないなら null)。
+        /// 編集・プレビュー・非破壊の登録は取り込み後の寸法で処理するので、元の解像度で処理する書き出しとは色がわずかに違い得る。
+        /// 書き出しは元ファイルの解像度で処理するので、書き出すときはメモリを多く使う。取り込みで小さくならない
+        /// (Max Size が元以上)なら編集中から元の解像度で処理する。16K では PC の搭載量を超え得るため、使う量の
+        /// 目安と搭載量を並べて開いた時点で知らせる。
+        /// 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。
+        /// 出すかどうかと文面は DrawClosableNotices が Layout のときに決める(別スレッドの読み込みが Layout と Repaint の間に
+        /// 終わると、同じフレームでコントロールの数が食い違う)。
+        /// </summary>
         private string LargeSourceNoticeText() {
             if (SourceTexture == null || _previewView == null) {
                 return null;
@@ -1120,10 +1259,11 @@ namespace Iroca {
         /// 原本の PNG に gAMA があり(1/2.2 以外)、sRGB の印が無く、取り込みの Ignore PNG file gamma が切れているときの案内。
         /// Unity の取り込みはこのとき gAMA でアバターの色を補正するが、いろかが読むファイルの色(LoadImage も同じ)は補正前なので、
         /// 色替えの結果がアバターで見える色と少し違う。補正そのものは真似しない。
+        /// ここは出すかどうかだけを返す(文面は <see cref="_gammaValue"/> から。描くのは DrawClosableNotices)。
         /// </summary>
-        private void DrawPngGammaNotice() {
+        private bool PngGammaNoticeShown() {
             if (SourceTexture == null) {
-                return;
+                return false;
             }
             if (_gammaFor != SourceTexture || _gammaHash != SourceTexture.imageContentsHash) {
                 _gammaFor = SourceTexture;
@@ -1140,14 +1280,7 @@ namespace Iroca {
                     _gammaNotice = false;   // 読めなければ案内しない(色替えそのものは別の経路で扱う)
                 }
             }
-            if (!_gammaNotice) {
-                return;
-            }
-            if (TextureNoticeDismissed(IrocaPrefs.PngGammaDismissedPrefix)) {
-                return;
-            }
-            DrawTextureNotice(IrocaPrefs.PngGammaDismissedPrefix, string.Format(Localization.PngGammaNoticeFormat, _gammaValue),
-                MessageType.Warning, Localization.PngGammaDismissTooltip);
+            return _gammaNotice && !TextureNoticeDismissed(IrocaPrefs.PngGammaDismissedPrefix);
         }
 
         // 元ファイルの寸法の覚え(案内は OnGUI ごとに通るので、取り込み設定を引くのはテクスチャか
