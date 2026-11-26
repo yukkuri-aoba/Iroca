@@ -573,6 +573,44 @@ namespace Iroca.EditorTests {
             Assert.AreEqual((8, 8), (dv.detailOriginX, dv.detailOriginY), "前の出力の切り出しを貼った");
         }
 
+        // 別のテクスチャへ切り替えたら、新しいテクスチャの結果が届くまで前のテクスチャの絵を出さない(その上のクリックが
+        // 新しいテクスチャに効く)。届いたら、前のテクスチャで拡大していた倍率と位置は戻し、比較のモードは残す。
+        [Test]
+        public void SwitchingTexture_HidesTheOldPicture_AndResetsTheZoom() {
+            var other = Scene();
+            string otherPath = _assets.WritePng("detail_other", other, W, H);
+            var otherTex = AssetDatabase.LoadAssetAtPath<Texture2D>(otherPath);
+            string otherGuid = AssetDatabase.AssetPathToGUID(otherPath);
+            try {
+                OpenWindow();
+                var preview = _win.Preview;
+                RunFullStage(preview);
+                preview.ApplyPendingResults();
+                Assert.IsTrue(preview.HasFrameForCurrentTexture, "前提: 今のテクスチャの結果を出している");
+                preview.previewZoom = 4f;
+                preview.comparisonMode = true;
+
+                _win.SwitchSourceTexture(otherTex);
+                Assert.IsNotNull(preview.previewTexture, "前提: 前のテクスチャの絵が残っている");
+                Assert.IsFalse(preview.HasFrameForCurrentTexture, "切り替えた直後に前のテクスチャの絵を出す");
+
+                RunFullStage(preview);
+                preview.ApplyPendingResults();
+                Assert.IsTrue(preview.HasFrameForCurrentTexture, "新しいテクスチャの結果を出さない");
+                Assert.AreEqual(1f, preview.previewZoom, "前のテクスチャの倍率が残っている");
+                Assert.IsTrue(preview.comparisonMode, "比較のモードを戻した");
+            } finally {
+                foreach (var dir in new[] { SessionFileStore.CacheDir, MaskFileStore.CacheDir }) {
+                    if (!Directory.Exists(dir)) {
+                        continue;
+                    }
+                    foreach (var f in Directory.GetFiles(dir, otherGuid + "*")) {
+                        File.Delete(f);
+                    }
+                }
+            }
+        }
+
         // 計算が無いまま手放す時期を過ぎ、メインスレッドへの戻りを捌き終えるまで待つ。
         private static void WaitIdleTrim() {
             var watch = Stopwatch.StartNew();

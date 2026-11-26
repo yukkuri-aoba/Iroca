@@ -180,6 +180,13 @@ namespace Iroca {
         internal Texture2D previewTexture => _renderer?.Preview;
         internal Texture2D rawPreviewTexture => _renderer?.Raw;
 
+        // 表示中の結果(previewTexture)を作ったテクスチャ。別のテクスチャへ切り替えた直後は前のテクスチャの絵が残っていて、
+        // そのまま出すと、その上のクリック(スポイト・ブラシ・右クリック)が新しいテクスチャに効く。
+        [System.NonSerialized] private Texture2D _shownFor;
+
+        /// <summary>今のテクスチャで作った結果を表示できるか(切り替えた直後、新しい結果が届くまでは false)。</summary>
+        internal bool HasFrameForCurrentTexture => previewTexture != null && ReferenceEquals(_shownFor, _host.SourceTexture);
+
         // プレビューの計算(概要段・確定段・ドラッグの追従・選択キャッシュ・拡大表示の土台。PreviewPipeline)。
         // このビューは受け取った結果をテクスチャへ上げて描く。
         [System.NonSerialized] private PreviewPipeline _pipeline;
@@ -458,8 +465,8 @@ namespace Iroca {
 
             string generatingLabel = CurrentGeneratingLabel();
 
-            if (previewTexture == null) {
-                // 初回生成中はまだ操作行が無いので、生成状態だけ単独の 1 行で表示する。
+            if (!HasFrameForCurrentTexture) {
+                // 初回生成中(別のテクスチャへ切り替えた直後も)はまだ操作行が無いので、生成状態だけ単独の 1 行で表示する。
                 DrawTitleRow(false, 0f);
                 EditorGUILayout.LabelField(generatingLabel);
                 return;
@@ -862,6 +869,18 @@ namespace Iroca {
             }
 
             _renderer.UploadFrame(frame);
+            var shownFor = _host.SourceTexture;
+            if (!ReferenceEquals(_shownFor, shownFor)) {
+                if (!ReferenceEquals(_shownFor, null)) {
+                    // 別のテクスチャへ切り替えた後の最初の結果。前のテクスチャで拡大していた倍率と位置は引き継がない
+                    // (比較・差分のモードは見方の好みなので残す)。
+                    previewZoom = 1f;
+                    _previewScrollPos = Vector2.zero;
+                    _zoomScrollAccum = 0f;
+                    DetailView.OnViewMoved();
+                }
+                _shownFor = shownFor;
+            }
 
             // マスクの重ね表示の作り直しは、同じ Draw の後ろで呼ばれる TickMaskOverlay だけが決める(表示寸法が変わったことも
             // そこで拾う)。以前はここでも全体用だけを作り直して maskDirty を下ろしていたので、マスクの変更と結果が同じ
