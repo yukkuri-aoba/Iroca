@@ -113,6 +113,25 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("自動保存した内容", ZoneName(), "レイアウトの古い内容を使っている");
         }
 
+        // 落ちた後の起動では、結び付き(レシピ)もレイアウトの古いものを使わない。落ちる前に別のレシピへ結び替えていたら、そちらを読む。
+        [Test]
+        public void FirstEnableAfterEditorStart_UsesTheLastBoundRecipeNotLayout() {
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(_tex);
+            var a = RecipeStore.Create(texture, StateWithZoneName("A の内容"), _assets.Folder);
+            var b = RecipeStore.Create(texture, StateWithZoneName("B の内容"), _assets.Folder);
+            _win = ScriptableObject.CreateInstance<IrocaWindow>();
+            _win.SwitchSourceTexture(texture, a);
+            Assert.AreSame(a, _win.BoundRecipe, "テストの前提: A に結び付いている");
+
+            // 落ちる前に B へ結び替えた(ディスクには B を覚え、レイアウトには最後に正常終了したときの A が残る)。
+            SessionPersistence.RememberBoundRecipe(texture, b);
+            SessionState.EraseBool(EnabledKey());
+            CallOnEnable();
+
+            Assert.AreSame(b, _win.BoundRecipe, "レイアウトの古い結び付きを使っている");
+            Assert.AreEqual("B の内容", ZoneName());
+        }
+
         [Test]
         public void DomainReload_KeepsInMemorySession() {
             SaveSessionWithZoneName("ディスクの内容");
@@ -126,9 +145,13 @@ namespace Iroca.EditorTests {
         }
 
         private void SaveSessionWithZoneName(string name) {
+            Assert.IsTrue(SessionFileStore.SaveSession(_tex, StateWithZoneName(name)));
+        }
+
+        private static IrocaSessionState StateWithZoneName(string name) {
             var s = IrocaSessionState.CreateDefault();
             s.zones.Add(new ColorZone { name = name });
-            Assert.IsTrue(SessionFileStore.SaveSession(_tex, s));
+            return s;
         }
 
         private string ZoneName() {

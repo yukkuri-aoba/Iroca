@@ -219,6 +219,27 @@ namespace Iroca {
             _unboundCountWasBound = BoundRecipe != null;
             _unboundCountValid = true;
             _unboundRecipeCount = SourceTexture != null && BoundRecipe == null ? System.Math.Max(0, found) : 0;
+            // 1 つだけなのに結び付いていない(結び付いていたレシピが消えた・最後に結び付いたのが別のレシピ)なら、帯で結び付けられる
+            // ようにそのレシピを覚える。ひとりでには結び付けない(SessionPersistence.RecipeFor)。
+            _unboundSingleRecipe = _unboundRecipeCount == 1 ? RecipeStore.FindForTexture(SourceTexture)[0] : null;
+        }
+
+        // 結び付いていないテクスチャのレシピがちょうど 1 つのとき、そのレシピ(帯の「このレシピに結び付ける」の行き先)。
+        [System.NonSerialized] private IrocaRecipe _unboundSingleRecipe;
+        internal IrocaRecipe UnboundSingleRecipe => _unboundSingleRecipe;
+
+        // 帯の「このレシピに結び付ける」で選んだレシピ(次の Layout で結び付ける。テクスチャ欄の切り替えと同じ理由)。
+        [System.NonSerialized] private IrocaRecipe _pendingRecipeBind;
+
+        /// <summary>
+        /// 帯の「このレシピに結び付ける」: 今のテクスチャのまま、そのレシピに結び付けて中身を読む(インスペクタの「いろかで開く」と同じ。
+        /// 今の編集は先に保存し、読み込みは Ctrl+Z で戻せる)。internal はテストがボタンを押さずに呼ぶため。
+        /// </summary>
+        internal void BindToRecipe(IrocaRecipe recipe) {
+            if (recipe == null || SourceTexture == null || recipe.sourceTexture != SourceTexture) {
+                return;
+            }
+            SwitchSourceTexture(SourceTexture, recipe, interactive: true);
         }
 
         /// <summary>結び付いたレシピへ今の編集内容を書く。<paramref name="saved"/> はマスク込みのもの(<see cref="EditingSession.ToSaveState"/>)。</summary>
@@ -349,6 +370,14 @@ namespace Iroca {
         /// 「結び付いていないレシピが n 個」の案内が古い数のままだった。
         /// </summary>
         internal void OnAssetFilesDeleted() {
+            // 結び付いていたレシピが消えた(参照は残るが == null)。以後の編集はレシピ(アバターの色)に入らないので知らせる。
+            // 同じテクスチャのレシピが残っていても、ひとりでには結び付けない(別のアバター用かもしれない。帯で選ばせる)。
+            var lost = Doc.boundRecipe;
+            if (!ReferenceEquals(lost, null) && lost == null && SourceTexture != null) {
+                Doc.boundRecipe = null;
+                _editedRecipe = null;
+                ShowNotification(new GUIContent(Localization.BoundRecipeDeletedNotice));
+            }
             // 数が要るのは、テクスチャを開いていて結び付いていないときだけ(それ以外は探さない)。
             if (SourceTexture != null && BoundRecipe == null) {
                 RefreshUnboundRecipeCount();

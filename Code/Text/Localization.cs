@@ -1624,6 +1624,18 @@ namespace Iroca {
         public static string UnboundRecipesFormat => IsJapanese
             ? "このテクスチャのレシピが {0} 個あり、どれに保存するか決まっていません。今の編集はレシピに入らず、アバターにも反映されません。使うレシピのインスペクタで「いろかで開く」を押してください（押すとそのレシピの内容に置き換わります。Ctrl+Z で戻せます）。"
             : "This texture has {0} recipes and none is chosen to save to. Your edits are not saved to a recipe and do not reach the avatar. Press \"Open in Iroca\" in the Inspector of the recipe to use (this replaces the current edits with the recipe's content; Ctrl+Z brings them back).";
+        // このテクスチャのレシピが 1 つだけあるのに結び付いていない（結び付いていたレシピを消したなど）とき。{0} = レシピの名前。
+        public static string UnboundSingleRecipeFormat => IsJapanese
+            ? "このテクスチャはどのレシピにも結び付いていないので、今の編集はレシピに入らず、アバターにも反映されません。同じテクスチャのレシピ「{0}」があります（別のアバター用かもしれません）。このレシピで続けるときは右のボタンを押してください。"
+            : "This texture is not linked to any recipe, so your edits are not saved to a recipe and do not reach the avatar. There is a recipe \"{0}\" for the same texture (it may be for another avatar). To continue with it, press the button on the right.";
+        public static string BindToRecipe => IsJapanese ? "このレシピに結び付ける" : "Link to This Recipe";
+        public static string BindToRecipeTooltip => IsJapanese
+            ? "このレシピに結び付けて、その内容（アバターの色）を読み込みます。今の編集は置き換わりますが、Ctrl+Z で戻せます。以後の編集はこのレシピに保存されます。"
+            : "Links to this recipe and loads its content (the avatar's colors). This replaces the current edits; Ctrl+Z brings them back. Later edits are saved to this recipe.";
+        // 結び付いていたレシピが Project で消されたとき（窓の通知）。
+        public static string BoundRecipeDeletedNotice => IsJapanese
+            ? "結び付いていたレシピが消えました。今の編集はレシピに入らず、アバターにも反映されません。"
+            : "The linked recipe was deleted. Your edits are no longer saved to a recipe and do not reach the avatar.";
         // 保存先のレシピが、いろかの外（Git の pull・バックアップからの復元など）で書き換わっていたとき。{0} = レシピの名前。
         public static string RecipeReloadedFormat => IsJapanese
             ? "レシピ「{0}」がいろかの外で変わっていたので、読み直しました。Ctrl+Z で読み直す前の内容に戻せます（戻すと、レシピもその内容になります）。"

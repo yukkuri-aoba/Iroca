@@ -821,7 +821,16 @@ namespace Iroca {
 
         // OnGUI の先頭で呼ぶ。Layout のときだけ切り替える。
         private void ProcessPendingSourceTextureSwitch() {
-            if (!_pendingSourceTextureSet || Event.current.type != EventType.Layout) {
+            if (Event.current.type != EventType.Layout) {
+                return;
+            }
+            if (_pendingRecipeBind != null) {
+                var recipe = _pendingRecipeBind;
+                _pendingRecipeBind = null;
+                BindToRecipe(recipe);
+                ReleaseZoneFields();
+            }
+            if (!_pendingSourceTextureSet) {
                 return;
             }
             var tex = _pendingSourceTexture;
@@ -905,6 +914,13 @@ namespace Iroca {
             // どのレシピにも結び付いていないと、編集はレシピ(シーンのプレビューとアップロード)に入らない。
             if (_unboundRecipeCount >= 2) {
                 EditorGUILayout.HelpBox(string.Format(Localization.UnboundRecipesFormat, _unboundRecipeCount), MessageType.Warning);
+            } else if (_unboundRecipeCount == 1 && _unboundSingleRecipe != null) {
+                // 1 つだけなのに結び付いていない = 結び付いていたレシピが消えたなど。ひとりでには結び付けず、選んでもらう。
+                if (NoticeBox.Draw(string.Format(Localization.UnboundSingleRecipeFormat, _unboundSingleRecipe.name), MessageType.Warning,
+                        TempContent.Of(Localization.BindToRecipe, Localization.BindToRecipeTooltip)) == 0) {
+                    _pendingRecipeBind = _unboundSingleRecipe;
+                    Repaint();
+                }
             }
 
             // Read/Write を求めるのは、原本ファイルからも画素を取れないときだけ（PSD/TGA 等）。

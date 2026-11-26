@@ -510,6 +510,11 @@ namespace Iroca {
             bool firstSinceEditorStart = MarkEnabledSinceEditorStart();
             RestoreMaskHistoryAfterReload(firstSinceEditorStart);
             if (SourceTexture == null || firstSinceEditorStart) {
+                // 結び付き(レシピ)もレイアウトのものを使わず決め直す。落ちる前に別のレシピへ結び替えていると、レイアウトには古い方が
+                // 残っていて、そちらを読み・そちらへ保存していた。決め直しは、結び付けるたびにディスクへ覚えたレシピを使う(RecipeFor)。
+                if (firstSinceEditorStart) {
+                    Doc.boundRecipe = null;
+                }
                 // 前回のテクスチャを解決できなければ、今のテクスチャ（レイアウトのもの）のまま読む。
                 TryAutoLoadLastEditedTexture();
                 if (SourceTexture != null) {

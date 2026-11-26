@@ -52,7 +52,8 @@ namespace Iroca {
 
         /// <summary>
         /// 開いたテクスチャのレシピを決める。既に結び付いているレシピ(<paramref name="bound"/>。レシピから開いた・
-        /// ドメインリロード)を優先し、無ければそのテクスチャのレシピがちょうど 1 つならそれ。複数あれば、このテクスチャで
+        /// ドメインリロード)を優先し、無ければそのテクスチャのレシピがちょうど 1 つならそれ(最後に結び付いたのが別のレシピなら
+        /// 結び付けない)。複数あれば、このテクスチャで
         /// 最後に結び付いたレシピ(開き直すと前と違う所へ保存しないように)。どれでもなければ null(どれに書くか決められないため。
         /// インスペクタの「いろかで開く」で選ぶ。窓が案内を出す)。
         /// </summary>
@@ -73,23 +74,27 @@ namespace Iroca {
             }
             var found = RecipeStore.FindForTexture(tex);
             foundCount = found.Count;
-            if (found.Count == 1) {
-                return found[0];
-            }
             if (found.Count == 0) {
                 return null;
             }
             string guid = SessionFileStore.LoadBoundRecipeGuid(StorageKeyOf(tex));
+            if (found.Count == 1) {
+                // このテクスチャで最後に結び付いたのが別のレシピ(消した・ほかのテクスチャ用に替えた)なら、残った 1 つにひとりでに
+                // 結び付けない。それは別のアバター用かもしれず、結び付けると、その古い中身でここまでの編集を置き換える。窓が帯で選ばせる。
+                return string.IsNullOrEmpty(guid) || GuidOfAsset(found[0]) == guid ? found[0] : null;
+            }
             if (string.IsNullOrEmpty(guid)) {
                 return null;
             }
             foreach (var recipe in found) {
-                if (AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(recipe)) == guid) {
+                if (GuidOfAsset(recipe) == guid) {
                     return recipe;
                 }
             }
             return null;
         }
+
+        private static string GuidOfAsset(Object asset) => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(asset));
 
         /// <summary>テクスチャに結び付いたレシピを覚える(<see cref="RecipeFor"/> が開き直したときに使う)。null なら忘れる。</summary>
         internal static void RememberBoundRecipe(Texture2D tex, IrocaRecipe recipe) {

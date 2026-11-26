@@ -215,6 +215,34 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("Undo の後に直した内容", RecipeZoneName(), "Undo で戻ったレシピを外からの変更と取り違えた");
         }
 
+        // 結び付いていたレシピを消して、同じテクスチャのレシピが 1 つ残っても、ひとりでには結び付けない(開き直しても)。
+        // 残りのレシピは別のアバター用かもしれず、結び付けるとその古い中身でここまでの編集を置き換える。帯のボタンで選べる。
+        [Test]
+        public void DeletedBoundRecipe_DoesNotBindTheRemainingOneByItself() {
+            var texture = _win.SourceTexture;
+            var other = RecipeStore.Create(texture, State("別のアバター用"), _assets.Folder);
+            Assert.AreNotEqual(AssetDatabase.GetAssetPath(_recipe), AssetDatabase.GetAssetPath(other), "テストの前提: 別のレシピ");
+            Assert.AreSame(_recipe, _win.BoundRecipe);
+            SetZoneName("窓で直した");
+            Save();
+
+            Assert.IsTrue(AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(_recipe)));
+            _win.OnAssetFilesDeleted();   // 取り込みの知らせ(RecipeImportWatcher)が同じ呼び出しの中で来なくても進める
+            Assert.IsNull(_win.BoundRecipe);
+            Assert.AreSame(other, _win.UnboundSingleRecipe, "残りのレシピを帯で選べない");
+
+            _win.SwitchSourceTexture(null);
+            _win.SwitchSourceTexture(texture);   // 開き直す
+            Assert.IsNull(_win.BoundRecipe, "残りのレシピにひとりでに結び付いた");
+            Assert.AreEqual("窓で直した", ZoneName(), "ここまでの編集が残りのレシピの中身で置き換わった");
+            Assert.AreSame(other, _win.UnboundSingleRecipe);
+
+            _win.BindToRecipe(other);   // 帯の「このレシピに結び付ける」
+            Assert.AreSame(other, _win.BoundRecipe);
+            Assert.AreEqual("別のアバター用", ZoneName());
+            Assert.IsNull(_win.UnboundSingleRecipe, "結び付けた後も帯が出る");
+        }
+
         private static IrocaSessionState State(string zoneName) {
             var s = IrocaSessionState.CreateDefault();
             s.zones.Add(new ColorZone { name = zoneName });
