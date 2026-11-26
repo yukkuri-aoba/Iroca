@@ -126,16 +126,25 @@ namespace Iroca {
             }
             DrawRegisterDetails();
 #endif
+            EditorGUI.EndDisabledGroup();
 
-            // 直近のエラー（消えない表示）。書き出し欄を畳んでも見えるよう外に置く。
+            // 直近のエラー（消えない表示）。書き出し欄を畳んでも見えるよう外に置く。テクスチャを閉じた後も「閉じる」を押せるよう、
+            // テクスチャが無いときの無効の範囲にも入れない。
             if (!string.IsNullOrEmpty(_lastError)) {
                 EditorGUILayout.HelpBox(_lastError, MessageType.Error);
                 if (GUILayout.Button(TempContent.Of(Localization.DismissError, Localization.DismissErrorTooltip))) {
                     _lastError = null;
                 }
             }
+        }
 
-            EditorGUI.EndDisabledGroup();
+        /// <summary>
+        /// 編集するテクスチャが替わった(切り替え・閉じる・Undo で戻った)ときに呼ぶ。直近のエラーと「Project で表示」の行き先は
+        /// 前のテクスチャの書き出しのものなので捨てる(残すと、別のテクスチャを開いても前のエラーが出続ける)。
+        /// </summary>
+        internal void OnSourceTextureChanged() {
+            _lastError = null;
+            _lastSavedAssetPath = null;
         }
 
         private static GUIContent RegisterContent =>

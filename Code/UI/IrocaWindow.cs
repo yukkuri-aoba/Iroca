@@ -668,7 +668,8 @@ namespace Iroca {
             _maskView?.RecheckMaskFile();
             // いま直しているゾーンは文書の外。
             _maskView?.RestoreTargetOf(SourceTexture);
-            // 書き出しの既定の名前。
+            // 書き出しの既定の名前と、前のテクスチャの書き出しのエラー・行き先。
+            _exportView?.OnSourceTextureChanged();
             string path = CurrentTexturePath(SourceTexture);
             if (path != null) {
                 _exportView?.SetSourceTextureBaseName(Path.GetFileNameWithoutExtension(path));

@@ -740,6 +740,20 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("先に作った", _win.Session.zones[0].name);
         }
 
+        // 書き出しのエラーは前のテクスチャのもの。テクスチャを切り替えたら残さない。
+        [Test]
+        public void ExportError_IsClearedWhenTheTextureChanges() {
+            var texture = _win.SourceTexture;
+            _win.SwitchSourceTexture(null);
+            AddZones("服");
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex(@"^\[Iroca\]"));
+            _win._exportView.ApplyRecolor();   // テクスチャが無いので失敗する
+            Assert.IsFalse(string.IsNullOrEmpty(_win._exportView.LastError), "テストの前提: エラーが残っている");
+
+            _win.SwitchSourceTexture(texture);
+            Assert.IsTrue(string.IsNullOrEmpty(_win._exportView.LastError), "切り替えた後も前のエラーが残っている");
+        }
+
         // 開いているテクスチャを Project で消してから別のテクスチャを選んでも、消したテクスチャのゾーンは持ち込まない
         // (テクスチャを選ぶ前に作ったゾーンとは違う)。
         [Test]

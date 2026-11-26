@@ -115,6 +115,7 @@ namespace Iroca {
             BindRecipe(recipe);
             _previewView.InvalidateSourceCache();
             _maskView.ClearBuffersOnTextureChange();
+            _exportView?.OnSourceTextureChanged();
             if (SourceTexture != null) {
                 var path = AssetDatabase.GetAssetPath(SourceTexture);
                 _exportView.SetSourceTextureBaseName(Path.GetFileNameWithoutExtension(path));
