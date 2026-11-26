@@ -1043,6 +1043,11 @@ namespace Iroca {
                     maskView.brushEraseMode ? Localization.PreviewModeEraseFormat
                                             : Localization.PreviewModePaintFormat,
                     maskView.ActiveTargetName(), maskView.ActiveLayerName());
+                // ブラシ中も AI の待ちは進む(Esc は先にブラシを解除し、待ちの取り消しは 2 回目)。待ちがあることを添える。
+                int aiPending = aiCtl != null ? aiCtl.PendingClicks.Count : 0;
+                if (aiPending > 0) {
+                    mode += string.Format(Localization.PreviewModeAiPendingFormat, aiPending);
+                }
             } else if (seed) {
                 mode = Localization.PreviewModeSeed;
             } else if (ai) {

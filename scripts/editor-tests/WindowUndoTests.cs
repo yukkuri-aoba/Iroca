@@ -647,6 +647,37 @@ namespace Iroca.EditorTests {
             Assert.IsNull(_win.EyedropperZoneId);
         }
 
+        // Esc は段に分ける: ブラシ中で AI の待ちがあれば、1 回目はブラシだけを解除し、2 回目で待ちを取り消す。
+        // 待ちの取り消しは、いろかの窓にフォーカスがあるときだけ(Scene ビューなどの Esc では待ちが残る)。
+        [Test]
+        public void Escape_ClearsTheBrushFirst_ThenTheAiWait() {
+            var saved = MaskSuggestBridge.Service;
+            var svc = new FakeMaskSuggestService();
+            MaskSuggestBridge.Service = svc;
+            AiSuggestBroker.EnsureSubscribed();
+            try {
+                var ctl = _win._maskView.SuggestController;
+                var dest = new MaskPaintView.MaskDestination(null, MaskRegionOp.PaintHere);
+                Assert.IsTrue(ctl.RequestProposal(0.5f, 0.5f, dest, null, "k"));
+                _win._maskView.ActivateBrush(erase: false);
+
+                _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: true);
+                Assert.IsFalse(_win._maskView.maskPaintActive, "1 回目でブラシが切れない");
+                Assert.AreEqual(1, ctl.PendingClicks.Count, "1 回目で AI の待ちまで消した");
+
+                _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: false);
+                Assert.AreEqual(1, ctl.PendingClicks.Count, "いろかの窓の外の Esc で AI の待ちを消した");
+
+                _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: true);
+                Assert.AreEqual(0, ctl.PendingClicks.Count, "2 回目で AI の待ちが消えない");
+                Assert.IsFalse(AiSuggestBroker.HasLive);
+                Assert.IsFalse(ctl.LastProposalFailed, "取り消しを失敗とした");
+            } finally {
+                MaskSuggestBridge.Service = saved;
+                AiSuggestBroker.EnsureSubscribed();
+            }
+        }
+
         // Esc をエディタ全体で受ける差し込み先(公開されていない EditorApplication.globalEventHandler)が、この Unity の版にある。
         // 無くなった・型が変わった版では差し込まない(プレビューの窓にフォーカスがあるときだけ効く)ので、ここで気づけるようにする。
         [Test]

@@ -25,7 +25,9 @@ namespace Iroca {
             // GetTypeForControl を通さず生の type を見るのは、Passive な controlId では
             // キーイベントが Ignore に落ちるため。e.Use() 後は下の switch が Used を見て
             // 何もしない（control ID の消費順は変えないので IMGUI の整合は保たれる）。
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape
+            // エディタ全体の受け手（IrocaWindow.InstallGlobalEscape）があれば、同じ Esc はそちらが処理する。ここでも処理すると、
+            // 段に分けた解除（ブラシ → AI の待ち）が 1 回の Esc で 2 段進む。
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape && !_host.HandlesEscapeGlobally
                 && _host.ClearPreviewInteractionModes()) {
                 e.Use();
             }

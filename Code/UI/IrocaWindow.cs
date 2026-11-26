@@ -116,16 +116,17 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// プレビュー上のクリックの意味を変える一時モード（スポイト・シード指定・
-        /// マスクブラシ）と、AI 提案の推論待ちをすべて解除する。Esc キーの受け口。
+        /// Esc キーの受け口。プレビュー上のクリックの意味を変える一時モード（スポイト・シード指定・マスクブラシ）があれば、
+        /// それだけを解除する。どれも無いときだけ、AI 提案の推論待ちを取り消す（<paramref name="cancelAiWait"/> が true のとき。
+        /// ブラシを抜けるつもりの Esc 1 回で、見えていない待ちまで消さない）。
         /// 戻り値 true = 実際に何かを解除した（呼び出し側がイベントを消費してよい）。
         /// </summary>
-        internal bool ClearPreviewInteractionModes() {
+        internal bool ClearPreviewInteractionModes(bool cancelAiWait = true) {
             bool any = false;
             if (!string.IsNullOrEmpty(_eyedropperZoneId)) { _eyedropperZoneId = null; any = true; }
             if (!string.IsNullOrEmpty(_seedPickZoneId)) { _seedPickZoneId = null; any = true; }
-            if (_maskView != null) {
-                if (_maskView.maskPaintActive) { _maskView.DeactivateBrush(); any = true; }
+            if (_maskView != null && _maskView.maskPaintActive) { _maskView.DeactivateBrush(); any = true; }
+            if (!any && cancelAiWait && _maskView != null) {
                 var ctl = _maskView.SuggestControllerIfCreated;
                 if (ctl != null && ctl.CancelPending()) {
                     any = true;
@@ -143,6 +144,12 @@ namespace Iroca {
         private static readonly System.Reflection.FieldInfo s_globalEventHandler = FindGlobalEventHandler();
 
         internal static bool GlobalEscapeAvailable => s_globalEventHandler != null;
+
+        // この窓がエディタ全体の Esc の受け手を差し込んでいるか。差し込んでいれば、プレビューの受け手は Esc を処理しない
+        // (1 回の Esc を 2 か所で受けると、段に分けた解除が 2 段進む)。
+        [System.NonSerialized] private bool _globalEscapeInstalled;
+
+        internal bool HandlesEscapeGlobally => _globalEscapeInstalled;
 
         private static System.Reflection.FieldInfo FindGlobalEventHandler() {
             try {
@@ -164,6 +171,7 @@ namespace Iroca {
                 var current = s_globalEventHandler.GetValue(null) as EditorApplication.CallbackFunction;
                 current -= OnGlobalEvent;   // 2 度差し込まない
                 s_globalEventHandler.SetValue(null, current + OnGlobalEvent);
+                _globalEscapeInstalled = true;
             } catch (System.Exception ex) {
                 Debug.LogWarning("[Iroca] Global Esc handler could not be installed: " + ex.Message);
             }
@@ -176,6 +184,7 @@ namespace Iroca {
             try {
                 var current = s_globalEventHandler.GetValue(null) as EditorApplication.CallbackFunction;
                 s_globalEventHandler.SetValue(null, current - OnGlobalEvent);
+                _globalEscapeInstalled = false;
             } catch (System.Exception ex) {
                 Debug.LogWarning("[Iroca] Global Esc handler could not be removed: " + ex.Message);
             }
@@ -186,15 +195,23 @@ namespace Iroca {
             try {
                 var e = Event.current;
                 if (e != null) {
-                    ClearModesOnEscape(e.rawType, e.keyCode);
+                    ClearModesOnEscape(e.rawType, e.keyCode, IrocaWindowFocused());
                 }
             } catch (System.Exception ex) {
                 Debug.LogException(ex);
             }
         }
 
-        // internal はテストが直接呼ぶため(テストの中では Event.current を作れない)。
-        internal void ClearModesOnEscape(EventType type, KeyCode key) {
+        // いろかの窓(本体・プレビュー・マスク編集)にフォーカスがあるか。AI の待ちの取り消しは、そのときだけにする
+        // (Scene ビューなどで押した Esc で、いろかの待ちを消さない)。
+        private static bool IrocaWindowFocused() {
+            var w = EditorWindow.focusedWindow;
+            return w is IrocaWindow || w is IrocaPreviewWindow || w is MaskBrushWindow;
+        }
+
+        // internal はテストが直接呼ぶため(テストの中では Event.current を作れない)。irocaFocused = いろかの窓にフォーカスがある
+        // (AI の待ちを取り消してよい)。
+        internal void ClearModesOnEscape(EventType type, KeyCode key, bool irocaFocused = false) {
             if (type != EventType.KeyDown || key != KeyCode.Escape) {
                 return;
             }
@@ -202,7 +219,7 @@ namespace Iroca {
             if (EditorGUIUtility.editingTextField) {
                 return;
             }
-            ClearPreviewInteractionModes();
+            ClearPreviewInteractionModes(cancelAiWait: irocaFocused);
         }
 
         /// <summary>

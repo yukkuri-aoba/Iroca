@@ -1331,6 +1331,8 @@ namespace Iroca {
         public static string PreviewModeEraseFormat => IsJapanese
             ? "マスクを消す: {0} / {1}"
             : "Erasing mask: {0} / {1}";
+        // ブラシ中に AI 提案の待ちがあるとき、モードの文の後ろに足す。{0} = 件数。
+        public static string PreviewModeAiPendingFormat => IsJapanese ? "　・AI 待ち {0} 件" : "  · AI pending: {0}";
         public static string PreviewModeAi => IsJapanese
             ? "AI 提案を計算中（結果はマスクへ自動で入ります）"
             : "AI suggest is working (the result goes into the mask automatically)";
