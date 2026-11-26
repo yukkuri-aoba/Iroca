@@ -395,6 +395,22 @@ namespace Iroca.EditorTests {
             CollectionAssert.IsEmpty(UnityEditor.AssetDatabase.FindAssets("t:IrocaRecipe", new[] { _assets.Folder }));
         }
 
+        // プリセットのスポイトの位置は、同じテクスチャで作ったプリセットのときだけ残す(窓の読み込みと同じ規則)。
+        [Test]
+        public void Recolor_Preset_KeepsSamplePositionOnlyOnTheSameTexture() {
+            string src = Halves();
+            float[] RunWith(string guid, string file) {
+                var preset = RedToBlue(out var zone);
+                zone.sampleUV = new Vector2(0.25f, 0.5f);
+                preset.sourceTextureGuid = guid;
+                Assert.IsTrue(PresetStore.SaveToPath(Path.Combine(TestAssets.Abs(_assets.Folder), file), preset));
+                var r = RecolorOk(Request(src, "preview", "[]", ",\"preset\":\"" + _assets.Folder + "/" + file + "\""));
+                return r.zones.Single().at;
+            }
+            CollectionAssert.AreEqual(new[] { 0.25f, 0.5f }, RunWith(UnityEditor.AssetDatabase.AssetPathToGUID(src), "same.json"));
+            CollectionAssert.IsEmpty(RunWith("another-texture", "other.json"), "別のテクスチャへ位置を運んだ");
+        }
+
         [Test]
         public void Recolor_Png_WritesRecoloredNextToSource() {
             string src = Halves();

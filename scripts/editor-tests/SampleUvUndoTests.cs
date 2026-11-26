@@ -208,28 +208,38 @@ namespace Iroca.EditorTests {
         // ─── 永続化 ───
 
         [Test]
-        public void Preset_DoesNotCarrySamplePosition() {
-            // プリセットは別テクスチャへ読み込まれるので位置を書かない。編集中の位置は消さない。
+        public void Preset_CarriesSamplePosition_AndKeepsTheEditingOne() {
+            // プリセットにも位置を書く（同じテクスチャへ読み直したとき、保存したときと同じ出力に戻るように）。
             Pick(Red, Uv1);
-            var copies = IrocaPresetData.WithoutSamplePositions(_host.session.zones);
-            Assert.IsFalse(copies[0].HasSampleUV);
-            Assert.AreEqual(Red, copies[0].sampleColor);
-            Assert.AreEqual(Uv1, Zone.sampleUV, "複製からだけ外す");
+            var preset = new IrocaPresetData { zones = _host.session.zones.ConvertAll(z => z.Clone()) };
+            var back = JsonUtility.FromJson<IrocaPresetData>(JsonUtility.ToJson(preset));
+            Assert.AreEqual(Uv1, back.zones[0].sampleUV);
+            Assert.AreEqual(Red, back.zones[0].sampleColor);
+            Assert.AreEqual(Uv1, Zone.sampleUV, "編集中の位置はそのまま");
         }
 
         [Test]
-        public void PresetLoad_DropsSamplePositionWrittenInFile() {
-            // 位置を外さずに書かれたプリセット（手書き・他ツール）でも読み込みで外す。
+        public void PresetLoad_KeepsSamplePositionOnlyOnTheSameTexture() {
+            // 位置はそのテクスチャ上の位置なので、別のテクスチャ・どのテクスチャのものか分からないプリセットでは外す（起点と同じ条件）。
             var assets = TestAssets.Create();
             try {
                 string path = Path.Combine(TestAssets.Abs(assets.Folder), "with-uv.json");
                 var z = new ColorZone { sampleColor = Red, sampleUV = Uv1 };
-                var data = new IrocaPresetData { zones = { z } };
+                var data = new IrocaPresetData { sourceTextureGuid = "tex-a", zones = { z } };
                 Assert.IsTrue(PresetStore.SaveToPath(path, data));
                 StringAssert.Contains("sampleUV", File.ReadAllText(path));
+
                 var loaded = PresetStore.Load(path);
-                Assert.IsFalse(loaded.zones[0].HasSampleUV);
-                Assert.AreEqual(Red, loaded.zones[0].sampleColor);
+                Assert.AreEqual(Uv1, loaded.zones[0].sampleUV, "読み込みだけでは外さない");
+                var same = IrocaSessionState.CreateDefault();
+                PresetApplier.ApplyZonesAndSettings(loaded, same, "tex-a");
+                Assert.AreEqual(Uv1, same.zones[0].sampleUV, "同じテクスチャでは残す");
+                Assert.AreEqual(Red, same.zones[0].sampleColor);
+
+                var other = IrocaSessionState.CreateDefault();
+                PresetApplier.ApplyZonesAndSettings(PresetStore.Load(path), other, "tex-b");
+                Assert.IsFalse(other.zones[0].HasSampleUV, "別のテクスチャへ位置を運んだ");
+                Assert.AreEqual(Red, other.zones[0].sampleColor, "色は残す");
             } finally { assets.Dispose(); }
         }
 

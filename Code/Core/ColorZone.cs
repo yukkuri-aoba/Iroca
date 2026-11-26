@@ -63,8 +63,8 @@ namespace Iroca {
         // シリアライズして Undo とセッション（テクスチャ単位）に載せる: sampleColor と必ず対で
         // 書き戻るので、Undo/Redo・ゾーン削除の Undo で位置だけが消えたり古い色と食い違ったり
         // しない（以前は NonSerialized で Undo 後に色の食い違いから無効化していたが、Redo で
-        // 色だけ戻って位置が失われた）。テクスチャ固有の位置なのでプリセットには載せない
-        // （IrocaPresetData.WithoutSamplePositions / DropSamplePositions）。
+        // 色だけ戻って位置が失われた）。プリセットにも書くが、テクスチャ固有の位置なので、読むときに別のテクスチャ
+        // （どのテクスチャのものか分からない古いプリセットを含む）なら外す（PresetApplier。連続領域の起点と同じ条件）。
         // カラーフィールドで色を変えたら UI 側が無効化する。
         public Vector2 sampleUV = new Vector2(-1f, -1f);
         public bool HasSampleUV => sampleUV.x >= 0f;

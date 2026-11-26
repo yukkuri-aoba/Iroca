@@ -322,8 +322,8 @@ namespace Iroca {
             _host.EnsureAllZoneIds();
             var session = _host.Session;
 
-            // 複製して書く（id は引き継ぐ）。スポイト位置はテクスチャ固有なので複製からだけ外す。
-            var zonesCopy = IrocaPresetData.WithoutSamplePositions(session.zones);
+            // 複製して書く（id は引き継ぐ）。スポイト位置も書き、読むときに別のテクスチャなら外す（PresetApplier）。
+            var zonesCopy = session.zones.ConvertAll(z => z?.Clone());
 
             var data = new IrocaPresetData {
                 name = presetName,

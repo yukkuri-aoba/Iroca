@@ -13,12 +13,13 @@ namespace Iroca {
         /// <summary>
         /// プリセットのゾーン(古い優先順位を並び順へ直し、id を振る)と処理設定を <paramref name="state"/> へ写す。
         /// ゾーンのリストはプリセットのものをそのまま使う(読み込んだプリセットは使い捨て)。
-        /// 連続領域の起点はそのテクスチャ上の位置なので、<paramref name="textureGuid"/> で作ったプリセットと分かるときだけ残す
-        /// (別のテクスチャでは起点が無関係な場所を指す)。
+        /// 連続領域の起点とスポイトの位置はそのテクスチャ上の位置なので、<paramref name="textureGuid"/> で作ったプリセットと
+        /// 分かるときだけ残す(別のテクスチャでは無関係な場所を指す)。
         /// </summary>
         internal static void ApplyZonesAndSettings(IrocaPresetData preset, IrocaSessionState state, string textureGuid = null) {
             if (string.IsNullOrEmpty(textureGuid) || preset.sourceTextureGuid != textureGuid) {
                 DropSeeds(preset);
+                preset.DropSamplePositions();
             }
             // Unity の JsonUtility は JSON に含まれないフィールドを「既定値で上書き」ではなく
             // 「クラスのフィールド初期化子の値を保持」するため、ここで `> 0 ? : default` のような

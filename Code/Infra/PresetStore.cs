@@ -86,7 +86,6 @@ namespace Iroca {
             if (data == null || json.IndexOf("\"zones\"", StringComparison.Ordinal) < 0) {
                 return null;
             }
-            data.DropSamplePositions();
             return data;
         }
 

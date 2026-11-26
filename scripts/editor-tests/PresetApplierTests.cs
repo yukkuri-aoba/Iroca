@@ -92,22 +92,29 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("a", zones[0].name, "並べ替えた並びが戻った");
         }
 
-        // 連続領域の起点は、同じテクスチャへ読むときだけ残す。
+        // 連続領域の起点とスポイトの位置は、同じテクスチャへ読むときだけ残す。
         [Test]
         public void Seed_IsKeptOnlyOnTheSameTexture() {
             var seed = new Vector2(0.25f, 0.5f);
+            var sample = new Vector2(0.75f, 0.125f);
             IrocaPresetData Preset(string guid) {
                 var z = Zone("a", 0);
                 z.seedUV = seed;
+                z.sampleUV = sample;
                 return new IrocaPresetData { sourceTextureGuid = guid, zones = { z } };
             }
             var state = IrocaSessionState.CreateDefault();
             PresetApplier.ApplyZonesAndSettings(Preset("tex-a"), state, "tex-a");
             Assert.AreEqual(seed, state.zones[0].seedUV);
+            Assert.AreEqual(sample, state.zones[0].sampleUV);
             PresetApplier.ApplyZonesAndSettings(Preset("tex-a"), state, "tex-b");
             Assert.Less(state.zones[0].seedUV.x, 0f, "別のテクスチャへ起点を運んだ");
+            Assert.IsFalse(state.zones[0].HasSampleUV, "別のテクスチャへスポイトの位置を運んだ");
             PresetApplier.ApplyZonesAndSettings(Preset(""), state, "tex-b");
             Assert.Less(state.zones[0].seedUV.x, 0f, "どのテクスチャのものか分からない起点を運んだ");
+            Assert.IsFalse(state.zones[0].HasSampleUV, "どのテクスチャのものか分からないスポイトの位置を運んだ");
+            PresetApplier.ApplyZonesAndSettings(Preset("tex-a"), state);
+            Assert.IsFalse(state.zones[0].HasSampleUV, "テクスチャが分からない読み込み先へ位置を運んだ");
             Assert.IsFalse(PresetApplier.MadeForOtherTexture(Preset(""), "tex-b"), "古いプリセットは確かめない");
             Assert.IsTrue(PresetApplier.MadeForOtherTexture(Preset("tex-a"), "tex-b"));
         }

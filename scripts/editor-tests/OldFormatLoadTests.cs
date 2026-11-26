@@ -188,7 +188,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0.07f, RecipeStore.Load(recipe).zones[0].matchCutoff, "レシピ");
             Assert.AreEqual(0.07f, RecipeStore.LoadZones(recipe)[0].matchCutoff, "レシピのゾーンだけを読む口");
 
-            var preset = new IrocaPresetData { zones = IrocaPresetData.WithoutSamplePositions(state.zones) };
+            var preset = new IrocaPresetData { zones = state.zones.ConvertAll(z => z.Clone()) };
             var readBack = JsonUtility.FromJson<IrocaPresetData>(JsonUtility.ToJson(preset));
             var applied = new IrocaSessionState();
             PresetApplier.ApplyZonesAndSettings(readBack, applied);
