@@ -1589,6 +1589,13 @@ namespace Iroca {
         public static string RegisterNoUsersRenamedFormat => IsJapanese
             ? "書き出した画像の名前を変えてマテリアルに差している場合は、いろかはそれを書き出した画像と見分けられません。マテリアルのテクスチャを元の「{0}」に差し替えてから登録してください。"
             : " If a material uses an exported image that you renamed, Iroca cannot tell it is an exported image. Set the material's texture back to the original \"{0}\" and register again.";
+        // 2 体目のアバターに同じレシピを登録するとき。{0} = レシピのパス、{1} = 使っているほかのアバターの所の名前の並び、
+        // {2} = 共有するボタンの名前、{3} = 新しく作るボタンの名前。
+        public static string RegisterAnotherAvatarFormat => IsJapanese
+            ? "このテクスチャのレシピ（{0}）は、ほかのアバターの{1}で使われています。\n\n「{2}」: レシピを共有します。登録したあとの編集は、両方の色を変えます。\n\n「{3}」: 今の色で別のレシピを作って登録します。これからの編集はこのアバターだけに効きます（いろかウィンドウは新しいレシピに切り替わります）。"
+            : "The recipe for this texture ({0}) is used by {1} on another avatar.\n\n\"{2}\": share the recipe. Edits after registering change the colors of both.\n\n\"{3}\": make a separate recipe with the current colors and register it. From now on, edits apply only to this avatar (the Iroca window switches to the new recipe).";
+        public static string RegisterSameRecipe => IsJapanese ? "同じ色で登録" : "Register with the same colors";
+        public static string RegisterNewRecipeForAvatar => IsJapanese ? "このアバター用に新しいレシピを作る" : "Make a new recipe for this avatar";
         public static string NameQuoteFormat => IsJapanese ? "「{0}」" : "\"{0}\"";
         public static string NameListSeparator => IsJapanese ? "" : ", ";
         // {0} = 並べた名前、{1} = 残りの数。

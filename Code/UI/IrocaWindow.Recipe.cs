@@ -494,6 +494,17 @@ namespace Iroca {
                 return;
             }
 
+            // ほかのアバターが使っているレシピを流用するときは、同じ色で共有するか、このアバター用に新しく作るかを選ばせる
+            // (共有すると、後の編集が両方の色を変える)。新しく作るなら、下の確認と登録は新しく作るときと同じ道を通る。
+            int pick = AskRecipeForAnotherAvatar(target, recipe);
+            if (pick == 1) {
+                return;
+            }
+            if (pick == 2) {
+                recipe = null;
+                recipeLabel = string.Format(Localization.RegisterRecipeNew, RecipeStore.PathForNew(SourceTexture));
+            }
+
             var plan = RegistrationService.Describe(target, SourceTexture, recipe);
             string message = RegisterMessage(plan, recipeLabel, RegistrationOverwritesRecipe(recipe));
             // 0 = 登録、1 = キャンセル(閉じたときも)、2 = 共有のマテリアルは戻さずに登録。
@@ -509,6 +520,30 @@ namespace Iroca {
             var component = CommitRegistration(plan, recipe, choice);
             EditorGUIUtility.PingObject(component);
             ShowNotification(new GUIContent(string.Format(Localization.RegisterDoneFormat, target.name)));
+        }
+
+        // テストが確認の画面を出さずに答える(0 = 同じ色で登録、1 = キャンセル、2 = このアバター用に新しいレシピを作る。
+        // 画面の戻り値と同じ)。batchmode では画面が出ずに 0 が返る。
+        internal static System.Func<int> AnotherAvatarRecipeChoiceForTests;
+
+        /// <summary>
+        /// 使うレシピ <paramref name="recipe"/> を、<paramref name="target"/> とは別のアバターが既に使っているとき(2 体目の登録)、
+        /// 同じ色で登録するか(共有)、このアバター用に新しいレシピを作るかを聞く。答えは 0 = 共有、1 = キャンセル、2 = 新しく作る。
+        /// 聞くまでもないとき(新しく作る・登録先に既にある・ほかのアバターが使っていない)は聞かずに 0。
+        /// </summary>
+        internal static int AskRecipeForAnotherAvatar(GameObject target, IrocaRecipe recipe) {
+            if (recipe == null || RecipeRegistration.ExistingFor(target, recipe.sourceTexture) == recipe) {
+                return 0;
+            }
+            var users = RegistrationService.OtherAvatarsUsing(recipe, target);
+            if (users.Count == 0) {
+                return 0;
+            }
+            return AnotherAvatarRecipeChoiceForTests?.Invoke() ?? EditorUtility.DisplayDialogComplex(
+                Localization.RegisterNonDestructive,
+                string.Format(Localization.RegisterAnotherAvatarFormat, AssetDatabase.GetAssetPath(recipe), NameList(users),
+                    Localization.RegisterSameRecipe, Localization.RegisterNewRecipeForAvatar),
+                Localization.RegisterSameRecipe, Localization.Cancel, Localization.RegisterNewRecipeForAvatar);
         }
 
         /// <summary>

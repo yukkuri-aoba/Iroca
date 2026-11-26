@@ -383,6 +383,58 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, recipe.sessionJson, "戻したレシピを保存で書き換えた");
         }
 
+        // 別のアバターが使っているレシピを 2 体目に登録するときだけ、同じ色で共有するか新しいレシピを作るかを聞く(登録先に既に
+        // ある・同じアバターの中・新しく作るときは聞かない)。新しく作ると、1 体目のレシピはそのままで、窓は新しいレシピに結び付く。
+        [Test]
+        public void RegisteringToASecondAvatar_AsksAndCanMakeANewRecipe() {
+            AddZones("窓の内容");
+            var texture = _win.SourceTexture;
+            var content = new IrocaSessionState();
+            content.zones.Add(new ColorZone { name = "レシピの内容" });
+            var shared = RecipeStore.Create(texture, content, _assets.Folder);
+            var first = Avatar();
+            RecipeRegistration.Attach(first, shared);
+            var head = new GameObject("head");
+            head.transform.SetParent(first.transform, false);
+            var second = Avatar();
+            int asked = 0;
+            IrocaWindow.AnotherAvatarRecipeChoiceForTests = () => { asked++; return 2; };
+            // 新しいレシピは既定の置き場所に作る。テストが作ったフォルダは後で消す。
+            const string parentFolder = "Assets/Iroca";
+            bool parentExisted = AssetDatabase.IsValidFolder(parentFolder);
+            bool folderExisted = AssetDatabase.IsValidFolder(RecipeStore.DefaultFolder);
+            string made = null;
+            try {
+                Assert.AreEqual(0, IrocaWindow.AskRecipeForAnotherAvatar(first, shared), "登録先に既にある");
+                Assert.AreEqual(0, IrocaWindow.AskRecipeForAnotherAvatar(head, shared), "同じアバターの中");
+                Assert.AreEqual(0, IrocaWindow.AskRecipeForAnotherAvatar(second, null), "新しく作る");
+                Assert.AreEqual(0, asked, "1 体だけなら聞かない");
+                Assert.AreEqual(2, IrocaWindow.AskRecipeForAnotherAvatar(second, shared));
+                Assert.AreEqual(1, asked);
+
+                // 「このアバター用に新しいレシピを作る」は、新しく作る登録と同じ道。
+                Undo.IncrementCurrentGroup();
+                var component = _win.CommitRegistration(RegistrationService.Describe(second, texture, null), null, 0);
+                var recipe = _win.BoundRecipe;
+                made = AssetDatabase.GetAssetPath(recipe);
+                Assert.AreNotSame(shared, recipe);
+                CollectionAssert.AreEqual(new[] { recipe }, component.recipes);
+                CollectionAssert.AreEqual(new[] { shared }, first.GetComponent<IrocaRecolor>().recipes, "1 体目のレシピが変わった");
+                Assert.AreEqual("窓の内容", RecipeStore.Load(recipe).zones[0].name, "今の色で作る");
+                Assert.AreEqual("レシピの内容", RecipeStore.Load(shared).zones[0].name, "1 体目のレシピの中身が変わった");
+            } finally {
+                IrocaWindow.AnotherAvatarRecipeChoiceForTests = null;
+                if (!string.IsNullOrEmpty(made)) {
+                    AssetDatabase.DeleteAsset(made);
+                }
+                if (!parentExisted && AssetDatabase.IsValidFolder(parentFolder)) {
+                    AssetDatabase.DeleteAsset(parentFolder);
+                } else if (!folderExisted && AssetDatabase.IsValidFolder(RecipeStore.DefaultFolder)) {
+                    AssetDatabase.DeleteAsset(RecipeStore.DefaultFolder);
+                }
+            }
+        }
+
         // 複数のレシピがあるテクスチャは、最後に結び付いたレシピへ開き直す。Undo で外したら開き直しても結び付けない。
         [Test]
         public void ReopeningTextureWithSeveralRecipes_BindsTheLastOne() {
