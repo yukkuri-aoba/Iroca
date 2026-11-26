@@ -752,7 +752,9 @@ namespace Iroca {
 
         public static string PresetSaved => IsJapanese ? "プリセットを保存しました" : "Preset saved";
         public static string PresetSaveFailed => IsJapanese ? "プリセットの保存に失敗しました" : "Failed to save preset";
-        public static string PresetLoaded => IsJapanese ? "プリセットを読み込みました" : "Preset loaded";
+        public static string PresetLoaded => IsJapanese ? "プリセットを読み込みました（Ctrl+Z で戻せます）" : "Preset loaded (Ctrl+Z to undo)";
+        public static string NotifyZoneRemovedFormat => IsJapanese
+            ? "ゾーン「{0}」を消しました（Ctrl+Z で戻せます）" : "Removed zone \"{0}\" (Ctrl+Z to undo)";
         public static string PresetLoadFailed => IsJapanese ? "プリセットの読み込みに失敗しました" : "Failed to load preset";
         public static string PresetDeleted => IsJapanese ? "プリセットを削除しました" : "Preset deleted";
         public static string PresetDeleteFailed => IsJapanese ? "プリセットの削除に失敗しました" : "Failed to delete preset";

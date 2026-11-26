@@ -306,9 +306,13 @@ namespace Iroca {
             if (_pendingRemoveZoneIndex >= 0) {
                 int idx = _pendingRemoveZoneIndex;
                 _pendingRemoveZoneIndex = -1;
+                var removing = zones != null && idx < zones.Count ? zones[idx] : null;
+                string removedName = removing == null || string.IsNullOrEmpty(removing.name) ? Localization.UnnamedZone : removing.name;
                 // ゾーンとそのマスクを消す(Undo 1 ステップで両方戻る。EditingSession.RemoveZoneAt)。
+                // × に確認は出さない(手数を増やさない)代わりに、戻し方を知らせる。
                 if (Editing.RemoveZoneAt(idx)) {
                     _maskView.OnZoneRemoved(idx);
+                    ShowNotification(new GUIContent(string.Format(Localization.NotifyZoneRemovedFormat, removedName)));
                 }
             }
             if (_pendingAddZone) {
@@ -799,6 +803,8 @@ namespace Iroca {
                 GUI.backgroundColor = prevSoloBg;
             }
 
+            // 「ソロ」と × の押し間違いを減らす隙間。
+            GUILayout.Space(RemoveButtonGap);
             if (ButtonKeepingChanged(s_removeZoneContent, GUILayout.Width(IrocaUiConsts.Layout.RemoveButtonWidth))) {
                 removeRequested = true;
             }
@@ -807,6 +813,9 @@ namespace Iroca {
             EditorGUILayout.EndHorizontal();
             return removeRequested;
         }
+
+        // 見出しの「ソロ」と × の間の隙間。
+        private const float RemoveButtonGap = 8f;
 
         // 見出しの色見本 1 つの幅と、2 つの間の矢印の幅。
         private const float HeaderSwatchWidth = 14f;
