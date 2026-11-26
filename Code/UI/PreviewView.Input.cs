@@ -113,21 +113,25 @@ namespace Iroca {
         /// 使っている間は false。false でも中ボタンドラッグと Alt+左ドラッグは常にパンになる
         /// （塗っている最中でも表示を動かせるように。2026-09-11 の UX 見直し）。
         /// </param>
-        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect = default) {
+        /// <param name="beforeLeftDragPans">
+        /// 前後比較の変更前の画像で、素の左ドラッグをパンに使ってよいか。スポイトは変更前でも取れるので、その間は false。
+        /// </param>
+        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect = default,
+            bool beforeLeftDragPans = true) {
             Event e = Event.current;
             if (e == null) {
                 return;
             }
 
             bool isInRect = previewRect.Contains(e.mousePosition);
-            // 前後比較の変更前の画像の上。ブラシ・スポイトなどのツールは変更後の画像にしか効かないので、
-            // こちらは素の左ドラッグも常にパンにする。
+            // 前後比較の変更前の画像の上。ブラシ・シード指定・右クリックは変更後の画像にしか効かないので、
+            // こちらは素の左ドラッグもパンにする(スポイトの間を除く)。
             bool isInBefore = beforeRect.width > 0f && beforeRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
 
             switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
-                    if ((isInRect && IsPanButton(e, leftDragPans)) || (isInBefore && IsPanButton(e, true))) {
+                    if ((isInRect && IsPanButton(e, leftDragPans)) || (isInBefore && IsPanButton(e, beforeLeftDragPans))) {
                         GUIUtility.hotControl = controlId;
                         e.Use();
                     }
@@ -165,7 +169,7 @@ namespace Iroca {
                     if (isInRect && leftDragPans) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Pan);
                     }
-                    if (beforeRect.width > 0f) {
+                    if (beforeRect.width > 0f && beforeLeftDragPans) {
                         EditorGUIUtility.AddCursorRect(beforeRect, MouseCursor.Pan);
                     }
                     break;
@@ -379,12 +383,16 @@ namespace Iroca {
 
         // プレビュー上のクリックで、武装中ゾーンのサンプルカラーを実テクスチャ画素から取得する。
         // 一発取得したら自動で武装解除する（one-shot）。マスクペイント中は呼ばれない。
-        private void HandleEyedropperInput(Rect previewRect, int srcW, int srcH) {
+        // 前後比較のときは変更前(左。beforeRect)の画像でも取れる。取るのは元のテクスチャの色なので、変更前の上で選ぶ方が自然。
+        private void HandleEyedropperInput(Rect previewRect, int srcW, int srcH, Rect beforeRect = default) {
             Event e = Event.current;
             if (e == null) {
                 return;
             }
 
+            if (beforeRect.width > 0f && !previewRect.Contains(e.mousePosition) && beforeRect.Contains(e.mousePosition)) {
+                previewRect = beforeRect;
+            }
             bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
 

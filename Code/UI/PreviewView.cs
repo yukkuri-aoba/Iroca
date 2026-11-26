@@ -758,14 +758,15 @@ namespace Iroca {
                                  && !maskView.maskPaintActive && !eyedropperArmed;
 
             // スポイトの見本・ブラシのカーソルをマウスに付いて動かす(押していないときも)。
+            // スポイトは前後比較の変更前(左)でも取れるので、見本は両方の画像の上で付いて動かす。
             if (eyedropperArmed || maskView.maskPaintActive || UvDetailOverlay.HoverActive) {
-                HandleHoverRepaint(activePreviewRect);
+                HandleHoverRepaint(eyedropperArmed && beforePanRect.width > 0f ? zoomHitRect : activePreviewRect);
             }
 
             // スポイト武装中はプレビュークリックを横取りして実画素からサンプル取得に充てる
             // （シード設定・パンより優先。取得すると one-shot で自動解除）。
             if (eyedropperArmed) {
-                HandleEyedropperInput(activePreviewRect, srcW, srcH);
+                HandleEyedropperInput(activePreviewRect, srcW, srcH, beforePanRect);
             }
 
             // 連続領域モードのシード入力。ゾーンカードの「指定」で武装しているときは素のクリックを、
@@ -802,7 +803,7 @@ namespace Iroca {
             // 素の左ドラッグは、ブラシ・スポイト・シード指定が使っていないときだけパンに充てる。
             if (previewZoom > 1f || overflowsFrame) {
                 bool leftDragPans = !maskView.maskPaintActive && !eyedropperArmed && !seedPickArmed;
-                HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect);
+                HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect, beforeLeftDragPans: !eyedropperArmed);
             }
 
             EditorGUILayout.EndScrollView();
