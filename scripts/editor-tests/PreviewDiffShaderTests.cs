@@ -7,7 +7,8 @@ using UnityEngine.Rendering;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 差分表示のシェーダー(<c>Hidden/Iroca/PreviewDiff</c>。0.4.0 の計画の 1-2)が、差分の定義どおりに塗るか。
-    /// 定義(8 ビットの値で RGB の差の合計が 10 を超えた画素を (255,220,0,160)、それ以外は透明)は製品では
+    /// 定義(8 ビットの値で RGB の差の合計が 10 を超えた画素は透明、それ以外は変更後の明るさ y から作った灰色
+    /// 0.2 + 0.45y で不透明に覆う)は製品では
     /// シェーダーにだけあるので、ここに CPU で同じ定義を書いて比べる。プレビューのテクスチャと同じ作り方
     /// (RGBA32・sRGB)の 2 枚を RenderTexture に描いて読み戻す。リニアのプロジェクトでは読むときに線形の値になる
     /// ので、暗い色(戻すときの誤差が出やすい)としきい値の前後(差の合計 9〜12)を多めに入れる。
@@ -16,7 +17,6 @@ namespace Iroca.EditorTests {
     public class PreviewDiffShaderTests {
         private const int W = 64, H = 64;
         private const int Threshold = 10;
-        private static readonly Color32 Highlight = new Color32(255, 220, 0, 160);
 
         [Test]
         public void Shader_IsIncludedInThePackage() {
@@ -35,7 +35,7 @@ namespace Iroca.EditorTests {
             var expected = CpuDiff(before, after);
             int changed = 0;
             foreach (var c in expected) {
-                if (c.a > 0) {
+                if (c.a == 0) {
                     changed++;
                 }
             }
@@ -69,8 +69,8 @@ namespace Iroca.EditorTests {
                 for (int i = 0; i < expected.Length; i++) {
                     bool ok = expected[i].a == 0
                         ? actual[i].a == 0
-                        : actual[i].a == Highlight.a && Near(actual[i].r, Highlight.r) && Near(actual[i].g, Highlight.g)
-                          && Near(actual[i].b, Highlight.b);
+                        : actual[i].a == 255 && Near(actual[i].r, expected[i].r) && Near(actual[i].g, expected[i].g)
+                          && Near(actual[i].b, expected[i].b);
                     if (!ok) {
                         wrong++;
                         if (first < 0) {
@@ -99,11 +99,18 @@ namespace Iroca.EditorTests {
         private static Color32[] CpuDiff(Color32[] a, Color32[] b) {
             var d = new Color32[a.Length];
             for (int i = 0; i < d.Length; i++) {
-                if (Sum(a[i], b[i]) > Threshold) {
-                    d[i] = Highlight;
+                if (Sum(a[i], b[i]) <= Threshold) {
+                    d[i] = Dimmed(b[i]);
                 }
             }
             return d;
+        }
+
+        // 変わっていない画素を覆う灰色(変更後の 8 ビットの値の明るさから)。
+        private static Color32 Dimmed(Color32 c) {
+            float y = (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255f;
+            byte g = (byte)Mathf.RoundToInt((0.2f + 0.45f * y) * 255f);
+            return new Color32(g, g, g, 255);
         }
 
         private static int Sum(Color32 a, Color32 b)

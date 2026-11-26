@@ -7,7 +7,7 @@ namespace Iroca {
     /// プレビューの差分表示を、描いている変更前・変更後のテクスチャから GPU で描く(<c>PreviewDiff.shader</c>)。
     /// 以前は差分の画像を別のジョブで CPU で作ってから上げていたので、画像より 1 コマ以上遅れて届き、スライダーの
     /// ドラッグ中やパン・ズーム中に古い差分が重なっていた。差分のテクスチャ・管理配列も要らなくなる。
-    /// 判定の定義(8 ビットの値で RGB の差の合計が 10 を超えたら塗る)はシェーダーにだけあり、EditMode テストが
+    /// 判定の定義(8 ビットの値で RGB の差の合計が 10 を超えた画素はそのまま見せ、それ以外を暗い灰色で覆う)はシェーダーにだけあり、EditMode テストが
     /// CPU で同じ定義を書いて比べる。持ち主(PreviewView)が Dispose でマテリアルを手放す。
     /// </summary>
     internal sealed class PreviewDiffDrawer : System.IDisposable {

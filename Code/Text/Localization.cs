@@ -1081,8 +1081,8 @@ namespace Iroca {
             ? "変更前と変更後を横並びで比較表示します。拡大しているときも、両方とも同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で細部まで表示します"
             : "Show before and after side by side. When zoomed in, both are shown in full detail at the same resolution (the import Max Size by default, or the original resolution when \"Full res\" is on)";
         public static string DiffModeTooltip => IsJapanese
-            ? "変更前後の差分（変化したピクセル）を強調表示します"
-            : "Highlight pixels that changed between before and after";
+            ? "変更前後の差分（変化したピクセル）を強調表示します。変わっていない所を暗い灰色にし、変わった所は塗った色のまま見せます"
+            : "Highlight pixels that changed between before and after. Unchanged areas are dimmed to dark gray; changed areas keep their new colors";
 
         public static string PresetStorageProjectTooltip => IsJapanese
             ? "プリセットを Project の Assets フォルダ内に保存します。Git などでチームと共有できます"

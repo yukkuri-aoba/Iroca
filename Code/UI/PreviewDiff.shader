@@ -2,7 +2,11 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 //
 // プレビューの差分表示(PreviewDiffDrawer が IMGUI の中で描く)。変更後(_MainTex)と変更前(_BeforeTex。同じ寸法)を
-// 同じ画素で読み、8 ビットの値で RGB の差の合計が 10 を超えた画素を (255,220,0,160) で塗り、それ以外は透明にする。
+// 同じ画素で読み、8 ビットの値で RGB の差の合計が 10 を超えた画素(変わった画素)は透明にして変更後の絵をそのまま見せ、
+// それ以外(変わっていない画素)は変更後の明るさから作った暗い灰色で覆う。
+// 以前は変わった画素に決まった黄色を重ねていたが、黄色に塗ったときに重ねても見分けが付かず、陰影も隠れていた。
+// 灰色で覆うのは変わっていない側なので、塗った色に左右されず、変わった所は塗った結果のまま見える。
+// 灰色は 0.2 + 0.45 × 明るさ(sRGB の 8 ビットの値から Rec.601 の重みで。0.2〜0.65)。白・黒に塗った所とも重ならないよう、両端を空けてある。
 // 描いている 2 枚のテクスチャからその場で作るので、差分が画像より遅れて届くことが無い。
 // テクスチャは sRGB として読まれる(リニアのプロジェクトでは読むときに線形の値になる)ので、8 ビットの値へ戻してから比べる。
 // 出す色も同じ理由で、リニアのプロジェクトでは線形の値にして返す(画面へ書くときに sRGB へ戻る)。
@@ -102,7 +106,10 @@ Shader "Hidden/Iroca/PreviewDiff"
                 {
                     m = Changed(clamp(floor(i.texcoord * size), 0.0, last));
                 }
-                float4 col = float4(1.0, 220.0 / 255.0, 0.0, 160.0 / 255.0 * m);
+                // 変わっていない側を、変更後の明るさから作った暗い灰色で覆う(変わった側は透明)。
+                float y = dot(Bytes(tex2D(_MainTex, i.texcoord).rgb) / 255.0, float3(0.299, 0.587, 0.114));
+                float g = 0.2 + 0.45 * y;
+                float4 col = float4(g, g, g, 1.0 - m);
             #if !defined(UNITY_COLORSPACE_GAMMA)
                 col.rgb = float3(GammaToLinearSpaceExact(col.r), GammaToLinearSpaceExact(col.g), GammaToLinearSpaceExact(col.b));
             #endif
