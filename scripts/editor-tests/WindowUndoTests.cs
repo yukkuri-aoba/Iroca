@@ -1566,13 +1566,14 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(doc == null, "閉じたら文書も手放す");
         }
 
-        // 通知の 1 行の上限(全角の文字数)。窓の幅から決め、狭すぎ・広すぎの窓では下限・上限で止める。
+        // 通知の 1 行の上限(全角の文字数)。縮んでも読める大きさで窓に収まる長さを窓の幅から決め、
+        // 狭すぎ・広すぎの窓では下限・上限で止める。
         [Test]
         public void NotificationLineUnits_FollowTheWindowWidth() {
-            Assert.AreEqual(11f, NotificationText.LineUnits(420f));
-            Assert.AreEqual(14f, NotificationText.LineUnits(500f));
-            Assert.AreEqual(24f, NotificationText.LineUnits(728f));
-            Assert.AreEqual(35f, NotificationText.LineUnits(1000f));
+            Assert.AreEqual(17f, NotificationText.LineUnits(420f));
+            Assert.AreEqual(23f, NotificationText.LineUnits(500f));
+            Assert.AreEqual(38f, NotificationText.LineUnits(728f));
+            Assert.AreEqual(56f, NotificationText.LineUnits(1000f));
             Assert.AreEqual((float)NotificationText.MinLineUnits, NotificationText.LineUnits(200f));
             Assert.AreEqual((float)NotificationText.MaxLineUnits, NotificationText.LineUnits(3000f));
         }
@@ -1582,6 +1583,10 @@ namespace Iroca.EditorTests {
         public void NotificationWrap_KeepsShortLinesAndNewlines() {
             const string text = "プリセットを読み込みました（Ctrl+Z で戻せます）";
             Assert.AreEqual(text, NotificationText.Wrap(text, 1000f));
+            Assert.AreEqual(text, NotificationText.Wrap(text, 728f));
+            // 前からある 1 行の知らせは、幅 728 の窓では折らない(少し縮んで出る、前と同じ見た目)。
+            const string onlyThis = "「ゾーン 1」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）";
+            Assert.AreEqual(onlyThis, NotificationText.Wrap(onlyThis, 728f));
             Assert.AreEqual("あいう\nえお", NotificationText.Wrap("あいう\nえお", 420f));
             Assert.AreEqual("", NotificationText.Wrap("", 420f));
             Assert.IsNull(NotificationText.Wrap((string)null, 420f));
@@ -1607,11 +1612,11 @@ namespace Iroca.EditorTests {
         // 読点・句点の後で折れるなら、そこで折る。
         [Test]
         public void NotificationWrap_PrefersBreakingAfterPunctuation() {
-            // 幅 420 の上限は 11 文字。上限で折ると「あいうえおかき、くけこ」だが、読点の後で折る。
-            const string text = "あいうえおかき、くけこさしすせそたちつてと";
-            Assert.AreEqual("あいうえおかき、", NotificationText.Wrap(text, 420f).Split('\n')[0]);
+            // 幅 420 の上限は 17 文字。上限で折ると「…さ、しすせそた」だが、読点の後で折る。
+            const string text = "あいうえおかきくけこさ、しすせそたちつてとなにぬね";
+            Assert.AreEqual("あいうえおかきくけこさ、", NotificationText.Wrap(text, 420f).Split('\n')[0]);
             // 開きかっこの前でも折る。
-            Assert.AreEqual("あいうえおかきく", NotificationText.Wrap("あいうえおかきく（けこさしすせそ）", 420f).Split('\n')[0]);
+            Assert.AreEqual("あいうえおかきくけこさ", NotificationText.Wrap("あいうえおかきくけこさ（しすせそたちつ）", 420f).Split('\n')[0]);
         }
 
         // 英語は空白で折り、単語の途中で折らない。

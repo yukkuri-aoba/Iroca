@@ -6,21 +6,22 @@ using UnityEngine;
 namespace Iroca {
     /// <summary>
     /// 窓の通知(<see cref="UnityEditor.EditorWindow.ShowNotification(GUIContent)"/>)の文を、窓の幅に合わせて折り返す。
-    /// Unity の通知は、いちばん長い行が窓の幅に収まるまで文字を縮める(狭い窓では読めない大きさになる)ので、
-    /// 先に行を折って、文字を縮めずに出す。元の改行は残し、長すぎる行だけを折る。
+    /// Unity の通知は、いちばん長い行が窓の幅に収まるまで文字を縮める(狭い窓では読めない大きさになる)。
+    /// 少し縮むのは前からの見た目なのでそのままにし、読めないほど縮む長い行だけを先に折る。元の改行は残す。
     /// </summary>
     internal static class NotificationText {
-        // 通知の文字(Unity の notificationText: 24px)の全角 1 文字の幅。
-        internal const float FullWidthPx = 24f;
+        // 通知の文字を縮めてよい下限(読める最小の文字の大きさ。通知はふだん 24px、UI の文字は 12px)。
+        // 1 行がこの大きさの全角で窓に収まる長さを超えるときだけ折る。
+        internal const float MinReadablePx = 15f;
         // 窓の幅のうち文字に使えない分: 枠の外の余白(左右 30)と枠の内の余白(左右 40)。
         internal const float FramePx = 140f;
-        // 半角の文字の数え方のずれ(大文字・数字は 0.6 より広い)を受ける余り。半角 1 文字ぶん。
+        // 半角の文字の数え方のずれ(大文字・数字は 0.6 より広い)を受ける余り。
         internal const float SlackPx = 12f;
         // 半角(ASCII)1 文字の幅(全角を 1 として)。英文の平均は約 0.52、数字は 0.63。
         internal const float HalfWidthUnits = 0.6f;
         // 1 行の上限(全角の文字数)。狭すぎる窓でも 1 行を数文字にしない／広い窓でも長すぎて読みにくい行にしない。
         internal const int MinLineUnits = 8;
-        internal const int MaxLineUnits = 40;
+        internal const int MaxLineUnits = 60;
         // 句読点で折るとき、行がこれより短くなるなら句読点を待たずに上限の近くで折る(上限に対する割合)。
         const float MinPunctuationFill = 0.5f;
 
@@ -33,13 +34,13 @@ namespace Iroca {
         // この文字の前で折るのがよい。
         const string BreakBefore = "（「";
 
-        /// <summary>幅 <paramref name="windowWidth"/> の窓で、文字が縮まずに出る 1 行の長さ(全角の文字数)。</summary>
+        /// <summary>幅 <paramref name="windowWidth"/> の窓で、縮んでも読める大きさ(<see cref="MinReadablePx"/>)で出る 1 行の長さ(全角の文字数)。</summary>
         internal static float LineUnits(float windowWidth) {
-            float units = Mathf.Floor((windowWidth - FramePx - SlackPx) / FullWidthPx);
+            float units = Mathf.Floor((windowWidth - FramePx - SlackPx) / MinReadablePx);
             return Mathf.Clamp(units, MinLineUnits, MaxLineUnits);
         }
 
-        /// <summary>通知の文を、幅 <paramref name="windowWidth"/> の窓で縮まずに出るよう折り返す。</summary>
+        /// <summary>通知の文を、幅 <paramref name="windowWidth"/> の窓で読めないほど縮まないよう折り返す。</summary>
         internal static string Wrap(string text, float windowWidth) {
             if (string.IsNullOrEmpty(text)) {
                 return text;
