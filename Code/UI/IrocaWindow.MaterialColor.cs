@@ -301,11 +301,23 @@ namespace Iroca {
             }
             // シーンの「Iroca Recolor」は、影の色を合わせられるマテリアルが見つかってから探す。
             IrocaRecolor[] components = null;
+            // 登録してあれば、候補は設定を足す範囲(登録先とその子)の中だけ。範囲の外のマテリアルは、押しても足されず
+            // 混在の表示のまま変わらなかった。登録が無ければ、押すと登録から始めるので今のまま(シーン全体)。
+            HashSet<Material> scope = null;
+            bool scopeRead = false;
             foreach (var g in groups) {
                 foreach (var r in g) {
                     var m = r.material;
                     if (r.slot != MaterialColorSettings.Slot.Main || !MaterialShadowColors.MainTextureIs(m, source)
                         || !MaterialShadowColors.IsEligible(m)) {
+                        continue;
+                    }
+                    if (!scopeRead) {
+                        scopeRead = true;
+                        var registered = RegisteredComponents();
+                        scope = registered.Count > 0 ? RecipeRegistration.ShadowScopeMaterials(registered) : null;
+                    }
+                    if (scope != null && !scope.Contains(m)) {
                         continue;
                     }
                     // このマテリアルが映す所を一番多く塗っているゾーンの色(ビルド・シーンのプレビューと同じ選び方)。

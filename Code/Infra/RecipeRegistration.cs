@@ -368,14 +368,7 @@ namespace Iroca {
         /// (Undo 可。呼び出し側の Undo グループに入る)。範囲で使っていないものは足さない(ビルドで効かない)。足した数を返す。
         /// </summary>
         internal static int AddShadowMatch(IrocaRecolor component, IEnumerable<Material> materials) {
-            var inScope = new HashSet<Material>();
-            foreach (var r in component.GetComponentsInChildren<Renderer>(true)) {
-                foreach (var m in r.sharedMaterials) {
-                    if (m != null) {
-                        inScope.Add(m);
-                    }
-                }
-            }
+            var inScope = ShadowScopeMaterials(new[] { component });
             int added = 0;
             foreach (var m in materials) {
                 if (!inScope.Contains(m) || (component.shadowMatchMaterials != null && component.shadowMatchMaterials.Contains(m))) {
@@ -392,6 +385,27 @@ namespace Iroca {
                 EditorUtility.SetDirty(component);
             }
             return added;
+        }
+
+        /// <summary>
+        /// <paramref name="components"/> の範囲(付いている物とその子)の Renderer が使うマテリアル。影の色を合わせる設定を
+        /// 足せる(ビルドで効く)のはこの中だけなので、窓の「影の色を合わせる」の候補もここに揃える。
+        /// </summary>
+        internal static HashSet<Material> ShadowScopeMaterials(IEnumerable<IrocaRecolor> components) {
+            var inScope = new HashSet<Material>();
+            foreach (var c in components) {
+                if (c == null) {
+                    continue;
+                }
+                foreach (var r in c.GetComponentsInChildren<Renderer>(true)) {
+                    foreach (var m in r.sharedMaterials) {
+                        if (m != null) {
+                            inScope.Add(m);
+                        }
+                    }
+                }
+            }
+            return inScope;
         }
 
         /// <summary>

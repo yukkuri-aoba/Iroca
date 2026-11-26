@@ -395,6 +395,32 @@ namespace Iroca.EditorTests {
             CollectionAssert.AreEqual(new[] { inScope }, c.shadowMatchMaterials);
         }
 
+        // 窓の「影の色を合わせる」の候補は、設定を足す範囲(登録先とその子)のマテリアルに揃える。範囲の外のマテリアルを候補に
+        // 入れると、押しても足されず混在の表示のまま変わらない。範囲は AddShadowMatch が足す所と同じ。
+        [Test]
+        public void ShadowScopeMaterials_AreWhatAddShadowMatchCanAdd() {
+            // 範囲の判定はシェーダーに依らないので、lilToon の無いホストでも回るよう Standard で作る。
+            var onA = Track(new Material(Shader.Find("Standard")));
+            var onB = Track(new Material(Shader.Find("Standard")));
+            var outside = Track(new Material(Shader.Find("Standard")));
+            var a = Node("avatar A", null);
+            Node("mesh", a.transform, onA);
+            var b = Node("avatar B", null);
+            Node("mesh", b.transform, onB);
+            Node("other", null, outside);
+            var ca = a.AddComponent<IrocaRecolor>();
+            var cb = b.AddComponent<IrocaRecolor>();
+
+            var scope = RecipeRegistration.ShadowScopeMaterials(new[] { ca, cb, null });
+            CollectionAssert.AreEquivalent(new[] { onA, onB }, scope);
+            Assert.IsEmpty(RecipeRegistration.ShadowScopeMaterials(new IrocaRecolor[0]));
+
+            var candidates = new List<Material> { onA, onB, outside };
+            candidates.RemoveAll(m => !scope.Contains(m));
+            int added = RecipeRegistration.AddShadowMatch(ca, candidates) + RecipeRegistration.AddShadowMatch(cb, candidates);
+            Assert.AreEqual(candidates.Count, added, "候補が全部足されない(混在のまま残る)");
+        }
+
         // いろかウィンドウの「影の色を変更先カラーに合わせる」を外すと、そのテクスチャのレシピを持つコンポーネントから外れ、
         // 合わせているかの判定(HasShadowMatch)も false になる。ほかのテクスチャのレシピだけを持つコンポーネントには触らない。
         [Test]
