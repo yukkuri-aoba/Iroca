@@ -97,6 +97,27 @@ namespace Iroca {
 
         public bool HasPendingResult => _pending.Processed != null;
 
+        /// <summary>
+        /// 表示中の切り出しが、今の土台(確定段の出力)より古い版で作ったものか。拡大している間は作り直しが届くまで
+        /// 前の切り出しを描き続けてよいが、拡大していない間に古くなったものは、次に拡大した瞬間に前の色で重なる。
+        /// </summary>
+        internal bool ShownStale {
+            get {
+                var p = Pipeline;
+                return _hasShown && detailPreviewTexture != null && p != null && _shown.Version != p.DetailOutputVersion;
+            }
+        }
+
+        /// <summary>
+        /// 届いているがまだ貼っていない切り出しを捨てる(確定・ドラッグの結果で土台が新しくなり、古い色になったとき)。
+        /// 表示中の切り出しはそのまま。
+        /// </summary>
+        internal void DiscardPending() {
+            _pending.Release();
+            _pending = default;
+            _pendingDetailLatency = null;
+        }
+
         /// <summary>確定表示が lastDetailDirtyTime を打った直後に呼ぶ(体感速度の計測)。</summary>
         internal void AttachLatency(PreviewLatencyCycle cycle) {
             _latencyCycle = cycle;
@@ -570,9 +591,7 @@ namespace Iroca {
         /// </summary>
         public void InvalidateDisplay() {
             detailJob.Cancel();
-            _pending.Release();
-            _pending = default;
-            _pendingDetailLatency = null;
+            DiscardPending();
             _hasShown = false;
             detailCropW = detailCropH = 0;
             TextureSlot.Release(ref detailPreviewTexture);

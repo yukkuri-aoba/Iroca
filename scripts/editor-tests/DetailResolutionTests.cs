@@ -524,6 +524,55 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 拡大していない間に色替えの結果が変わったら、表示中の切り出しを捨てる(次に拡大した瞬間に前の色の四角が重ならない)。
+        // 変わっていなければ残す(拡大し直したとき、作り直しが届くまでの間に描く)。
+        [Test]
+        public void NotZoomed_DropsTheShownCropOnlyWhenItIsStale() {
+            PreviewView.DetailFullResolution = true;   // 土台は 64×64
+            OpenWindow();
+            var preview = _win.Preview;
+            RunFullStage(preview);
+            DetailTileGrid.TileTexels = 4;
+            var dv = preview.DetailView;
+            Show(dv, 8, 8, 32, 32);
+
+            Assert.IsFalse(dv.ShownStale, "同じ出力なのに古いと見なした");
+            preview.ReleaseDetailWhileNotZoomed();
+            Assert.IsNotNull(dv.detailPreviewTexture, "古くない切り出しまで捨てた");
+
+            _win.Session.zones[0].targetColor = new Color(0.9f, 0.8f, 0.1f);
+            RunFullStage(preview);
+            Assert.IsTrue(dv.ShownStale, "確定段の出力が新しくなったのに古いと見なさない");
+            preview.ReleaseDetailWhileNotZoomed();
+            Assert.IsNull(dv.detailPreviewTexture, "拡大していない間に古くなった切り出しが残っている");
+            Assert.IsFalse(dv.ShownStale);
+        }
+
+        // 確定の結果が届いたら、その前に届いていてまだ貼っていない切り出し(古い出力のもの)は貼らずに捨てる。
+        // 貼ると、新しい色の上に前の色の四角が出る(ドラッグの追従でも同じ)。
+        [Test]
+        public void FinalResult_DiscardsTheCropThatArrivedForTheOldOutput() {
+            PreviewView.DetailFullResolution = true;   // 土台は 64×64
+            OpenWindow();
+            var preview = _win.Preview;
+            RunFullStage(preview);
+            preview.ApplyPendingResults();
+            DetailTileGrid.TileTexels = 4;
+            var dv = preview.DetailView;
+            Show(dv, 8, 8, 32, 32);
+
+            // 前の出力で次の切り出しを作り、届いたところ(まだ貼っていない)で確定段をやり直す。
+            Assert.IsTrue(dv.ScheduleRange(16, 16, 40, 40, 0.5f), "切り出しを予約しない");
+            Wait(() => dv.HasPendingResult, "拡大表示の切り出し");
+            _win.Session.zones[0].targetColor = new Color(0.9f, 0.8f, 0.1f);
+            RunFullStage(preview);
+            Assert.IsTrue(dv.HasPendingResult, "前提: 前の出力の切り出しが届いたまま");
+
+            preview.ApplyPendingResults();
+            Assert.IsFalse(dv.HasPendingResult, "前の出力の切り出しが残っている");
+            Assert.AreEqual((8, 8), (dv.detailOriginX, dv.detailOriginY), "前の出力の切り出しを貼った");
+        }
+
         // 計算が無いまま手放す時期を過ぎ、メインスレッドへの戻りを捌き終えるまで待つ。
         private static void WaitIdleTrim() {
             var watch = Stopwatch.StartNew();

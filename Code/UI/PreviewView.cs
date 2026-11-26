@@ -728,8 +728,7 @@ namespace Iroca {
             if (detailActive) {
                 TickDetailGeneration(detScale, effZoom, panelCount, srcW, srcH);
             } else {
-                // 拡大表示をやめている間は、縮めたタイルの控えを持たない(表示中の切り出しは残す)。
-                DetailView.ReleaseTiles();
+                ReleaseDetailWhileNotZoomed();
             }
 
             HandlePreviewGlobalInput(zoomHitRect, maxZoom);
@@ -821,10 +820,23 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 拡大表示をやめている間の後始末。縮めたタイルの控えは持たない。表示中の切り出しは、次に拡大したときに
+        /// 作り直しが届くまでの間に描くので残すが、その間に色替えの結果が変わって古くなっていたら捨てる
+        /// (残すと、拡大した瞬間に前の色の四角が重なる)。
+        /// </summary>
+        internal void ReleaseDetailWhileNotZoomed() {
+            if (DetailView.ShownStale) {
+                DetailView.InvalidateDisplay();
+            } else {
+                DetailView.ReleaseTiles();
+            }
+        }
+
+        /// <summary>
         /// バックグラウンドのジョブ(プレビュー・差分・詳細)が仕上げた結果をテクスチャへ反映する。
         /// <see cref="Draw"/> が毎フレーム、再生成の判断より前に呼ぶ。GUILayout は呼ばない。
         /// </summary>
-        private void ApplyPendingResults() {
+        internal void ApplyPendingResults() {
             // バックグラウンドプレビュータスクからの結果を適用（Texture2D API: メインスレッドのみ）
             if (_pipeline.TakePendingFrame(out var frame)) {
                 ApplyPendingPreview(frame);
@@ -860,15 +872,18 @@ namespace Iroca {
             // 作り直させる。プロキシの直後は何もしない(切り出し元のフル段の出力がまだ前の状態のまま)。
             if (frame.IsDrag) {
                 // ドラッグの追従: 古い拡大表示を隠してこのプロキシを見せる。走っている拡大表示のジョブは
-                // 古い切り出し元のものなので取り消す(確定の後で作り直す)。
+                // 古い切り出し元のものなので取り消す(確定の後で作り直す)。届き済みでまだ貼っていない切り出しも
+                // 同じく古い(貼ると隠す印も下ろして、プロキシの上に前の色が出る)。
                 _detailHiddenForDrag = true;
                 _hiddenAtFullVersion = _pipeline.FullOutputVersion;
                 DetailView.detailJob.Cancel();
+                DetailView.DiscardPending();
             }
             if (frame.IsFinal) {
-                // 走っている切り出しは古いフル段の出力のものなので取り消す(色が古い)。
+                // 走っている切り出しと、届き済みでまだ貼っていない切り出しは古いフル段の出力のものなので捨てる(色が古い)。
                 DetailView.lastDetailDirtyTime = System.Math.Max(double.Epsilon, EditorApplication.timeSinceStartup);
                 DetailView.detailJob.Cancel();
+                DetailView.DiscardPending();
             }
 
             // 体感速度: ここで描いたものがこの OnGUI の終わりに画面へ出る。画面に出るたびに
