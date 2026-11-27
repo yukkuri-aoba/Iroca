@@ -42,7 +42,10 @@ namespace Iroca {
             int antiAliasCleanup = run.AntiAliasCleanup, holeFillPasses = run.HoleFillPasses;
             int holeFillMinNeighbors = run.HoleFillMinNeighbors;
             var debug = run.Debug;
-            var selectionCache = run.SelectionCache;
+            // 絞らない照合で選ぶとき(SimulateSelection の wideBrightHueGate)は、製品の塗りと別の選択なので、選択キャッシュを
+            // 読まず、保存もしない(同じ鍵で製品の選択と取り違えないように)。原本のハッシュ・色の表は入口が同じキャッシュから引く。
+            bool wideBrightHueGate = run.SelectionOnly != null && run.SelectionOnly.WideBrightHueGate;
+            var selectionCache = wideBrightHueGate ? null : run.SelectionCache;
             var _phaseTicks = run.PhaseTicks;
             var _sub = run.Sub;
             long _tp = run.Tp;
@@ -90,7 +93,7 @@ namespace Iroca {
                 var highlightPotLocal = highlightPot;
                 var matchConfLocal = matchConf;
                 // 照合は、このゾーンのいまの設定から作る(書き換えないので、下の並列のループからそのまま呼べる)。
-                var matcher = new ColorZone.Matcher(zone);
+                var matcher = new ColorZone.Matcher(zone, wideBrightHueGate: wideBrightHueGate);
                 _sub.Mark(SpAlloc);
                 // ColorPick のマッチは画素の色(と色から求めた HSV)だけで決まる(位置を見るのは
                 // Rect モードだけ)ので、色の表があれば色ごとに 1 回だけ求めて配る。

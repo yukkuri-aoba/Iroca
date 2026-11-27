@@ -57,6 +57,9 @@ namespace Iroca {
         private sealed class SelectionSink {
             public bool* Selected;     // 強度 > RecolorMinStrength(再着色のループが塗る画素)
             public float* Strength;    // マスクの契約を掛けた後の強度
+            // 明部の免除の色相の幅を彩度で絞らない照合で選ぶ(SimulateSelection の wideBrightHueGate)。製品の塗りとは別の
+            // 選択になるので、選択キャッシュは読まず、保存もしない(RunSelection)。
+            public bool WideBrightHueGate;
 
             /// <summary>
             /// マスクの契約の後の強度を書く。後段が読むのは範囲 scan の中だけ(<see cref="ZoneState.Scan"/>)なので、

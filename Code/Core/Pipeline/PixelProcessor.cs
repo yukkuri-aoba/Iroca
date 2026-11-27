@@ -208,11 +208,16 @@ namespace Iroca {
         /// 選択があれば写して使い、原本のハッシュもそこから引く・そこへ覚える(どれも通常の塗りに渡したときと同じ契約で、
         /// 返す強度は渡さないときとビット単位で同じ)。渡すのは、pixels と同じ原本で作ったキャッシュだけ(覚えたハッシュは
         /// 原本を読み直さずに信じるので、別の画素のキャッシュを渡すと色の表を取り違える)。
+        /// wideBrightHueGate = true なら、明部の免除の色相の幅を画素の彩度で絞らない照合で選ぶ(<see cref="ColorZone.Matcher"/> の
+        /// wideBrightHueGate。製品が塗る選択を含む、少し広い選択になる)。自動調整の漏れの確かめだけが使う: いまの許容範囲では
+        /// 塗られないが、利用者が許容範囲を上げると塗られる隣の淡い部品を、先に見つけて外すため。このとき選択キャッシュの選択は
+        /// 読まず、保存もしない(原本のハッシュと色の表は同じキャッシュから引く)。
         /// 作業配列をプールから借りるので、製品では計算の間(NativeMemoryLifecycle.WorkStarted 〜 WorkEnded)に呼ぶ。
         /// </summary>
         internal static void SimulateSelection(Color32* pixels, int w, int h, ColorZone zone,
             in RecolorSettings settings, MaskSnapshot masks, bool* selected, float* strength,
-            CancellationToken cancellationToken = default, SelectionCache selectionCache = null) {
+            CancellationToken cancellationToken = default, SelectionCache selectionCache = null,
+            bool wideBrightHueGate = false) {
             if (pixels == null) {
                 throw new System.ArgumentNullException(nameof(pixels));
             }
@@ -220,7 +225,7 @@ namespace Iroca {
                 throw new System.ArgumentNullException(nameof(zone));
             }
             CheckSize(w, h);
-            var sink = new SelectionSink { Selected = selected, Strength = strength };
+            var sink = new SelectionSink { Selected = selected, Strength = strength, WideBrightHueGate = wideBrightHueGate };
             // 入力の控えに pixels そのものを渡す(選択だけなら pixels へは書かないので、写さない)。
             ProcessPixelsArrayCore(pixels, w, h, masks, new[] { zone }, in settings,
                 cancellationToken, null, selectionCache, pixels, sink);

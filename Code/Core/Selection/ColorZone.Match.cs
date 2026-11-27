@@ -350,6 +350,25 @@ namespace Iroca {
             internal bool ColorOnly => !enabled || mode == SelectionMode.ColorPick;
 
             /// <summary>
+            /// 明部の免除の色相の幅を、画素の彩度で絞る照合か(色のはっきりしたサンプルが 1 つでもあり、絞らない指定
+            /// <see cref="simWideBrightHueGate"/> でも免除なしでもない)。false なら、絞らない照合と結果がビット単位で同じ。
+            /// 自動調整の漏れの確かめが、絞らない選択を別に回す要があるかの判定に使う。
+            /// </summary>
+            internal bool NarrowsBrightHueGate {
+                get {
+                    if (simWideBrightHueGate || simDisableBrightForgiveness) {
+                        return false;
+                    }
+                    for (int i = 0; i < _sampleCaches.Length; i++) {
+                        if (_sampleCaches[i].hueTrusted) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+
+            /// <summary>
             /// 画素(HSV は計算済みのものを受ける)とゾーンの一致の強さ・ハイライトの候補の強さ・色の一致の確信度を求める。
             /// 位置(x, y)を見るのは Rect モードだけ。
             /// </summary>

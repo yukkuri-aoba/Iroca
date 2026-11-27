@@ -88,6 +88,9 @@ namespace Iroca {
             }
             return new SelectionCache(indices);
         }
+        /// <summary>全画素の選択を控える通常の作りか(<see cref="ForSamples"/> で作ったものは false)。</summary>
+        internal bool KeepsWholeSelection => _samples == null;
+
         // 計算はバックグラウンドスレッドで走り、Clear・RetainOnly・Dispose はメインスレッドから来る。
         // 辞書・世代はこの lock の中でだけ触る。写す側が参照を足すのも lock の中(辞書にある間に足す)。
         private readonly object _gate = new object();

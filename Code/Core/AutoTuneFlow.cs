@@ -837,9 +837,12 @@ namespace Iroca {
             }
         }
 
-        // 漏れの確かめの 1 段目(解析と同じ計算で続けて回す): 導いた値を当てたゾーンの写しで、製品が塗るときと同じ選択を
+        // 漏れの確かめの 1 段目(解析と同じ計算で続けて回す): 導いた値を当てたゾーンの写しで、製品が塗るときと同じ道の選択を
         // 回し(PixelProcessor.SimulateSelection)、証拠の外に塗られた塊を探す(ZoneAutoTuner.FindLeakBlobs)。
         // 確かめるのは証拠を使って導けたときだけ(従来の導出へ落ちたら、証拠は導出の根拠でない)。
+        // 色のはっきりしたサンプルでは、明部の免除の色相の幅を彩度で絞らない選択(wideBrightHueGate)で塊を探す。製品の照合は
+        // 隣の淡い部品(サンプルより明るく、色相が少し離れた色)を導いた許容範囲では選ばないが、利用者が後で許容範囲を上げると
+        // 通常の距離で選ぶので、絞らない選択で先に見つけて外しておく(外す範囲は、絞る前の照合で確かめていたときと同じになる)。
         static void ProbeLeaks(NativePixels px, NativeBools evidence, int evW, int evH, ColorZone zone,
             in RecolorSettings settings, MaskSnapshot masks, CancellationToken ct, AutoTuneWorkResult outcome,
             SelectionCache selections) {
@@ -855,15 +858,23 @@ namespace Iroca {
             }
             var tuned = zone.Clone();
             outcome.Result.ApplyTo(tuned);
+            // 絞らない選択が製品の選択と違いうるのは、色のはっきりしたサンプルがあるときだけ(無ければ 1 回で済ませる)。
+            bool wide = new ColorZone.Matcher(tuned).NarrowsBrightHueGate;
             var sel = NativeBools.AllocateUninitialized(w, h);
             try {
                 // selections は解析が同じ原本で作った流れ専用のキャッシュ(解析が覚えた原本のハッシュを使い、keepSelection なら
                 // この選択を通常の塗りと同じ所で保存する)。返す選択は渡さないときとビット単位で同じ(SimulateSelection の説明)。
-                PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections);
+                // 絞らない選択は保存されない。
+                PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections, wide);
                 outcome.Blobs = ZoneAutoTuner.FindLeakBlobs(sel.Ptr, evidence.Ptr, w, h, ct);
                 if (outcome.Blobs.Length > 0) {
                     outcome.Selection = sel;   // 確かめが済むまでフローが持つ
                     sel = null;
+                }
+                if (wide && selections != null && selections.KeepsWholeSelection) {
+                    // 絞らない選択は保存していないので、塗る側へ引き渡す製品の選択を別に回して保存する(引き渡す約束は
+                    // 絞らない選択を見ないときと同じ。色のはっきりしたサンプルの自動調整 1 回につき、選択 1 回ぶんの時間が増える)。
+                    PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, null, null, ct, selections);
                 }
             } finally {
                 sel?.Release();
