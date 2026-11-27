@@ -686,6 +686,11 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
     初回 520〜570 秒。`-SdkBuild` は Unity 6 で 32 秒・失敗 0（2 回目以降）。
   - Unity 6 で初めて開くと「Script Updating Consent」の窓（Avatar Menu Creator for MA の 1 ファイル）が出て、画面ありの台本は制限時間まで止まる。
     ホストを作り直したら、一度画面で開いて答えておく（batchmode では出ない）。
+  - Quest 向けは `--host Iroca_U6_VRC -SdkBuild -BuildTarget Android`（2022 は `--host Iroca_U2022_VRC`）。その版の Unity に Android Build Support の
+    モジュールが要る（OpenJDK・SDK/NDK は要らない）。2026-11-27 の時点で相手の 2022.3.22f1・6000.0.67f1 には入っておらず、skip（終了コード 90）になる。
+    入れ方はエディタと同じで、`https://download.unity3d.com/download_unity/<changeset>/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-<版>.exe`
+    （changeset は 2022.3.22f1 が 887be4894c44、6000.0.67f1 が 78a1c2bbeb6a。どちらも約 0.5GB）を `/S /D=C:\Program Files\Unity\Hub\Editor\<版>` で入れる。
+    Android で開くとホストのビルド対象が Android になり、次に Windows で開くときにテクスチャを取り込み直す（初回は時間がかかる）。
 - Unity のライセンスは相手の PC で人が Unity Hub にサインインして取る（Personal。こちらからは取れない）。
   切れると Unity が起動直後に終わり、結果が出ずに失敗する（unity.log にライセンスの行が出る）。
 - 相手への Unity の入れ方（2026-11-19）: `winget install Unity.UnityHub`、エディタは Hub の `--headless install` が
@@ -1168,7 +1173,7 @@ Mono 上の出力は検証できない。`scripts/editor-tests/`（`Iroca.Editor
 | `HiResSmokeTests` | 8K・16K のテクスチャを製品の経路（取り込み〜色替え〜PNG の書き出しと読み戻し・NDMF の差し替えテクスチャなど）に 1 回ずつ通し、各段の時間とメモリを記録する（`HiRes` カテゴリ。品質は見ない）。`-HiResCases <json>` のときだけ回る（GPU の段は `-Graphics`。16K は 20GB 前後使う） |
 | `WindowUndoTests`・`MaskHistoryTests` | Undo/Redo で戻るのが編集内容だけなこと（ズーム・開閉は戻らない）、いま直しているゾーンを指し続けること、文書にマスクの文字列が入らないこと、マスクの履歴（版へ戻す・層の共有・やり直しの分と上限で手放す・退避の往復・壊れたファイルは読まない） |
 | `UndoReloadScenario`（テストではなく台本） | 再読み込み・Play をまたいだ編集と Undo。Unity 2022.3 はスクリプトのオブジェクトの Undo を再読み込みで捨て、Unity 6 は残す。テストランナーの中と batchmode の 2022.3 では履歴が全部空になるので、ランナーなし・画面あり（最小化）の台本にした。`-UndoReload` で回す。**Undo や保存の形を変えたら 2022.3 と Unity 6 の両方のホストで回す**（2 分ほど。Unity 6 は `--host Iroca_U6`。どちらもテスト用 PC で回る） |
-| `Sdk/SdkBuildScenario`（テストではなく台本。合成アバターは `SdkBuildFixture`） | VRChat SDK のビルド経路（SDK の検証・ビルド前コールバック・NDMF・アセットバンドル化・テクスチャ圧縮）を通して、いろかの色替えがバンドルに入ること。`-SdkBuild`: `IVRCSdkAvatarBuilderApi.Build` でバンドルを作って読み戻し、色替え結果が圧縮の誤差の範囲で入っている・いろかのコンポーネントが残っていない・元のアセットとシーンが変わっていないを見る（アップロードしない）。`-SdkUpload`: Private でアップロードしてサーバー側を確かめる（**2026-11-10 の時点で、アップロードそのものは一度も実行していない**。ログインが無いときに skip で止まるところまでを確かめた。当面は `-SdkBuild` だけを使う。blueprint ID は公開リポの外の `dev_safe\Tests\sdk_upload\state.json` に覚えて使い回す）。SDK のパネルが要るので UndoReload と同じくランナーなし・画面ありの台本。ログインしていない・権利の同意（SDK は Unity を起動するたびに人の OK を求める。偽装しない）が無いときは失敗でなく skip（終了コード 90）。全体の制限時間を超えたら Unity を止める。ホストに VRChat SDK 3.9 以上が要る（無いホストでは asmdef の `IROCA_VRCSDK_PRESENT` でコンパイルされない） |
+| `Sdk/SdkBuildScenario`（テストではなく台本。合成アバターは `SdkBuildFixture`） | VRChat SDK のビルド経路（SDK の検証・ビルド前コールバック・NDMF・アセットバンドル化・テクスチャ圧縮）を通して、いろかの色替えがバンドルに入ること。`-SdkBuild`: `IVRCSdkAvatarBuilderApi.Build` でバンドルを作って読み戻し、色替え結果が圧縮の誤差の範囲で入っている・いろかのコンポーネントが残っていない・元のアセットとシーンが変わっていないを見る（アップロードしない）。`-SdkUpload`: Private でアップロードしてサーバー側を確かめる（**2026-11-10 の時点で、アップロードそのものは一度も実行していない**。ログインが無いときに skip で止まるところまでを確かめた。当面は `-SdkBuild` だけを使う。blueprint ID は公開リポの外の `dev_safe\Tests\sdk_upload\state.json` に覚えて使い回す）。SDK のパネルが要るので UndoReload と同じくランナーなし・画面ありの台本。ログインしていない・権利の同意（SDK は Unity を起動するたびに人の OK を求める。偽装しない）が無いときは失敗でなく skip（終了コード 90）。全体の制限時間を超えたら Unity を止める。ホストに VRChat SDK 3.9 以上が要る（無いホストでは asmdef の `IROCA_VRCSDK_PRESENT` でコンパイルされない）。**Quest 向け（2026-11-27〜）**: `-SdkBuild -BuildTarget Android` で Unity を Android で開き、合成アバターのマテリアルをモバイルのシェーダー（VRChat/Mobile/Toon Lit）にして同じことを確かめ、加えてバンドルのテクスチャが Android 向けの圧縮（ASTC・ETC）になっていることを見る。どの対象でも、バンドルのテクスチャが元のテクスチャをその対象で取り込んだ形式と同じことを見る。指定が無ければ StandaloneWindows64 で開く（前に Android で回したホストを黙って Android のまま測らない）。Unity がその対象で開けなかったら失敗、その版の Unity に Android Build Support が無ければ skip |
 
 ```powershell
 .\scripts\Link-HostPackage.ps1 -HostProject <ホスト> -WithEditorTests   # 1 回だけ

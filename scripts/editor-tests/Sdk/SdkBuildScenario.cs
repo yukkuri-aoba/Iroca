@@ -29,6 +29,11 @@ namespace Iroca.EditorTests.Sdk {
     ///   IROCA_SDK_UPLOAD_STATE        upload の blueprint ID を覚える JSON のパス(公開リポの外。無ければ新規作成して書く)
     ///   IROCA_SDK_UPLOAD_WAIT_CONSENT 1 のとき、SDK が出す権利の同意の確認を人が押すのを待つ(下の「権利の同意」)
     ///   IROCA_SDK_BUILD_TIMEOUT_SEC   台本全体の制限時間(既定 1200 秒)
+    ///   IROCA_SDK_BUILD_TARGET        期待するビルド対象(Unity の -buildTarget で起動した値。StandaloneWindows64 / Android)。
+    ///                                 Unity がその対象に切り替わっていなければ失敗にする(モジュールが無いと黙って元の対象で開くため)
+    ///
+    /// Android(Quest)向け: 合成アバターのマテリアルを SDK が許すモバイルのシェーダー(VRChat/Mobile/Toon Lit)にし、
+    /// バンドルのテクスチャが Android 向けの圧縮形式(ASTC・ETC)になっていることも確かめる。
     ///
     /// 終了コード: 0=通った、1 以上=失敗の数、<see cref="SkipExit"/>=前提が足りず測っていない(失敗ではない。報告に skip の行が出る)。
     ///
@@ -58,6 +63,7 @@ namespace Iroca.EditorTests.Sdk {
         private static AssetBundle _bundle;
 
         private static string Report => Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_REPORT");
+        private static bool IsMobile => EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
         private static bool UploadMode => string.Equals(Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_MODE"), "upload", StringComparison.OrdinalIgnoreCase);
 
         static SdkBuildScenario() {
@@ -101,7 +107,7 @@ namespace Iroca.EditorTests.Sdk {
 
         private static async void Run() {
             try {
-                Line($"start mode={(UploadMode ? "upload" : "build")} unity={Application.unityVersion}");
+                Line($"start mode={(UploadMode ? "upload" : "build")} unity={Application.unityVersion} target={EditorUserBuildSettings.activeBuildTarget}");
                 await Scenario();
             } catch (SkipException skip) {
                 if (_finished) {
@@ -211,12 +217,21 @@ namespace Iroca.EditorTests.Sdk {
 
         private static async Task Scenario() {
             bool upload = UploadMode;
-            _tempDir = Path.Combine(Path.GetTempPath(), "iroca-sdk-smoke-" + Process.GetCurrentProcess().Id);
+            string wantTarget = Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_TARGET");
+            if (!string.IsNullOrEmpty(wantTarget)) {
+                bool onTarget = string.Equals(EditorUserBuildSettings.activeBuildTarget.ToString(), wantTarget, StringComparison.OrdinalIgnoreCase);
+                Check(onTarget, $"Unity が指定のビルド対象で開いた(指定 {wantTarget}・実際 {EditorUserBuildSettings.activeBuildTarget})");
+                if (!onTarget) {
+                    return;
+                }
+            }
+            _tempDir =Path.Combine(Path.GetTempPath(), "iroca-sdk-smoke-" + Process.GetCurrentProcess().Id);
             Directory.CreateDirectory(_tempDir);
 
             // 合成アバター。シーンは空の新しいものにする(ホストの開いていたシーンを巻き込まない)。
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            _fixture = SdkBuildFixture.Create();
+            // Android 向けでは、SDK がモバイルで許すシェーダーでないと検証で落ちる。
+            _fixture = SdkBuildFixture.Create(IsMobile ? "VRChat/Mobile/Toon Lit" : "Standard");
             var go = _fixture.Avatar;
             // SDK の検証を通る最小の形: Animator(無いと「This avatar does not contain an Animator」で検証が落ちる)・
             // VRCAvatarDescriptor(視点の位置)・PipelineManager。
@@ -332,6 +347,16 @@ namespace Iroca.EditorTests.Sdk {
                 return;
             }
             Line($"texture: {tex.name} {tex.width}x{tex.height} {(tex is Texture2D t2 ? t2.format.ToString() : tex.GetType().Name)}");
+            // 形式: いろかの差し替えは、このビルド対象で取り込んだ元のテクスチャと同じ形式になるはず(RecipeTextureBuilder)。
+            var src = AssetDatabase.LoadAssetAtPath<Texture2D>(_fixture.SourceTexturePath);
+            var built = tex as Texture2D;
+            Check(built != null && src != null && built.format == src.format,
+                $"(b) バンドルのテクスチャが、このビルド対象で取り込んだ元と同じ形式(バンドル {(built != null ? built.format.ToString() : "-")}・元 {(src != null ? src.format.ToString() : "-")})");
+            if (IsMobile) {
+                string f = built != null ? built.format.ToString() : "";
+                Check(f.StartsWith("ASTC", StringComparison.Ordinal) || f.StartsWith("ETC", StringComparison.Ordinal),
+                    $"(b) Android 向けの圧縮形式(ASTC・ETC)になっている(実際 {f})");
+            }
             var got = ReadMeans(tex, SdkBuildFixture.SampleUv);
             int worstChanged = MaxDiff(got[0], _fixture.Expected[0]);
             int worstSame = MaxDiff(got[1], _fixture.Expected[1]);

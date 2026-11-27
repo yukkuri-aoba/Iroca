@@ -13,7 +13,8 @@ Unity 6（6000.0）の検証ホストは `docs/development-setup.md`、再読み
 （2026-11-27 に確認。正式版の日付と、その後に 6.3 以降へ進むかは書かれていない。Built-in Render Pipeline のまま）。
 6000.0 なので、下の表では「不要」に当たる。6000.0.67f1 は、いろかの Unity 6 の検証ホスト `Iroca_U6` と同じ版で、
 開発機とテスト用 PC の両方に入っている（`docs/development-setup.md`）。どちらも Windows のビルドだけで、Quest 向けに要る
-Android Build Support は入れていない。安定版の SDK は 3.10.6（2026-10-30）で Unity 2022.3 のまま。
+Android Build Support は入れていない（Quest 向けのビルドの台本 `-SdkBuild -BuildTarget Android` は用意したが、モジュールが無いので
+まだ回っていない。`docs/testing-architecture.md`）。安定版の SDK は 3.10.6（2026-10-30）で Unity 2022.3 のまま。
 **ベータの SDK を入れたプロジェクトでの動作は 2026-11-27 に確かめた（いろかの修正は不要）**。テスト用 PC のホスト
 `Iroca_U6_VRC`（Unity 6000.0.67f1・SDK 3.11.0-beta.1）と、ツールの版をそろえた比較用の `Iroca_U2022_VRC`（2022.3.22f1・SDK 3.10.6）に、
 NDMF 1.15.1・Modular Avatar 1.19.1・Avatar Optimizer 1.9.24-rc.1・lilToon 2.4.1・VRCFury 1.1523.0・TexTransTool 1.1.0-beta.9（と 1.0.2）・

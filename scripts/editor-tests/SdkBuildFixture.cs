@@ -36,10 +36,11 @@ namespace Iroca.EditorTests {
         private byte[] _texBytes;
         private byte[] _matBytes;
 
-        public static SdkBuildFixture Create() {
+        /// <param name="shaderName">マテリアルのシェーダー。既定は Standard。Android(Quest)向けは SDK が許すモバイルのシェーダーにする。</param>
+        public static SdkBuildFixture Create(string shaderName = "Standard") {
             var f = new SdkBuildFixture();
             try {
-                f.Build();
+                f.Build(shaderName);
             } catch {
                 f.Dispose();
                 throw;
@@ -47,7 +48,7 @@ namespace Iroca.EditorTests {
             return f;
         }
 
-        private void Build() {
+        private void Build(string shaderName) {
             _assets = TestAssets.Create();
             var px = new Color32[Size * Size];
             for (int y = 0; y < Size; y++) {
@@ -62,7 +63,11 @@ namespace Iroca.EditorTests {
             importer.SaveAndReimport();
             var src = AssetDatabase.LoadAssetAtPath<Texture2D>(SourceTexturePath);
 
-            var mat = new Material(Shader.Find("Standard")) { mainTexture = src };
+            var shader = Shader.Find(shaderName);
+            if (shader == null) {
+                throw new InvalidOperationException("シェーダーが見つからない: " + shaderName);
+            }
+            var mat = new Material(shader) { mainTexture = src };
             MaterialPath = _assets.Folder + "/m.mat";
             AssetDatabase.CreateAsset(mat, MaterialPath);
 

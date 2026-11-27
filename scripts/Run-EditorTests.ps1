@@ -27,6 +27,9 @@
     Unity をこのビルド対象で起動する（-buildTarget。例: Android、StandaloneWindows64）。プラットフォームごとの
     取り込み（Quest 向けの ASTC など）を確かめるとき用。ホストのビルド対象はそのまま残るので、終わったら
     StandaloneWindows64 で一度回して戻す（どちらも取り込み直しで時間がかかる）。
+    -SdkBuild / -SdkUpload では、Quest 向けのアバターのビルドを Android で確かめるのに使う（-SdkBuild -BuildTarget Android）。
+    この 2 つは指定が無ければ StandaloneWindows64 で開く（前に Android で回したホストを、黙って Android のまま測らない）。
+    Android には、その版の Unity に Android Build Support のモジュールが要る（無ければ skip。終了コード 90）。
 
 .PARAMETER PerfCases
     性能計測（PerfBenchTests、Category "Perf"）だけを回す。値は計測ケースの JSON
@@ -240,9 +243,18 @@ if ($SdkBuild -or $SdkUpload) {
     if (-not (Test-Path (Join-Path $HostProject 'Packages\com.vrchat.avatars'))) { throw "ホストに VRChat SDK（com.vrchat.avatars）がありません: $HostProject" }
     if (-not (Test-Path (Join-Path $testsLink 'Sdk\SdkBuildScenario.cs'))) { throw "台本がホストから見えません: $testsLink\Sdk\SdkBuildScenario.cs" }
     $mode = if ($SdkUpload) { 'upload' } else { 'build' }
+    $sdkTarget = if ($BuildTarget) { $BuildTarget } else { 'StandaloneWindows64' }
+    if ($sdkTarget -ieq 'Android') {
+        $androidPlayer = Join-Path (Split-Path -Parent $UnityExe) 'Data\PlaybackEngines\AndroidPlayer'
+        if (-not (Test-Path $androidPlayer)) {
+            Write-Host "SKIP: この Unity に Android Build Support が入っていません（$androidPlayer）。Unity Hub で、この版にモジュール「Android Build Support」を足してください（OpenJDK・SDK/NDK は要りません）" -ForegroundColor Yellow
+            exit 90
+        }
+    }
     $report = Join-Path $outDir 'sdk-build.txt'
     $env:IROCA_SDK_BUILD_REPORT = $report
     $env:IROCA_SDK_BUILD_MODE = $mode
+    $env:IROCA_SDK_BUILD_TARGET = $sdkTarget
     # 台本の中の制限時間は、Unity の起動と取り込みの分を残して短くする。
     $env:IROCA_SDK_BUILD_TIMEOUT_SEC = [string][Math]::Max(300, ($SdkTimeoutMinutes - 5) * 60)
     if ($SdkUpload) {
@@ -250,10 +262,10 @@ if ($SdkBuild -or $SdkUpload) {
         if ($SdkUploadWaitConsent) { $env:IROCA_SDK_UPLOAD_WAIT_CONSENT = '1' }
     }
     $style = if ($SdkUploadWaitConsent) { 'Normal' } else { 'Minimized' }
-    Write-Host "Unity を画面ありで起動して VRChat SDK の $mode を通します（結果: $outDir、制限時間 $SdkTimeoutMinutes 分）…"
+    Write-Host "Unity を画面ありで起動して VRChat SDK の $mode を $sdkTarget 向けに通します（結果: $outDir、制限時間 $SdkTimeoutMinutes 分）…"
     $timedOut = $false
     try {
-        $p = Start-Process -FilePath $UnityExe -ArgumentList @('-projectPath', "`"$HostProject`"", '-logFile', "`"$log`"") -PassThru -WindowStyle $style
+        $p = Start-Process -FilePath $UnityExe -ArgumentList @('-projectPath', "`"$HostProject`"", '-buildTarget', $sdkTarget, '-logFile', "`"$log`"") -PassThru -WindowStyle $style
         try { $p.PriorityClass = 'BelowNormal' } catch { }
         if (-not $p.WaitForExit($SdkTimeoutMinutes * 60 * 1000)) {
             $timedOut = $true
@@ -261,7 +273,7 @@ if ($SdkBuild -or $SdkUpload) {
             $p.WaitForExit(30000) | Out-Null
         }
     } finally {
-        foreach ($n in 'IROCA_SDK_BUILD_REPORT', 'IROCA_SDK_BUILD_MODE', 'IROCA_SDK_BUILD_TIMEOUT_SEC', 'IROCA_SDK_UPLOAD_STATE', 'IROCA_SDK_UPLOAD_WAIT_CONSENT') {
+        foreach ($n in 'IROCA_SDK_BUILD_REPORT', 'IROCA_SDK_BUILD_MODE', 'IROCA_SDK_BUILD_TARGET', 'IROCA_SDK_BUILD_TIMEOUT_SEC', 'IROCA_SDK_UPLOAD_STATE', 'IROCA_SDK_UPLOAD_WAIT_CONSENT') {
             Remove-Item "Env:$n" -ErrorAction SilentlyContinue
         }
         if ($null -eq $prevIrocaRepo) { Remove-Item Env:IROCA_REPO -ErrorAction SilentlyContinue }
