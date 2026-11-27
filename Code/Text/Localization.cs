@@ -1652,6 +1652,11 @@ namespace Iroca {
                 : char.ToUpperInvariant(cause[0]) + cause.Substring(1)
                   + ", so non-destructive recoloring is not available. Exporting images still works. " + NdmfFix(state);
         }
+        // 狭い窓で出す短い案内。全文はツールチップと「アバターに非破壊で登録」を押したときに出す。
+        internal static string NdmfUnavailableShort => IsJapanese
+            // 「NDMF」で始めない: Unity は空白で先に折り返すので、狭い幅で「NDMF」だけが 1 行目に残った。
+            ? "非破壊の色替えは使えません（NDMF が使えないため）。画像の書き出しは使えます。"
+            : "NDMF is unavailable, so non-destructive recoloring is off (exporting images still works).";
         // NDMF が使えない理由(「〜ので」「〜ためです」に続く形)と直し方。
         private static string NdmfCause(NdmfSupportState state) {
             switch (state) {

@@ -121,7 +121,15 @@ namespace Iroca {
             }
             DrawTextureExportOptions();
             // NDMF が無いので非破壊の登録は使えない。理由の案内の右に登録のボタンを置く(押すと、使えない理由と直し方を出す)。
-            if (NoticeBox.Draw(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), RegisterContent) == 0) {
+            if (NdmfNoticeCompact()) {
+                // 狭い窓: 全文を横並びで出すと細い欄で何行にも折り返し、窓の半分ほどを取っていた(2026-11-27)。短い文を全幅で
+                // 出し、全文はツールチップに回す(枠の上に、イベントを取らない透明なラベルを重ねる)。ボタンは下の行に置く。
+                EditorGUILayout.HelpBox(Localization.NdmfUnavailableShort, MessageType.Warning);
+                GUI.Label(GUILayoutUtility.GetLastRect(), TempContent.Of("", NdmfUnavailableText), GUIStyle.none);
+                if (GUILayout.Button(RegisterContent)) {
+                    _host.RegisterToAvatar();
+                }
+            } else if (NoticeBox.Draw(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), RegisterContent) == 0) {
                 _host.RegisterToAvatar();
             }
             DrawRegisterDetails();
@@ -301,8 +309,13 @@ namespace Iroca {
             }
 #else
             h += TextureExportOptionsHeight();
-            h += NoticeBox.Height(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), 1,
-                EditorGUIUtility.currentViewWidth) + EditorGUIUtility.standardVerticalSpacing;
+            if (NdmfNoticeCompact()) {
+                h += NoticeBox.HelpBoxHeight(Localization.NdmfUnavailableShort, MessageType.Warning, EditorGUIUtility.currentViewWidth)
+                    + NoticeBox.ButtonLineHeight();
+            } else {
+                h += NoticeBox.Height(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), 1,
+                    EditorGUIUtility.currentViewWidth) + EditorGUIUtility.standardVerticalSpacing;
+            }
             h += RegisterDetailsHeight();
 #endif
             if (!string.IsNullOrEmpty(_lastError)) {
@@ -367,6 +380,14 @@ namespace Iroca {
         // NDMF が無いときの案内の右に置く登録のボタンの列の幅(文言が入りきる幅)。上部の案内の列の幅
         // (NoticeBox.ColumnWidth)には入れない。あちらはテクスチャ欄の下の案内どうしで幅をそろえるためのもの。
         private static float RegisterColumnWidth() => Mathf.Ceil(GUI.skin.button.CalcSize(RegisterContent).x);
+
+        // NDMF の案内を短い文にする境の行数。既定の窓(728pt)では日英とも 3 行で、全文のまま出す。
+        private const float NdmfNoticeMaxFullLines = 3.5f;
+
+        // 案内を登録のボタンと横に並べると本文が何行にも折り返す(狭い窓)か。描くときと高さの見積もりで同じ幅を使う。
+        private static bool NdmfNoticeCompact() =>
+            NoticeBox.TextLines(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(),
+                EditorGUIUtility.currentViewWidth) > NdmfNoticeMaxFullLines;
 #endif
 
         // 長い HelpBox は縦並び(狭幅)では 3 行以上に折り返すので固定の 40 では足りない。

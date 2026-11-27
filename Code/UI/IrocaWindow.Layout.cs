@@ -600,8 +600,18 @@ namespace Iroca {
 
             EnsureZoneListCache();
             int current = (int)Localization.CurrentLanguage;
-            int next = GUILayout.Toolbar(current, s_languageLabels, EditorStyles.toolbarButton,
-                GUILayout.Width(LanguageToolbarWidth()));
+            // 3 つ並べると右のボタン(リセット・マニュアル・クレジット)が窓の外へ押し出される狭い窓では、言語を 1 つのボタンの
+            // 選択肢にする(2026-11-27。340pt の窓で「クレジット」が押せなかった)。
+            bool compact = position.width < LanguageToolbarWidth() + HeaderRightButtonsWidth();
+            int next = compact
+                ? EditorGUILayout.Popup(current, s_languageLabels, EditorStyles.toolbarPopup,
+                    GUILayout.Width(LanguagePopupWidth()))
+                : GUILayout.Toolbar(current, s_languageLabels, EditorStyles.toolbarButton,
+                    GUILayout.Width(LanguageToolbarWidth()));
+            if (compact) {
+                // 選択肢のボタンにもツールチップを付ける(イベントを取らない透明なラベルを重ねる)。
+                GUI.Label(GUILayoutUtility.GetLastRect(), TempContent.Of("", Localization.LanguageToolbarTooltip), GUIStyle.none);
+            }
             if (next != current) {
                 Localization.CurrentLanguage = (LanguageMode)next;
                 Localization.SaveLanguagePreference();
@@ -669,6 +679,32 @@ namespace Iroca {
             float margins = Mathf.Max(style.margin.right, style.margin.left) * 2f + style.margin.right;
             s_languageToolbarWidth = button * 3f + margins;
             return s_languageToolbarWidth;
+        }
+
+        /// <summary>
+        /// 狭い窓で言語を選ぶボタン(選択肢)の幅。両方の言語の文言のうち最長のものと、開く印の分。OnGUI の中で呼ぶ。
+        /// </summary>
+        private static float LanguagePopupWidth() {
+            var style = EditorStyles.toolbarPopup;
+            float w = 0f;
+            foreach (var label in new[] {
+                         Localization.LangAutoJapanese, Localization.LangAutoEnglish,
+                         Localization.LangJapanese, Localization.LangEnglish }) {
+                w = Mathf.Max(w, Mathf.Ceil(style.CalcSize(TempContent.Of(label)).x));
+            }
+            return w;
+        }
+
+        /// <summary>
+        /// ツールバーの右のボタン(リセット・マニュアル・クレジット)と間の空きの幅。表示中の言語の文言で測る。
+        /// </summary>
+        private static float HeaderRightButtonsWidth() {
+            var style = EditorStyles.toolbarButton;
+            float w = ResetButtonGap + style.margin.horizontal * 3f + EditorStyles.toolbar.padding.horizontal;
+            foreach (var label in new[] { Localization.ResetSession, Localization.Manual, Localization.Credit }) {
+                w += Mathf.Ceil(style.CalcSize(TempContent.Of(label)).x);
+            }
+            return w;
         }
 
         /// <summary>

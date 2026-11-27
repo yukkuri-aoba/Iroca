@@ -126,6 +126,18 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// <see cref="Draw(string, MessageType, float, GUIContent[])"/> で描いたとき、本文が折り返す行の数の見積もり。
+        /// 狭い窓で案内が何行にも伸びるかを決めるのに使う(絵の高さぶんの行も数えに入る)。
+        /// </summary>
+        public static float TextLines(string text, MessageType type, float columnW, float totalWidth) {
+            var helpBox = EditorStyles.helpBox;
+            var m = GUI.skin.button.margin;
+            float boxW = Mathf.Max(60f, totalWidth - (columnW + m.left + m.right) - helpBox.margin.horizontal);
+            float textH = helpBox.CalcHeight(new GUIContent(text, Icon(type)), boxW) - helpBox.padding.vertical;
+            return textH / Mathf.Max(1f, helpBox.lineHeight);
+        }
+
+        /// <summary>
         /// ボタンの無い全幅の案内(EditorGUILayout.HelpBox)の高さの見積もり(上下の余白を含む)。
         /// </summary>
         public static float HelpBoxHeight(string text, MessageType type, float totalWidth) {
