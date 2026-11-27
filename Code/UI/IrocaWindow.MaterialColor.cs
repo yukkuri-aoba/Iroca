@@ -237,6 +237,7 @@ namespace Iroca {
         // 上をシーンのプレビューへ渡す配列(変えたら作り直す。毎フレーム作らない)。
         [System.NonSerialized] private Material[] _pendingShadowArray;
         [System.NonSerialized] private bool _pendingShadowArrayValid;
+        [System.NonSerialized] private Texture2D _pendingShadowArrayFor;
 
         /// <summary>開いているテクスチャについて、登録前に保留している影の色を合わせるマテリアル(無ければ空。読むだけに使う)。</summary>
         internal IReadOnlyList<Material> PendingShadowMatch {
@@ -251,8 +252,10 @@ namespace Iroca {
 
         // シーンのプレビューへ渡す保留(無ければ null)。消えたマテリアルは入れない。internal はテストが見るため。
         internal Material[] PendingShadowMatchForPreview() {
-            if (!_pendingShadowArrayValid) {
+            // 作ったときに開いていたテクスチャも覚える(別のテクスチャを開いている間に作った空の配列を、戻ってきたときに使わない)。
+            if (!_pendingShadowArrayValid || _pendingShadowArrayFor != SourceTexture) {
                 _pendingShadowArrayValid = true;
+                _pendingShadowArrayFor = SourceTexture;
                 List<Material> alive = null;
                 foreach (var m in PendingShadowMatch) {
                     if (m != null) {
