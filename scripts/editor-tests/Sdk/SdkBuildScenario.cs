@@ -230,16 +230,28 @@ namespace Iroca.EditorTests.Sdk {
 
             // 合成アバター。シーンは空の新しいものにする(ホストの開いていたシーンを巻き込まない)。
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            // Android 向けでは、SDK がモバイルで許すシェーダーでないと検証で落ちる。
-            _fixture = SdkBuildFixture.Create(IsMobile ? "VRChat/Mobile/Toon Lit" : "Standard");
+            string prefab = Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_PREFAB");
+            if (!string.IsNullOrEmpty(prefab)) {
+                // 実アバター(手元の prefab。名前は呼ぶ側が渡す)。
+                string material = Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_MATERIAL");
+                var pick = ParseUv(Environment.GetEnvironmentVariable("IROCA_SDK_BUILD_PICK_UV"));
+                _fixture = SdkBuildFixture.CreateFromPrefab(prefab, material, pick);
+                Line($"avatar: prefab のアバター・色替え {_fixture.RendererPath}[{_fixture.MaterialSlot}] のテクスチャ・クリック UV ({pick.x:F3},{pick.y:F3})"
+                    + $"・比べる UV ({_fixture.Samples[0].x:F3},{_fixture.Samples[0].y:F3}) ({_fixture.Samples[1].x:F3},{_fixture.Samples[1].y:F3})");
+            } else {
+                // Android 向けでは、SDK がモバイルで許すシェーダーでないと検証で落ちる。
+                _fixture = SdkBuildFixture.Create(IsMobile ? "VRChat/Mobile/Toon Lit" : "Standard");
+            }
             var go = _fixture.Avatar;
             // SDK の検証を通る最小の形: Animator(無いと「This avatar does not contain an Animator」で検証が落ちる)・
-            // VRCAvatarDescriptor(視点の位置)・PipelineManager。
+            // VRCAvatarDescriptor(視点の位置)・PipelineManager。実アバターには元からある。
             if (go.GetComponent<Animator>() == null) {
                 go.AddComponent<Animator>();
             }
-            var descriptor = go.AddComponent<VRCAvatarDescriptor>();
-            descriptor.ViewPosition = new Vector3(0, 0.6f, 0.1f);
+            if (go.GetComponent<VRCAvatarDescriptor>() == null) {
+                var descriptor = go.AddComponent<VRCAvatarDescriptor>();
+                descriptor.ViewPosition = new Vector3(0, 0.6f, 0.1f);
+            }
             var pm = go.GetComponent<PipelineManager>();
             if (pm == null) {
                 pm = go.AddComponent<PipelineManager>();
@@ -247,7 +259,7 @@ namespace Iroca.EditorTests.Sdk {
             // シーンを一時アセットとして保存しておく。名前の無いシーンのままだと、ビルドの途中でシーンを保存する道具
             // (SDK・ビルド前コールバック)があったときに「名前を付けて保存」の画面が出て、人が押すまで止まる。
             bool saved = EditorSceneManager.SaveScene(go.scene, _fixture.Folder + "/SdkSmoke.unity");
-            Check(saved, "合成アバターのシーンを一時アセットとして保存できた");
+            Check(saved, "アバターを置いたシーンを一時アセットとして保存できた");
             Line($"fixture: samples original={Fmt(_fixture.Original)} expected={Fmt(_fixture.Expected)}");
 
             // SDK のパネルを開く(IVRCSdkAvatarBuilderApi はパネルが持つ)。
@@ -283,6 +295,16 @@ namespace Iroca.EditorTests.Sdk {
             } else {
                 await UploadStage(builder, go, pm);
             }
+        }
+
+        private static Vector2 ParseUv(string s) {
+            var parts = (s ?? "").Split(',');
+            if (parts.Length != 2
+                || !float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float u)
+                || !float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)) {
+                throw new ArgumentException("IROCA_SDK_BUILD_PICK_UV は「u,v」(0〜1。下が 0)で書く: " + s);
+            }
+            return new Vector2(u, v);
         }
 
         private static string Fmt(Color32[] c) {
@@ -340,8 +362,18 @@ namespace Iroca.EditorTests.Sdk {
             Check(leftovers == 0 && missing == 0, $"(c) バンドルの中のアバターにいろかのコンポーネントが残っていない(残り {leftovers}・読めないスクリプト {missing})");
 
             // (b) テクスチャが元でなく、いろかの色替え結果になっている。
-            var renderer = avatar.GetComponentInChildren<Renderer>(true);
-            var tex = renderer.sharedMaterial != null ? renderer.sharedMaterial.mainTexture : null;
+            var at = string.IsNullOrEmpty(_fixture.RendererPath) ? avatar.transform : avatar.transform.Find(_fixture.RendererPath);
+            var renderer = at != null ? at.GetComponent<Renderer>() : null;
+            Check(renderer != null, $"(b) バンドルの中に色替えしたレンダラーがある({_fixture.RendererPath})");
+            if (renderer == null) {
+                return;
+            }
+            var mats = renderer.sharedMaterials;
+            var mat = _fixture.MaterialSlot < mats.Length ? mats[_fixture.MaterialSlot] : null;
+            if (mat != null) {
+                Line($"material: {mat.name} shader={(mat.shader != null ? mat.shader.name : "-")}");
+            }
+            var tex = mat != null ? mat.mainTexture : null;
             Check(tex != null, "(b) バンドルのマテリアルにテクスチャがある");
             if (tex == null) {
                 return;
@@ -357,7 +389,7 @@ namespace Iroca.EditorTests.Sdk {
                 Check(f.StartsWith("ASTC", StringComparison.Ordinal) || f.StartsWith("ETC", StringComparison.Ordinal),
                     $"(b) Android 向けの圧縮形式(ASTC・ETC)になっている(実際 {f})");
             }
-            var got = ReadMeans(tex, SdkBuildFixture.SampleUv);
+            var got = ReadMeans(tex, _fixture.Samples);
             int worstChanged = MaxDiff(got[0], _fixture.Expected[0]);
             int worstSame = MaxDiff(got[1], _fixture.Expected[1]);
             int fromOriginal = MaxDiff(got[0], _fixture.Original[0]);

@@ -99,6 +99,17 @@
 .PARAMETER SdkUploadState
     -SdkUpload の blueprint ID を覚える JSON。既定は <リポジトリ>\dev_safe\Tests\sdk_upload\state.json（公開リポの外）。無ければ新規作成する。
 
+.PARAMETER SdkAvatarPrefab
+    -SdkBuild / -SdkUpload で、合成アバターの代わりに使う手元のアバターの prefab（ホストの中のアセットのパス。例: Assets/<フォルダ>/<名前>.prefab）。
+    被写体の名前を公開リポに書かないよう、パスは呼ぶ側（dev_safe の手順）が渡す。-SdkAvatarMaterial と -SdkAvatarPickUv も要る。
+    元の prefab・マテリアル・テクスチャは書き換えない（変わったら失敗）。
+
+.PARAMETER SdkAvatarMaterial
+    -SdkAvatarPrefab で色替えするマテリアルの名前。そのメインテクスチャに、-SdkAvatarPickUv の色を緑へ替えるレシピを付ける。
+
+.PARAMETER SdkAvatarPickUv
+    -SdkAvatarPrefab でスポイトでクリックする位置のテクスチャの UV（「u,v」。0〜1、下が 0）。
+
 .PARAMETER SdkTimeoutMinutes
     -SdkBuild / -SdkUpload 全体の制限時間（分）。超えたら Unity を止めて失敗にする（モーダルのダイアログで固まると永久に待つため）。
     台本の中にも、これより少し短い制限時間がある。既定 30。
@@ -135,6 +146,9 @@ param(
     [switch]$SdkUpload,
     [switch]$SdkUploadWaitConsent,
     [string]$SdkUploadState = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dev_safe\Tests\sdk_upload\state.json'),
+    [string]$SdkAvatarPrefab,
+    [string]$SdkAvatarMaterial,
+    [string]$SdkAvatarPickUv,
     [int]$SdkTimeoutMinutes = 30
 )
 
@@ -255,6 +269,13 @@ if ($SdkBuild -or $SdkUpload) {
     $env:IROCA_SDK_BUILD_REPORT = $report
     $env:IROCA_SDK_BUILD_MODE = $mode
     $env:IROCA_SDK_BUILD_TARGET = $sdkTarget
+    if ($SdkAvatarPrefab) {
+        if (-not $SdkAvatarMaterial -or -not $SdkAvatarPickUv) { throw "-SdkAvatarPrefab には -SdkAvatarMaterial と -SdkAvatarPickUv も要ります" }
+        if (-not (Test-Path (Join-Path $HostProject $SdkAvatarPrefab))) { throw "ホストに prefab がありません: $SdkAvatarPrefab" }
+        $env:IROCA_SDK_BUILD_PREFAB = $SdkAvatarPrefab
+        $env:IROCA_SDK_BUILD_MATERIAL = $SdkAvatarMaterial
+        $env:IROCA_SDK_BUILD_PICK_UV = $SdkAvatarPickUv
+    }
     # 台本の中の制限時間は、Unity の起動と取り込みの分を残して短くする。
     $env:IROCA_SDK_BUILD_TIMEOUT_SEC = [string][Math]::Max(300, ($SdkTimeoutMinutes - 5) * 60)
     if ($SdkUpload) {
@@ -273,7 +294,7 @@ if ($SdkBuild -or $SdkUpload) {
             $p.WaitForExit(30000) | Out-Null
         }
     } finally {
-        foreach ($n in 'IROCA_SDK_BUILD_REPORT', 'IROCA_SDK_BUILD_MODE', 'IROCA_SDK_BUILD_TARGET', 'IROCA_SDK_BUILD_TIMEOUT_SEC', 'IROCA_SDK_UPLOAD_STATE', 'IROCA_SDK_UPLOAD_WAIT_CONSENT') {
+        foreach ($n in 'IROCA_SDK_BUILD_REPORT', 'IROCA_SDK_BUILD_MODE', 'IROCA_SDK_BUILD_TARGET', 'IROCA_SDK_BUILD_PREFAB', 'IROCA_SDK_BUILD_MATERIAL', 'IROCA_SDK_BUILD_PICK_UV', 'IROCA_SDK_BUILD_TIMEOUT_SEC', 'IROCA_SDK_UPLOAD_STATE', 'IROCA_SDK_UPLOAD_WAIT_CONSENT') {
             Remove-Item "Env:$n" -ErrorAction SilentlyContinue
         }
         if ($null -eq $prevIrocaRepo) { Remove-Item Env:IROCA_REPO -ErrorAction SilentlyContinue }
