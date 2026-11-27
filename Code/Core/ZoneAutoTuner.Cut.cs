@@ -97,7 +97,7 @@ namespace Iroca {
                 trial.tolerance = ts[i];
                 var sim = BuildSimZone(aZone, trial);
                 sim.highlightRecovery = false;
-                matchers[i] = new ColorZone.Matcher(sim);
+                matchers[i] = SimMatcher(sim);
             }
 
             // 格子の点ごとに「最初に選ばれる目盛り」を求める。基底のマッチは許容範囲に対して単調(距離とゲートは許容範囲に

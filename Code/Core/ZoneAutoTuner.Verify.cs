@@ -202,7 +202,7 @@ namespace Iroca {
             ColorZone zone, bool* excluded, int maskW, int maskH, HsvGrid hsv,
             bool* evidence, int evW, int evH, BaseSelection baseOut, ref TuneResult result) {
             var sim = BuildSimZone(zone, result);
-            var matcher = new ColorZone.Matcher(sim);
+            var matcher = SimMatcher(sim);
             bool* selGrid = hsv.scratch.Bool(hsv.gw * hsv.gh, clear: true);
 
             // 帯拡張(GrowHighlightBand)の候補条件は同じ判定(PixelProcessor.IsHighlightBandCandidate)を呼ぶ。
@@ -300,7 +300,7 @@ namespace Iroca {
             // 免除ありの選択は、導出 tolerance なら基礎選択(baseSel)そのもの。まだ誰も数えていなければここで数えて残す。
             void Eval(float tol, out int selWith, out int selWithout, out int evCov) {
                 sim.tolerance = tol;
-                var withForgive = new ColorZone.Matcher(sim);
+                var withForgive = SimMatcher(sim);
                 var withoutForgive = new ColorZone.Matcher(sim, disableBrightForgiveness: true);
                 bool* known = baseSel.sel != null && baseSel.tolerance == tol ? baseSel.sel : null;
                 bool* record = known == null && baseSel.sel == null && tol == derived
@@ -408,7 +408,7 @@ namespace Iroca {
 
             var sim = BuildSimZone(zone, result);
             sim.highlightRecovery = false; // 基底マッチのみ測る(ハイライト系は成長テスト側の管轄)
-            var matcher = new ColorZone.Matcher(sim);
+            var matcher = SimMatcher(sim);
 
             Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
             float satSigFloor = sS * ChromaClusterSatFrac;
@@ -473,7 +473,7 @@ namespace Iroca {
                 var matchers = new ColorZone.Matcher[nSteps];
                 for (int j = 0; j < nSteps; j++) {
                     sim.tolerance = stepTol[j];
-                    matchers[j] = new ColorZone.Matcher(sim);
+                    matchers[j] = SimMatcher(sim);
                 }
                 byte* memo = RentStepMemo(hsv, matchers);
                 // 基礎選択の外だけを見る。a〜c = 最初に選ばれる段が 0〜2 の数、d〜f = そのうちツヤのシグネチャに合う数
@@ -554,6 +554,15 @@ namespace Iroca {
                 return true;
             }
             return false;
+        }
+
+        // 自動調整の中の照合。明部の免除の色相の幅を、画素の彩度で絞らない(wideBrightHueGate)。製品の照合は、淡い画素には
+        // 狭い色相の幅しか許さない(ColorZone.Matcher の明部の免除)が、自動調整の見積もりと検証(免除の過剰・ツヤの取りこぼし・
+        // 継ぎ目の切り詰めなど)は、「サンプルより明るい似た色相の別の素材」が免除で入ってくる量を手がかりに許容範囲を決めて
+        // いる。製品が塗らなくなった淡い画素も、別の素材がそばにある手がかりとしては数え続ける。こうすると自動調整の出す値は
+        // 幅を絞る前と変わらず、製品の選択は、同じ値のもとで淡い別の色相の画素が減るだけになる(増えない)。
+        private static ColorZone.Matcher SimMatcher(ColorZone sim) {
+            return new ColorZone.Matcher(sim, wideBrightHueGate: true);
         }
 
         // 導出パラメータを適用したシミュレーション用ゾーンを作る（zone 本体は変更しない）。

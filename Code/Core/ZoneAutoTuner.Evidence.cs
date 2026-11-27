@@ -908,7 +908,7 @@ namespace Iroca {
             }
             var sim = BuildSimZone(aZone, result);
             sim.highlightRecovery = false;
-            var matcher = new ColorZone.Matcher(sim);
+            var matcher = SimMatcher(sim);
             // 区間ごとに並列に数えて足す(整数の和なので逐次と同じ値。MatcherLoopOptions の説明)。
             // 印は点ごとに自分の添字へだけ書くので、区間が並んでも混ざらない。
             const int Chunk = 4096;
@@ -1011,7 +1011,7 @@ namespace Iroca {
             Color32* pixels, int w, int h, bool* excluded, int maskW, int maskH) {
             var sim = BuildSimZone(aZone, result);
             sim.highlightRecovery = false;
-            var matcher = new ColorZone.Matcher(sim);
+            var matcher = SimMatcher(sim);
             byte* memo = hsv.RentColorMemo(matcher.ColorOnly);   // 色ごとに 1 回だけ照合する(SelectsMemo)
             int n = CountOnGrid(pixels, w, h, excluded, maskW, maskH, hsv, null, null, (in SimCell p, ref Tally row) => {
                 if (SelectsMemo(matcher, memo, p, w, h)) {

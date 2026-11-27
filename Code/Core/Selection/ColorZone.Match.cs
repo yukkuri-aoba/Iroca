@@ -218,6 +218,10 @@ namespace Iroca {
             // 明部(ハイライト)の距離の免除・彩度ゲートの免除を切るか。自動調整の閉ループ検証が、免除だけで選ばれる画素を
             // 切り分けて数えるのに使う。製品の照合はいつも false(免除あり)。
             private readonly bool simDisableBrightForgiveness;
+            // 明部の免除の色相の幅を、画素の彩度に依らず ForgivenessHueGate いっぱいにするか。自動調整の見積もりと検証が
+            // 使う(ZoneAutoTuner.SimMatcher。「サンプルより明るい似た色相の別の素材」が免除で入ってくる量を手がかりに
+            // 許容範囲を決めているので、照合が通さない淡い画素も手がかりとしては数える)。製品の照合はいつも false。
+            private readonly bool simWideBrightHueGate;
 
             // サンプルごとに変わる派生値（HSV・彩度ゲート床など）。マルチサンプルでは
             // サンプル数ぶんの配列を持ち、マッチングは全サンプルの最大強度を採る（和集合）。
@@ -247,6 +251,7 @@ namespace Iroca {
                 public float brightThreshold;  // sV + (1 - sV) * HighlightValueHeadroomFrac
                 public float brightRangeDen;   // Max(0.01f, (1 - sV) * ForgivenessRangeFrac)
                 public bool hueTrusted;       // 彩度の上で chromaConfidence が 1(sS >= chromaThreshold + ChromaConfidenceSpan)
+                public float brightHueGatePerSat;  // ForgivenessHueGate / (sS * HighlightSaturationMaxSampleFrac)。明部の免除の色相の門の傾き
             }
             private readonly SampleCache[] _sampleCaches;
 
@@ -259,7 +264,8 @@ namespace Iroca {
 
             /// <summary><paramref name="zone"/> のいまの設定で照合を作る。</summary>
             /// <param name="disableBrightForgiveness">明部の免除を切る(自動調整の検証用。<see cref="simDisableBrightForgiveness"/>)。</param>
-            internal Matcher(ColorZone zone, bool disableBrightForgiveness = false) {
+            /// <param name="wideBrightHueGate">明部の免除の色相の幅を彩度で絞らない(自動調整の検証用。<see cref="simWideBrightHueGate"/>)。</param>
+            internal Matcher(ColorZone zone, bool disableBrightForgiveness = false, bool wideBrightHueGate = false) {
                 enabled = zone.enabled;
                 mode = zone.mode;
                 uvRect = zone.uvRect;
@@ -274,6 +280,7 @@ namespace Iroca {
                 _cTolerance = zone.tolerance;
                 _cCutoff = zone.matchCutoff;
                 simDisableBrightForgiveness = disableBrightForgiveness;
+                simWideBrightHueGate = wideBrightHueGate;
 
                 // サンプルごとの派生値を構築（主サンプル + 内部サンプル(extraSamples)）。
                 int extraN = zone.extraSamples?.Count ?? 0;
@@ -332,6 +339,7 @@ namespace Iroca {
                 sc.brightThreshold = sc.sV + (1f - sc.sV) * HighlightValueHeadroomFrac;
                 sc.brightRangeDen = Mathf.Max(0.01f, (1f - sc.sV) * ForgivenessRangeFrac);
                 sc.hueTrusted = baseChromaConf >= 1f;
+                sc.brightHueGatePerSat = ForgivenessHueGate / Mathf.Max(0.0001f, sc.sS * HighlightSaturationMaxSampleFrac);
                 return sc;
             }
 
@@ -527,10 +535,21 @@ namespace Iroca {
                 // だけ白い背景まで同素材として拾っていた。サンプル自体が白に近い(色味がわずかな)ときは、純白は
                 // その素材の地・ツヤなので従来どおり免除する(外すと白い布の模様の縁が縁の混色の扱いに回り、
                 // サンプル色に置き換えられて濃い筋になった)。
+                // 免除する色相の幅は、画素に残っている彩度で決める。白へ色が抜けるだけ(サンプルと白の混色)なら
+                // HSV の色相は変わらないので、淡い画素にはハイライト復元・帯成長と同じ帯(hlHueCap)だけを許す。
+                // 色相の回った明部(金の黄色い芯・紫のラベンダーの帯)は彩度が残っているので、彩度に比例して幅を
+                // 広げ、ハイライト候補の彩度の上限(サンプルの彩度 × HighlightSaturationMaxSampleFrac)で従来の幅
+                // (ForgivenessHueGate)に届く。幅が一律に広いと、赤・橙・肌のサンプルで、色相の違う淡い暖色の布まで
+                // 「明るい同じ色相」として弱く選ばれ、塗り先へ少し寄っていた。弱める度合い(hueFactor の分母)は
+                // 変えない(色相の合った明部の免除量は従来どおり)。幅を絞るのは色のはっきりしたサンプル(sc.hueTrusted)
+                // だけ。白に近いサンプルでは、サンプルの色相も画素の色相も当てにならず(純白の色相は 0 = 赤)、純白は
+                // その素材の地・ツヤなので、上の純白の扱いと同じく従来の幅のまま免除する。
                 float brightForgiveness = 0f;
                 bool brightActive = !simDisableBrightForgiveness && pV > sc.sV
                                     && (pS >= ChromaGateActivateSat || !sc.hueTrusted)
-                                    && effectiveHDist < ForgivenessHueGate;
+                                    && effectiveHDist < ForgivenessHueGate
+                                    && (simWideBrightHueGate || !sc.hueTrusted
+                                        || effectiveHDist < Mathf.Max(hlHueCap, pS * sc.brightHueGatePerSat));
                 if (brightActive) {
                     // 明度の伸び量を上方ヘッドルーム (1 - sV) で正規化。
                     // 閾値 sV + (1-sV)*0.25 は暗側 sV*0.75（25% デッドマージン）の鏡像。
