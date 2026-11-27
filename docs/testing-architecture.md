@@ -676,6 +676,16 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   - 実測（2026-11-27、G83）: `-UndoReload` はパッケージの取得と取り込み込みの初回で 79 秒・失敗 0。EditMode の全体は 845 件・成功 771・
     失敗 0・スキップ 74・135 秒（`-nographics`）。
   - `MemoryBenchTests` の `aiSuggest`（`-MemCases`）もこのホストで回せる。ホストの Packages を変えたら、上と同じく写し直す。
+- **VRChat の Unity 6 版 SDK と改変ツールを入れたホスト `Iroca_U6_VRC`、比較用の `Iroca_U2022_VRC` も相手にある**（2026-11-27〜）。
+  `Iroca_U6_VRC` は Unity 6000.0.67f1・SDK 3.11.0-beta.1、`Iroca_U2022_VRC` は 2022.3.22f1・SDK 3.10.6 で、どちらも NDMF・Modular Avatar・
+  Avatar Optimizer・lilToon・VRCFury・TexTransTool・lilycalInventory など同じ版のツールを入れた（版の一覧は `docs/unity-version-migration.md` の 1 章）。
+  `--host Iroca_U6_VRC -Graphics`（EditMode）・`--host Iroca_U6_VRC -SdkBuild` で回る。パッケージは VPM の listing から zip を取って
+  `Packages\` に展開した（開発機の `Documents\Avatar_Projects\` に同じものがある。Library を除いて写すときは、`Packages\` の中の
+  `Library` という名前のフォルダ ― Gesture Manager にある ― まで除かない）。
+  - 実測（2026-11-27、G83）: EditMode は両方 869 件・成功 831・失敗 2・スキップ 36（失敗は MA 1.19 で出るテスト同士の干渉で、単独なら通る）・
+    初回 520〜570 秒。`-SdkBuild` は Unity 6 で 32 秒・失敗 0（2 回目以降）。
+  - Unity 6 で初めて開くと「Script Updating Consent」の窓（Avatar Menu Creator for MA の 1 ファイル）が出て、画面ありの台本は制限時間まで止まる。
+    ホストを作り直したら、一度画面で開いて答えておく（batchmode では出ない）。
 - Unity のライセンスは相手の PC で人が Unity Hub にサインインして取る（Personal。こちらからは取れない）。
   切れると Unity が起動直後に終わり、結果が出ずに失敗する（unity.log にライセンスの行が出る）。
 - 相手への Unity の入れ方（2026-11-19）: `winget install Unity.UnityHub`、エディタは Hub の `--headless install` が

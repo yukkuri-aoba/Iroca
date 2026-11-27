@@ -14,7 +14,18 @@ Unity 6（6000.0）の検証ホストは `docs/development-setup.md`、再読み
 6000.0 なので、下の表では「不要」に当たる。6000.0.67f1 は、いろかの Unity 6 の検証ホスト `Iroca_U6` と同じ版で、
 開発機とテスト用 PC の両方に入っている（`docs/development-setup.md`）。どちらも Windows のビルドだけで、Quest 向けに要る
 Android Build Support は入れていない。安定版の SDK は 3.10.6（2026-10-30）で Unity 2022.3 のまま。
-**まだ確かめていないのは、ベータの SDK を入れたプロジェクトでの動作**（NDMF 連携・SDK のビルド経路の台本 `-SdkBuild`）。
+**ベータの SDK を入れたプロジェクトでの動作は 2026-11-27 に確かめた（いろかの修正は不要）**。テスト用 PC のホスト
+`Iroca_U6_VRC`（Unity 6000.0.67f1・SDK 3.11.0-beta.1）と、ツールの版をそろえた比較用の `Iroca_U2022_VRC`（2022.3.22f1・SDK 3.10.6）に、
+NDMF 1.15.1・Modular Avatar 1.19.1・Avatar Optimizer 1.9.24-rc.1・lilToon 2.4.1・VRCFury 1.1523.0・TexTransTool 1.1.0-beta.9（と 1.0.2）・
+lilycalInventory 1.5.2・Avatar Menu Creator for MA 1.39.0・FaceEmo 1.7.0・Poiyomi 10.0.31 ほかを入れて比べた:
+- コンパイルエラーは両方 0、いろかの警告も 0。EditMode は両方 869 件で結果が同じ（失敗 2 件は MA 1.19 で出るテスト同士の干渉で、Unity の版と関係しない。単独なら通る）。
+- 実際のアバターに MA（衣装の Merge Armature・メニュー・Material Setter・Bone Proxy）・AAO（Trace and Optimize・Merge Skinned Mesh）・
+  TexTransTool（AtlasTexture）・lilycalInventory・VRCFury・いろかを付け、アップロードと同じ前処理を通すと、両方の版で全ツールが合格。
+  いろかの色替えは AAO でまとめたメッシュ・TexTransTool のアトラスの中にも残る。
+- `-SdkBuild`（バンドルを作って読み戻す）も Unity 6 で合格。ただし Unity 6 で初めて開いたとき、Avatar Menu Creator for MA の 1 ファイルについて
+  Unity が「Script Updating Consent」（古い API の書き換えの同意）を聞き、押すまで止まる（2022 では出ない。いろかのファイルは対象外）。
+- 依存の宣言で SDK 3.11 を外しているもの（入れるときに VCC/ALCOM に断られうる）: AAO 1.9.24-rc.1（`<3.11.0`）・Gesture Manager 3.9.9・Av3Manager 2.1.2。
+詳しい手順と数字は dev_safe の `docs/unity6_tool_coexistence_2026-11-27/README.md`。
 **正式版の版が 6000.0 から変わったら、次の表で判断し直す。**
 
 | VRChat の SDK が使う版 | 対応 |
