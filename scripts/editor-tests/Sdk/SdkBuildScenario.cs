@@ -178,7 +178,35 @@ namespace Iroca.EditorTests.Sdk {
             }
         }
 
+        // VRCFury は Android 向けのビルドで、先にアップロードした PC 版のパラメーターに揃えようとし、PC 版の記録が無いと
+        // 「VRCFury Mobile Sync」のモーダルの警告を出して止まる(Ok を押すと揃えずに続く)。アップロードしないビルドでは
+        // 揃える相手が無いので、その間だけ VRCFury の設定(EditorPrefs。VRCFury が無ければ誰も読まない)を切り、終わりに戻す。
+        private const string VrcFuryAlignMobilePref = "com.vrcfury.alignMobile";
+        private static bool _vrcFuryAlignTouched;
+        private static bool _vrcFuryAlignHadKey;
+        private static bool _vrcFuryAlignOld;
+
+        private static void SuppressVrcFuryMobileAlign() {
+            _vrcFuryAlignHadKey = EditorPrefs.HasKey(VrcFuryAlignMobilePref);
+            _vrcFuryAlignOld = EditorPrefs.GetBool(VrcFuryAlignMobilePref, true);
+            _vrcFuryAlignTouched = true;
+            EditorPrefs.SetBool(VrcFuryAlignMobilePref, false);
+        }
+
+        private static void RestoreVrcFuryMobileAlign() {
+            if (!_vrcFuryAlignTouched) {
+                return;
+            }
+            _vrcFuryAlignTouched = false;
+            if (_vrcFuryAlignHadKey) {
+                EditorPrefs.SetBool(VrcFuryAlignMobilePref, _vrcFuryAlignOld);
+            } else {
+                EditorPrefs.DeleteKey(VrcFuryAlignMobilePref);
+            }
+        }
+
         private static void Cleanup() {
+            RestoreVrcFuryMobileAlign();
             if (_bundle != null) {
                 _bundle.Unload(true);
                 _bundle = null;
@@ -224,6 +252,9 @@ namespace Iroca.EditorTests.Sdk {
                 if (!onTarget) {
                     return;
                 }
+            }
+            if (IsMobile && !upload) {
+                SuppressVrcFuryMobileAlign();
             }
             _tempDir =Path.Combine(Path.GetTempPath(), "iroca-sdk-smoke-" + Process.GetCurrentProcess().Id);
             Directory.CreateDirectory(_tempDir);

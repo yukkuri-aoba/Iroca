@@ -687,10 +687,18 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   - Unity 6 で初めて開くと「Script Updating Consent」の窓（Avatar Menu Creator for MA の 1 ファイル）が出て、画面ありの台本は制限時間まで止まる。
     ホストを作り直したら、一度画面で開いて答えておく（batchmode では出ない）。
   - Quest 向けは `--host Iroca_U6_VRC -SdkBuild -BuildTarget Android`（2022 は `--host Iroca_U2022_VRC`）。その版の Unity に Android Build Support の
-    モジュールが要る（OpenJDK・SDK/NDK は要らない）。2026-11-27 の時点で相手の 2022.3.22f1・6000.0.67f1 には入っておらず、skip（終了コード 90）になる。
+    モジュールが要る（OpenJDK・SDK/NDK は要らない）。無ければ skip（終了コード 90）になる。相手の 2022.3.22f1・6000.0.67f1 には 2026-11-27 に入れた。
     入れ方はエディタと同じで、`https://download.unity3d.com/download_unity/<changeset>/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-<版>.exe`
     （changeset は 2022.3.22f1 が 887be4894c44、6000.0.67f1 が 78a1c2bbeb6a。どちらも約 0.5GB）を `/S /D=C:\Program Files\Unity\Hub\Editor\<版>` で入れる。
     Android で開くとホストのビルド対象が Android になり、次に Windows で開くときにテクスチャを取り込み直す（初回は時間がかかる）。
+    初めて Android へ切り替えるときは、先に batchmode で `-buildTarget Android -quit` を 1 回通しておく（テクスチャの取り込み直しに Unity 6 で約 10 分・
+    2022 で約 3 分かかり、画面ありの台本の 30 分の中で回すと間に合わないことがある）。
+    Unity 6 では、Android で初めてコンパイルするときに「Script Updating Consent」が別にもう一度出た（Windows で答えた後でも出る。batchmode の
+    `-accept-apiupdate` では片付かなかった）。出たら一度だけ「Yes, just for these files」を押す。
+    VRCFury は Android 向けのビルドで、先に上げた PC 版のパラメーターに揃えようとして、記録が無いと「VRCFury Mobile Sync」の警告で止まる。
+    台本はアップロードしない Android のビルドの間だけ、VRCFury の設定 `com.vrcfury.alignMobile` を切り、終わりに戻す。
+  - 実測（2026-11-27、G83・実アバターの Quest 版）: Android で両方とも失敗 0。テクスチャは ASTC（Unity 6 は `ASTC_6x6`、2022 は `ASTC_RGB_6x6`）、
+    色替えした面の期待との差は 0。ビルドは Unity 6 の初回が 262 秒、2 回目以降は 8 秒。2022 は 21 秒。
 - Unity のライセンスは相手の PC で人が Unity Hub にサインインして取る（Personal。こちらからは取れない）。
   切れると Unity が起動直後に終わり、結果が出ずに失敗する（unity.log にライセンスの行が出る）。
 - 相手への Unity の入れ方（2026-11-19）: `winget install Unity.UnityHub`、エディタは Hub の `--headless install` が
