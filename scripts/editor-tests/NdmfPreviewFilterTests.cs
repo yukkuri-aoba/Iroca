@@ -34,7 +34,7 @@ namespace Iroca.EditorTests {
 
         [TearDown]
         public void TearDown() {
-            LivePreview.SetTarget(_saved?.source, _saved?.boundRecipe);
+            LivePreview.SetTarget(_saved?.source, _saved?.boundRecipe, _saved?.pendingShadowMatch);
             foreach (var o in _created) {
                 if (o != null) {
                     Object.DestroyImmediate(o);
@@ -216,6 +216,55 @@ namespace Iroca.EditorTests {
                 Assert.IsInstanceOf<RenderTexture>(clone.mainTexture, "テクスチャまで戻した");
             } finally {
                 liveNode.Dispose();
+                LivePreview.SetShadowZoneColors(null);
+                LivePreview.SetShadowShares(src, null);
+            }
+        }
+
+        // 登録前(「Iroca Recolor」が無い): 窓が保留している影の色の設定で、ライブの複製の影の色をウィンドウの色に合わせる。
+        // 保留が変わったら別のグループになる(NDMF がノードを作り直す)。
+        [Test]
+        public void PendingShadowMatch_BeforeRegistering_MatchesTheLiveClone() {
+            var shader = Shader.Find("lilToon");
+            if (shader == null) {
+                Assert.Ignore("lilToon が入っていないホスト");
+            }
+            var (src, _) = SourceAndMaterial();
+            var mat = Track(new Material(shader));
+            mat.SetTexture(MaterialColorSettings.MainTextureProperty(mat), src);
+            mat.SetFloat("_UseShadow", 1f);
+            // 赤い布に合わせた赤みの影(上の ShadowMatch_AppliesToTheCloneOnly_AndFollowsTheWindow と同じ組)。
+            var reddish = new Color(0.85f, 0.62f, 0.6f, 1f);
+            mat.SetColor("_ShadowColor", reddish);
+            var mesh = Mesh("mesh", mat, AvatarRoot());
+            // どのゾーンがどこを塗るかと色は、登録していないレシピの計算で作る(窓のプレビューの確定段の代わり)。
+            var recipe = RedToGreen(src);
+            var zones = RecipeStore.LoadZones(recipe);
+            var sample = zones[0].sampleColor;
+            var target = zones[0].targetColor;
+
+            var filter = new IrocaPreviewFilter();
+            LivePreview.SetTarget(src, null);
+            var plain = GroupOf(filter.FindTargets(new ComputeContext("test")), mesh);
+            Assert.IsNotNull(plain, "テストの前提: 登録前のライブの対象になる");
+            LivePreview.SetTarget(src, null, new[] { mat });
+            var matching = GroupOf(filter.FindTargets(new ComputeContext("test")), mesh);
+            Assert.AreNotEqual(plain, matching, "保留を変えたのに同じグループ(NDMF がノードを作り直さない)");
+
+            LivePreview.SetShadowShares(src, RecipeZoneShares.Get(recipe, computeIfMissing: true));
+            LivePreview.SetShadowZoneColors(zones);
+            var proxy = ProxyOf(mesh);
+            var node = TestAssets.Wait(filter.Instantiate(matching, new List<(Renderer, Renderer)> { (mesh, proxy) },
+                new ComputeContext("node")));
+            try {
+                node.OnFrame(mesh, proxy);
+                var clone = proxy.sharedMaterial;
+                Assert.AreNotSame(mat, clone);
+                Assert.IsInstanceOf<RenderTexture>(clone.mainTexture, "ライブを映していない");
+                AssertColor(ShadowColorMatch.Compute(reddish, sample, target), clone.GetColor("_ShadowColor"), "保留した影の色が合っていない");
+                AssertColor(reddish, mat.GetColor("_ShadowColor"), "元のマテリアルを書き換えた");
+            } finally {
+                node.Dispose();
                 LivePreview.SetShadowZoneColors(null);
                 LivePreview.SetShadowShares(src, null);
             }

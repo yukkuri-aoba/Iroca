@@ -347,6 +347,8 @@
       "_exportView",
       "_lastSaveFailed",
       "_maskView",
+      "_pendingShadowMaterials",
+      "_pendingShadowSource",
       "_presetsView",
       "_previewView",
       "_recipeKeptOverUndo",

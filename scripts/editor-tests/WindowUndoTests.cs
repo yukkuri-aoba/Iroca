@@ -383,6 +383,55 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, recipe.sessionJson, "戻したレシピを保存で書き換えた");
         }
 
+        // 登録前に「影の色を合わせる」を押しても登録は始めず、窓の保留に入れてシーンのプレビューにだけ当てる。「アバターに非破壊で
+        // 登録」したら、保留をコンポーネントの設定へ書いて空にする。
+        [Test]
+        public void ShadowMatchBeforeRegistering_IsPendingUntilRegistered() {
+            AddZones("窓の内容");
+            var texture = _win.SourceTexture;
+            var avatar = Avatar();
+            var mesh = new GameObject("mesh");
+            mesh.transform.SetParent(avatar.transform, false);
+            var material = new Material(Shader.Find("Standard")) { mainTexture = texture };
+            mesh.AddComponent<MeshRenderer>().sharedMaterial = material;
+            var chosen = new List<Material> { material };
+            // 登録先に選ばれる物を選んでおく(以前は、ここで登録が始まった)。
+            var selectedBefore = Selection.activeGameObject;
+            Selection.activeGameObject = avatar;
+            try {
+                _win.MatchShadowColors(chosen);
+                Assert.IsNull(avatar.GetComponentInChildren<IrocaRecolor>(true), "登録前に合わせたら、登録が始まった");
+                Assert.IsNull(_win.BoundRecipe, "登録前に合わせたら、レシピを作った");
+                CollectionAssert.AreEqual(chosen, _win.PendingShadowMatch, "保留に入っていない");
+                CollectionAssert.AreEqual(chosen, _win.PendingShadowMatchForPreview(), "シーンのプレビューへ渡す保留に入っていない");
+
+                _win.UnmatchShadowColors(chosen);
+                Assert.IsEmpty(_win.PendingShadowMatch, "外したのに保留に残っている");
+                Assert.IsNull(_win.PendingShadowMatchForPreview());
+                _win.MatchShadowColors(chosen);
+
+                var content = new IrocaSessionState();
+                content.zones.Add(new ColorZone { name = "レシピの内容" });
+                var recipe = RecipeStore.Create(texture, content, _assets.Folder);
+                Undo.IncrementCurrentGroup();
+                var component = _win.CommitRegistration(RegistrationService.Describe(avatar, texture, recipe), recipe, 0);
+                Undo.IncrementCurrentGroup();
+                CollectionAssert.AreEqual(chosen, component.shadowMatchMaterials, "登録で保留が設定に入っていない");
+                Assert.IsEmpty(_win.PendingShadowMatch, "登録した後も保留が残っている");
+                Assert.IsNull(_win.PendingShadowMatchForPreview());
+
+                // 登録した後は、今までどおりコンポーネントの設定を切り替える(保留には入れない)。
+                _win.UnmatchShadowColors(chosen);
+                Assert.IsEmpty(component.shadowMatchMaterials);
+                _win.MatchShadowColors(chosen);
+                CollectionAssert.AreEqual(chosen, component.shadowMatchMaterials);
+                Assert.IsEmpty(_win.PendingShadowMatch);
+            } finally {
+                Selection.activeGameObject = selectedBefore;
+                Object.DestroyImmediate(material);
+            }
+        }
+
         // 別のアバターが使っているレシピを 2 体目に登録するときだけ、同じ色で共有するか新しいレシピを作るかを聞く(登録先に既に
         // ある・同じアバターの中・新しく作るときは聞かない)。新しく作ると、1 体目のレシピはそのままで、窓は新しいレシピに結び付く。
         [Test]

@@ -44,7 +44,7 @@ namespace Iroca.EditorTests {
 
         [TearDown]
         public void TearDown() {
-            LivePreview.SetTarget(_savedTarget?.source, _savedTarget?.boundRecipe);
+            LivePreview.SetTarget(_savedTarget?.source, _savedTarget?.boundRecipe, _savedTarget?.pendingShadowMatch);
             foreach (var o in _created) {
                 if (o != null) {
                     Object.DestroyImmediate(o);
@@ -148,6 +148,57 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(r3.IsLive);
             Assert.IsTrue(editingOuter.TryResolve(mesh.transform, tex, out var r4));
             Assert.AreSame(innerRecipe, r4.recipe);
+        }
+
+        // 登録前に窓が保留している「影の色を合わせる」マテリアルは、持ち主のいないライブの差し替えに付く(シーンのプレビューで
+        // 影の色が合う)。登録済みのテクスチャでは使わない(設定はコンポーネントのもの)。
+        [Test]
+        public void Targeting_PendingShadowMatch_AppliesToTheLiveReplacementBeforeRegistration() {
+            var tex = Tex("t");
+            var avatar = Go("avatar");
+            var matched = Track(new Material(Shader.Find("Standard")));
+            var other = Track(new Material(Shader.Find("Standard")));
+
+            var plan = new PreviewTargeting.Plan(new PreviewTargeting.Registered[0],
+                new LivePreview.Target(tex, null, new[] { matched }));
+            Assert.IsTrue(plan.TryResolve(avatar.transform, tex, out var live));
+            Assert.IsTrue(live.IsLive);
+            Assert.IsTrue(live.MatchesShadow(matched), "保留したマテリアルの影の色がライブで合わない");
+            Assert.IsFalse(live.MatchesShadow(other), "保留していないマテリアルまで合わせた");
+            Assert.IsTrue(plan.RoutesFor(avatar.transform, usesLive: true).TryGet(tex, out var routed));
+            Assert.IsTrue(routed.MatchesShadow(matched), "NDMF のグループに持たせる差し替え先に保留が載っていない");
+
+            // 登録済みなら保留は使わない(コンポーネントの設定だけ)。
+            var recipe = Recipe(tex);
+            var registered = new PreviewTargeting.Plan(new[] { Reg(avatar, recipe) },
+                new LivePreview.Target(tex, recipe, new[] { matched }));
+            Assert.IsTrue(registered.TryResolve(avatar.transform, tex, out var owned));
+            Assert.IsTrue(owned.IsLive);
+            Assert.IsFalse(owned.MatchesShadow(matched), "登録済みなのに窓の保留を使った");
+        }
+
+        // 保留が変わったら知らせる(NDMF が対象を選び直し、影の色を合わせる複製を作り直す)。同じ中身なら知らせない。
+        [Test]
+        public void LivePreview_PendingShadowMatchChangesAreAnnounced() {
+            var tex = Tex("t");
+            var m = Track(new Material(Shader.Find("Standard")));
+            int fired = 0;
+            void OnChanged() => fired++;
+            LivePreview.TargetChanged += OnChanged;
+            try {
+                LivePreview.SetTarget(tex, null);
+                LivePreview.SetTarget(tex, null, new Material[0]);
+                Assert.AreEqual(1, fired, "空の保留は保留なしと同じ");
+                LivePreview.SetTarget(tex, null, new[] { m });
+                Assert.AreEqual(2, fired, "保留が増えたのに知らせない");
+                LivePreview.SetTarget(tex, null, new[] { m });
+                Assert.AreEqual(2, fired, "同じ中身の別の配列で知らせた(ウィンドウは毎フレーム呼ぶ)");
+                CollectionAssert.AreEqual(new[] { m }, LivePreview.Current.pendingShadowMatch);
+                LivePreview.SetTarget(tex, null);
+                Assert.AreEqual(3, fired, "保留が空になったのに知らせない");
+            } finally {
+                LivePreview.TargetChanged -= OnChanged;
+            }
         }
 
         [Test]

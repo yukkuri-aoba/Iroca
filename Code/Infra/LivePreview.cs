@@ -30,18 +30,43 @@ namespace Iroca {
     /// </para>
     /// </summary>
     internal static class LivePreview {
-        /// <summary>ウィンドウが編集している元テクスチャと、結び付いたレシピ(無ければ null)。</summary>
+        /// <summary>
+        /// ウィンドウが編集している元テクスチャと、結び付いたレシピ(無ければ null)と、登録前に窓が保留している
+        /// 「影の色を合わせる」マテリアル(無ければ null)。保留は、このテクスチャの「Iroca Recolor」がシーンに無いときの
+        /// ライブの差し替えにだけ効く(<see cref="PreviewTargeting.Plan"/>。登録すると設定はコンポーネントへ移る)。
+        /// </summary>
         internal sealed class Target : IEquatable<Target> {
             public readonly Texture2D source;
             public readonly IrocaRecipe boundRecipe;
+            public readonly Material[] pendingShadowMatch;
 
-            public Target(Texture2D source, IrocaRecipe boundRecipe) {
+            public Target(Texture2D source, IrocaRecipe boundRecipe, Material[] pendingShadowMatch = null) {
                 this.source = source;
                 this.boundRecipe = boundRecipe;
+                this.pendingShadowMatch = pendingShadowMatch != null && pendingShadowMatch.Length > 0
+                    ? (Material[])pendingShadowMatch.Clone() : null;
             }
 
             public bool Equals(Target other) =>
-                other != null && ReferenceEquals(source, other.source) && ReferenceEquals(boundRecipe, other.boundRecipe);
+                other != null && ReferenceEquals(source, other.source) && ReferenceEquals(boundRecipe, other.boundRecipe)
+                && SameMaterials(pendingShadowMatch, other.pendingShadowMatch);
+
+            // 並びと中身が同じか(null と空は同じ)。
+            internal static bool SameMaterials(Material[] a, Material[] b) {
+                if (ReferenceEquals(a, b)) {
+                    return true;
+                }
+                int count = a != null ? a.Length : 0;
+                if (count != (b != null ? b.Length : 0)) {
+                    return false;
+                }
+                for (int i = 0; i < count; i++) {
+                    if (!ReferenceEquals(a[i], b[i])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
 
             public override bool Equals(object obj) => Equals(obj as Target);
 
@@ -119,18 +144,20 @@ namespace Iroca {
 
         /// <summary>
         /// いま編集しているものを知らせる。<paramref name="source"/> が null なら「何も映さない」。
-        /// 同じ値なら何もしない(ウィンドウは毎フレーム呼んでよい)。
+        /// 同じ値なら何もしない(ウィンドウは毎フレーム呼んでよい)。<paramref name="pendingShadowMatch"/> は登録前に窓が保留している
+        /// 「影の色を合わせる」マテリアル(<see cref="Target.pendingShadowMatch"/>。写して持つので、呼び出し側が後で書き換えてもよい)。
         /// </summary>
-        public static void SetTarget(Texture2D source, IrocaRecipe boundRecipe) {
+        public static void SetTarget(Texture2D source, IrocaRecipe boundRecipe, Material[] pendingShadowMatch = null) {
             // 同じなら比べるための Target を作らない(ウィンドウが描画のたびに呼ぶ)。
             var current = Current;
             bool same = source == null
                 ? current == null
-                : current != null && ReferenceEquals(current.source, source) && ReferenceEquals(current.boundRecipe, boundRecipe);
+                : current != null && ReferenceEquals(current.source, source) && ReferenceEquals(current.boundRecipe, boundRecipe)
+                  && Target.SameMaterials(current.pendingShadowMatch, pendingShadowMatch);
             if (same) {
                 return;
             }
-            var next = source != null ? new Target(source, boundRecipe) : null;
+            var next = source != null ? new Target(source, boundRecipe, pendingShadowMatch) : null;
             PurgeDestroyedSources();
             var previous = Current;
             Current = next;

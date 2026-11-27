@@ -225,8 +225,99 @@ namespace Iroca {
         // 色替えしていないパーツのマテリアル(同じテクスチャを共有する肌など)は入れない(合わせても影の色は変わらない)。
         // 読み直しの間隔は上と同じ。
         [System.NonSerialized] private List<Material> _shadowEligible;
-        // そのうち、影の色を合わせる設定になっている数(シーンの「Iroca Recolor」のどれかに入っている)。
+        // そのうち、影の色を合わせる設定になっている数(シーンの「Iroca Recolor」のどれかに入っているか、登録前の保留に入っている)。
         [System.NonSerialized] private int _shadowMatchedCount;
+
+        // 登録前に保留している「影の色を合わせる」マテリアルと、その元テクスチャ(開いているテクスチャと違えば無いものとして扱う)。
+        // まだ「Iroca Recolor」が無いときに合わせると、登録を始めずにここへ入れ、シーンのプレビュー(ライブ)にだけ当てる
+        // (LivePreview.Target.pendingShadowMatch)。「アバターに非破壊で登録」したらコンポーネントへ書いて空にする(CommitRegistration)。
+        // ドメインリロードで消えないよう窓に直列化する。文書(Undo の対象)には入れない(切り替えを Ctrl+Z すると色替えの作り直しが走るため)。
+        [SerializeField] private Texture2D _pendingShadowSource;
+        [SerializeField] private List<Material> _pendingShadowMaterials = new List<Material>();
+        // 上をシーンのプレビューへ渡す配列(変えたら作り直す。毎フレーム作らない)。
+        [System.NonSerialized] private Material[] _pendingShadowArray;
+        [System.NonSerialized] private bool _pendingShadowArrayValid;
+
+        /// <summary>開いているテクスチャについて、登録前に保留している影の色を合わせるマテリアル(無ければ空。読むだけに使う)。</summary>
+        internal IReadOnlyList<Material> PendingShadowMatch {
+            get {
+                var source = SourceTexture;
+                if (source == null || _pendingShadowSource != source || _pendingShadowMaterials == null) {
+                    return System.Array.Empty<Material>();
+                }
+                return _pendingShadowMaterials;
+            }
+        }
+
+        // シーンのプレビューへ渡す保留(無ければ null)。消えたマテリアルは入れない。internal はテストが見るため。
+        internal Material[] PendingShadowMatchForPreview() {
+            if (!_pendingShadowArrayValid) {
+                _pendingShadowArrayValid = true;
+                List<Material> alive = null;
+                foreach (var m in PendingShadowMatch) {
+                    if (m != null) {
+                        (alive ??= new List<Material>()).Add(m);
+                    }
+                }
+                _pendingShadowArray = alive?.ToArray();
+            }
+            // 開いているテクスチャを替えたら、保留は前のテクスチャのもの(作り直しは足す・外すときだけなので、ここで外す)。
+            return _pendingShadowSource == SourceTexture ? _pendingShadowArray : null;
+        }
+
+        private static bool Contains(IReadOnlyList<Material> list, Material m) {
+            for (int i = 0; i < list.Count; i++) {
+                if (list[i] == m) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 保留へ足す(開いているテクスチャ以外の保留は捨てる)。
+        private void AddPendingShadowMatch(List<Material> materials) {
+            var source = SourceTexture;
+            if (source == null) {
+                return;
+            }
+            if (_pendingShadowSource != source || _pendingShadowMaterials == null) {
+                _pendingShadowSource = source;
+                _pendingShadowMaterials = new List<Material>();
+            }
+            foreach (var m in materials) {
+                if (m != null && !_pendingShadowMaterials.Contains(m)) {
+                    _pendingShadowMaterials.Add(m);
+                }
+            }
+            _pendingShadowArrayValid = false;
+        }
+
+        // 保留から外す。
+        private void RemovePendingShadowMatch(List<Material> materials) {
+            if (_pendingShadowSource != SourceTexture || _pendingShadowMaterials == null) {
+                return;
+            }
+            foreach (var m in materials) {
+                _pendingShadowMaterials.Remove(m);
+            }
+            _pendingShadowMaterials.RemoveAll(m => m == null);
+            _pendingShadowArrayValid = false;
+        }
+
+        // 保留を、登録でできたコンポーネントへ書いて空にする(Undo 可。呼び出し側の Undo グループに入る)。
+        // 範囲の外のマテリアルは足されない(AddShadowMatch。ビルドで効かない)。
+        private void CommitPendingShadowMatch(IrocaRecolor component) {
+            var pending = PendingShadowMatch;
+            if (component == null || pending.Count == 0) {
+                return;
+            }
+            RecipeRegistration.AddShadowMatch(component, new List<Material>(pending));
+            _pendingShadowMaterials = new List<Material>();
+            _pendingShadowSource = null;
+            _pendingShadowArrayValid = false;
+            _shadowMismatchReadAt = 0;
+        }
+
         // 影の色が塗り先とずれていて、まだ合わせる設定になっていないマテリアル(案内に出す)。
         [System.NonSerialized] private List<Material> _shadowMismatch;
         // 影色テクスチャが元テクスチャと別に描かれているマテリアルとそのテクスチャ(影はその色のまま残るので案内に出す)。
@@ -302,7 +393,8 @@ namespace Iroca {
             // シーンの「Iroca Recolor」は、影の色を合わせられるマテリアルが見つかってから探す。
             IrocaRecolor[] components = null;
             // 登録してあれば、候補は設定を足す範囲(登録先とその子)の中だけ。範囲の外のマテリアルは、押しても足されず
-            // 混在の表示のまま変わらなかった。登録が無ければ、押すと登録から始めるので今のまま(シーン全体)。
+            // 混在の表示のまま変わらなかった。登録が無ければ、押すと保留に入る(シーン全体。登録のときに範囲の中だけが入る)。
+            var pending = PendingShadowMatch;
             HashSet<Material> scope = null;
             bool scopeRead = false;
             foreach (var g in groups) {
@@ -333,7 +425,8 @@ namespace Iroca {
                         (_shadowTextures ??= new List<(Material, Texture)>()).Add((m, t));
                     }
                     components ??= Object.FindObjectsByType<IrocaRecolor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                    if (RecipeRegistration.HasShadowMatch(components, m, source)) {
+                    // 保留は登録が無いときだけ効く(登録があれば設定はコンポーネントにある)。
+                    if (RecipeRegistration.HasShadowMatch(components, m, source) || (scope == null && Contains(pending, m))) {
                         _shadowMatchedCount++;
                         continue;
                     }
@@ -362,7 +455,7 @@ namespace Iroca {
         /// <summary>
         /// 「アバターに反映」欄の「影の色を変更先カラーに合わせる」。このテクスチャをメインに使う lilToon のマテリアルを
         /// まとめて切り替える(一部だけ合わせているときは混在の表示)。マテリアルごとの切り替えは「Iroca Recolor」のインスペクタ。
-        /// 設定は「Iroca Recolor」が持つ。テクスチャ欄の下の案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、
+        /// 設定は「Iroca Recolor」が持つ(登録前は窓の保留。登録したら書き移す)。テクスチャ欄の下の案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、
         /// 合わせた後に外したいときもここで切り替えられる。
         /// </summary>
         internal void DrawShadowMatchToggle() {
@@ -393,7 +486,7 @@ namespace Iroca {
                 return;
             }
             var chosen = new List<Material>(eligible);
-            // オンは確認画面(登録)を出すことがあるので、描画の途中で開かない。オフも同じ順で行う。
+            // 設定(コンポーネント・保留)は描画の途中で書き換えず、次のエディタの更新で行う。
             EditorApplication.delayCall += () => {
                 if (this == null) {
                     return;
@@ -408,7 +501,7 @@ namespace Iroca {
 
         /// <summary>
         /// 影の色の案内。マテリアルの影の色は色替えしてもそのままで、元の布に合わせた色だと白に近い所に色が残って見える。
-        /// ボタンで Iroca Recolor に設定を足す(マテリアルそのものは変えない)。閉じると、そのテクスチャでは Unity を閉じるまで出さない。
+        /// ボタンで Iroca Recolor に設定を足す(登録前なら窓の保留に入れ、登録のときに足す。マテリアルそのものは変えない)。閉じると、そのテクスチャでは Unity を閉じるまで出さない。
         /// 足した後の切り替えは「アバターに反映」欄(<see cref="DrawShadowMatchToggle"/>)。
         /// </summary>
         private void DrawShadowColorNotice() {
@@ -443,7 +536,7 @@ namespace Iroca {
                     TempContent.Of(Localization.ShadowColorMatchButton, Localization.ShadowColorMatchButtonTooltip))
                 : DrawTextureNotice(IrocaPrefs.ShadowColorDismissedPrefix, text, MessageType.Info, Localization.ShadowColorDismissTooltip);
             bool match = mismatch && pressed == 0;
-            // 確認画面を出すことがあるので、描画の途中で開かない。
+            // 設定は描画の途中で書き換えず、次のエディタの更新で行う。
             if (match) {
                 var chosen = new List<Material>(materials);
                 EditorApplication.delayCall += () => {
@@ -456,16 +549,15 @@ namespace Iroca {
 
         /// <summary>
         /// このテクスチャのレシピを持つ Iroca Recolor に、影の色を合わせる設定を足す(Undo 可)。まだ登録していなければ
-        /// 先に「アバターに非破壊で登録」する(設定の置き場がコンポーネントなので。確認画面でやめたら何もしない)。
+        /// 登録は始めず、窓の保留に入れる(シーンのプレビューにだけ効く。「アバターに非破壊で登録」したときにコンポーネントへ書く)。
         /// </summary>
         internal void MatchShadowColors(List<Material> materials) {
             var components = RegisteredComponents();
             if (components.Count == 0) {
-                RegisterToAvatar();
-                components = RegisteredComponents();
-                if (components.Count == 0) {
-                    return;
-                }
+                AddPendingShadowMatch(materials);
+                _shadowMismatchReadAt = 0;
+                RequestRepaint();
+                return;
             }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
@@ -480,13 +572,14 @@ namespace Iroca {
 
         /// <summary>
         /// このテクスチャのレシピを持つ、開いているシーンの Iroca Recolor から、影の色を合わせる設定を外す(Undo 可)。
-        /// 合わせているかの判定(<see cref="RecipeRegistration.HasShadowMatch"/>)と同じ顔ぶれから外す。
+        /// 合わせているかの判定(<see cref="RecipeRegistration.HasShadowMatch"/>)と同じ顔ぶれから外す。登録前の保留からも外す。
         /// </summary>
         internal void UnmatchShadowColors(List<Material> materials) {
             var source = SourceTexture;
             if (source == null) {
                 return;
             }
+            RemovePendingShadowMatch(materials);
             var components = Object.FindObjectsByType<IrocaRecolor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();

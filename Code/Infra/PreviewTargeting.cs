@@ -14,7 +14,8 @@ namespace Iroca {
     /// <item>持ち主がいる: いろかウィンドウが T を編集していて、結び付いたレシピが持ち主のレシピなら、編集中の内容
     ///   (ライブ)を映す。そうでなければ持ち主のレシピの出来上がりを映す。</item>
     /// <item>持ち主がいない: ウィンドウが T を編集していて、シーンに T のレシピを持つコンポーネントが 1 つも
-    ///   無ければライブを映す(登録前に試せるように)。T が登録済みなら、範囲外はビルドでも色替えされないので映さない。</item>
+    ///   無ければライブを映す(登録前に試せるように)。影の色は、窓が登録前に保留している設定
+    ///   (<see cref="LivePreview.Target.pendingShadowMatch"/>)で合わせる。T が登録済みなら、範囲外はビルドでも色替えされないので映さない。</item>
     /// </list>
     /// </para>
     /// </summary>
@@ -79,6 +80,8 @@ namespace Iroca {
             private readonly HashSet<Texture> _registeredSources = new HashSet<Texture>();
             private readonly Texture2D _liveSource;
             private readonly IrocaRecipe _liveRecipe;
+            // 登録前に窓が保留している「影の色を合わせる」マテリアル(持ち主のいないライブの差し替えにだけ使う)。
+            private readonly Material[] _livePendingShadowMatch;
 
             public Plan(IEnumerable<Registered> components, LivePreview.Target live) {
                 foreach (var c in components) {
@@ -94,6 +97,7 @@ namespace Iroca {
                 if (live != null && live.source != null) {
                     _liveSource = live.source;
                     _liveRecipe = live.boundRecipe;
+                    _livePendingShadowMatch = live.pendingShadowMatch;
                 }
             }
 
@@ -179,7 +183,8 @@ namespace Iroca {
                 }
 
                 if (texture == _liveSource && !_registeredSources.Contains(texture)) {
-                    replacement = new Replacement(_liveSource, null);
+                    // 登録前は、窓が保留している影の色の設定をライブにだけ当てる(登録するとコンポーネントの設定になる)。
+                    replacement = new Replacement(_liveSource, null, _livePendingShadowMatch);
                     return true;
                 }
                 return false;

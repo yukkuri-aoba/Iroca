@@ -270,7 +270,8 @@ namespace Iroca {
         private void PublishLivePreviewTarget() {
             bool anyEnabled = SourceTexture != null && HasEnabledZone;
             if (anyEnabled) {
-                LivePreview.SetTarget(SourceTexture, BoundRecipe);
+                // 登録前に保留している影の色の設定も渡す(このテクスチャの「Iroca Recolor」が無い間のライブにだけ効く)。
+                LivePreview.SetTarget(SourceTexture, BoundRecipe, PendingShadowMatchForPreview());
             } else {
                 LivePreview.SetTarget(null, null);
             }
@@ -679,6 +680,8 @@ namespace Iroca {
             SessionPersistence.MarkRecipeSynced(recipe);
             // 消えたレシピの欄は確認画面で知らせてあるので外す(RegisterMessage)。
             RegistrationService.SwitchAndAttach(plan, recipe, keepShared: choice == 2, out var component, replaceLost: true);
+            // 登録前に保留していた影の色の設定を、同じまとまりでコンポーネントへ書く(保留は空にする)。
+            CommitPendingShadowMatch(component);
             // 窓のプレビュー(今の版の仕上がり)を見て登録したので、今の版で確かめたことにする(中身が同じでも)。
             RecipeStore.MarkOutputChecked(recipe);
             Undo.CollapseUndoOperations(undoGroup);
