@@ -642,6 +642,47 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(File.Exists(TestAssets.Abs(output)));
         }
 
+        // Windows で使えない名前。':' は NTFS の代替データストリームの区切りで、土台の空ファイルが残ったり、既にあるファイル
+        // (元のテクスチャを含む)のストリームへ検査をすり抜けて書けたりした。失敗の応答のうえ、何も残らないこと。
+        [TestCase("ou:t*?.png", "':'")]
+        [TestCase("out_12:30.png", "':'")]
+        [TestCase("a.png:b.png", "':'")]
+        [TestCase("star*.png", "'*'")]
+        [TestCase("what?.png", "'?'")]
+        [TestCase("dot..png.", "end with")]
+        [TestCase("nul.png", "reserved")]
+        [TestCase("COM1.png", "reserved")]
+        [TestCase("Lpt9.tmp.png", "reserved")]
+        [TestCase("dir./out.png", "end with")]
+        [TestCase("aux/out.png", "reserved")]
+        [TestCase(".png", "before '.png'")]
+        public void Recolor_Png_RefusesNamesWindowsCannotUse_AndLeavesNothing(string name, string reason) {
+            string src = Halves();
+            string folder = TestAssets.Abs(_assets.Folder);
+            string[] before = Directory.GetFileSystemEntries(folder, "*", SearchOption.AllDirectories).OrderBy(f => f).ToArray();
+            string output = _assets.Folder + "/" + name;
+            RecolorFails(Request(src, "png", "[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}]", ",\"output\":\"" + output + "\",\"overwrite\":true"),
+                "Windows cannot use");
+            string json = RecolorWaitingOnThisThread(
+                Request(src, "png", "[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}]", ",\"output\":\"" + output + "\""));
+            string error = JsonUtility.FromJson<IrocaAutomation.RecolorTextureResult>(json).error;
+            StringAssert.Contains(reason, error);
+            StringAssert.DoesNotContain("under Assets/", error);
+            string[] after = Directory.GetFileSystemEntries(folder, "*", SearchOption.AllDirectories).OrderBy(f => f).ToArray();
+            CollectionAssert.AreEqual(before, after, "失敗したのに出力先のフォルダに何かが残った");
+        }
+
+        [Test]
+        public void StaticApi_RefusesStreamNameOnExistingFile_AndKeepsIt() {
+            // 元のテクスチャのストリーム(src.png:x.png)へ、overwrite があっても書かない。
+            string src = _assets.WritePng("src", Enumerable.Repeat(Red, W * H).ToArray(), W, H);
+            byte[] original = File.ReadAllBytes(TestAssets.Abs(src));
+            var r = StaticResult(IrocaAutomation.RecolorByPreset(src, JsonUtility.ToJson(RedToBlue(out _)), src + ":x.png", overwrite: true));
+            Assert.IsFalse(r.ok);
+            StringAssert.Contains("Windows cannot use", r.error);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(TestAssets.Abs(src)));
+        }
+
         private static void RecolorFails(string request, string error) {
             string json = RecolorWaitingOnThisThread(request);
             var r = JsonUtility.FromJson<IrocaAutomation.RecolorTextureResult>(json);

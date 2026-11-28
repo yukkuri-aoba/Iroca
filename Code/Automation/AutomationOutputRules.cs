@@ -42,7 +42,11 @@ namespace Iroca {
                 return "output path is empty.";
             }
             string path = given ? output.Trim() : defaultOutput;
-            outAbs = ResolveOutputPath(path);
+            outAbs = ResolveOutputPath(path, out string invalidName);
+            if (invalidName != null) {
+                outAbs = null;
+                return $"{(given ? "'output'" : "the default output")} has a name Windows cannot use: {invalidName} ({path})";
+            }
             string rel = outAbs != null ? PathUtils.ToAssetsRelativeOrNull(outAbs) : null;
             if (rel == null) {
                 outAbs = null;
@@ -91,12 +95,62 @@ namespace Iroca {
         /// <summary>0..1 の中か(NaN は false)。</summary>
         internal static bool IsUnitInterval(float x) => x >= 0f && x <= 1f;
 
+        // Windows のファイル名に使えない文字(制御文字 0〜31 も)。Path.GetInvalidFileNameChars() は OS で変わるので自前で持つ。
+        // 特に ':' は NTFS の代替データストリーム(名前:ストリーム名)の区切りで、土台の空ファイルが残ったり、
+        // 別のファイル(元のテクスチャを含む)のストリームへ、置き換えの許しや元と同じ所への検査をすり抜けて書けたりする。
+        private const string InvalidNameChars = "<>:\"|?*";
+
+        private static readonly string[] ReservedNames = {
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        };
+
+        /// <summary>
+        /// パスの各区切り(フォルダ名・ファイル名)が Windows で使える名前かを確かめる。使えなければその理由、よければ null。
+        /// 絶対パスの先頭のドライブ(C:)は見ない。"." と ".." はたどり直しなので、ここでは見ない(範囲の検査が受け持つ)。
+        /// </summary>
+        internal static string FindInvalidNamePart(string path) {
+            string[] parts = path.Split('/', '\\');
+            for (int i = 0; i < parts.Length; i++) {
+                string part = parts[i];
+                if (part.Length == 0 || part == "." || part == "..") {
+                    continue;
+                }
+                if (i == 0 && part.Length == 2 && part[1] == ':' && char.IsLetter(part[0])) {
+                    continue;
+                }
+                foreach (char c in part) {
+                    if (c < 32 || InvalidNameChars.IndexOf(c) >= 0) {
+                        string shown = c < 32 ? $"control character U+{(int)c:X4}" : $"'{c}'";
+                        return $"{shown} is not allowed in '{part}'; names cannot contain < > : \" | ? * or control characters";
+                    }
+                }
+                char last = part[part.Length - 1];
+                if (last == ' ' || last == '.') {
+                    return $"'{part}' must not end with a space or a period";
+                }
+                int dot = part.IndexOf('.');
+                string stem = (dot < 0 ? part : part.Substring(0, dot)).TrimEnd(' ');
+                if (Array.IndexOf(ReservedNames, stem.ToUpperInvariant()) >= 0) {
+                    return $"'{part}' uses a reserved Windows name ({stem})";
+                }
+            }
+            return null;
+        }
+
         /// <summary>
         /// 出力パスを絶対パスへ解決する(無くてよい)。プロジェクトの下の .png だけ(自動化からの範囲外への書き込みと、
-        /// 画像でないファイルを作るのを防ぐ)。満たさなければ null。
+        /// 画像でないファイルを作るのを防ぐ)。満たさなければ null。名前に使えない文字などがあるときは null に加えて
+        /// <paramref name="invalidName"/> にその理由を返す(生の文字列で見る。GetFullPath は ':' で例外になる版がある)。
         /// </summary>
-        internal static string ResolveOutputPath(string path) {
+        internal static string ResolveOutputPath(string path, out string invalidName) {
+            invalidName = null;
             if (string.IsNullOrEmpty(path)) {
+                return null;
+            }
+            invalidName = FindInvalidNamePart(path);
+            if (invalidName != null) {
                 return null;
             }
             string abs = ToProjectAbsolute(path);
@@ -104,6 +158,11 @@ namespace Iroca {
                 return null;
             }
             if (!abs.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) {
+                return null;
+            }
+            // ".png" だけの名前は、名前の無い画像ファイルになる(Unity も拡張子だけのファイルとして扱う)。
+            if (string.IsNullOrEmpty(Path.GetFileNameWithoutExtension(abs))) {
+                invalidName = "the file name must have a name before '.png'";
                 return null;
             }
             return abs;
