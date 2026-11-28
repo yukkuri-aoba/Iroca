@@ -1,6 +1,7 @@
 # Changelog
 
 すべての変更はこのファイルに記録します。
+※細かく記載しているので、簡単に確認したい場合はBOOTHの更新履歴をご覧ください。
 
 形式は [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) に従い、バージョン管理は [Semantic Versioning](https://semver.org/spec/v2.0.0.html) に準拠します。
 

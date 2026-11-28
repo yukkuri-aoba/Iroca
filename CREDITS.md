@@ -6,7 +6,7 @@
 
 ## 日本語
 
-いろか（Iroca）の開発で使わせていただいたデータ・ソフトウェアの一覧です。
+いろか（Iroca）の開発で使わせていただいたデータ・ソフトウェア等の一覧です。
 最新版は https://github.com/yukkuri-aoba/Iroca/blob/main/CREDITS.md にあります。
 
 ### 制作
@@ -14,7 +14,7 @@
 | 役割 | 名前 |
 |---|---|
 | 開発 | **yukkuri__aoba** |
-| AI 補助 | **Claude** |
+| AI 補助 | **Anthropic Claude** |
 | AI マスク提案のモデル | **MobileSAM** |
 
 Copyright (c) 2026 yukkuri__aoba
@@ -280,17 +280,17 @@ Birdie Time
 ### データの扱い
 
 - 配布パッケージ（zip・インストーラ）にはモデルやテクスチャのデータは含まれていません。
-- オンラインマニュアルの画面写真と実演画像、紹介動画（README とマニュアルの冒頭のサムネイルを含む）には、かなリぁ「ハオラン-HAOLAN」のテクスチャとモデル（一部は色替え後）を、ライセンスに基づき掲載しています。
-- コーディングに AI を使用していますが、モデルの学習からオプトアウトされるよう設定して利用しています。
+- オンラインマニュアルの画面写真と実演画像、紹介動画(README とマニュアルの冒頭のサムネイルを含む)には、かなリぁ「ハオラン-HAOLAN」のテクスチャとモデル(一部は色替え後)を、ライセンスに基づき掲載しています。
+- コーディングに AI(LLM) を使用していますが、モデルの学習からオプトアウトされるよう設定して利用しています。
   また、AI マスク提案機能のモデルの学習にも一切使用していません。
 - 各アバター・衣装の作者様から提供されている VN3 ライセンス等には抵触していない認識ですが、
   万一問題があればお問い合わせください。
-- 画像生成系 AI モデルはどの工程にも一切使用していません。
+- 画像・動画生成系 AI モデルはどの工程にも一切使用していません。
 
 ### サードパーティ
 
 - **VPMPackageAutoInstaller**（`Iroca_Installer.unitypackage` に同梱）: Copyright (c) 2022 anatawa12 — MIT License（[全文](https://github.com/anatawa12/VPMPackageAutoInstaller/blob/master/LICENSE)）
-- **MobileSAM**（AI マスク提案のモデル。いろか本体には含まれず、初回にダウンロード）: Apache License 2.0 — 変換済みモデルと NOTICE は [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models)。ライセンスの全文と NOTICE の写しは、いろか本体にも入っています（`Code/MaskSuggest/Licenses/`。モデルと同じフォルダへ置くため）
+- **MobileSAM**（AI マスク提案のモデル。いろか本体には含まれず、初回にダウンロード）: Apache License 2.0 — 変換済みモデルと NOTICE は [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models)。ライセンスの全文と NOTICE の写しは、いろか本体にも入っています(`Code/MaskSuggest/Licenses/`。モデルと同じフォルダへ置くため)
 - **Noto Sans JP**（オンラインマニュアルの書体。マニュアルに出る字だけに絞って使用。いろか本体には含まれません）: Copyright 2014-2021 Adobe — SIL Open Font License 1.1（[全文](docs/manual/fonts/OFL.txt)）
 
 ### 連絡先
@@ -309,7 +309,7 @@ The latest version is at https://github.com/yukkuri-aoba/Iroca/blob/main/CREDITS
 | Role | Name |
 |---|---|
 | Developer | **yukkuri__aoba** |
-| AI Assistance | **Claude** |
+| AI Assistance | **Anthropic Claude** |
 | AI Mask Suggestion Model | **MobileSAM** |
 
 Copyright (c) 2026 yukkuri__aoba
