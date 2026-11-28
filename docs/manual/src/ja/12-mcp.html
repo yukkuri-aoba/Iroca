@@ -1,6 +1,6 @@
 <h2>AI エージェントから使う（MCP）</h2>
 
-<p>Claude Code や Cursor などの AI エージェントに「この衣装を紺色にして」と頼むと、AI がいろかを操作して色替えし、アバターに非破壊で登録します。仕上げは、いつもどおりいろかのウィンドウで手直しできます。AI と Unity をつなぐ <a href="https://github.com/CoplayDev/unity-mcp" target="_blank" rel="noopener">MCP for Unity</a> を使います。</p>
+<p>Claude Code や Cursor などの AI エージェントに「この衣装を紺色にして」と頼むと、AI がいろかを操作して色替えし、アバターに非破壊で登録します。仕上げは、いつもどおりいろかのウィンドウで手直しできます。AI と Unity をつなぐ <a href="https://github.com/CoplayDev/unity-mcp" target="_blank" rel="noopener">MCP for Unity</a> を使います。Unity 6 のプロジェクトなら、公式の Unity CLI でもつなげます（→「<a href="#mcp-unity-cli" class="xref">Unity 6 なら公式の Unity CLI からも使える</a>」）。</p>
 
 <h3 id="mcp-requirements">必要なもの</h3>
 
@@ -65,6 +65,25 @@
 <h3 id="mcp-off">AI に使わせたくないとき</h3>
 
 <p>MCP for Unity のウィンドウの Tools で、<code>iroca_</code> で始まる 3 つのチェックを外します。この設定はこの PC の全プロジェクトに効きます。</p>
+
+<h3 id="mcp-unity-cli">Unity 6 なら公式の Unity CLI からも使える</h3>
+
+<p>Unity 6（6000.0 以降）のプロジェクトでは、Unity が出している公式の Unity CLI の MCP サーバー（<code>unity mcp</code>）からも、同じ 3 つの道具を使えます。MCP for Unity は要りません。</p>
+
+<ol>
+  <li>Unity CLI を入れます（入れ方は Unity の説明に従ってください）。</li>
+  <li>プロジェクトのフォルダで <code>unity pipeline install</code> を実行します。パッケージ Unity Pipeline（<code>com.unity.pipeline</code>）が入り、いろかの道具が自動で見えるようになります。いろかの側に設定はありません。</li>
+  <li>AI エージェントにつなぎます。Claude Code なら <code>unity mcp configure claude-code</code> です（ほかのエージェントは <code>unity mcp configure --list</code> で確かめられます）。</li>
+</ol>
+
+<p>頼み方・結果・注意は MCP for Unity のときと同じです。道具の名前も同じ <code>iroca_inspect</code>・<code>iroca_recolor</code>・<code>iroca_open</code> です（<code>configure</code> の既定のように、道具をグループごとにまとめてつないだときは、<code>iroca</code> という 1 つの道具にまとまります）。色替えは、自動調整が終わるまで待ってから結果を返します。ターミナルから <code>unity command iroca recolor --texture Assets/… --apply preview --changes '[{"from":"#C81E1E","to":"#1A2B5C"}]'</code> のように呼ぶこともできます。</p>
+
+<ul>
+  <li>Unity 2022.3 のプロジェクト（今の VRChat の正式な SDK）では使えません。Unity Pipeline は Unity 6 からのパッケージです。2022.3 では MCP for Unity を使ってください。</li>
+  <li>MCP for Unity と Unity Pipeline の両方を入れて、AI エージェントに両方をつないでいると、AI に同じ名前の道具が 2 組見えることがあります。どちらを使っても同じ色替えになりますが、迷わせないよう、どちらか一方だけをつなぐのがおすすめです。</li>
+  <li>いろかは、動作を確かめた Unity Pipeline のバージョン 1 のあいだだけ道具を出します。</li>
+  <li>AI に使わせたくないときは、<code>unity mcp</code> に <code>--exclude-tools "iroca_*"</code>（グループごとにまとめたときは <code>--exclude-tool-groups iroca</code>）を付けてつなぎます。</li>
+</ul>
 
 <h3 id="mcp-trouble">うまく動かないとき</h3>
 

@@ -699,6 +699,12 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
     台本はアップロードしない Android のビルドの間だけ、VRCFury の設定 `com.vrcfury.alignMobile` を切り、終わりに戻す。
   - 実測（2026-11-27、G83・実アバターの Quest 版）: Android で両方とも失敗 0。テクスチャは ASTC（Unity 6 は `ASTC_6x6`、2022 は `ASTC_RGB_6x6`）、
     色替えした面の期待との差は 0。ビルドは Unity 6 の初回が 262 秒、2 回目以降は 8 秒。2022 は 21 秒。
+- **公式の Unity CLI の連携（`Code/PipelineIntegration`）を見るホスト `Iroca_U6_Pipeline` も相手にある**（2026-11-28〜）。
+  `Iroca_U6_VRC` の写しに Unity Pipeline 1.0.1（`unity pipeline install`）と MCP for Unity（Iroca_Lite と同じ版）を足したもの。
+  `--host Iroca_U6_Pipeline` で EditMode が回り、`PipelineCommandsTests` が起動中のエディタの Pipeline サーバー（`/api/exec`）を
+  直に呼ぶ（ほかのホストでは連携のアセンブリが無いので飛ぶ）。写すときの罠（robocopy の `/XJ` でジャンクションが空になる）と、
+  画面ありで開いて `unity mcp` を確かめたやり方は dev_safe の `docs/unity_official_cli_spike_2026-11-28/README.md`。
+  - 実測（2026-11-28、G83）: EditMode の全体は 886 件・成功 857・失敗 0・スキップ 29・265 秒（`-nographics`）。
 - Unity のライセンスは相手の PC で人が Unity Hub にサインインして取る（Personal。こちらからは取れない）。
   切れると Unity が起動直後に終わり、結果が出ずに失敗する（unity.log にライセンスの行が出る）。
 - 相手への Unity の入れ方（2026-11-19）: `winget install Unity.UnityHub`、エディタは Hub の `--headless install` が
