@@ -1123,6 +1123,17 @@ namespace Iroca.UnitRun {
             Check.Equal(-1, Nearest(null, w, h, 4, 4, 3), "層が無い");
         }
 
+        // 中心が画像の外にあっても、隣の行の画素を「輪の左右の端」として拾わない(以前は端の検査が片側だけで、
+        // x1 < 0 や x0 >= w のとき y * w + x が前後の行やバッファの外を指していた)。
+        public static void MaskPiece_NearestBitCenterOutsideTheImage() {
+            const int w = 4, h = 4;
+            var bits = PackBits(w * h, 1 * w + 2);   // (2, 1)
+            Check.Equal(-1, Nearest(bits, w, h, -3, 2, 1), "左の外: 輪の右端 x = -2 は画像の外(前の行の (2, 1) ではない)");
+            Check.Equal(-1, Nearest(bits, w, h, 7, 0, 1), "右の外: 輪の左端 x = 6 は画像の外(次の行の (2, 1) ではない)");
+            Check.Equal(5, Nearest(bits, w, h, -3, 1, 5), "左の外から届く距離は、縦横の大きいほうで 5");
+            Check.Equal(-1, Nearest(bits, w, h, -3, -3, 2), "角の外で半径が届かない");
+        }
+
         public static void MaskPiece_NearestBitReturnsThePixel() {
             unsafe {
                 const int w = 9, h = 9;
