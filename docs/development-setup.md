@@ -162,6 +162,11 @@ Iroca_Lite ではリロードが 1.4〜1.8 秒になる（8 回の中央値は�
 Iroca_Dev と同時に開くと、MCP のサーバーに Unity が 2 台つながる。サーバーは操作先をセッションごとに覚えていて、
 勝手には切り替えない。まだ選んでいないセッションのツールだけがエラーになるので、`set_active_instance` で選ぶ。
 AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
+Unity 6 で窓の見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
+（2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
+NDMF が有るときの表示（「④ アバターに反映」）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
+`Iroca_LiteVRC_U2022` を使う（SDK 3.11.0-beta.1 の Unity 6 は、初めて開くと「Input Settings Updated」のダイアログで止まる）。
+2022.3 と並べて撮るには `dev_safe/scripts/ui_capture` の `run --instance <ホスト>`。結果は dev_safe の `docs/unity6_imgui_check_2026-11-28/`。
 
 詳細（Unity 未インストール環境での DLL シム、batchmode でのコンパイル確認、
 `manifest.json` に本体ルートを書いてはいけない理由）は `docs/testing-architecture.md`。
