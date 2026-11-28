@@ -82,6 +82,7 @@
   <li>Unity 2022.3 のプロジェクト（今の VRChat の正式な SDK）では使えません。Unity Pipeline は Unity 6 からのパッケージです。2022.3 では MCP for Unity を使ってください。</li>
   <li>MCP for Unity と Unity Pipeline の両方を入れて、AI エージェントに両方をつないでいると、AI に同じ名前の道具が 2 組見えることがあります。どちらを使っても同じ色替えになりますが、迷わせないよう、どちらか一方だけをつなぐのがおすすめです。</li>
   <li>いろかは、動作を確かめた Unity Pipeline のバージョン 1 のあいだだけ道具を出します。</li>
+  <li>VRChat の SDK と一緒に入れると、Console に <code>Mono.Cecil.Pdb</code> が重なっているという警告が出ることがあります。Unity Pipeline と VRChat の SDK がそれぞれ同じ部品を持っているためで、いろかとは関係なく、動作にも影響しません。</li>
   <li>AI に使わせたくないときは、<code>unity mcp</code> に <code>--exclude-tools "iroca_*"</code>（グループごとにまとめたときは <code>--exclude-tool-groups iroca</code>）を付けてつなぎます。</li>
 </ul>
 
