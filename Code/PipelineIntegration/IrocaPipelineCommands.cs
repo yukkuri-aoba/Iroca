@@ -226,7 +226,19 @@ namespace Iroca.PipelineIntegration {
                 return ExitCode.Success;
             }
             string err = data.TryGetValue("error", out var errToken) ? errToken.ToString() : null;
-            cmd.Log.Error(string.IsNullOrEmpty(err) ? fallbackError : err);
+            if (string.IsNullOrEmpty(err)) {
+                err = fallbackError;
+            }
+            // unity mcp は失敗したコマンドの結果を AI へ渡さず、記録したエラーの文だけを返す(CLI 1.1.0 で確かめた)。
+            // warnings(受け取られなかった前の依頼の結末・値を丸めた知らせ)が失敗のときも AI に届くよう、文に足す。
+            if (data["warnings"] is JArray warnings && warnings.Count > 0) {
+                var lines = new List<string>();
+                foreach (var w in warnings) {
+                    lines.Add(w.ToString());
+                }
+                err += " Warnings: " + string.Join(" / ", lines);
+            }
+            cmd.Log.Error(err);
             return ExitCode.Failed;
         }
     }
