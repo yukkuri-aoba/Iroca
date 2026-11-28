@@ -133,6 +133,34 @@ namespace Iroca.EditorTests {
             StringAssert.Contains("'points'", Token(json, "error"), json);
         }
 
+        [TestCase("IrocaInspectTool", "{\"target\":[1,2,3]}", "target")]
+        [TestCase("IrocaInspectTool", "{\"max_colors\":\"abc\"}", "max_colors")]
+        [TestCase("IrocaInspectTool", "{\"max_colors\":99999999999999999999999}", "max_colors")]
+        [TestCase("IrocaInspectTool", "{\"coverage\":\"yes\"}", "coverage")]
+        [TestCase("IrocaOpenTool", "{\"target\":[1,2,3]}", "target")]
+        public void WrongTypedArguments_BecomeErrorNamingTheField_NotAnException(string tool, string args, string field) {
+            // 型の合わない引数で Newtonsoft の例外が HandleCommand の外へ出ていた(Call は例外をそのまま投げる)。
+            string json = Call(tool, args);
+            Assert.AreEqual("False", Token(json, "success"), json);
+            StringAssert.Contains(field, Token(json, "error"), json);
+        }
+
+        [Test]
+        public void Recolor_HugeIntegerAt_BecomesError_NotAnException() {
+            // 桁あふれする整数は BigInteger になり、double への変換が InvalidCastException だった。
+            string json = Call("IrocaRecolorTool",
+                "{\"texture\":\"Assets/NoSuch_IrocaTest.png\",\"changes\":[{\"at\":[99999999999999999999999999,0],\"to\":\"#112233\"}]}");
+            Assert.AreEqual("False", Token(json, "success"), json);
+            StringAssert.Contains("at must be [u, v]", Token(json, "error"), json);
+        }
+
+        [Test]
+        public void Recolor_NonStringAction_DoesNotThrow() {
+            // action を配列で送られても (string) のキャストで例外にならず、通常の依頼として扱う。
+            string json = Call("IrocaRecolorTool", "{\"action\":[1],\"texture\":\"Assets/NoSuch_IrocaTest.png\"}");
+            Assert.AreEqual("False", Token(json, "success"), json);
+        }
+
         [Test]
         public void Recolor_PassesMasks_AlsoWhenSentAsString() {
             // メッシュの無いテクスチャなので、依頼が届けばメッシュが無いと断る。

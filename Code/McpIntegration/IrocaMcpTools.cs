@@ -20,6 +20,32 @@ using MCPForUnity.Editor.Tools;
 
 namespace Iroca.McpIntegration {
     /// <summary>
+    /// 引数の JObject を Parameters へ読む。型の合わない欄（target が配列・max_colors が文字列など）は Newtonsoft が
+    /// JsonException の仲間を投げるので、MCP の外へ漏らさず、どの欄がどの型かを AI に伝える失敗にする。
+    /// 捕まえるのは JsonException の仲間と、整数の桁あふれの OverflowException だけ（それ以外の不具合は握りつぶさない）。
+    /// </summary>
+    internal static class McpArgs {
+        internal static bool TryRead<T>(JObject @params, string expectedFields, out T value, out string error) where T : new() {
+            error = null;
+            try {
+                value = @params.ToObject<T>();
+                if (value == null) {
+                    value = new T();
+                }
+                return true;
+            } catch (System.Exception ex) when (ex is Newtonsoft.Json.JsonException || ex is System.OverflowException) {
+                // 範囲の外の整数(max_colors:1e30 など)は JsonException でなく OverflowException で来る。
+                value = new T();
+                string path = (ex as Newtonsoft.Json.JsonReaderException)?.Path ?? (ex as Newtonsoft.Json.JsonSerializationException)?.Path;
+                error = "An argument has the wrong type"
+                    + (string.IsNullOrEmpty(path) ? "" : $" ('{path}')")
+                    + $". Expected: {expectedFields}. ({ex.Message})";
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// 色替えの対象を調べるツール（<see cref="IrocaAutomation.Inspect"/>）。シーンのアバター一覧・
     /// オブジェクトが使うテクスチャ・テクスチャの主な色と代表点（印付きの縮小画像つき）を返す。
     /// </summary>
@@ -59,7 +85,10 @@ namespace Iroca.McpIntegration {
                     return McpResponses.Error(fieldError);
                 }
             }
-            var p = @params != null ? @params.ToObject<Parameters>() : new Parameters();
+            var p = new Parameters();
+            if (@params != null && !McpArgs.TryRead(@params, "'target' (string), 'max_colors' (integer), 'points' (array of [u, v]), 'coverage' (boolean)", out p, out string typeError)) {
+                return McpResponses.Error(typeError);
+            }
             if (!TryReadPoints(p.points, out float[] points)) {
                 return McpResponses.Error("'points' must be an array of [u, v] pairs, like [[0.5,0.25],[0.1,0.9]].");
             }
@@ -154,7 +183,9 @@ namespace Iroca.McpIntegration {
             // サーバーは途中経過(pending)を受けると、同じ引数に action="status" を足して問い合わせ直してくる。その引数を
             // 依頼として渡し、今の依頼の問い合わせかを確かめてもらう(読み直しで消えた依頼の問い合わせが、別の依頼の結果を
             // 取らないように)。
-            if (@params != null && (string)@params["action"] == "status") {
+            // (string) のキャストは、action が配列・オブジェクトで来ると例外になるので、文字列のときだけ読む。
+            if (@params != null && @params["action"] is JValue actionValue && actionValue.Type == JTokenType.String
+                && (string)actionValue == "status") {
                 var asked = (JObject)@params.DeepClone();
                 asked.Remove("action");
                 string status = NormalizeRequest(asked) == null
@@ -218,7 +249,13 @@ namespace Iroca.McpIntegration {
                 if (c.Type != JTokenType.Integer && c.Type != JTokenType.Float) {
                     return false;
                 }
-                double d = c.Value<double>();
+                // 桁あふれする整数は BigInteger で来て、double への変換が InvalidCastException になる。範囲の外なので false。
+                double d;
+                try {
+                    d = c.Value<double>();
+                } catch (System.Exception ex) when (ex is System.InvalidCastException || ex is System.OverflowException) {
+                    return false;
+                }
                 if (double.IsNaN(d) || double.IsInfinity(d)) {
                     return false;
                 }
@@ -236,7 +273,10 @@ namespace Iroca.McpIntegration {
         }
 
         public static object HandleCommand(JObject @params) {
-            var p = @params != null ? @params.ToObject<Parameters>() : new Parameters();
+            var p = new Parameters();
+            if (@params != null && !McpArgs.TryRead(@params, "'target' (string)", out p, out string typeError)) {
+                return McpResponses.Error(typeError);
+            }
             return McpResponses.FromAutomationResult(IrocaAutomation.Open(p.target), "open failed");
         }
     }
