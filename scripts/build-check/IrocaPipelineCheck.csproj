@@ -1,0 +1,85 @@
+<!--
+  公式の Unity CLI の連携（Code/PipelineIntegration/）の型チェック。
+
+  IrocaEditor.csproj は com.unity.pipeline の型を解決できないため Code/PipelineIntegration/ を含めない。
+  こちらは com.unity.pipeline が入った Unity 6 のプロジェクトの Library/ScriptAssemblies（Unity.Pipeline.Attributes・
+  Unity.Pipeline）と Library/PackageCache（Newtonsoft.Json）から DLL を借り、本体を ProjectReference してコンパイルする。
+  アセンブリ名は Unity と同じ Iroca.PipelineIntegration なので、本体の InternalsVisibleTo が効く（Unity と同じ見え方）。
+
+    dotnet build scripts/build-check/IrocaPipelineCheck.csproj -p:PipelineHostProject="D:\path\to\Project"
+    # または
+    $env:IROCA_PIPELINE_HOST = "D:\path\to\Project"
+
+  com.unity.pipeline は Unity 6.0 以降にしか入らないので、既定のホストは置かない（開発機の 2022.3 のホストには無い）。
+  テスト用 PC の Iroca_U6_Pipeline（iroca-remote\hosts）を一度開いた後の Library を使う。CI では走らせない。
+  UnityEngine・UnityEditor は UnityEditorPath.props のもの（2022.3）でよい（連携が使う Unity の型は EditorApplication だけ）。
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Iroca.PipelineIntegration</AssemblyName>
+    <RootNamespace>Iroca.PipelineIntegration</RootNamespace>
+    <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>0414;0649;CS0219;CS0169</NoWarn>
+    <!-- 利用者の Unity は nullable 文脈なしでコンパイルするので CS8632 が Console に出る。CI で止める -->
+    <WarningsAsErrors>CS8632</WarningsAsErrors>
+    <!-- Unity 6 向けにビルドされた DLL が netstandard より新しいアセンブリを参照している。Unity の中では問題にならない
+         版の食い違いなので、毎回の大量の警告は出さない。 -->
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- IrocaEditor.csproj と出力を混ぜない（bin/ は .gitignore 済み） -->
+    <BaseOutputPath>bin\pipeline\</BaseOutputPath>
+    <!-- Iroca.PipelineIntegration の asmdef が持つ define。これが無いと中身が丸ごと消える。 -->
+    <DefineConstants>$(DefineConstants);IROCA_PIPELINE_PRESENT</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="UnityEditorPath.props" />
+  <PropertyGroup>
+    <PipelineHostProject Condition="'$(PipelineHostProject)' == '' and '$(IROCA_PIPELINE_HOST)' != ''">$(IROCA_PIPELINE_HOST)</PipelineHostProject>
+    <PipelineAssembliesPath>$(PipelineHostProject)\Library\ScriptAssemblies</PipelineAssembliesPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Code\PipelineIntegration\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="IrocaEditor.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="UnityEngine">
+      <HintPath>$(UnityEditorPath)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEditor">
+      <HintPath>$(UnityEditorPath)\UnityEditor.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.Pipeline.Attributes">
+      <HintPath>$(PipelineAssembliesPath)\Unity.Pipeline.Attributes.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.Pipeline">
+      <HintPath>$(PipelineAssembliesPath)\Unity.Pipeline.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- 版のフォルダ名(@3.2.1 など)はホストごとに違うのでワイルドカードで拾う -->
+    <Reference Include="$(PipelineHostProject)\Library\PackageCache\com.unity.nuget.newtonsoft-json@*\Runtime\Newtonsoft.Json.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckPipelinePath" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(UnityEditorPath)\UnityEngine.dll')"
+           Text="UnityEngine.dll が見つかりません: $(UnityEditorPath)\UnityEngine.dll&#xA;`-p:UnityVersion=` か `-p:UnityEditorPath=` で正しいパスを指定してください。" />
+    <Error Condition="'$(PipelineHostProject)' == '' or !Exists('$(PipelineAssembliesPath)\Unity.Pipeline.Attributes.dll')"
+           Text="Unity.Pipeline.Attributes.dll が見つかりません: $(PipelineAssembliesPath)&#xA;com.unity.pipeline を入れた Unity 6 のプロジェクトを一度開いてから、`-p:PipelineHostProject=` か環境変数 IROCA_PIPELINE_HOST でそのルートを指定してください。" />
+  </Target>
+
+</Project>

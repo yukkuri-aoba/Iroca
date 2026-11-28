@@ -157,6 +157,8 @@ try {
     # MCP 連携(Code/McpIntegration/)は 0.3.0 から利用者向けの機能として入れる(マニュアル「AI エージェントから
     # 使う（MCP）」)。MCP for Unity 10 が入っているときだけコンパイルされ(asmdef の versionDefines)、
     # MCP for Unity の型はツールの印だけを使う(0.2.1 では開発用として外していた)。
+    # 公式の Unity CLI の連携(Code/PipelineIntegration/)も 0.4.0 から同じく入れる。com.unity.pipeline 1.x が入っているとき
+    # だけコンパイルされる(com.unity.pipeline は Unity 6 以降にしか入らないので、2022.3 では連携はコンパイルされない)。
     $packedFiles += Get-TrackedFiles @("Code") |
         Where-Object { $_ -notlike "Code/Debug/*" }
     $packedFiles = @($packedFiles)

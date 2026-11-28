@@ -8,7 +8,7 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 任意の依存(AI の Sentis・Inference Engine、MCP for Unity)の asmdef の版の範囲を、Unity がそのとおりに
+    /// 任意の依存(AI の Sentis・Inference Engine、MCP for Unity、Unity Pipeline)の asmdef の版の範囲を、Unity がそのとおりに
     /// 読んでいるか。上限は次の版のベータ版も外すよう "-0" で書く("[10.0.0,11.0.0-0)" なら 11.0.0-beta.1 は外れる)。
     /// 書き間違えると、確かめていない版に対して連携部分がコンパイルされ、プロジェクト全体のコンパイルが止まる
     /// (あるいは連携が黙って消える)。入っているパッケージの版から、付くはずの define を出して照らす。
@@ -51,7 +51,9 @@ namespace Iroca.EditorTests {
             string sentis = InstalledVersion("com.unity.sentis");
             string inference = InstalledVersion("com.unity.ai.inference");
             string mcp = InstalledVersion("com.coplaydev.unity-mcp");
-            string env = $"Sentis {sentis ?? "なし"}・Inference Engine {inference ?? "なし"}・MCP for Unity {mcp ?? "なし"}";
+            string pipeline = InstalledVersion("com.unity.pipeline");
+            string env = $"Sentis {sentis ?? "なし"}・Inference Engine {inference ?? "なし"}・MCP for Unity {mcp ?? "なし"}"
+                + $"・Unity Pipeline {pipeline ?? "なし"}";
 
             bool engine = InRange(inference, "2.2.0", "3.0.0");
             bool ai = InRange(sentis, "2.0.0", "2.2.0") || engine;
@@ -65,6 +67,9 @@ namespace Iroca.EditorTests {
 
             Assert.AreEqual(InRange(mcp, "10.0.0", "11.0.0"), Loaded("Iroca.McpIntegration"),
                 $"MCP 連携がコンパイルされるか（{env}）");
+            // 公式の Unity CLI の連携（com.unity.pipeline は Unity 6.0 以降にしか入らない）。
+            Assert.AreEqual(InRange(pipeline, "1.0.1", "2.0.0"), Loaded("Iroca.PipelineIntegration"),
+                $"公式の Unity CLI の連携がコンパイルされるか（{env}）");
         }
 
         [Test]
@@ -76,6 +81,8 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(InRange("10.0.0-beta.3", "10.0.0", "11.0.0"), "下限の版のベータ版は外れる");
             Assert.IsTrue(InRange("2.1.3", "2.0.0", "2.2.0"));
             Assert.IsFalse(InRange("2.2.0", "2.0.0", "2.2.0"), "Unity 6 の中継だけの Sentis 2.2.0 は外れる");
+            Assert.IsTrue(InRange("1.0.1", "1.0.1", "2.0.0"), "Unity Pipeline は確かめた 1.0.1 から");
+            Assert.IsFalse(InRange("1.0.0", "1.0.1", "2.0.0"));
         }
     }
 }

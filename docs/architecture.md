@@ -34,10 +34,10 @@ Core         計算だけ（選択・マスクの適用・再着色・自動調�
 | `Code/Automation` | Automation | 上に Automation を足したもの |
 | `Code/UI` | UI | 上に UI を足したもの |
 | `Code/NdmfIntegration`・`Code/SentisIntegration` | 統合 | Application まで（UI と自動化は使わない） |
-| `Code/McpIntegration` | 統合 | Automation まで（UI は使わない） |
+| `Code/McpIntegration`・`Code/PipelineIntegration` | 統合 | Automation まで（UI は使わない） |
 | `Code/Debug` | 統合（デバッグ表示） | UI まで |
 
-- 統合（NDMF・Sentis・MCP・Debug）は別の asmdef で、任意のパッケージが入ったときだけコンパイルされる。本体から
+- 統合（NDMF・Sentis・MCP・公式の Unity CLI・Debug）は別の asmdef で、任意のパッケージが入ったときだけコンパイルされる。本体から
   統合を呼ぶことはできない（asmdef が参照しないので、コンパイルが止める）。
 - 自動化がウィンドウを開く・表示中の編集を読むときは `EditingWindows.Current`（`IEditingWindows`。実体は UI が
   起動時に登録する）を通す。自動化は `IrocaWindow` の型を知らない。

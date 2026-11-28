@@ -20,7 +20,7 @@ namespace Iroca {
     /// <see cref="Recolor"/> は、窓のプレビューと同じ作業解像度で読む（<see cref="ExportPipeline.ReadWorkingPixelsNative"/>。
     /// PSD・TGA は取り込み済みテクスチャから）。
     ///
-    /// 呼び出し経路は 3 つ。1 と 3 は同じ中核（<see cref="RunRecolorCore"/>）を、2 は同じ <see cref="SessionRecolor.Apply"/> を通る:
+    /// 呼び出し経路は 4 つ。1 と 4 は同じ中核（<see cref="RunRecolorCore"/>）を、2 と 3 は同じ <see cref="SessionRecolor.Apply"/> を通る:
     ///   1. 静的 API: <see cref="RecolorByPreset"/> / <see cref="RecolorWithZones"/> 等。戻り値は JSON 文字列。
     ///      生 C# 実行が可能な MCP クライアント・EditMode テストから直接呼ぶ。
     ///   2. MCPForUnity カスタムツール: <c>Code/McpIntegration/IrocaMcpTools.cs</c> の <c>iroca_inspect</c>・
@@ -28,7 +28,12 @@ namespace Iroca {
     ///      MCPForUnity 導入時のみコンパイルされる別 asmdef（IROCA_MCP_PRESENT ゲート）で、配布パッケージ本体は
     ///      依存ゼロを保つ。利用者向けの説明はマニュアル「AI エージェントから使う（MCP）」。
     ///      生 C# 実行に非対応のクライアントでも駆動できる（Tools メニューには何も追加しない）。
-    ///   3. batchmode CLI: <c>Unity.exe -batchmode -executeMethod Iroca.IrocaAutomation.RunFromCommandLine ...</c>。
+    ///   3. 公式の Unity CLI（`unity mcp`・`unity command`）のコマンド: <c>Code/PipelineIntegration/IrocaPipelineCommands.cs</c> の
+    ///      <c>iroca inspect</c>・<c>iroca recolor</c>・<c>iroca open</c>（MCP の道具名は 2 と同じ iroca_inspect など。説明文も
+    ///      2 と同じ <see cref="AutomationToolText"/>）。com.unity.pipeline（Unity 6 以降）導入時のみコンパイルされる別 asmdef
+    ///      （IROCA_PIPELINE_PRESENT ゲート）。色替えは途中経過を返さず、<see cref="RecolorStatus(string)"/> を問い合わせ直して
+    ///      終わるまで待つ。
+    ///   4. batchmode CLI: <c>Unity.exe -batchmode -executeMethod Iroca.IrocaAutomation.RunFromCommandLine ...</c>。
     ///
     /// プリセットに入っているマスク（共通の除外・ゾーン別の除外・含める）も、UI でプリセットを読み込んだときと同じく当てる。
     /// </summary>
@@ -325,7 +330,7 @@ namespace Iroca {
         }
 
         // メニュー経路（execute_menu_item）は廃止。MCP からの駆動は MCPForUnity カスタムツール
-        // （Code/McpIntegration/IrocaMcpTools.cs）経由で公開静的 API を呼ぶ。
+        // （Code/McpIntegration/IrocaMcpTools.cs）か公式の Unity CLI のコマンド（Code/PipelineIntegration）経由で公開静的 API を呼ぶ。
         // Tools メニューにはウィンドウ起動の単一項目だけを残し、サブメニュー二重表示を避ける。
 
         /// <summary>

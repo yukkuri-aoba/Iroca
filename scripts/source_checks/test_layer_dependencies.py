@@ -41,10 +41,11 @@ ALLOWED: dict[str, set[str]] = {
     "Application": _SERVICES | {"MaskSuggest", "Application"},
     "Automation": _SERVICES | {"MaskSuggest", "Application", "Automation"},
     "UI": _SERVICES | {"MaskSuggest", "Application", "Automation", "UI"},
-    # 統合は上の層の決まった窓口だけを使う。NDMF と Sentis は Services まで、MCP は自動化 API まで。
+    # 統合は上の層の決まった窓口だけを使う。NDMF と Sentis は Services まで、MCP と公式の Unity CLI は自動化 API まで。
     "NdmfIntegration": _SERVICES | {"MaskSuggest", "Application", "NdmfIntegration"},
     "SentisIntegration": _SERVICES | {"MaskSuggest", "Application", "SentisIntegration"},
     "McpIntegration": _SERVICES | {"MaskSuggest", "Application", "Automation", "McpIntegration"},
+    "PipelineIntegration": _SERVICES | {"MaskSuggest", "Application", "Automation", "PipelineIntegration"},
     "Debug": _SERVICES | {"MaskSuggest", "Application", "Automation", "UI", "Debug"},
     "(root)": {"(root)"},
 }
@@ -67,6 +68,7 @@ ASSEMBLY_OF_LAYER: dict[str, str] = {
     "NdmfIntegration": "Iroca.NdmfIntegration",
     "SentisIntegration": "Iroca.SentisIntegration",
     "McpIntegration": "Iroca.McpIntegration",
+    "PipelineIntegration": "Iroca.PipelineIntegration",
     "Debug": "com.yukkuri-aoba.iroca.Editor.Debug",
 }
 

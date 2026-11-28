@@ -112,6 +112,21 @@ dotnet build scripts/build-check/IrocaMcpCheck.csproj -p:McpHostProject="D:\path
 既定のホストの場所はリポジトリの直下から数えるので、worktree から回すときは `-p:McpHostProject=` か
 環境変数 `IROCA_MCP_HOST` で渡す（NDMF・VRChat SDK の check も同じ）。
 
+## 公式の Unity CLI の連携の型チェック（IrocaPipelineCheck.csproj）
+
+`Code/PipelineIntegration/`（com.unity.pipeline が入ったときだけコンパイルされる別 asmdef）も、本体の csproj では
+含めない。com.unity.pipeline は Unity 6.0 以降にしか入らないので、既定のホストは置かない。pipeline を入れた Unity 6 の
+プロジェクト（テスト用 PC の `iroca-remote\hosts\Iroca_U6_Pipeline` など）を一度開いた後の `Library/ScriptAssemblies` から
+`Unity.Pipeline.Attributes.dll`・`Unity.Pipeline.dll` を、`Library/PackageCache` から Newtonsoft.Json を借りる:
+
+```powershell
+dotnet build scripts/build-check/IrocaPipelineCheck.csproj -p:PipelineHostProject="D:\path\to\Project"
+# または $env:IROCA_PIPELINE_HOST = "D:\path\to\Project"
+```
+
+開発機に Unity 6 のホストが無ければ、その 3 つの DLL だけを同じ並び（`<root>\Library\ScriptAssemblies\` と
+`<root>\Library\PackageCache\com.unity.nuget.newtonsoft-json@<hash>\Runtime\`）に写して、`<root>` を渡せばよい。
+
 ## 既知の限界
 
 - **Unity の Define シンボル**（`UNITY_EDITOR`, `UNITY_2022_3_OR_NEWER` 等）は
