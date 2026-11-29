@@ -866,7 +866,8 @@ namespace Iroca {
                 // この選択を通常の塗りと同じ所で保存する)。返す選択は渡さないときとビット単位で同じ(SimulateSelection の説明)。
                 // 絞らない選択は保存されない。
                 PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections, wide);
-                outcome.Blobs = ZoneAutoTuner.FindLeakBlobs(sel.Ptr, evidence.Ptr, w, h, ct);
+                outcome.Blobs = ZoneAutoTuner.FindLeakBlobs(sel.Ptr, evidence.Ptr, w, h, ct,
+                    ZoneAutoTuner.AddsSeamLeakCandidates(tuned) ? px.Ptr : null);
                 if (outcome.Blobs.Length > 0) {
                     outcome.Selection = sel;   // 確かめが済むまでフローが持つ
                     sel = null;

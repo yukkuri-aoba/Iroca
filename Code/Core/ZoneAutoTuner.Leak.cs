@@ -30,6 +30,12 @@ namespace Iroca {
     // 「一部だけ塗られている」とみなすのと同じ線)は確かめない。そのゾーンは部品の一部の明るさだけを選んでいるので、ほかの
     // 部品の一部だけが塗られているのも同じ選び方の続きで、漏れとは言えない(目の陰の帯だけを選んだクリックで、同じ目の別の
     // 部品の帯を外していた。9.22)。
+    // 確かめる塊は、面積の大きい順に LeakMaxBlobs 個と、残りから縁の見分けられない割合の大きい順に LeakMaxBlobs 個
+    // (後者は有彩のサンプルのときだけ。AddsSeamLeakCandidates)。面積の順だけだと、同じ色の別の部品(縁が見える大きな塊)で
+    // 枠が埋まり、別の部品の陰だけが細かく塗られた塊が確かめられなかった(水色の上着のクリックで、白いシャツの淡い陰が
+    // 資格のある 54 個中 50 位で落ち、まだらに塗られた。dev_safe の _spike/pale_part_blotch_2026-11-29)。無彩のサンプルは明るさの帯で
+    // 選ぶので、同じ素材の部品が一部の明るさだけ塗られるのが普通で、「一部だけ塗られている」は別の部品の証拠にならない
+    // (足すと白い素材の部品を外した。同じ所の記録)。
     //
     // 【流れ】(1) FindLeakBlobs で塊と問い合わせ点を求める → (2) 呼び出し側が点ごとに AI の提案を取る(粒度「自動」と
     // 「細かい」。どちらも自動調整の証拠と同じ使い方) → (3) JudgeLeaks で判定し、除外マスクを作る。AI の提案は Core の外
@@ -46,7 +52,8 @@ namespace Iroca {
     internal static unsafe partial class ZoneAutoTuner {
         // 最初の提案の縁の混色・ぼけは「外」と数えない幅(L1 距離の画素数。最初の提案をこれだけ広げた外を塊にする)。
         private const int LeakEvidenceMargin = 8;
-        // 確かめる塊の数の上限(面積の大きい順)。塊ごとに AI の提案を最大 2 回取るので、待ち時間の上限でもある。
+        // 確かめる塊の数の上限(面積の大きい順。有彩のサンプルでは、縁の見分けられない割合の順にもう同じ数を足す)。塊ごとに
+        // AI の提案を最大 2 回取るので、待ち時間の上限でもある(面積の順だけなら 12 回、足すときは 24 回)。
         private const int LeakMaxBlobs = 6;
         // 確かめる塊の面積の下限: この画素数と、選択の画素数のこの割合の大きい方。
         private const int LeakMinBlobArea = 400;
@@ -142,11 +149,19 @@ namespace Iroca {
         /// max(<see cref="LeakMinBlobArea"/>, 選択の画素数 × <see cref="LeakMinBlobFrac"/>) 以上で、広げた所に接しない
         /// (証拠からの L1 距離がちょうど <see cref="LeakEvidenceMargin"/> + 1 の画素を含まない)もの。証拠のうち選ばれている割合が
         /// <see cref="LeakCoverMax"/> 未満なら、塊を探さずに空の配列を返す(ファイルの冒頭の説明)。面積の大きい順
-        /// (同じ面積なら、最初の画素の添字の小さい順)に最大 <see cref="LeakMaxBlobs"/> 個。無ければ空の配列。
+        /// (同じ面積なら、最初の画素の添字の小さい順)に最大 <see cref="LeakMaxBlobs"/> 個。<paramref name="seamPixels"/> を渡すと、
+        /// 残りの塊から、縁(塊の画素と選ばれていない 4 近傍の画素の組)のうち色の差が <see cref="EvCutSeamDeltaE"/> 未満の組の割合の
+        /// 大きい順(同じなら面積の大きい順、同じなら添字の小さい順)にもう最大 <see cref="LeakMaxBlobs"/> 個を後ろに足す。
+        /// 無ければ空の配列。
         /// </summary>
         /// <param name="selected">ゾーンの選択(w*h 要素。<see cref="PixelProcessor.SimulateSelection"/> の selected)。</param>
         /// <param name="evidence">自動調整の証拠(w*h 要素。テクスチャと同じ寸法にしてから渡す)。</param>
-        internal static LeakBlob[] FindLeakBlobs(bool* selected, bool* evidence, int w, int h, CancellationToken ct = default) {
+        /// <param name="seamPixels">
+        /// 入力の画素(w*h 要素)。渡すと縁の見分けられない塊を足す(<see cref="AddsSeamLeakCandidates"/> が真のゾーンだけ渡す)。
+        /// null なら面積の順だけ。
+        /// </param>
+        internal static LeakBlob[] FindLeakBlobs(bool* selected, bool* evidence, int w, int h, CancellationToken ct = default,
+            Color32* seamPixels = null) {
             int len = CheckLeakArgs(selected, evidence, w, h);
             var po = CoreParallelism.Options(ct);
             long nSel = CountTrue(selected, w, h, po);
@@ -225,7 +240,7 @@ namespace Iroca {
                 distReturned = true;
                 // 面積の大きい順に最大 LeakMaxBlobs 個(同じ面積なら成分の番号 = 最初の画素の添字の小さい順)。
                 // 証拠を広げた所に接する成分は数えない(ファイルの冒頭の説明)。
-                var pick = new int[LeakMaxBlobs];
+                var pick = new int[2 * LeakMaxBlobs];
                 int nPick = 0;
                 for (int c = 0; c < nComp; c++) {
                     if (area[c] < minArea || touches[c] != 0) {
@@ -244,6 +259,43 @@ namespace Iroca {
                     pick[at] = c;
                     nPick = Math.Min(nPick + 1, LeakMaxBlobs);
                 }
+                // 足す候補: 残りの資格のある塊から、塊の縁のうち入力で見分けられない組(色の差 < EvCutSeamDeltaE。判定の継ぎ目と
+                // 同じ物差し)の割合の大きい順に、もう最大 LeakMaxBlobs 個(同じなら面積の大きい順、同じなら成分の番号の順)。
+                // 面積の順で枠が埋まり、部品の陰・ツヤだけが塗られた塊が確かめられないのを補う(ファイルの冒頭の説明)。
+                if (seamPixels != null) {
+                    long* outline = scratch.Long(nComp, true), seamPairs = scratch.Long(nComp, true);
+                    CountBlobOutlines(runs, comp, area, touches, minArea, selected, seamPixels, w, h, outline, seamPairs);
+                    bool* first = scratch.Bool(nComp, true);
+                    for (int b = 0; b < nPick; b++) {
+                        first[pick[b]] = true;
+                    }
+                    bool Before(int a, int b) {
+                        long lhs = seamPairs[a] * Math.Max(1L, outline[b]), rhs = seamPairs[b] * Math.Max(1L, outline[a]);
+                        if (lhs != rhs) {
+                            return lhs > rhs;
+                        }
+                        return area[a] > area[b];
+                    }
+                    int baseN = nPick, nExtra = 0;
+                    for (int c = 0; c < nComp; c++) {
+                        if (area[c] < minArea || touches[c] != 0 || first[c]) {
+                            continue;
+                        }
+                        int at = nExtra;
+                        while (at > 0 && Before(c, pick[baseN + at - 1])) {
+                            at--;
+                        }
+                        if (at >= LeakMaxBlobs) {
+                            continue;
+                        }
+                        for (int j = Math.Min(nExtra, LeakMaxBlobs - 1); j > at; j--) {
+                            pick[baseN + j] = pick[baseN + j - 1];
+                        }
+                        pick[baseN + at] = c;
+                        nExtra = Math.Min(nExtra + 1, LeakMaxBlobs);
+                    }
+                    nPick = baseN + nExtra;
+                }
                 var blobs = new LeakBlob[nPick];
                 for (int b = 0; b < nPick; b++) {
                     ct.ThrowIfCancellationRequested();
@@ -258,6 +310,69 @@ namespace Iroca {
                 }
                 runs.Dispose();
             }
+        }
+
+        // 確かめる候補の塊(面積が下限以上で、証拠を広げた所に接しない成分)ごとに、縁の組の数と、そのうち入力で見分けられない組の数
+        // (FindLeakBlobs の確かめる順)。縁の組 = 塊の画素と、画像の中の選ばれていない 4 近傍の画素の組(接しない塊の隣の選ばれた画素は
+        // 同じ塊なので、塊の外の隣は選ばれていない)。runs の右端(X1)は実際の右端 + 1。
+        private static void CountBlobOutlines(in RunLabels runs, int* comp, long* area, int* touches, long minArea,
+            bool* selected, Color32* pixels, int w, int h, long* outline, long* seamPairs) {
+            float seam2 = EvCutSeamDeltaE * EvCutSeamDeltaE;
+            for (int k = 0; k < runs.Count; k++) {
+                int c = comp[k];
+                if (area[c] < minArea || touches[c] != 0) {
+                    continue;
+                }
+                int y = runs.Y[k], x0 = runs.X0[k], x1 = runs.X1[k] - 1;
+                for (int x = x0; x <= x1; x++) {
+                    int i = y * w + x;
+                    for (int dir = 0; dir < 4; dir++) {
+                        int j;
+                        if (dir == 0) {
+                            if (x != x0 || x == 0) {
+                                continue;
+                            }
+                            j = i - 1;
+                        } else if (dir == 1) {
+                            if (x != x1 || x + 1 >= w) {
+                                continue;
+                            }
+                            j = i + 1;
+                        } else if (dir == 2) {
+                            if (y == 0) {
+                                continue;
+                            }
+                            j = i - w;
+                        } else {
+                            if (y + 1 >= h) {
+                                continue;
+                            }
+                            j = i + w;
+                        }
+                        if (selected[j]) {
+                            continue;
+                        }
+                        outline[c]++;
+                        Color32 a = pixels[i], b = pixels[j];
+                        OkLab.RgbToOklab(a.r, a.g, a.b, out float aL, out float aa, out float ab);
+                        OkLab.RgbToOklab(b.r, b.g, b.b, out float bL, out float ba, out float bb);
+                        float dL = aL - bL, da = aa - ba, db = ab - bb;
+                        if (dL * dL + da * da + db * db < seam2) {
+                            seamPairs[c]++;
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 縁の見分けられない塊を足して確かめるゾーンか(<see cref="FindLeakBlobs"/> の seamPixels。ファイルの冒頭の説明)。
+        /// 照合がサンプルを有彩として扱うとき(選択の別パーツの色相幅と同じ判定。<see cref="ColorZone.GrayModeEffectiveChromaThreshold"/>)。
+        /// </summary>
+        /// <param name="tuned">導いた値を当てた後のゾーン。</param>
+        internal static bool AddsSeamLeakCandidates(ColorZone tuned) {
+            Color.RGBToHSV(tuned.sampleColor, out _, out float s, out float v);
+            return s > ColorZone.GrayModeEffectiveChromaThreshold(v, tuned.chromaThreshold);
         }
 
         /// <summary>

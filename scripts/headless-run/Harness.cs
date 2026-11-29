@@ -934,9 +934,12 @@ namespace Iroca {
                 WriteMaskRaw(pos[3], w, h, sel);
                 sw.Restart();
                 ZoneAutoTuner.LeakBlob[] blobs;
+                fixed (Color32* p = pixels)
                 fixed (bool* s = sel)
                 fixed (bool* e = evidence) {
-                    blobs = ZoneAutoTuner.FindLeakBlobs(s, e, w, h);
+                    // 製品(AutoTuneFlow.ProbeLeaks)と同じく、有彩のサンプルのゾーンだけ縁の見分けられない塊を足す。
+                    blobs = ZoneAutoTuner.FindLeakBlobs(s, e, w, h, default,
+                        ZoneAutoTuner.AddsSeamLeakCandidates(zone) ? p : null);
                 }
                 double blobMs = sw.Elapsed.TotalMilliseconds;
                 var list = new List<object>();
