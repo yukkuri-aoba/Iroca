@@ -55,6 +55,9 @@ DEFAULT_HOST = "iroca-remote"
 DATA_DIRS = ("texture_sample", "Tests/Baselines")
 SYNC_FAILED = 97  # remote_test_agent.py と合わせる（相手で同期に失敗し、何も実行していない）
 HEARTBEAT_S = 10  # 実行中に相手へ送る生存の合図の間隔。6 回分途絶えると相手は実行を止める
+FETCH_FAILED = 96  # 実行は済んだが、結果のファイルを持ち帰れなかった（実行そのものが失敗していれば、その終了コードを返す）
+FETCH_STALL_S = 60.0  # 持ち帰りの転送で、この秒数 1 バイトも届かなければ止めてやり直す
+FETCH_TRIES = 3
 SNAP_REF = "refs/remote-test/snap"
 SENT_REF = "refs/remote-test/sent"
 # 試作の DLL（--dll・IROCA_HARNESS_DLL）を相手で作り直すためのコミット（remote_test_agent.py と合わせる）
@@ -523,17 +526,11 @@ def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[
         if fetch:
             # いったん一時フォルダへ展開し、持ち帰ったパスごとに手元を丸ごと入れ替える(前の実行の残りが混ざらないように。
             # 2026-11-11 に、ワーカー数が違う実行のプロファイルへ前の実行の gw3 が残って混ざった)
-            pf = t.popen_agent("cat", run_id, "fetch.tar", stdout=subprocess.PIPE)
             got = tmpdir / "fetched"
-            n = 0
-            try:
-                with tarfile.open(fileobj=pf.stdout, mode="r|") as tf:
-                    for member in tf:
-                        tf.extract(member, got, filter="data")
-                        n += 1
-            except tarfile.ReadError:
-                pass
-            pf.wait()
+            n = _fetch_tar(t, run_id, tmpdir / "fetch.tar", got)
+            if n < 0:
+                log("持ち帰りに失敗しました。結果のファイルは手元へ写していません（前の実行の物が残っています）")
+                return rc if rc != 0 else FETCH_FAILED
             for rel in fetch:
                 src = got / rel
                 dst = REPO / rel
@@ -555,6 +552,67 @@ def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[
         except Exception:
             pass
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def _fetch_tar(t: Transport, run_id: str, tar_path: Path, dest: Path, stall_s: float = FETCH_STALL_S,
+               tries: int = FETCH_TRIES) -> int:
+    """相手の fetch.tar を手元の一時ファイルへ写してから dest へ展開し、展開した数を返す（持ち帰れなかったら -1）。
+
+    写している間、stall_s 秒 1 バイトも届かなければ、その転送を止めてやり直す（tries 回まで。相手の fetch.tar は
+    cleanup まで残る）。2026-12-01 に、ssh の転送が途中（434KB）で止まったまま 7 時間半待ち続けた（接続は生きていて
+    ssh は終わらず、待ちに上限が無かった）。パイプから直に展開すると、途中で切れた物を手元へ写してしまうので、
+    全部届いて最後まで読めることを確かめてから展開する。
+    """
+    for attempt in range(1, tries + 1):
+        pf = t.popen_agent("cat", run_id, "fetch.tar", stdout=subprocess.PIPE)
+        last = [time.monotonic()]
+        done = threading.Event()
+        errors: list[BaseException] = []
+
+        def _copy(pf=pf, last=last, done=done, errors=errors) -> None:
+            try:
+                with open(tar_path, "wb") as f:
+                    while True:
+                        chunk = pf.stdout.read1(1 << 16)   # 届いた分だけ返る（1 バイトも無ければ待つ）
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        last[0] = time.monotonic()
+            except BaseException as e:   # noqa: BLE001 — スレッドの中の失敗は呼び出し側へ渡す
+                errors.append(e)
+            finally:
+                done.set()
+
+        threading.Thread(target=_copy, daemon=True).start()
+        stalled = False
+        while not done.wait(1.0):
+            if time.monotonic() - last[0] > stall_s:
+                stalled = True
+                pf.kill()
+                break
+        done.wait(10)
+        try:
+            code = pf.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pf.kill()
+            code = None
+        if not stalled and not errors and code == 3:
+            return 0   # 相手に fetch.tar が無い（持ち帰る物が無かった）
+        if not stalled and not errors and code == 0:
+            try:
+                n = 0
+                with tarfile.open(tar_path, mode="r") as tf:
+                    for member in tf:
+                        tf.extract(member, dest, filter="data")
+                        n += 1
+                return n
+            except (tarfile.TarError, OSError, EOFError) as e:
+                errors.append(e)
+                shutil.rmtree(dest, ignore_errors=True)
+        why = f"{stall_s:.0f} 秒データが届かない" if stalled else (
+            f"{type(errors[0]).__name__}: {errors[0]}" if errors else f"終了コード {code}")
+        log(f"持ち帰りの転送をやり直します（{attempt}/{tries} 回目が失敗: {why}）")
+    return -1
 
 
 def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_extra: list[str],
