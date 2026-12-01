@@ -572,6 +572,14 @@ namespace Iroca {
                 return RunUvCharts(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]), args[5]);
             }
 
+            // --autotune-script: 製品の自動調整の段取り(AutoTuneFlow)を、AI の代わりに台本の提案で回す(golden の入口)。
+            if (args.Length >= 1 && args[0] == "--autotune-script") {
+                return RunAutoTuneScript(args);
+            }
+            // --leak-lines-grow: 漏れの確かめの線の段の「線のインクの模型」(ZoneAutoTuner.GrowLineInk)だけを回す(契約テストの入口)。
+            if (args.Length >= 1 && args[0] == "--leak-lines-grow") {
+                return RunLeakLinesGrow(args);
+            }
             // --leak-probe / --leak-judge: 自動調整の後の漏れの確かめ(ZoneAutoTuner.Leak.cs)を、AI の提案を外から渡して回す。
             if (args.Length >= 1 && (args[0] == "--leak-probe" || args[0] == "--leak-judge")) {
                 return RunLeak(args);
@@ -832,6 +840,178 @@ namespace Iroca {
         // 画素の位置 x, y は raw の並び(添字 y*w + x。raw は行 0 = 画像の下端の規約)。dev_safe の fixtures は numpy の配列
         // (行 0 = 上)をそのまま raw に書くので、Python から見た y は numpy の行と同じ値になる。
         // マスク(mask.raw・ゾーン別の excludeMask / includeMask)は通常の実行と同じく選択に効く。全体設定は zones JSON の settings。
+
+        // 台本の提案の源(--autotune-script)。問い合わせの種類ごとに答えの列を順に返す(列を使い切ったら最後の答えを繰り返す)。
+        // 答えは、マスクの raw のパス・"empty"(来なかった)・"flood:<パス>"(背景まで広がった)・"fail"(AI のエラーとして投げる)。
+        private sealed class ScriptedProposals : IProposalSource {
+            private readonly Dictionary<string, List<string>> _answers;
+            private readonly Dictionary<string, int> _next = new Dictionary<string, int>();
+            public readonly List<object> Asked = new List<object>();
+            private readonly int _w, _h;
+
+            public ScriptedProposals(Dictionary<string, List<string>> answers, int w, int h) {
+                _answers = answers;
+                _w = w;
+                _h = h;
+            }
+
+            public AutoTuneProposal Propose(AutoTuneAsk ask, System.Threading.CancellationToken ct) {
+                string kind = ask.Kind.ToString();
+                Asked.Add(new { kind, blob = ask.Blob, x = (int)Math.Floor(ask.U * _w), y = (int)Math.Floor(ask.V * _h) });
+                if (!_answers.TryGetValue(kind, out var list) || list.Count == 0) {
+                    return AutoTuneProposal.None;
+                }
+                _next.TryGetValue(kind, out int k);
+                _next[kind] = k + 1;
+                string a = list[Math.Min(k, list.Count - 1)];
+                if (a == "empty") {
+                    return AutoTuneProposal.None;
+                }
+                if (a == "fail") {
+                    throw new InvalidOperationException("scripted AI error");
+                }
+                bool flood = a.StartsWith("flood:", StringComparison.Ordinal);
+                var (mw, mh, m) = ReadMaskRaw(flood ? a.Substring("flood:".Length) : a);
+                return new AutoTuneProposal(NativeBools.CopyOf(m, mw, mh), mw, mh, flood);
+            }
+        }
+
+        // --autotune-script <in.raw> <zones.json> <answers.json> <out_dir> [--zone i]
+        // 製品の自動調整の段取り(AutoTuneFlow。証拠 → 解析 → 漏れの確かめ → 線の段)を、AI の代わりに台本の提案で回す(golden の入口)。
+        // answers.json = {"Evidence": [..], "LeakAuto": [..], "LeakFine": [..], "LineFine": [..]}(答えの書き方は ScriptedProposals)。
+        // マスクは無し(窓で新しく足したゾーンと同じ)。出力: AUTOTUNE_SCRIPT 行(終わりの段・問い合わせの列・由来・漏れと線の段の数)と、
+        // out_dir の exclude.raw・include.raw(作業解像度・raw の並び。無ければ書かない)。
+        private static int RunAutoTuneScript(string[] args) {
+            var pos = new List<string>();
+            int zoneIndex = 0;
+            for (int i = 1; i < args.Length; i++) {
+                if (args[i] == "--zone" && i + 1 < args.Length) {
+                    zoneIndex = int.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
+                } else if (args[i].StartsWith("--", StringComparison.Ordinal)) {
+                    Console.Error.WriteLine($"unknown arg: {args[i]}");
+                    return 2;
+                } else {
+                    pos.Add(args[i]);
+                }
+            }
+            if (pos.Count != 4) {
+                Console.Error.WriteLine("usage: Harness --autotune-script <in.raw> <zones.json> <answers.json> <out_dir> [--zone i]");
+                return 2;
+            }
+            var (w, h, pixels) = ReadRgbaRaw(pos[0]);
+            var (zoneList, st, _, _) = LoadZones(pos[1]);
+            if (zoneIndex < 0 || zoneIndex >= zoneList.Count) {
+                Console.Error.WriteLine($"--zone {zoneIndex} が zones JSON の範囲の外です(ゾーン {zoneList.Count} 個)");
+                return 2;
+            }
+            var answers = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(pos[2]));
+            Directory.CreateDirectory(pos[3]);
+            var source = new ScriptedProposals(answers, w, h);
+            var px = NativePixels.CopyOf(pixels, w, h);
+            var flow = new AutoTuneFlow(zoneList[zoneIndex].Clone(), px, null, 0, 0, st.ToRecolorSettings(), null);
+            try {
+                var step = AutoTuneFlow.RunSynchronously(flow, source, System.Threading.CancellationToken.None);
+                var exc = flow.TakeLeakExclusion();
+                var inc = flow.TakeLeakInclusion();
+                try {
+                    if (exc != null) {
+                        WriteMaskRaw(Path.Combine(pos[3], "exclude.raw"), w, h, exc.ToArray());
+                    }
+                    if (inc != null) {
+                        WriteMaskRaw(Path.Combine(pos[3], "include.raw"), w, h, inc.ToArray());
+                    }
+                } finally {
+                    exc?.Release();
+                    inc?.Release();
+                }
+                Console.WriteLine("AUTOTUNE_SCRIPT " + JsonSerializer.Serialize(new {
+                    step = step.ToString(), failure = flow.Failure.ToString(), asks = source.Asked, provenance = flow.Provenance,
+                    leakDiag = flow.LeakDiag, leakChecked = flow.LeakChecked, leakBlobs = flow.LeakBlobCount,
+                    excludedParts = flow.LeakExcludedParts, excludedPixels = flow.LeakExcludedPixels, leakSkip = flow.LeakSkipReason,
+                    lineAsks = flow.LineAsks, linePassed = flow.LinePassed, lineIncludedPixels = flow.LineIncludedPixels,
+                    lineSkip = flow.LineSkipReason, tunedHighlightRecovery = step == AutoTuneStep.Done && flow.Result.highlightRecovery,
+                }));
+                return 0;
+            } finally {
+                flow.Dispose();
+                px.Release();
+            }
+        }
+
+        // --leak-lines-grow <in.raw> <part.raw> <seed.raw> <zones.json> <include_out.raw> [--zone i] [--evidence ev.raw]
+        // 線の段の「線のインクの模型」(ZoneAutoTuner.GrowLineInk): D = part ∧ ¬証拠、種 = seed ∧ D から広げた含める範囲を書く
+        // (種を含む。並びは raw のまま)。ゾーンは zones JSON のそのままの値(ハイライト候補を見る。導いた値を当てた後のゾーンを渡す)。
+        // 証拠は省略で無し。出力の行: LINEGROW {"added": 含める画素数, "ms": 時間}。
+        private static unsafe int RunLeakLinesGrow(string[] args) {
+            var pos = new List<string>();
+            int zoneIndex = 0;
+            string evPath = null;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            for (int i = 1; i < args.Length; i++) {
+                string a = args[i];
+                if (a == "--zone" || a == "--evidence") {
+                    if (i + 1 >= args.Length) {
+                        Console.Error.WriteLine($"{a} の値がありません");
+                        return 2;
+                    }
+                    if (a == "--zone") {
+                        zoneIndex = int.Parse(args[++i], ic);
+                    } else {
+                        evPath = args[++i];
+                    }
+                } else if (a.StartsWith("--", StringComparison.Ordinal)) {
+                    Console.Error.WriteLine($"unknown arg: {a}");
+                    return 2;
+                } else {
+                    pos.Add(a);
+                }
+            }
+            if (pos.Count != 5) {
+                Console.Error.WriteLine("usage: Harness --leak-lines-grow <in.raw> <part.raw> <seed.raw> <zones.json> <include_out.raw>"
+                    + " [--zone i] [--evidence ev.raw]");
+                return 2;
+            }
+            var (w, h, pixels) = ReadRgbaRaw(pos[0]);
+            var (pw, ph, part) = ReadMaskRaw(pos[1]);
+            var (sw2, sh2, seed) = ReadMaskRaw(pos[2]);
+            if (pw != w || ph != h || sw2 != w || sh2 != h) {
+                Console.Error.WriteLine($"部品・種の寸法がテクスチャ {w}x{h} と違います");
+                return 2;
+            }
+            var (zoneList, _, _, _) = LoadZones(pos[3]);
+            if (zoneIndex < 0 || zoneIndex >= zoneList.Count) {
+                Console.Error.WriteLine($"--zone {zoneIndex} が zones JSON の範囲の外です(ゾーン {zoneList.Count} 個)");
+                return 2;
+            }
+            var evidence = NativeBools.Allocate(w, h);
+            var inc = NativeBools.Allocate(w, h);
+            try {
+                if (evPath != null) {
+                    var (ew, eh, ev) = ReadMaskRaw(evPath);
+                    if (ew != w || eh != h) {
+                        Console.Error.WriteLine($"証拠の寸法 {ew}x{eh} がテクスチャ {w}x{h} と違います");
+                        return 2;
+                    }
+                    for (int i = 0; i < ev.Length; i++) {
+                        evidence.Ptr[i] = ev[i];
+                    }
+                }
+                var sw = Stopwatch.StartNew();
+                int added;
+                fixed (Color32* p = pixels)
+                fixed (bool* pd = part, ps = seed) {
+                    added = ZoneAutoTuner.GrowLineInk(p, pd, evidence.Ptr, ps, zoneList[zoneIndex], w, h, inc.Ptr);
+                }
+                double ms = sw.Elapsed.TotalMilliseconds;
+                WriteMaskRaw(pos[4], w, h, inc.ToArray());
+                Console.WriteLine("LINEGROW " + JsonSerializer.Serialize(new { added, ms = Math.Round(ms, 1) }));
+                return 0;
+            } finally {
+                inc.Release();
+                evidence.Release();
+            }
+        }
+
         private static unsafe int RunLeak(string[] args) {
             bool judge = args[0] == "--leak-judge";
             int nPos = judge ? 5 : 4;

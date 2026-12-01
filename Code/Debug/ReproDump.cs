@@ -132,6 +132,8 @@ namespace Iroca.DebugTools {
                         zm.autoTuneParamsIntact = AutoTuneService.ParamsIntact(zones[i], ati);
                         zm.autoTuneLeakParts = ati.leakParts;
                         zm.autoTuneLeakPixels = ati.leakPixels;
+                        zm.autoTuneLineParts = ati.lineParts;
+                        zm.autoTuneLinePixels = ati.linePixels;
                         if (ati.evidence != null && ati.evW == w && ati.evH == h
                             && ati.evidence.Length >= ((long)w * h + 63) >> 6) {
                             zm.autoTuneEvidence = $"zone{i}_evidence.png";
@@ -242,6 +244,10 @@ namespace Iroca.DebugTools {
             // 「塗らない」が入っている(導出の時点の除外マスクより広い。由来 autoTune の "leak=…" にも載る)。
             public int autoTuneLeakParts;
             public int autoTuneLeakPixels;
+            // 漏れの確かめの線の段で含めた(外す部品の中の淡い線を「ここも塗る」へ書いた)提案の数と画素数(作業解像度)。0 でなければ、
+            // includeMask には導出の後に足した「ここも塗る」が入っている(由来 autoTune の "lines=…" にも載る)。
+            public int autoTuneLineParts;
+            public int autoTuneLinePixels;
         }
 
         [Serializable]

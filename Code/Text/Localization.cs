@@ -1200,6 +1200,10 @@ namespace Iroca {
         public static string AutoTuneLeakExcludedFormat => IsJapanese
             ? "別の部品の一部 {0} か所を、塗らない範囲にしました（「ここのマスクを消す」で戻せます）"
             : "Set {0} spot(s) on other parts not to be painted (\"Clear the mask here\" undoes it)";
+        // 漏れの確かめで外した部品の中の、サンプルと同じ色の線を「ここも塗る」にしたとき(上の行の次に出す)。
+        public static string AutoTuneLeakLinesKept => IsJapanese
+            ? "その中の同じ色の線は、塗る範囲にしました"
+            : "Same-colored lines inside them stay painted";
         // 証拠（AI 提案セグメント）を待っている間の進捗表示。
         public static string AutoTuneEvidenceFetching => IsJapanese
             ? "AI 提案を取得中…"

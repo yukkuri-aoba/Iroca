@@ -182,25 +182,34 @@ namespace Iroca {
 
         // 漏れの確かめで外す範囲を、そのゾーンの「塗らない」へ書き、保存形式へ戻す(続くゾーンの自動調整と、最後の保存・比較が読む)。
         // 書き方はマスク操作の「ここは塗らない」と同じ(塗った範囲の記録が残り、「消す」で戻せる)。
+        // 線の段で含める範囲(外す部品の中の淡い線)があれば、続けて「ここも塗る」で書く(窓と同じ。外す範囲とは別の記録)。
         private void ApplyLeakExclusion(ColorZone zone, AutoTuneService.Run run) {
-            if (!run.HasLeakExclusion || _texture == null) {
+            if ((!run.HasLeakExclusion && !run.HasLeakInclusion) || _texture == null) {
                 return;
             }
             EnsureMaskCanvas();
+            // 含める範囲は外す範囲を書く前のマスクで作る(AutoTuneService.Run.LeakInclusionRegionFor の説明)。
+            var lines = run.LeakInclusionRegionFor(_masks, _texture);
             var region = run.LeakRegionFor(_masks, _texture);
-            if (region == null) {
-                return;
-            }
             try {
-                if (!_masks.ApplyRegion(region.Ptr, zone.id, MaskRegionOp.DontPaintHere, null, out var result)
-                    || result.changed == 0) {
+                bool changed = false;
+                if (region != null && _masks.ApplyRegion(region.Ptr, zone.id, MaskRegionOp.DontPaintHere, null, out var result)
+                    && result.changed > 0) {
+                    LeakExcluded[zone.id ?? ""] = (run.LeakExcludedParts, result.changed);
+                    changed = true;
+                }
+                if (lines != null && _masks.ApplyRegion(lines.Ptr, zone.id, MaskRegionOp.PaintHere, null, out var lineResult)
+                    && lineResult.changed > 0) {
+                    changed = true;
+                }
+                if (!changed) {
                     return;
                 }
                 _state.maskState ??= new MaskState();
                 _masks.EncodeTo(_state.maskState);
-                LeakExcluded[zone.id ?? ""] = (run.LeakExcludedParts, result.changed);
             } finally {
-                region.Release();
+                region?.Release();
+                lines?.Release();
             }
         }
 

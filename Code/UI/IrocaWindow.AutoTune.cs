@@ -336,13 +336,11 @@ namespace Iroca {
             if (zone == null) {
                 return;   // 取り直しの間にゾーンが消えた(Undo・テクスチャの切り替えでは待ちごと止めるので、ふつうは来ない)
             }
-            NativeBools leak = null;
-            if (run.HasLeakExclusion && _maskView != null) {
-                _maskView.EnsureMasks();
-                leak = run.LeakRegionFor(_maskView.Workspace, SourceTexture);
-            }
+            // 含める範囲(線の段の淡い線)は、外す範囲を書く前のマスクで作る(LeakInclusionRegionFor の説明)。
+            LeakRegions(run, out NativeBools leak, out NativeBools lines);
             bool leakApplied = false;
             MaskRegionEditResult leakResult = default;
+            int linesChanged = 0;
             int index = -1;
             string undoName = add ? "Add Zone" : "Sample Color";
             try {
@@ -356,17 +354,15 @@ namespace Iroca {
                         Editing.RecordMaskEdit(undoName);
                         ZoneEdits.ApplySample(zone, pick.picked, pick.uv, ZoneEdits.SampleColorChanges(zone, pick.picked));
                     }
-                    if (leak != null) {
-                        var dest = new MaskPaintView.MaskDestination(zone.id, MaskRegionOp.DontPaintHere);
-                        leakApplied = _maskView.ApplyRegion(leak, dest, out leakResult);
-                    }
+                    leakApplied = WriteLeakRegions(zone.id, leak, lines, out leakResult, out linesChanged);
                     run.ApplyTo(zone);
                 });
             } finally {
                 leak?.Release();
+                lines?.Release();
             }
             HandOverAutoTuneSelection(run);
-            RecordAppliedAutoTune(run, zone, leakApplied, leakResult);
+            RecordAppliedAutoTune(run, zone, leakApplied, leakResult, linesChanged);
             if (index >= 0) {
                 SetCurrentZoneIndex(index);
                 zonesFoldout = true;
@@ -591,38 +587,67 @@ namespace Iroca {
                 return;
             }
 
-            // 漏れの確かめで外す範囲(別の部品の陰・ツヤだけが塗られていた所)を、マスクの寸法にする。
-            NativeBools leak = null;
-            if (run.HasLeakExclusion && _maskView != null) {
-                _maskView.EnsureMasks();
-                leak = run.LeakRegionFor(_maskView.Workspace, SourceTexture);
-            }
+            // 漏れの確かめで外す範囲(別の部品の陰・ツヤだけが塗られていた所)と、含める範囲(外す部品の中の淡い線)を、
+            // マスクの寸法にする。
+            LeakRegions(run, out NativeBools leak, out NativeBools lines);
             bool leakApplied = false;
             MaskRegionEditResult leakResult = default;
+            int linesChanged = 0;
             try {
                 // 結果は押してから数秒後に届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする。外す範囲は同じ 1 回分で、
                 // 右クリックの「ここは塗らない」と同じ入口から書く(塗った範囲の記録が残り、「ここのマスクを消す」で戻せる)。
                 // マスクを先に書く: その記録(RecordMaskEdit)が今のマスクを版にしてから文書を記録するので、後のゾーンの値の記録と
                 // 合わせて、Undo で値とマスクの両方が押す前へ戻る(逆の順だと、先に記録した文書の版がマスクの履歴に無い)。
                 SeparateUndo.Record("Auto-tune Zone", () => {
-                    if (leak != null) {
-                        var dest = new MaskPaintView.MaskDestination(targetZone.id, MaskRegionOp.DontPaintHere);
-                        leakApplied = _maskView.ApplyRegion(leak, dest, out leakResult);
-                    }
+                    leakApplied = WriteLeakRegions(targetZone.id, leak, lines, out leakResult, out linesChanged);
                     Undo.RegisterCompleteObjectUndo(UndoTarget, "Auto-tune Zone");
                     run.ApplyTo(targetZone);
                 });
             } finally {
                 leak?.Release();
+                lines?.Release();
             }
             HandOverAutoTuneSelection(run);
-            RecordAppliedAutoTune(run, targetZone, leakApplied, leakResult);
+            RecordAppliedAutoTune(run, targetZone, leakApplied, leakResult, linesChanged);
+        }
+
+        // 漏れの確かめの外す範囲と含める範囲を、マスクの寸法にする(無ければ null。呼び出し側が Release)。含める範囲は、外す範囲を
+        // 書く前のマスクで作る(AutoTuneService.Run.LeakInclusionRegionFor の説明)。
+        private void LeakRegions(AutoTuneService.Run run, out NativeBools leak, out NativeBools lines) {
+            leak = null;
+            lines = null;
+            if (_maskView == null || (!run.HasLeakExclusion && !run.HasLeakInclusion)) {
+                return;
+            }
+            _maskView.EnsureMasks();
+            leak = run.LeakRegionFor(_maskView.Workspace, SourceTexture);
+            lines = run.LeakInclusionRegionFor(_maskView.Workspace, SourceTexture);
+        }
+
+        // 外す範囲を「ここは塗らない」、含める範囲(淡い線)を「ここも塗る」で書く(どちらも右クリックと同じ入口。呼び出し側の
+        // Undo の 1 回分の中で呼ぶ)。2 つは別の操作なので塗った範囲の記録も別になり、「ここのマスクを消す」で線だけを消せる。
+        // 戻り値・result は外す範囲のもの、linesChanged は線で書き換えた画素数(どちらも知らせの文言に使う)。
+        private bool WriteLeakRegions(string zoneId, NativeBools leak, NativeBools lines, out MaskRegionEditResult leakResult,
+            out int linesChanged) {
+            leakResult = default;
+            linesChanged = 0;
+            bool leakApplied = false;
+            if (leak != null) {
+                leakApplied = _maskView.ApplyRegion(leak, new MaskPaintView.MaskDestination(zoneId, MaskRegionOp.DontPaintHere),
+                    out leakResult);
+            }
+            if (lines != null) {
+                if (_maskView.ApplyRegion(lines, new MaskPaintView.MaskDestination(zoneId, MaskRegionOp.PaintHere), out var lr)) {
+                    linesChanged = lr.changed;
+                }
+            }
+            return leakApplied;
         }
 
         // 当てた後の記録と知らせ(「自動調整」ボタンとスポイトのクリックで共通): 入力と由来をゾーンの id で覚え、編集を知らせ、
         // 完了を知らせる。
         private void RecordAppliedAutoTune(AutoTuneService.Run run, ColorZone targetZone, bool leakApplied,
-            MaskRegionEditResult leakResult) {
+            MaskRegionEditResult leakResult, int linesChanged) {
             (_autoTuneInputs ??= new Dictionary<string, AutoTuneService.Input>())[targetZone.id] = run.ToInput();
             Editing.NotifyChanged(EditChange.Content);
             (_autoTuneProvenance ??= new Dictionary<string, string>())[targetZone.id] = run.Provenance;
@@ -635,6 +660,9 @@ namespace Iroca {
             string done = run.UsedEvidence ? Localization.AutoTuneDoneWithEvidence : Localization.AutoTuneDone;
             if (leakApplied && leakResult.changed > 0) {
                 done += "\n" + string.Format(Localization.AutoTuneLeakExcludedFormat, run.LeakExcludedParts);
+            }
+            if (linesChanged > 0) {
+                done += "\n" + Localization.AutoTuneLeakLinesKept;
             }
             ShowNotification(new GUIContent(done));
             Repaint();

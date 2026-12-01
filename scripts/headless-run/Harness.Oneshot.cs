@@ -430,16 +430,32 @@ namespace Iroca {
                     leak["excludedPixels"] = flow.LeakExcludedPixels;
                     leak["skip"] = flow.LeakSkipReason;
                     leak["applied"] = false;
+                    // 線の段(外す部品の中の淡い線を「ここも塗る」で戻す。ZoneAutoTuner.LeakLines.cs)
+                    leak["lineAsks"] = flow.LineAsks;
+                    leak["linePassed"] = flow.LinePassed;
+                    leak["lineIncludedPixels"] = flow.LineIncludedPixels;
+                    leak["lineSkip"] = flow.LineSkipReason;
+                    leak["lineApplied"] = false;
                     if (step == AutoTuneStep.Done) {
                         flow.Result.ApplyTo(z);
-                        var excl = flow.TakeLeakExclusion();
-                        if (excl != null) {
-                            try {
-                                leak["applied"] = ApplyLeakRegion(z, excl, out int changed);
-                                leak["changed"] = changed;
-                            } finally {
-                                excl.Release();
+                        // 含める範囲は、外す範囲を書く前のマスクで作る(窓の AutoTuneService.Run.LeakInclusionRegionFor と同じ順)。
+                        var incl = TakeLeakInclusionRegion(z, flow);
+                        try {
+                            var excl = flow.TakeLeakExclusion();
+                            if (excl != null) {
+                                try {
+                                    leak["applied"] = ApplyLeakRegion(z, excl, out int changed);
+                                    leak["changed"] = changed;
+                                } finally {
+                                    excl.Release();
+                                }
                             }
+                            if (incl != null) {
+                                leak["lineApplied"] = Masks.ApplyRegion(incl.Ptr, z.id, MaskRegionOp.PaintHere, null, out var ir);
+                                leak["lineChanged"] = ir.changed;
+                            }
+                        } finally {
+                            incl?.Release();
                         }
                         // 値と外す範囲を当てた後、漏れの確かめで回した選択を次の塗りへ引き渡す(窓と同じ Core の関数)。
                         flow.HandOverSelection(Selections, selectionEpoch);
@@ -479,6 +495,28 @@ namespace Iroca {
                     return ok;
                 } finally {
                     region.Release();
+                }
+            }
+
+            // 窓の AutoTuneService.Run.LeakInclusionRegionFor: 含める範囲をマスクの寸法へ写し(外す範囲と同じ写し方)、そのゾーンの
+            // 「塗らない」の画素を外す。残らなければ null。含める範囲は流れから受け取って返す。
+            private NativeBools TakeLeakInclusionRegion(ColorZone z, AutoTuneFlow flow) {
+                var inc = flow.TakeLeakInclusion();
+                if (inc == null) {
+                    return null;
+                }
+                try {
+                    var region = ToMaskSize(inc, out bool owned);
+                    if (!owned) {
+                        region = region.Clone();   // 自分の範囲は書き換えない
+                    }
+                    if (!AutoTuneFlow.DropExcluded(region, Masks.Layer(false, z.id))) {
+                        region.Release();
+                        return null;
+                    }
+                    return region;
+                } finally {
+                    inc.Release();
                 }
             }
 
@@ -758,6 +796,7 @@ namespace Iroca {
                 s.Sam.CountAll = true;   // asks.json に全部の count を出す
                 s.Sam.OnAutoTuneProposal = (ask, mask) => {
                     string name = ask.Kind == AutoTuneAskKind.Evidence ? "evidence.raw"
+                        : ask.Kind == AutoTuneAskKind.LineFine ? $"line_{ask.Blob}_fine.raw"
                         : $"leak_{ask.Blob}_{(ask.Fine ? "fine" : "auto")}.raw";
                     WriteMaskRaw(Path.Combine(emit, name), mask.Width, mask.Height, mask.ToArray());
                 };

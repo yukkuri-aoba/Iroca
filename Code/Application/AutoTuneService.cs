@@ -29,6 +29,10 @@ namespace Iroca {
     /// <see cref="Run.ApplyTo"/> と同じ Undo の 1 回分で、その範囲をゾーンの「塗らない」へ書く(右クリックの「ここは塗らない」と
     /// 同じ入口)。確かめの途中の失敗(AI のエラー・取り消し・期限切れ・空の提案)は自動調整を失敗にせず、確かめだけを飛ばす
     /// (<see cref="Run.LeakSkipReason"/>)。
+    /// 外す部品の中に、サンプルと同じ色相の淡い線の候補があれば、続けて線の段(候補ごとに細かい提案を頼む → 背景で判定する。
+    /// Core の ZoneAutoTuner.LeakLines.cs)を回し、通った線を含める範囲(<see cref="Run.LeakInclusion"/>)にする。呼び出し側は
+    /// 外す範囲と同じ Undo の 1 回分で、その範囲をゾーンの「ここも塗る」へ書く(外す範囲とは別の記録になり、「ここのマスクを消す」で
+    /// 線だけを消せる)。線の段の途中の失敗(AI のエラー・期限)は線の段だけを飛ばす(<see cref="Run.LineSkipReason"/>。外す範囲は残る)。
     /// </summary>
     internal static class AutoTuneService {
         /// <summary>
@@ -66,6 +70,9 @@ namespace Iroca {
         private const float LeakCoarseSpan = 0.10f;
         private const float LeakMeasuredAt = 0.87f;
         private const float LeakFineSpan = 0.08f;
+        // 線の段(外す部品の中の淡い線の候補に細かい提案を頼む・判定する)。判定の後から。
+        private const float LeakJudgedAt = 0.95f;
+        private const float LineSpan = 0.04f;
 
         internal enum Status {
             WaitingForEvidence,
@@ -165,6 +172,10 @@ namespace Iroca {
             // (再現で導出をやり直すとき、書き出しの除外マスクは導出の時点のものより広い)。確かめなかったら 0。
             public int leakParts;
             public int leakPixels;
+            // 線の段で含めた(外す部品の中の淡い線を「ここも塗る」へ書いた)提案の数と画素数(作業解像度)。ゾーンの含めるマスクには、
+            // 導出の後にこの範囲が足されている(外す範囲と同じく、導出の時点のものより広い)。無ければ 0。
+            public int lineParts;
+            public int linePixels;
         }
 
         /// <summary>
@@ -365,6 +376,20 @@ namespace Iroca {
             internal NativeBools LeakExclusion { get; private set; }
             /// <summary>外す範囲があるか。</summary>
             public bool HasLeakExclusion => LeakExclusion != null;
+            /// <summary>
+            /// 含める範囲(線の段で通った淡い線。外す部品の中と、通った提案そのもののうち線のインクの所。作業解像度・下原点。true = ここも塗る)。無ければ null。
+            /// 外す範囲とは重ならない。持ち主はこの Run で、<see cref="ReleaseLeakExclusion"/> で外す範囲と一緒に返す。
+            /// 当てるときは <see cref="LeakInclusionRegionFor"/> を使う。
+            /// </summary>
+            internal NativeBools LeakInclusion { get; private set; }
+            /// <summary>含める範囲があるか。</summary>
+            public bool HasLeakInclusion => LeakInclusion != null;
+            /// <summary>線の段で問い合わせた候補の数・通った提案の数・含める範囲の画素数(作業解像度)。</summary>
+            public int LineAsks => _flow.LineAsks;
+            public int LinePassed => _flow.LinePassed;
+            public int LineIncludedPixels => _flow.LineIncludedPixels;
+            /// <summary>線の段を途中で飛ばした理由。飛ばしていなければ null(外す範囲は残る)。</summary>
+            public string LineSkipReason => _flow.LineSkipReason;
 
             /// <summary>
             /// 証拠が実際に導出に使われたか(汚染セグメント等で従来へ戻った場合は導出診断が "fallback" で始まる)。
@@ -490,13 +515,38 @@ namespace Iroca {
             }
 
             /// <summary>
-            /// 外す範囲と、引き渡さなかった選択(<see cref="HandOverSelection"/>)を返す(当て終えた・当てずにやめたら呼ぶ。
-            /// 2 回目からは何もしない)。
+            /// 含める範囲を、マスクの寸法にして返す(呼び出し側が Release する)。写し方は <see cref="LeakRegionFor"/> と同じ。
+            /// そのゾーンの「塗らない」が立っている画素は外す(利用者が塗らないと決めた所を、自動調整が塗る側へ戻さない。
+            /// <see cref="AutoTuneFlow.DropExcluded"/>)。外す範囲を書く前に呼ぶ(書いた後だと、写した縁で外す範囲と重なる画素を落とす)。
+            /// 含める範囲が無い・残らない・マスクの寸法が決まっていなければ null。メインスレッドで呼ぶ。
+            /// </summary>
+            internal NativeBools LeakInclusionRegionFor(MaskWorkspace masks, Texture2D texture) {
+                var src = LeakInclusion;
+                if (src == null || masks == null || masks.Width <= 0 || masks.Height <= 0) {
+                    return null;
+                }
+                var region = ProposalMaskRegion.ToMaskSize(src, masks.Width, masks.Height, texture, out bool owned, out _);
+                if (!owned) {
+                    region = region.Clone();   // 自分の範囲は書き換えない
+                }
+                if (!AutoTuneFlow.DropExcluded(region, masks.Layer(false, ZoneId))) {
+                    region.Release();
+                    return null;
+                }
+                return region;
+            }
+
+            /// <summary>
+            /// 外す範囲・含める範囲と、引き渡さなかった選択(<see cref="HandOverSelection"/>)を返す(当て終えた・当てずにやめたら
+            /// 呼ぶ。2 回目からは何もしない)。
             /// </summary>
             public void ReleaseLeakExclusion() {
                 var e = LeakExclusion;
                 LeakExclusion = null;
                 e?.Release();
+                var inc = LeakInclusion;
+                LeakInclusion = null;
+                inc?.Release();
                 _flow.ReleaseSelection();
             }
 
@@ -521,6 +571,8 @@ namespace Iroca {
                 applied = Result,
                 leakParts = LeakExcludedParts,
                 leakPixels = LeakExcludedPixels,
+                lineParts = LinePassed,
+                linePixels = LineIncludedPixels,
             };
 
             // 証拠の要求を(再)試行する。準備中(Busy)なら次の Advance で求め直す。
@@ -657,21 +709,23 @@ namespace Iroca {
                     }
                     var result = _step.Result;
                     _step = null;
-                    bool wasFine = _flow.LeakFinePhase;
+                    bool wasFine = _flow.LeakFinePhase, wasLine = _flow.LeakLinePhase;
                     var s = _flow.Complete(result, _cts.IsCancellationRequested);
                     if (s == AutoTuneStep.Failed) {
                         Fail(Failure.Cancelled);
                         return;
                     }
                     if (s == AutoTuneStep.Done) {
-                        // 判定した(外す範囲があれば持ち主は Run。呼び出し側が ReleaseLeakExclusion で返す)・細かい提案が
-                        // 要る塊が無い・確かめの計算の失敗(確かめだけを飛ばした)。
-                        LeakExclusion = _flow.TakeLeakExclusion();
+                        // 判定した(外す範囲・含める範囲があれば持ち主は Run。Complete で受け取り、呼び出し側が ReleaseLeakExclusion で
+                        // 返す)・細かい提案が要る塊が無い・確かめの計算の失敗(確かめだけ、線の段なら線の段だけを飛ばした)。
                         Complete();
                         return;
                     }
                     if (!wasFine && _flow.LeakFinePhase) {
                         _progress.Report(LeakMeasuredAt);
+                    }
+                    if (!wasLine && _flow.LeakLinePhase) {
+                        _progress.Report(LeakJudgedAt);
                     }
                 }
                 if (_awaiting) {
@@ -736,7 +790,9 @@ namespace Iroca {
                         return;
                     }
                     _leakDeadline = 0d;
-                    _progress.Report(_flow.LeakFinePhase
+                    _progress.Report(_flow.LeakLinePhase
+                        ? LeakJudgedAt + LineSpan * _flow.LineReceived / Math.Max(1, _flow.LineAsks)
+                        : _flow.LeakFinePhase
                         ? LeakMeasuredAt + LeakFineSpan * _flow.LeakReceived / Math.Max(1, _flow.LeakFineCount)
                         : LeakProbedAt + LeakCoarseSpan * _flow.LeakReceived / _flow.LeakBlobs);
                 } catch (Exception e) {
@@ -776,8 +832,11 @@ namespace Iroca {
                 Complete();
             }
 
-            // 終える(Done)。終わった後に要らないもの(原本・証拠・マスク・確かめの途中の物)を返す。外す範囲だけは残す。
+            // 終える(Done)。外す範囲・含める範囲をフローから受け取り(線の段を飛ばして終えたときも、外す範囲はある)、
+            // 終わった後に要らないもの(原本・証拠・マスク・確かめの途中の物)を返す。
             private void Complete() {
+                LeakExclusion ??= _flow.TakeLeakExclusion();
+                LeakInclusion ??= _flow.TakeLeakInclusion();
                 Status = Status.Done;
                 _progress.Report(1.0f);
                 if (_flow.InLeakCheck) {

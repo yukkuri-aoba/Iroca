@@ -421,6 +421,8 @@
       "autoTuneInputTarget",
       "autoTuneLeakParts",
       "autoTuneLeakPixels",
+      "autoTuneLineParts",
+      "autoTuneLinePixels",
       "autoTuneMaskUsed",
       "autoTuneParamsIntact",
       "excludeMask",

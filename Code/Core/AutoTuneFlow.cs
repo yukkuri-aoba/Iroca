@@ -25,6 +25,8 @@ namespace Iroca {
         LeakAuto,
         /// <summary>漏れの塊の点の提案(細かい。自動の提案を測って要ると決めた塊だけ)。</summary>
         LeakFine,
+        /// <summary>外すと決めた部品の中の、淡い線の候補の点の提案(細かい。線の段。ZoneAutoTuner.LeakLines.cs)。</summary>
+        LineFine,
     }
 
     /// <summary>
@@ -44,8 +46,8 @@ namespace Iroca {
             Blob = blob;
         }
 
-        /// <summary>細かい提案を頼むか(漏れの細かい段だけ)。</summary>
-        public bool Fine => Kind == AutoTuneAskKind.LeakFine;
+        /// <summary>細かい提案を頼むか(漏れの細かい段と線の段)。</summary>
+        public bool Fine => Kind == AutoTuneAskKind.LeakFine || Kind == AutoTuneAskKind.LineFine;
     }
 
     /// <summary>届いた提案(範囲の参照ごと渡す。受け取った側が Mask を Release)。Mask が null = 来なかった。</summary>
@@ -95,9 +97,12 @@ namespace Iroca {
     ///   3. 解析(背景)。証拠つきなら続けて、導いた値で選択を回して漏れの塊を探す(証拠を使って導けたときだけ)。
     ///   4. 塊があれば、塊ごとに自動の提案を頼む → 背景で測る → 外す側に入った塊だけ細かい提案を頼む → 背景で判定して外す範囲を作る。
     ///      確かめの途中の失敗(提案が来ない・寸法違い・計算の例外。宿主の期限・AI のエラー)は確かめだけを飛ばして終える。
+    ///   5. 外す部品の中に淡い線の候補があれば(線の段。ZoneAutoTuner.LeakLines.cs)、候補ごとに細かい提案を頼む → 背景で判定して
+    ///      含める範囲(「ここも塗る」)を作り、外す範囲からその画素を除く。線の段の途中の失敗(AI のエラー・期限・計算の例外)は線の段だけを飛ばす(外す範囲は残る)。来ない提案はその候補だけを落とす。
     /// メモリ(どの段でやめても <see cref="Dispose"/> が返す): 原本は参照を足して持つ。除外・マスクのスナップショットは引き取る
-    /// (除外は解析の計算へ渡しきる)。証拠・漏れの提案の範囲(多くて 12 件)は参照を足して持つ。選択・外す範囲は計算が作り、
-    /// <see cref="Complete"/> で受け取る。外す範囲は <see cref="TakeLeakExclusion"/> で渡す。計算(<see cref="AutoTuneWork"/>)は
+    /// (除外は解析の計算へ渡しきる)。証拠・漏れの提案の範囲(多くて 24 件と線の候補の数)は参照を足して持つ。選択・外す範囲・
+    /// 含める範囲・線の候補の画素(T')は計算が作り、<see cref="Complete"/> で受け取る。外す範囲は <see cref="TakeLeakExclusion"/>、
+    /// 含める範囲は <see cref="TakeLeakInclusion"/> で渡す。計算(<see cref="AutoTuneWork"/>)は
     /// 読む物の参照を自分で持つので、走っている間にフローを捨ててよい(結果は受け取らなかった側が <see cref="AutoTuneWorkResult.Discard"/>)。
     /// メインスレッド(1 本のスレッド)だけで使う。
     /// </summary>
@@ -131,6 +136,7 @@ namespace Iroca {
         NativeBools _evidence;
         LeakState _leak;
         NativeBools _leakExclusion;
+        NativeBools _leakInclusion;
         // 流れ専用の選択キャッシュ(作るのも返すのもこの流れ。プレビューのキャッシュは背景へ渡さない)。解析が原本のハッシュを
         // 覚え、漏れの塊探しの選択(SimulateSelection)がそれを使う(全画素のハッシュを 1 回で済ませる)。keepSelection なら塊探しの
         // 選択も保存し、終わった後に HandOverSelection で塗る側のキャッシュへ引き渡す。そうでなければハッシュだけを覚える作り
@@ -205,6 +211,17 @@ namespace Iroca {
         public int LeakReceived => _leak?.Received ?? 0;
         public int LeakBlobs => _leak?.Blobs.Length ?? 0;
         public int LeakFineCount => _leak?.FineCount ?? 0;
+        /// <summary>線の段(外す部品の中の淡い線の候補に提案を頼む・判定する)に入っているか。</summary>
+        public bool LeakLinePhase => _leak != null && _leak.LinePhase;
+        /// <summary>線の段で受け取った提案の数(進み具合の表示用)。</summary>
+        public int LineReceived => _leak?.LineReceived ?? 0;
+        /// <summary>線の段で問い合わせる候補の数(線の段に入ったら決まる。入らなければ 0)。</summary>
+        public int LineAsks { get; private set; }
+        /// <summary>線の段で通った提案の数と、含める範囲の画素数(作業解像度)。</summary>
+        public int LinePassed { get; private set; }
+        public int LineIncludedPixels { get; private set; }
+        /// <summary>線の段を途中で飛ばした理由(飛ばしていなければ null)。漏れの確かめの外す範囲は残る。</summary>
+        public string LineSkipReason { get; private set; }
 
         /// <summary>証拠が実際に導出に使われたか(導出診断が "fallback" で始まれば従来の導出へ戻った)。</summary>
         public bool UsedEvidence => UsedEvidenceOf(Result);
@@ -240,13 +257,25 @@ namespace Iroca {
             }
         }
 
-        /// <summary>漏れの確かめの診断(由来に載せる)。確かめていなければ空。例: "leak=blobs 3 excluded 1 (12345px)"。</summary>
+        /// <summary>
+        /// 漏れの確かめの診断(由来に載せる)。確かめていなければ空。例: "leak=blobs 3 excluded 1 (12345px)"。
+        /// 線の段に入ったら後ろに "; lines=asks 4 passed 2 (900px)"(飛ばしたら "; lines=skipped(理由)")。
+        /// </summary>
         public string LeakDiag {
             get {
                 if (LeakSkipReason != null) {
                     return $"leak=skipped({LeakSkipReason})";
                 }
-                return LeakChecked ? $"leak=blobs {LeakBlobCount} excluded {LeakExcludedParts} ({LeakExcludedPixels}px)" : "";
+                if (!LeakChecked) {
+                    return "";
+                }
+                string leak = $"leak=blobs {LeakBlobCount} excluded {LeakExcludedParts} ({LeakExcludedPixels}px)";
+                if (LineAsks == 0 && LineSkipReason == null) {
+                    return leak;
+                }
+                return LineSkipReason != null
+                    ? leak + $"; lines=skipped({LineSkipReason})"
+                    : leak + $"; lines=asks {LineAsks} passed {LinePassed} ({LineIncludedPixels}px)";
             }
         }
 
@@ -287,7 +316,7 @@ namespace Iroca {
         /// <summary>
         /// 頼んだ提案が届いた(null・空 = 来なかった)。範囲は参照を足して持つ(呼んだ側は自分の分を返す)。
         ///   証拠: 来なければ Failed(NoEvidence)。背景まで広がった提案なら証拠なしの解析、それ以外は証拠つきの解析(NeedWork)。
-        ///   漏れ: 来なければ確かめを飛ばして Done(no-proposal)。寸法が違えば Done(size-mismatch)。それ以外は次の提案か計算。
+        ///   漏れ: 来なければ確かめを飛ばして Done(no-proposal)。寸法が違えば Done(size-mismatch)。それ以外は次の提案か計算。線の段では、来ない・寸法違いはその候補だけを落として次へ。
         /// </summary>
         public AutoTuneStep Offer(AutoTuneProposal proposal) {
             bool empty = proposal.Mask == null || proposal.Width <= 0 || proposal.Height <= 0;
@@ -307,23 +336,36 @@ namespace Iroca {
             if (_stage != Stage.Leak || _current != AutoTuneStep.NeedProposal) {
                 throw new InvalidOperationException($"提案を受ける段ではない: {_stage}");
             }
+            bool mismatch = !empty && (proposal.Width != TextureWidth || proposal.Height != TextureHeight
+                || proposal.Mask.Width != TextureWidth || proposal.Mask.Height != TextureHeight);
+            if ((empty || mismatch) && _leak.LinePhase) {
+                // 線の段では、その候補だけを落として次へ(先に届いた提案は捨てない。判定は無い提案を飛ばす)。
+                _leak.Store(Ask.Blob, null, false);
+                return NextLeak();
+            }
             if (empty) {
                 return SkipLeaks(LeakSkipNoProposal);
             }
-            if (proposal.Width != TextureWidth || proposal.Height != TextureHeight
-                || proposal.Mask.Width != TextureWidth || proposal.Mask.Height != TextureHeight) {
+            if (mismatch) {
                 return SkipLeaks(LeakSkipSizeMismatch);
             }
             _leak.Store(Ask.Blob, proposal.Mask.AddRef(), proposal.Flood);
             return NextLeak();
         }
 
-        /// <summary>宿主の都合で漏れの確かめだけを飛ばして終える(期限・AI のエラー)。確かめの段でなければ何もしない。</summary>
+        /// <summary>
+        /// 宿主の都合で漏れの確かめだけを飛ばして終える(期限・AI のエラー)。確かめの段でなければ何もしない。
+        /// 線の段なら線の段だけを飛ばす(外す範囲は残る。理由は <see cref="LineSkipReason"/>)。
+        /// </summary>
         public AutoTuneStep SkipLeaks(string reason) {
             if (_stage != Stage.Leak) {
                 return _current;
             }
-            LeakSkipReason = reason;
+            if (_leak.LinePhase) {
+                LineSkipReason = reason;
+            } else {
+                LeakSkipReason = reason;
+            }
             return Finish();
         }
 
@@ -344,11 +386,23 @@ namespace Iroca {
             }
             Expect(Stage.Leak);
             var lk = _leak;
+            if (lk.LinePhase) {
+                return AutoTuneWork.ForLines(_pixels.AddRef(), _evidence.AddRef(), lk.LineT.AddRef(), AddRefAll(lk.Coarse),
+                    (bool[])lk.CoarseFlood.Clone(), lk.LineCands, AddRefAll(lk.LineFine), (bool[])lk.LineFineFlood.Clone(),
+                    TextureWidth, TextureHeight, TunedZone());
+            }
             bool judge = lk.FinePhase;
             return AutoTuneWork.ForLeakStep(judge, _pixels.AddRef(), _evidence.AddRef(), lk.Selection.AddRef(),
                 AddRefAll(lk.Coarse), judge ? AddRefAll(lk.Fine) : null,
                 (bool[])lk.CoarseFlood.Clone(), (bool[])lk.FineFlood.Clone(), TextureWidth, TextureHeight,
-                judge ? lk.CoarseVerdicts : null);
+                judge ? lk.CoarseVerdicts : null, judge ? TunedZone() : null);
+        }
+
+        // 導いた値を当てたゾーンの写し(線の段の候補と広げ方が使うハイライト候補。漏れの塊探しの ProbeLeaks と同じ作り方)。
+        ColorZone TunedZone() {
+            var t = _zone.Clone();
+            Result.ApplyTo(t);
+            return t;
         }
 
         /// <summary>
@@ -389,6 +443,23 @@ namespace Iroca {
                 }
                 return SkipLeaks(LeakSkipError + ": " + r.Error.Message);
             }
+            if (r.Kind == AutoTuneWorkKind.JudgeLines) {
+                // 線の段の判定: 含める範囲を持ち、外す範囲からその画素を除く(外す範囲は流れが持っていて、計算には渡していない)。
+                LinePassed = r.LinePassed;
+                LineIncludedPixels = r.IncludedPixels;
+                _leakInclusion = r.Inclusion;
+                r.Inclusion = null;
+                if (_leakInclusion != null && _leakExclusion != null) {
+                    LeakExcludedPixels = ZoneAutoTuner.SubtractInclusion(_leakExclusion.Ptr, _leakInclusion.Ptr,
+                        TextureWidth, TextureHeight);
+                    if (LeakExcludedPixels == 0) {
+                        _leakExclusion.Release();
+                        _leakExclusion = null;
+                        LeakExcludedParts = 0;   // 外す画素が残らなければ、外した部品も無い
+                    }
+                }
+                return Finish();
+            }
             if (!r.Judged) {
                 // 自動の提案を測り終えた: 細かい提案が要る塊(外す側に入った塊)だけ、同じ点で頼み直す。
                 _leak.NeedsFine = r.NeedsFine;
@@ -404,6 +475,16 @@ namespace Iroca {
             LeakExcludedPixels = r.ExcludedPixels;
             _leakExclusion = r.Exclusion;
             r.Exclusion = null;
+            var lineT = r.LineT;
+            r.LineT = null;
+            LineSkipReason = r.LineSkip;
+            if (_leakExclusion != null && r.LineCands != null && r.LineCands.Length > 0 && lineT != null) {
+                // 外す部品の中に淡い線の候補がある: 候補ごとに細かい提案を頼む(線の段)。
+                _leak.BeginLines(r.LineCands, lineT);
+                LineAsks = r.LineCands.Length;
+                return NextLeak();
+            }
+            lineT?.Release();
             return Finish();
         }
 
@@ -411,6 +492,16 @@ namespace Iroca {
         public NativeBools TakeLeakExclusion() {
             var e = _leakExclusion;
             _leakExclusion = null;
+            return e;
+        }
+
+        /// <summary>
+        /// 含める範囲を渡す(線の段で通った淡い線。作業解像度・下原点。true = ここも塗る。無ければ null。受け取った側が Release)。
+        /// 外す範囲とは重ならない(<see cref="TakeLeakExclusion"/> の範囲からは除いてある)。
+        /// </summary>
+        public NativeBools TakeLeakInclusion() {
+            var e = _leakInclusion;
+            _leakInclusion = null;
             return e;
         }
 
@@ -434,12 +525,15 @@ namespace Iroca {
             lk?.Release();
         }
 
-        /// <summary>持ち物を全部返す(外す範囲・流れ専用の選択キャッシュも)。何度呼んでもよい。</summary>
+        /// <summary>持ち物を全部返す(外す範囲・含める範囲・流れ専用の選択キャッシュも)。何度呼んでもよい。</summary>
         public void Dispose() {
             ReleaseWork();
             var e = _leakExclusion;
             _leakExclusion = null;
             e?.Release();
+            var inc = _leakInclusion;
+            _leakInclusion = null;
+            inc?.Release();
             ReleaseSelection();
         }
 
@@ -482,17 +576,26 @@ namespace Iroca {
             _current = AutoTuneStep.NeedWork;
         }
 
-        // 次に頼む塊(自動の段は全部、細かい段は要る塊だけ)。無ければ測る・判定する計算。
+        // 次に頼む塊(自動の段は全部、細かい段は要る塊だけ、線の段は候補の全部)。無ければ測る・判定する計算。
         AutoTuneStep NextLeak() {
             int k = _leak.NextToAsk();
             if (k < 0) {
                 return _current = AutoTuneStep.NeedWork;
             }
-            var b = _leak.Blobs[k];
-            // 塊の点は下原点の画素の位置。UV は画素の中心(ZoneAutoTuner.Leak.cs の冒頭の説明)。
-            float u = (b.X + 0.5f) / TextureWidth, v = (b.Y + 0.5f) / TextureHeight;
-            bool fine = _leak.FinePhase;
-            Ask = new AutoTuneAsk(fine ? AutoTuneAskKind.LeakFine : AutoTuneAskKind.LeakAuto, u, v, k);
+            int px, py;
+            AutoTuneAskKind kind;
+            if (_leak.LinePhase) {
+                px = _leak.LineCands[k].X;
+                py = _leak.LineCands[k].Y;
+                kind = AutoTuneAskKind.LineFine;
+            } else {
+                px = _leak.Blobs[k].X;
+                py = _leak.Blobs[k].Y;
+                kind = _leak.FinePhase ? AutoTuneAskKind.LeakFine : AutoTuneAskKind.LeakAuto;
+            }
+            // 点は下原点の画素の位置。UV は画素の中心(ZoneAutoTuner.Leak.cs の冒頭の説明)。
+            float u = (px + 0.5f) / TextureWidth, v = (py + 0.5f) / TextureHeight;
+            Ask = new AutoTuneAsk(kind, u, v, k);
             return _current = AutoTuneStep.NeedProposal;
         }
 
@@ -559,6 +662,12 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 含める範囲から、利用者が「塗らない」にした画素を外す(<paramref name="exclude"/> はそのゾーンの除外の層。外す範囲を書く前に呼ぶ。
+        /// 中身は <see cref="DropIncluded"/> と同じで、外す層が逆なだけ)。外した後に 1 画素でも残れば true。
+        /// </summary>
+        public static bool DropExcluded(NativeBools region, NativeBitMask exclude) => DropIncluded(region, exclude);
+
+        /// <summary>
         /// ハーネス・テスト用の同期の駆動(製品は使わない)。提案の源を渡すと最後まで回して、終わりの段(Done・Failed)を返す。
         /// 結果は <see cref="Result"/>・<see cref="TakeLeakExclusion"/> などで読む。提案の源の例外は、証拠のときはそのまま投げ、
         /// 漏れの確かめのときは確かめだけを飛ばす(製品の AI のエラーと同じ扱い。理由は ai: 例外の文言)。
@@ -615,8 +724,39 @@ namespace Iroca {
             public ZoneAutoTuner.LeakVerdict[] CoarseVerdicts;
             // false = 自動の提案を集める、true = 細かい提案を集める。
             public bool FinePhase;
+            // 線の段(判定の後。外す部品の中の淡い線の候補に細かい提案を集める)。候補・候補の画素 T'・届いた提案。
+            public bool LinePhase;
+            public ZoneAutoTuner.LeakLineCand[] LineCands;
+            public NativeBools LineT;
+            public NativeBools[] LineFine;
+            public bool[] LineFineFlood;
             // 次に頼む塊の番号(段の中で、前から順に)。
             public int Next;
+
+            // 線の段へ移る(t は引き取る)。
+            public void BeginLines(ZoneAutoTuner.LeakLineCand[] cands, NativeBools t) {
+                LinePhase = true;
+                LineCands = cands;
+                LineT = t;
+                LineFine = new NativeBools[cands.Length];
+                LineFineFlood = new bool[cands.Length];
+                Next = 0;
+            }
+
+            /// <summary>線の段で受け取った提案の数(進み具合の表示用)。</summary>
+            public int LineReceived {
+                get {
+                    int n = 0;
+                    if (LineFine != null) {
+                        foreach (var m in LineFine) {
+                            if (m != null) {
+                                n++;
+                            }
+                        }
+                    }
+                    return n;
+                }
+            }
 
             public LeakState(ZoneAutoTuner.LeakBlob[] blobs, NativeBools selection) {
                 Blobs = blobs;
@@ -654,6 +794,9 @@ namespace Iroca {
             }
 
             public int NextToAsk() {
+                if (LinePhase) {
+                    return Next < LineCands.Length ? Next : -1;
+                }
                 for (; Next < Blobs.Length; Next++) {
                     if (!FinePhase || NeedsFine[Next]) {
                         return Next;
@@ -663,6 +806,13 @@ namespace Iroca {
             }
 
             public void Store(int k, NativeBools mask, bool flood) {
+                if (LinePhase) {
+                    LineFine[k]?.Release();
+                    LineFine[k] = mask;
+                    LineFineFlood[k] = flood;
+                    Next = k + 1;
+                    return;
+                }
                 var dst = FinePhase ? Fine : Coarse;
                 var floods = FinePhase ? FineFlood : CoarseFlood;
                 dst[k]?.Release();
@@ -681,6 +831,15 @@ namespace Iroca {
                 var sel = Selection;
                 Selection = null;
                 sel?.Release();
+                if (LineFine != null) {
+                    for (int k = 0; k < LineFine.Length; k++) {
+                        LineFine[k]?.Release();
+                        LineFine[k] = null;
+                    }
+                }
+                var t = LineT;
+                LineT = null;
+                t?.Release();
             }
         }
     }
@@ -691,8 +850,10 @@ namespace Iroca {
         Analysis,
         /// <summary>漏れの塊ごとの自動の提案を測る(細かい提案が要る塊を決める)。</summary>
         MeasureLeaks,
-        /// <summary>判定して外す範囲を作る。</summary>
+        /// <summary>判定して外す範囲を作る(外す部品があれば、続けて線の段の候補を求める)。</summary>
         JudgeLeaks,
+        /// <summary>線の段: 候補ごとの細かい提案を判定して含める範囲を作る。</summary>
+        JudgeLines,
     }
 
     /// <summary>背景の計算の結果(背景 → メインスレッド)。選択・外す範囲の持ち主は受け取った側。</summary>
@@ -715,8 +876,16 @@ namespace Iroca {
         public ZoneAutoTuner.LeakVerdict[] CoarseVerdicts;
         public NativeBools Exclusion;
         public int ExcludedParts, ExcludedPixels;
+        /// <summary>判定の段: 線の段で問い合わせる候補(無ければ null)と、その画素 T'(外す部品すべての和。w*h)。</summary>
+        public ZoneAutoTuner.LeakLineCand[] LineCands;
+        public NativeBools LineT;
+        /// <summary>判定の段: 線の候補探しが失敗した理由(線の段だけを飛ばす。失敗していなければ null)。</summary>
+        public string LineSkip;
+        /// <summary>線の段: 含める範囲(無ければ null)・その画素数・通った提案の数。</summary>
+        public NativeBools Inclusion;
+        public int IncludedPixels, LinePassed;
 
-        /// <summary>持っている範囲(選択・外す範囲)を返す。</summary>
+        /// <summary>持っている範囲(選択・外す範囲・線の候補の画素・含める範囲)を返す。</summary>
         public void Discard() {
             var s = Selection;
             Selection = null;
@@ -724,6 +893,12 @@ namespace Iroca {
             var e = Exclusion;
             Exclusion = null;
             e?.Release();
+            var t = LineT;
+            LineT = null;
+            t?.Release();
+            var inc = Inclusion;
+            Inclusion = null;
+            inc?.Release();
         }
     }
 
@@ -741,6 +916,12 @@ namespace Iroca {
         NativeBools[] _coarse, _fine;
         readonly bool[] _coarseFlood, _fineFlood;
         readonly ZoneAutoTuner.LeakVerdict[] _coarseVerdicts;
+        // 判定の段・線の段: 導いた値を当てたゾーン(ハイライト候補)。線の段: 候補の画素 T'・候補・候補ごとの細かい提案。
+        ColorZone _tuned;
+        NativeBools _lineT;
+        ZoneAutoTuner.LeakLineCand[] _lineCands;
+        NativeBools[] _lineFine;
+        bool[] _lineFineFlood;
         readonly ColorZone _zone;
         readonly int _evW, _evH, _mw, _mh, _w, _h;
         readonly RecolorSettings _settings;
@@ -785,11 +966,21 @@ namespace Iroca {
                 packEvidence, null, null, null, null, null, 0, 0, checkLeaks, null, selections);
 
         // coarseVerdicts: 判定の段で、測る段が同じ自動の提案を測った判定(無ければ null で、判定の段が測る)。
+        // tuned: 判定の段で、外す部品があれば線の段の候補を求めるゾーン(導いた値を当てた写し。null なら求めない)。
         internal static AutoTuneWork ForLeakStep(bool judge, NativePixels px, NativeBools ev, NativeBools sel,
             NativeBools[] coarse, NativeBools[] fine, bool[] coarseFlood, bool[] fineFlood, int w, int h,
-            ZoneAutoTuner.LeakVerdict[] coarseVerdicts = null)
+            ZoneAutoTuner.LeakVerdict[] coarseVerdicts = null, ColorZone tuned = null)
             => new AutoTuneWork(judge ? AutoTuneWorkKind.JudgeLeaks : AutoTuneWorkKind.MeasureLeaks, px, ev, 0, 0, null, null,
-                null, 0, 0, default, false, sel, coarse, fine, coarseFlood, fineFlood, w, h, false, coarseVerdicts);
+                null, 0, 0, default, false, sel, coarse, fine, coarseFlood, fineFlood, w, h, false, coarseVerdicts) { _tuned = tuned };
+
+        // 線の段の判定(候補ごとの細かい提案から含める範囲を作る)。読む物の参照は引き取る。
+        internal static AutoTuneWork ForLines(NativePixels px, NativeBools ev, NativeBools lineT, NativeBools[] coarse,
+            bool[] coarseFlood, ZoneAutoTuner.LeakLineCand[] cands, NativeBools[] lineFine, bool[] lineFineFlood, int w, int h,
+            ColorZone tuned)
+            => new AutoTuneWork(AutoTuneWorkKind.JudgeLines, px, ev, 0, 0, null, null, null, 0, 0, default, false,
+                null, coarse, null, coarseFlood, null, w, h, false) {
+                _tuned = tuned, _lineT = lineT, _lineCands = cands, _lineFine = lineFine, _lineFineFlood = lineFineFlood,
+            };
 
         public AutoTuneWorkKind Kind => _kind;
 
@@ -883,6 +1074,9 @@ namespace Iroca {
         }
 
         AutoTuneWorkResult RunLeakStep(CancellationToken ct) {
+            if (_kind == AutoTuneWorkKind.JudgeLines) {
+                return RunLines(ct);
+            }
             bool judge = _kind == AutoTuneWorkKind.JudgeLeaks;
             var o = new AutoTuneWorkResult { Kind = _kind, Judged = judge };
             try {
@@ -908,7 +1102,43 @@ namespace Iroca {
                     o.ExcludedPixels = excludedPixels;
                     if (excludedPixels == 0) {
                         o.Discard();
+                    } else if (_tuned != null) {
+                        // 外す部品の中の淡い線の候補(線の段。ZoneAutoTuner.LeakLines.cs)。候補探しの失敗は線の段だけを飛ばし、
+                        // 外す範囲は残す(取り消しだけは全体を止める)。
+                        try {
+                            o.LineT = NativeBools.AllocateUninitialized(_w, _h);
+                            o.LineCands = ZoneAutoTuner.FindLeakLineCandidates(_px.Ptr, _ev.Ptr, _sel.Ptr, _tuned, props, verdicts,
+                                _w, _h, o.LineT.Ptr, ct);
+                        } catch (Exception e) when (!(e is OperationCanceledException)) {
+                            o.LineCands = null;
+                            o.LineSkip = AutoTuneFlow.LeakSkipError + ": " + e.Message;
+                        }
+                        if (o.LineCands == null || o.LineCands.Length == 0) {
+                            o.LineT?.Release();
+                            o.LineT = null;
+                        }
                     }
+                }
+                return o;
+            } catch (Exception e) {
+                o.Discard();
+                o.Error = e;
+                return o;
+            }
+        }
+
+        AutoTuneWorkResult RunLines(CancellationToken ct) {
+            var o = new AutoTuneWorkResult { Kind = AutoTuneWorkKind.JudgeLines, Judged = true };
+            try {
+                ct.ThrowIfCancellationRequested();
+                o.Inclusion = NativeBools.AllocateUninitialized(_w, _h);
+                o.IncludedPixels = ZoneAutoTuner.JudgeLeakLines(_px.Ptr, _ev.Ptr, _lineT.Ptr, _tuned,
+                    Proposals(_coarse, _coarseFlood), _lineCands, Proposals(_lineFine, _lineFineFlood), _w, _h,
+                    o.Inclusion.Ptr, out int passed, ct);
+                o.LinePassed = passed;
+                if (o.IncludedPixels == 0) {
+                    o.Inclusion.Release();
+                    o.Inclusion = null;
                 }
                 return o;
             } catch (Exception e) {
@@ -938,6 +1168,8 @@ namespace Iroca {
                 Interlocked.Exchange(ref _px, null)?.Release();
                 return;
             }
+            ReleaseAll(Interlocked.Exchange(ref _lineFine, null));
+            Interlocked.Exchange(ref _lineT, null)?.Release();
             ReleaseAll(Interlocked.Exchange(ref _fine, null));
             ReleaseAll(Interlocked.Exchange(ref _coarse, null));
             Interlocked.Exchange(ref _sel, null)?.Release();
