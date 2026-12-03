@@ -218,9 +218,10 @@ namespace Iroca {
 
             // 1.a.1 ハイライト帯成長: matched core から「sample→白 軸上の同色相の明部」へ
             //       strength を空間連結で伸ばし、薄いハイライトのベタ塗り化・取りこぼしを防ぐ。
+            //       塗る選択だけ、サンプルに明るさの余地が無いときの下限を下げる(HlBandVFloor。探り針は今までの条件)。
             if (!selCached && zone.highlightBandExpand && zone.highlightRecovery) {
                 GrowHighlightBand(strength, originalPixels, hsv, zone, w, h, cancellationToken,
-                    palette);
+                    palette, relaxVFloor: match == SelectionMatch.Paint);
                 _sub.Mark(SpHlBand);
                 debug?.RecordStage(zone.id, DebugStages.HighlightPropagate, ToManaged(strength, len), w, h);
             }

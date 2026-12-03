@@ -292,8 +292,10 @@ namespace Iroca {
         /// 描き込みハイライトの薄い帯を full strength で拾い、ベタ塗り化・取りこぼしを防ぐ。
         ///
         /// 判定（元テクスチャと比較して「本体色が白く飛んだ画素」か）:
-        ///   候補 = pV&gt;sV ∧ 同色相(hd&lt;hueCap) ∧ sample→白 軸からの残差&lt;eps
+        ///   候補 = pV&gt;vFloor ∧ 同色相(hd&lt;hueCap) ∧ sample→白 軸からの残差&lt;eps
         ///          ∧ sS×MinSatFrac ≤ pS &lt; sS
+        ///   vFloor は <see cref="HlBandVFloor"/>(基本は sV =「サンプルより明るい」。塗る選択では、サンプルに明るさの
+        ///   余地が無いときだけ下げる)。
         /// 安全ゲート（俯瞰: 周囲の構造を見る）:
         ///   候補のうち core(strength≥THR) に 4 連結で到達できる画素のみ採用。
         ///   孤立した同系色の島（別パーツ・白素材）は core に触れないので入らない。
@@ -302,7 +304,7 @@ namespace Iroca {
         private static void GrowHighlightBand(
             float* strength, Color32* originalPixels,
             PixelHsv hsv, ColorZone zone, int w, int h,
-            CancellationToken ct = default, ColorPalette palette = null) {
+            CancellationToken ct = default, ColorPalette palette = null, bool relaxVFloor = false) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
             float sH, sS, sV;
             Color.RGBToHSV(zone.sampleColor, out sH, out sS, out sV);
@@ -319,6 +321,7 @@ namespace Iroca {
 
             float hueCap = ColorZone.HighlightHueCap(zone.tolerance);
             float satFloor = sS * HlBandMinSatFrac;
+            float vFloor = HlBandVFloor(sV, relaxVFloor);
 
             int len = w * h;
             var hlbPo = CoreParallelism.Options(ct);
@@ -338,7 +341,7 @@ namespace Iroca {
                     float* qH = palette.H, qS = palette.S, qV = palette.V;
                     ForEachPaletteChunk(palette.Count, hlbPo, (k0, k1) => {
                         MarkHighlightBandCandidates(qH, qS, qV, cols, byColor, k0, k1,
-                            sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
+                            sH, sS, vFloor, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
                     });
                     if (new ReadOnlySpan<bool>(byColor, palette.Count).IndexOf(true) < 0) {
                         return;
@@ -360,7 +363,7 @@ namespace Iroca {
                             // 色の表が無い: H・S・V が画素の並びのまま入っているので、行をまとめて判定する
                             // (画素ごとに関数を呼ばない。式は MarkHighlightBandCandidates の 1 か所だけ)。
                             MarkHighlightBandCandidates(pixH, pixS, pixV, originalPixels, candLocal, rowOff, rowOff + w,
-                                sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
+                                sH, sS, vFloor, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
                             return;
                         }
                         // 画素 → 番号だけがあって色の表を渡されていないとき(今の呼び出しには無い)。
@@ -368,7 +371,7 @@ namespace Iroca {
                             int i = rowOff + x;
                             int slot = pixIdx[i];
                             candLocal[i] = IsHighlightBandCandidate(pixH[slot], pixS[slot], pixV[slot], originalPixels[i],
-                                sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
+                                sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor, relaxVFloor);
                         }
                     });
                 }
@@ -488,14 +491,15 @@ namespace Iroca {
         /// 範囲で受けるのは、画素ごとに関数を呼ばないため(エディタの既定の最適化では関数がインライン化されず、色の表の無い
         /// 画像で 1,670 万回の呼び出しになる。2026-11-13 まで、そのために画素のループへ同じ式を写していた)。
         /// 色の表あり・なしの出力の一致は scripts/golden/test_palette_parity.py が確かめる。
+        /// vFloor は明るさの下限(<see cref="HlBandVFloor"/> の値。これより明るい画素だけが候補)。
         /// </summary>
         private static void MarkHighlightBandCandidates(float* pH, float* pS, float* pV, Color32* color, bool* dst,
             int j0, int j1,
-            float sH, float sS, float sV, float sR, float sG, float sB,
+            float sH, float sS, float vFloor, float sR, float sG, float sB,
             float dR, float dG, float dB, float dsq, float hueCap, float satFloor) {
             for (int j = j0; j < j1; j++) {
                 dst[j] = false;
-                if (pV[j] <= sV) {
+                if (pV[j] <= vFloor) {
                     continue;
                 }
                 float s = pS[j];
@@ -528,14 +532,36 @@ namespace Iroca {
         /// <summary>
         /// 帯成長の候補判定の 1 色版(<see cref="MarkHighlightBandCandidates"/> を 1 個の範囲で呼ぶだけ。式は持たない)。
         /// 自動調整の閉ループ検証(ZoneAutoTuner.VerifyHighlightRecoveryGrowth)が格子のセルごとに呼ぶ。
+        /// relaxVFloor の意味は <see cref="HlBandVFloor"/>。
         /// </summary>
         internal static bool IsHighlightBandCandidate(float pH, float pS, float pV, Color32 op,
             float sH, float sS, float sV, float sR, float sG, float sB,
-            float dR, float dG, float dB, float dsq, float hueCap, float satFloor) {
+            float dR, float dG, float dB, float dsq, float hueCap, float satFloor, bool relaxVFloor = false) {
             bool result;
             MarkHighlightBandCandidates(&pH, &pS, &pV, &op, &result, 0, 1,
-                sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
+                sH, sS, HlBandVFloor(sV, relaxVFloor), sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor);
             return result;
+        }
+
+        /// <summary>
+        /// 帯成長の候補の明るさ(V)の下限。基本は sV(=「サンプルより明るい」)。
+        ///
+        /// サンプルの V が上限に近いと、この条件は役目を果たせない。V は RGB の最大の成分なので、鮮やかな色
+        /// (成分のどれかが 255 = sV 1.0)では白へ向かっても V が変わらず、「サンプルより明るい」画素が 1 つも無い
+        /// (帯成長が一度も動かない)。sV が 1.0 のすぐ下(自動調整が平均でサンプルを作ると 0.998 など)でも、8 bit の
+        /// 1〜数段の差だけで候補かどうかが決まり、サンプルより数段暗いだけの淡い縁取りが芯の隣に塗り残される。
+        ///
+        /// relax が真のときは、下限を「sV と 1 − <see cref="HlBandAxisEps"/> の小さい方」にする。明るさの余地(1 − sV)が
+        /// 軸の許容より狭いサンプルでだけ、足りない分を下へ広げる形で、余地が軸の許容以上あるサンプルでは sV のまま
+        /// (今までと同じ)。幅に軸の許容と同じ量を使うので、新しい定数は無い。サンプルより暗い側へ許容を広げる働きは
+        /// 持たせない(V の条件を外す形は、暗い別の部品へ広がったので採らなかった)。
+        ///
+        /// 真にするのは塗る選択(<see cref="SelectionMatch.Paint"/>)と、その広がりを数える自動調整の検証だけ。
+        /// 漏れの塊を探す探り針(Probe・ProbeWide)は sV のまま: 探り針まで広げると、漏れの確かめが外していた淡い別の部品を
+        /// 外さなくなる例があった。探り針が外した部品には、塗る選択の帯成長も入らない(除外は成長の後に掛け直す)。
+        /// </summary>
+        internal static float HlBandVFloor(float sV, bool relax) {
+            return relax ? Mathf.Min(sV, 1f - HlBandAxisEps) : sV;
         }
 
         // ─────────────────── 閉領域ハイライト復帰(有彩サンプル専用) ───────────────────

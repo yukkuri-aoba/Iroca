@@ -206,6 +206,7 @@ namespace Iroca {
             bool* selGrid = hsv.scratch.Bool(hsv.gw * hsv.gh, clear: true);
 
             // 帯拡張(GrowHighlightBand)の候補条件は同じ判定(PixelProcessor.IsHighlightBandCandidate)を呼ぶ。
+            // 数えるのは塗る選択で増える分なので、明るさの下限も塗る選択と同じ(relaxVFloor: true。HlBandVFloor)。
             // 連結性(コア連結 BFS)は模擬しない=候補は全て加算される上界。境界 AA が常に
             // 橋になるため実運用でもほぼ全候補へ到達し、上界と実際の差は小さい。
             Color.RGBToHSV(zone.sampleColor, out float bSH, out float bSS, out float bSV);
@@ -236,7 +237,7 @@ namespace Iroca {
                     } else if (hlPot > 0f) {
                         st = HlMemo.Candidate;
                     } else if (bandActive && PixelProcessor.IsHighlightBandCandidate(p.h, p.s, p.v, p.c,
-                            bSH, bSS, bSV, sR, sG, sB, dR, dG, dB, dsq, hueCap, bandSatFloor)) {
+                            bSH, bSS, bSV, sR, sG, sB, dR, dG, dB, dsq, hueCap, bandSatFloor, relaxVFloor: true)) {
                         // 帯拡張の候補条件(GrowHighlightBand と同じ判定)
                         st = HlMemo.Candidate;
                     } else {
