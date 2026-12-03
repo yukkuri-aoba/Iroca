@@ -223,3 +223,39 @@ def test_no_line_stage_without_candidates_or_exclusion(harness, tmp_path):
     info, exc, inc = _run(harness, tmp_path / "b", _image(), leak=band)
     assert info["excludedParts"] == 0 and exc is None and inc is None, info
     assert "LineFine" not in _kinds(info) and info["lineAsks"] == 0
+
+
+def _pale_image() -> np.ndarray:
+    """「塗らない」を書かない場面: クリックする水色の部品 A に上から下へ濃くなる陰(ツヤの帯つき。導いたサンプルは陰の中の
+    暗めの水色になる)、その上の白い部品 B の下の端に、サンプルより明るく淡い水色(彩度がサンプルの 0.35 倍未満)の陰が 40 行。
+    探り針の照合は明部の免除で B の陰を選び(漏れの塊になり、外すと判定する)、塗る照合はそれを芯にしないので B をほとんど選ばない。"""
+    img = np.zeros((H, W, 4), np.uint8)
+    img[..., 3] = 255
+    img[..., :3] = GRAY
+    k = ((XX * 7 + YY * 3) % 9) - 4
+    a = np.clip(np.array((172, 217, 254), float)[None, None, :] + k[..., None] * np.array([1, 1, 0]), 0, 255)
+    img[A, :3] = np.round(a * (1 - 0.3 * np.clip((YY - 10) / 80.0, 0, 1))[..., None])[A]
+    img[A & (YY >= 40) & (YY < 50) & (XX >= 60) & (XX < 180), :3] = SHEEN
+    t = np.clip((40 - (YY - 120)) / 40, 0, 1)
+    b = 255 + t[..., None] * (np.array((230, 243, 255), float) - 255)
+    img[B, :3] = np.round(b[B])
+    return img
+
+
+def test_part_without_painted_selection_is_not_written(harness, tmp_path):
+    """外すと判定した部品に塗る選択がほとんど入らなければ、「塗らない」を書かない(外す範囲なし)。由来の excluded は書いた数で、
+    書かなかった数は unwritten。外す部品の中に線の候補が無いので線の段にも入らない。"""
+    info, exc, inc = _run(harness, tmp_path, _pale_image())
+    assert "LeakFine" in _kinds(info), "前提: 細かい提案まで確かめて外すと判定する"
+    assert info["excludedParts"] == 0 and info["unwrittenParts"] == 1, info
+    assert info["excludedPixels"] == 0 and exc is None, "書かない部品の「塗らない」を書いた"
+    assert inc is None and "LineFine" not in _kinds(info)
+    assert "leak=blobs 1 excluded 0 (0px) unwritten 1" in info["provenance"], info["provenance"]
+
+
+def test_written_part_has_no_unwritten_in_provenance(harness, tmp_path):
+    """塗る選択が入る部品(陰の濃い所が塗られる B)は今までどおり書き、由来に unwritten を足さない。"""
+    info, exc, _ = _run(harness, tmp_path, _image(line=False))
+    assert info["excludedParts"] == 1 and info["unwrittenParts"] == 0, info
+    assert "unwritten" not in info["provenance"]
+    _assert_exclusion_is_b(info, exc)

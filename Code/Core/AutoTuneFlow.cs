@@ -138,8 +138,9 @@ namespace Iroca {
         NativeBools _leakExclusion;
         NativeBools _leakInclusion;
         // 流れ専用の選択キャッシュ(作るのも返すのもこの流れ。プレビューのキャッシュは背景へ渡さない)。解析が原本のハッシュを
-        // 覚え、漏れの塊探しの選択(SimulateSelection)がそれを使う(全画素のハッシュを 1 回で済ませる)。keepSelection なら塊探しの
-        // 選択も保存し、終わった後に HandOverSelection で塗る側のキャッシュへ引き渡す。そうでなければハッシュだけを覚える作り
+        // 覚え、漏れの確かめの選択(SimulateSelection)がそれを使う(全画素のハッシュを 1 回で済ませる)。keepSelection なら塗る選択
+        // (ProbeLeaks。塊探しの探り針の後に回すので、最後に残るのは塗る選択)も保存し、終わった後に HandOverSelection で塗る側の
+        // キャッシュへ引き渡す。そうでなければハッシュだけを覚える作り
         // (標本 0 個の ForSamples。選択は保存しない)。Dispose・HandOverSelection・ReleaseSelection で返す。
         SelectionCache _selections;
         Stage _stage = Stage.Created;
@@ -149,7 +150,7 @@ namespace Iroca {
         /// zoneCopy は調整するゾーンの写し(解析の間に変わらないもの)。pixels は作業解像度の原本(下原点。参照を足して持つ)。
         /// excluded(除外。true = 除外。null = 無し)・masks(選択を回すときのマスク。null = 無し)は引き取る。
         /// checkLeaks = false なら漏れの確かめをしない(ハーネスの --autotune。前から確かめない口なので。製品は常に true)。
-        /// keepSelection = true なら、漏れの塊探しで回した選択を流れ専用の選択キャッシュへ保存し、終わった後に
+        /// keepSelection = true なら、漏れの確かめで回した塗る選択を流れ専用の選択キャッシュへ保存し、終わった後に
         /// <see cref="HandOverSelection"/> で塗る側へ引き渡せるようにする(引き渡す先がある呼び手だけが立てる。保存の間、選択 1 本ぶん
         /// — 行ごとのランレングスで畳んだもの。最悪は 4K で 64MB 余り — を持つ)。
         /// </summary>
@@ -199,8 +200,14 @@ namespace Iroca {
         /// <summary>漏れの確かめで塊を探したか。</summary>
         public bool LeakChecked { get; private set; }
         public int LeakBlobCount { get; private set; }
+        /// <summary>「塗らない」を書いた部品の数と、外す範囲の画素数(書いた部品だけ。線の段の含める範囲を除いた後)。</summary>
         public int LeakExcludedParts { get; private set; }
         public int LeakExcludedPixels { get; private set; }
+        /// <summary>
+        /// 外すと判定したが、塗る選択がほとんど入らないので「塗らない」を書かなかった部品の数(ZoneAutoTuner.Leak.cs の冒頭の説明)。
+        /// 線の段は、この部品の中も探す。
+        /// </summary>
+        public int LeakUnwrittenParts { get; private set; }
         /// <summary>漏れの確かめを飛ばした理由(飛ばしていなければ null)。</summary>
         public string LeakSkipReason { get; private set; }
         /// <summary>漏れの確かめの段に入っているか(終わる・やめるまで)。</summary>
@@ -258,7 +265,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 漏れの確かめの診断(由来に載せる)。確かめていなければ空。例: "leak=blobs 3 excluded 1 (12345px)"。
+        /// 漏れの確かめの診断(由来に載せる)。確かめていなければ空。例: "leak=blobs 3 excluded 1 (12345px)"(excluded は
+        /// 「塗らない」を書いた部品と画素)。外すと判定して書かなかった部品があれば後ろに " unwritten 2"。
         /// 線の段に入ったら後ろに "; lines=asks 4 passed 2 (900px)"(飛ばしたら "; lines=skipped(理由)")。
         /// </summary>
         public string LeakDiag {
@@ -269,7 +277,8 @@ namespace Iroca {
                 if (!LeakChecked) {
                     return "";
                 }
-                string leak = $"leak=blobs {LeakBlobCount} excluded {LeakExcludedParts} ({LeakExcludedPixels}px)";
+                string leak = $"leak=blobs {LeakBlobCount} excluded {LeakExcludedParts} ({LeakExcludedPixels}px)"
+                    + (LeakUnwrittenParts > 0 ? $" unwritten {LeakUnwrittenParts}" : "");
                 if (LineAsks == 0 && LineSkipReason == null) {
                     return leak;
                 }
@@ -395,7 +404,7 @@ namespace Iroca {
             return AutoTuneWork.ForLeakStep(judge, _pixels.AddRef(), _evidence.AddRef(), lk.Selection.AddRef(),
                 AddRefAll(lk.Coarse), judge ? AddRefAll(lk.Fine) : null,
                 (bool[])lk.CoarseFlood.Clone(), (bool[])lk.FineFlood.Clone(), TextureWidth, TextureHeight,
-                judge ? lk.CoarseVerdicts : null, judge ? TunedZone() : null);
+                judge ? lk.CoarseVerdicts : null, judge ? TunedZone() : null, judge ? lk.Painted?.AddRef() : null);
         }
 
         // 導いた値を当てたゾーンの写し(線の段の候補と広げ方が使うハイライト候補。漏れの塊探しの ProbeLeaks と同じ作り方)。
@@ -427,11 +436,18 @@ namespace Iroca {
                     LeakChecked = true;
                     LeakBlobCount = r.Blobs.Length;
                 }
+                if (LeakSkipReason != null && LeakSkipReason.StartsWith(LeakSkipError)) {
+                    // 確かめの計算が途中で投げた: 流れのキャッシュに最後に残ったのが塗る選択とは限らない(探り針の後で止まった)ので、
+                    // 引き渡さない。
+                    ReleaseSelection();
+                }
                 if (r.Selection == null) {
+                    r.Discard();
                     return Finish();
                 }
-                _leak = new LeakState(r.Blobs, r.Selection);
+                _leak = new LeakState(r.Blobs, r.Selection, r.Painted);
                 r.Selection = null;
+                r.Painted = null;
                 _stage = Stage.Leak;
                 return NextLeak();
             }
@@ -473,13 +489,14 @@ namespace Iroca {
             }
             LeakExcludedParts = r.ExcludedParts;
             LeakExcludedPixels = r.ExcludedPixels;
+            LeakUnwrittenParts = r.UnwrittenParts;
             _leakExclusion = r.Exclusion;
             r.Exclusion = null;
             var lineT = r.LineT;
             r.LineT = null;
             LineSkipReason = r.LineSkip;
-            if (_leakExclusion != null && r.LineCands != null && r.LineCands.Length > 0 && lineT != null) {
-                // 外す部品の中に淡い線の候補がある: 候補ごとに細かい提案を頼む(線の段)。
+            if (r.LineCands != null && r.LineCands.Length > 0 && lineT != null) {
+                // 外す部品(「塗らない」を書かない部品も含む)の中に淡い線の候補がある: 候補ごとに細かい提案を頼む(線の段)。
                 _leak.BeginLines(r.LineCands, lineT);
                 LineAsks = r.LineCands.Length;
                 return NextLeak();
@@ -716,7 +733,8 @@ namespace Iroca {
         // 持つのは多くても 12 件(塊 6 × 自動・細かい)で、どれも AI が作った範囲の参照(写さない)。
         sealed class LeakState {
             public readonly ZoneAutoTuner.LeakBlob[] Blobs;
-            public NativeBools Selection;
+            // 塊を探した選択(探り針)と、製品が塗る選択(外す部品に「塗らない」を書くかの判定に使う。判定の計算へ渡す)。
+            public NativeBools Selection, Painted;
             public readonly NativeBools[] Coarse, Fine;
             public readonly bool[] CoarseFlood, FineFlood;
             public bool[] NeedsFine;
@@ -758,9 +776,10 @@ namespace Iroca {
                 }
             }
 
-            public LeakState(ZoneAutoTuner.LeakBlob[] blobs, NativeBools selection) {
+            public LeakState(ZoneAutoTuner.LeakBlob[] blobs, NativeBools selection, NativeBools painted) {
                 Blobs = blobs;
                 Selection = selection;
+                Painted = painted;
                 Coarse = new NativeBools[blobs.Length];
                 Fine = new NativeBools[blobs.Length];
                 CoarseFlood = new bool[blobs.Length];
@@ -831,6 +850,9 @@ namespace Iroca {
                 var sel = Selection;
                 Selection = null;
                 sel?.Release();
+                var painted = Painted;
+                Painted = null;
+                painted?.Release();
                 if (LineFine != null) {
                     for (int k = 0; k < LineFine.Length; k++) {
                         LineFine[k]?.Release();
@@ -865,8 +887,10 @@ namespace Iroca {
         public ulong[] EvidencePacked;
         /// <summary>漏れの塊(探さなかったら null)。</summary>
         public ZoneAutoTuner.LeakBlob[] Blobs;
-        /// <summary>塊があったときの選択(w*h。確かめが済むまで持つ)。</summary>
+        /// <summary>塊があったときの選択(探り針。w*h。確かめが済むまで持つ)。</summary>
         public NativeBools Selection;
+        /// <summary>塊があったときの、製品が塗る選択(w*h。外す部品に「塗らない」を書くかの判定まで持つ)。</summary>
+        public NativeBools Painted;
         /// <summary>確かめなかった理由(探す前に飛ばした)。</summary>
         public string LeakSkip;
         // 漏れの段
@@ -875,7 +899,8 @@ namespace Iroca {
         /// <summary>自動の提案を測った判定(測る段だけ。判定の段へ渡して測り直しを省く)。</summary>
         public ZoneAutoTuner.LeakVerdict[] CoarseVerdicts;
         public NativeBools Exclusion;
-        public int ExcludedParts, ExcludedPixels;
+        /// <summary>判定の段: 「塗らない」を書く部品の数と外す範囲の画素数、外すと判定したが書かない部品の数。</summary>
+        public int ExcludedParts, ExcludedPixels, UnwrittenParts;
         /// <summary>判定の段: 線の段で問い合わせる候補(無ければ null)と、その画素 T'(外す部品すべての和。w*h)。</summary>
         public ZoneAutoTuner.LeakLineCand[] LineCands;
         public NativeBools LineT;
@@ -885,11 +910,14 @@ namespace Iroca {
         public NativeBools Inclusion;
         public int IncludedPixels, LinePassed;
 
-        /// <summary>持っている範囲(選択・外す範囲・線の候補の画素・含める範囲)を返す。</summary>
+        /// <summary>持っている範囲(選択・塗る選択・外す範囲・線の候補の画素・含める範囲)を返す。</summary>
         public void Discard() {
             var s = Selection;
             Selection = null;
             s?.Release();
+            var painted = Painted;
+            Painted = null;
+            painted?.Release();
             var e = Exclusion;
             Exclusion = null;
             e?.Release();
@@ -913,6 +941,8 @@ namespace Iroca {
         MaskSnapshot _masks;
         NativeBools _excluded;
         NativeBools _sel;
+        // 判定の段: 製品が塗る選択(外す部品に「塗らない」を書くかの判定。無ければ全部書く)。
+        NativeBools _painted;
         NativeBools[] _coarse, _fine;
         readonly bool[] _coarseFlood, _fineFlood;
         readonly ZoneAutoTuner.LeakVerdict[] _coarseVerdicts;
@@ -967,11 +997,14 @@ namespace Iroca {
 
         // coarseVerdicts: 判定の段で、測る段が同じ自動の提案を測った判定(無ければ null で、判定の段が測る)。
         // tuned: 判定の段で、外す部品があれば線の段の候補を求めるゾーン(導いた値を当てた写し。null なら求めない)。
+        // painted: 判定の段で、外す部品に「塗らない」を書くかを決める塗る選択(参照は引き取る。null なら外す部品は全部書く)。
         internal static AutoTuneWork ForLeakStep(bool judge, NativePixels px, NativeBools ev, NativeBools sel,
             NativeBools[] coarse, NativeBools[] fine, bool[] coarseFlood, bool[] fineFlood, int w, int h,
-            ZoneAutoTuner.LeakVerdict[] coarseVerdicts = null, ColorZone tuned = null)
+            ZoneAutoTuner.LeakVerdict[] coarseVerdicts = null, ColorZone tuned = null, NativeBools painted = null)
             => new AutoTuneWork(judge ? AutoTuneWorkKind.JudgeLeaks : AutoTuneWorkKind.MeasureLeaks, px, ev, 0, 0, null, null,
-                null, 0, 0, default, false, sel, coarse, fine, coarseFlood, fineFlood, w, h, false, coarseVerdicts) { _tuned = tuned };
+                null, 0, 0, default, false, sel, coarse, fine, coarseFlood, fineFlood, w, h, false, coarseVerdicts) {
+                _tuned = tuned, _painted = painted,
+            };
 
         // 線の段の判定(候補ごとの細かい提案から含める範囲を作る)。読む物の参照は引き取る。
         internal static AutoTuneWork ForLines(NativePixels px, NativeBools ev, NativeBools lineT, NativeBools[] coarse,
@@ -1031,9 +1064,14 @@ namespace Iroca {
         // 漏れの確かめの 1 段目(解析と同じ計算で続けて回す): 導いた値を当てたゾーンの写しで、製品が塗るときと同じ道の選択を
         // 回し(PixelProcessor.SimulateSelection)、証拠の外に塗られた塊を探す(ZoneAutoTuner.FindLeakBlobs)。
         // 確かめるのは証拠を使って導けたときだけ(従来の導出へ落ちたら、証拠は導出の根拠でない)。
-        // 色のはっきりしたサンプルでは、明部の免除の色相の幅を彩度で絞らない選択(wideBrightHueGate)で塊を探す。製品の照合は
-        // 隣の淡い部品(サンプルより明るく、色相が少し離れた色)を導いた許容範囲では選ばないが、利用者が後で許容範囲を上げると
-        // 通常の距離で選ぶので、絞らない選択で先に見つけて外しておく(外す範囲は、絞る前の照合で確かめていたときと同じになる)。
+        // 塊を探す選択は探り針の照合(SelectionMatch.Probe。明部の免除で入る淡い画素も芯にする)で回す。塗る照合はその画素を芯に
+        // しないので選ばないが、免除で入ってくる別の部品(白い服の淡い陰)を見つけて確かめる手がかりになる。色のはっきりした
+        // サンプルでは、さらに明部の免除の色相の幅を彩度で絞らない(SelectionMatch.ProbeWide)。製品の照合は隣の淡い部品
+        // (サンプルより明るく、色相が少し離れた色)を導いた許容範囲では選ばないが、利用者が後で許容範囲を上げると通常の距離で
+        // 選ぶので、絞らない選択で先に見つけて外しておく。
+        // 続けて製品が塗る選択(SelectionMatch.Paint)を回す。塊があれば、外す部品に「塗らない」を書くかの判定(JudgeLeaks の
+        // painted)に使い、流れのキャッシュが選択を残す作りなら、後の塗りへ引き渡す(HandOverSelection。探り針の後に回すので、
+        // キャッシュに最後に残るのは塗る選択)。どちらも要らなければ回さない。
         static void ProbeLeaks(NativePixels px, NativeBools evidence, int evW, int evH, ColorZone zone,
             in RecolorSettings settings, MaskSnapshot masks, CancellationToken ct, AutoTuneWorkResult outcome,
             SelectionCache selections) {
@@ -1049,27 +1087,33 @@ namespace Iroca {
             }
             var tuned = zone.Clone();
             outcome.Result.ApplyTo(tuned);
-            // 絞らない選択が製品の選択と違いうるのは、色のはっきりしたサンプルがあるときだけ(無ければ 1 回で済ませる)。
-            bool wide = new ColorZone.Matcher(tuned).NarrowsBrightHueGate;
+            // 絞らない選択が絞る選択と違いうるのは、色のはっきりしたサンプルがあるときだけ。
+            var probe = new ColorZone.Matcher(tuned).NarrowsBrightHueGate
+                ? PixelProcessor.SelectionMatch.ProbeWide : PixelProcessor.SelectionMatch.Probe;
             var sel = NativeBools.AllocateUninitialized(w, h);
+            NativeBools painted = null;
             try {
-                // selections は解析が同じ原本で作った流れ専用のキャッシュ(解析が覚えた原本のハッシュを使い、keepSelection なら
-                // この選択を通常の塗りと同じ所で保存する)。返す選択は渡さないときとビット単位で同じ(SimulateSelection の説明)。
-                // 絞らない選択は保存されない。
-                PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections, wide);
+                // selections は解析が同じ原本で作った流れ専用のキャッシュ(解析が覚えた原本のハッシュを使う。選択は照合ごとの鍵で
+                // 保存する)。返す選択は渡さないときとビット単位で同じ(SimulateSelection の説明)。
+                PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections, probe);
                 outcome.Blobs = ZoneAutoTuner.FindLeakBlobs(sel.Ptr, evidence.Ptr, w, h, ct,
                     ZoneAutoTuner.AddsSeamLeakCandidates(tuned) ? px.Ptr : null);
-                if (outcome.Blobs.Length > 0) {
-                    outcome.Selection = sel;   // 確かめが済むまでフローが持つ
-                    sel = null;
+                bool hasBlobs = outcome.Blobs.Length > 0;
+                if (hasBlobs || (selections != null && selections.KeepsWholeSelection)) {
+                    painted = hasBlobs ? NativeBools.AllocateUninitialized(w, h) : null;
+                    PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks,
+                        painted != null ? painted.Ptr : null, null, ct, selections, PixelProcessor.SelectionMatch.Paint);
                 }
-                if (wide && selections != null && selections.KeepsWholeSelection) {
-                    // 絞らない選択は保存していないので、塗る側へ引き渡す製品の選択を別に回して保存する(引き渡す約束は
-                    // 絞らない選択を見ないときと同じ。色のはっきりしたサンプルの自動調整 1 回につき、選択 1 回ぶんの時間が増える)。
-                    PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, null, null, ct, selections);
+                if (hasBlobs) {
+                    // 確かめが済むまでフローが持つ
+                    outcome.Selection = sel;
+                    sel = null;
+                    outcome.Painted = painted;
+                    painted = null;
                 }
             } finally {
                 sel?.Release();
+                painted?.Release();
             }
         }
 
@@ -1093,18 +1137,26 @@ namespace Iroca {
                     o.Exclusion = NativeBools.AllocateUninitialized(_w, _h);
                     var verdicts = ZoneAutoTuner.JudgeLeaks(_px.Ptr, _sel.Ptr, _ev.Ptr, _w, _h, props,
                         Proposals(_fine, _fineFlood), o.Exclusion.Ptr, out int excludedPixels, ct,
-                        coarseVerdicts: _coarseVerdicts);
+                        coarseVerdicts: _coarseVerdicts, painted: _painted != null ? _painted.Ptr : null);
+                    int judged = 0;
                     foreach (var v in verdicts) {
                         if (v.Decision == ZoneAutoTuner.LeakDecision.Exclude) {
-                            o.ExcludedParts++;
+                            judged++;
+                            if (v.Written) {
+                                o.ExcludedParts++;
+                            } else {
+                                o.UnwrittenParts++;
+                            }
                         }
                     }
                     o.ExcludedPixels = excludedPixels;
                     if (excludedPixels == 0) {
-                        o.Discard();
-                    } else if (_tuned != null) {
-                        // 外す部品の中の淡い線の候補(線の段。ZoneAutoTuner.LeakLines.cs)。候補探しの失敗は線の段だけを飛ばし、
-                        // 外す範囲は残す(取り消しだけは全体を止める)。
+                        o.Exclusion.Release();
+                        o.Exclusion = null;
+                    }
+                    if (judged > 0 && _tuned != null) {
+                        // 外す部品(「塗らない」を書かない部品も含む)の中の淡い線の候補(線の段。ZoneAutoTuner.LeakLines.cs)。
+                        // 候補探しの失敗は線の段だけを飛ばし、外す範囲は残す(取り消しだけは全体を止める)。
                         try {
                             o.LineT = NativeBools.AllocateUninitialized(_w, _h);
                             o.LineCands = ZoneAutoTuner.FindLeakLineCandidates(_px.Ptr, _ev.Ptr, _sel.Ptr, _tuned, props, verdicts,
@@ -1172,6 +1224,7 @@ namespace Iroca {
             Interlocked.Exchange(ref _lineT, null)?.Release();
             ReleaseAll(Interlocked.Exchange(ref _fine, null));
             ReleaseAll(Interlocked.Exchange(ref _coarse, null));
+            Interlocked.Exchange(ref _painted, null)?.Release();
             Interlocked.Exchange(ref _sel, null)?.Release();
             Interlocked.Exchange(ref _ev, null)?.Release();
             Interlocked.Exchange(ref _px, null)?.Release();

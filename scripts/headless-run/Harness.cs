@@ -837,6 +837,10 @@ namespace Iroca {
         //     判定して除外マスクを exclude_out.raw(1 = 除外)に書き、塊ごとの判定を stdout の LEAKJUDGE 行(JSON)に出す。
         //     [--cover-max v] [--seam-min v] [--fine-max v] は判定の閾値の差し替え(テストの掃引用。省略した項目は製品の閾値
         //     ZoneAutoTuner.LeakThresholds.Default。1 つも渡さなければ製品と同じ呼び出し)。
+        //     [--painted p.raw] は製品が塗る選択(1 = 選ばれた)。渡すと、外す部品のうち塗る選択がほとんど入らない部品の「塗らない」を
+        //     書かない(JudgeLeaks の painted。製品の AutoTuneFlow と同じ)。塊ごとの written・paintedPx を出す。
+        //   どちらも [--match probe|wide|paint] で選択の照合を選ぶ(PixelProcessor.SelectionMatch。既定 probe = 製品の塊探しの
+        //   探り針。製品は色のはっきりしたサンプルなら wide)。--sel を渡したときは効かない。
         // 画素の位置 x, y は raw の並び(添字 y*w + x。raw は行 0 = 画像の下端の規約)。dev_safe の fixtures は numpy の配列
         // (行 0 = 上)をそのまま raw に書くので、Python から見た y は numpy の行と同じ値になる。
         // マスク(mask.raw・ゾーン別の excludeMask / includeMask)は通常の実行と同じく選択に効く。全体設定は zones JSON の settings。
@@ -927,9 +931,11 @@ namespace Iroca {
                 Console.WriteLine("AUTOTUNE_SCRIPT " + JsonSerializer.Serialize(new {
                     step = step.ToString(), failure = flow.Failure.ToString(), asks = source.Asked, provenance = flow.Provenance,
                     leakDiag = flow.LeakDiag, leakChecked = flow.LeakChecked, leakBlobs = flow.LeakBlobCount,
-                    excludedParts = flow.LeakExcludedParts, excludedPixels = flow.LeakExcludedPixels, leakSkip = flow.LeakSkipReason,
+                    excludedParts = flow.LeakExcludedParts, excludedPixels = flow.LeakExcludedPixels,
+                    unwrittenParts = flow.LeakUnwrittenParts, leakSkip = flow.LeakSkipReason,
                     lineAsks = flow.LineAsks, linePassed = flow.LinePassed, lineIncludedPixels = flow.LineIncludedPixels,
                     lineSkip = flow.LineSkipReason, tunedHighlightRecovery = step == AutoTuneStep.Done && flow.Result.highlightRecovery,
+                    tunedZone = step == AutoTuneStep.Done ? ZoneDocument(TunedCopy(flow)) : null,
                 }));
                 return 0;
             } finally {
@@ -1012,12 +1018,21 @@ namespace Iroca {
             }
         }
 
+        // 導いた値を当てたゾーンの写し(--autotune-script の tunedZone。場面を作るときに、導いた設定を見る用)。
+        private static ColorZone TunedCopy(AutoTuneFlow flow) {
+            var t = flow.Zone.Clone();
+            flow.Result.ApplyTo(t);
+            return t;
+        }
+
         private static unsafe int RunLeak(string[] args) {
             bool judge = args[0] == "--leak-judge";
             int nPos = judge ? 5 : 4;
             var pos = new List<string>();
             int zoneIndex = 0;
             string selPath = null;
+            string paintedPath = null;
+            var match = PixelProcessor.SelectionMatch.Probe;
             // 判定の閾値(--leak-judge だけ。省略した項目は製品の閾値。テストの掃引用)。
             var thresholds = ZoneAutoTuner.LeakThresholds.Default;
             bool customThresholds = false;
@@ -1025,7 +1040,7 @@ namespace Iroca {
             for (int i = 1; i < args.Length; i++) {
                 string a = args[i];
                 bool isThreshold = a == "--cover-max" || a == "--seam-min" || a == "--fine-max";
-                if (a == "--zone" || a == "--sel" || (judge && isThreshold)) {
+                if (a == "--zone" || a == "--sel" || a == "--match" || (judge && (isThreshold || a == "--painted"))) {
                     if (i + 1 >= args.Length) {
                         Console.Error.WriteLine($"{a} の値がありません");
                         return 2;
@@ -1035,6 +1050,19 @@ namespace Iroca {
                         zoneIndex = int.Parse(val, ic);
                     } else if (a == "--sel") {
                         selPath = val;
+                    } else if (a == "--painted") {
+                        paintedPath = val;
+                    } else if (a == "--match") {
+                        if (val == "probe") {
+                            match = PixelProcessor.SelectionMatch.Probe;
+                        } else if (val == "wide") {
+                            match = PixelProcessor.SelectionMatch.ProbeWide;
+                        } else if (val == "paint") {
+                            match = PixelProcessor.SelectionMatch.Paint;
+                        } else {
+                            Console.Error.WriteLine($"--match は probe・wide・paint のどれか: {val}");
+                            return 2;
+                        }
                     } else {
                         double d = double.Parse(val, System.Globalization.NumberStyles.Float, ic);
                         if (a == "--cover-max") {
@@ -1056,8 +1084,8 @@ namespace Iroca {
             if (pos.Count != nPos) {
                 Console.Error.WriteLine(judge
                     ? "usage: Harness --leak-judge <in.raw> <mask.raw> <zones.json> <proposals.json> <exclude_out.raw> [--zone i] [--sel sel.raw]"
-                      + " [--cover-max v] [--seam-min v] [--fine-max v]"
-                    : "usage: Harness --leak-probe <in.raw> <mask.raw> <zones.json> <sel_out.raw> [--zone i] [--sel sel.raw]");
+                      + " [--match probe|wide|paint] [--cover-max v] [--seam-min v] [--fine-max v] [--painted p.raw]"
+                    : "usage: Harness --leak-probe <in.raw> <mask.raw> <zones.json> <sel_out.raw> [--zone i] [--sel sel.raw] [--match probe|wide|paint]");
                 return 2;
             }
 
@@ -1097,7 +1125,7 @@ namespace Iroca {
                 var settings = st.ToRecolorSettings();
                 fixed (Color32* p = pixels)
                 fixed (bool* s = sel) {
-                    PixelProcessor.SimulateSelection(p, w, h, zone.Clone(), in settings, masks, s, null);
+                    PixelProcessor.SimulateSelection(p, w, h, zone.Clone(), in settings, masks, s, null, match: match);
                 }
                 selMs = sw.Elapsed.TotalMilliseconds;
             }
@@ -1157,6 +1185,7 @@ namespace Iroca {
                         fine.Add(new ZoneAutoTuner.LeakProposal { Mask = fp != null ? Pin(fp, "fine") : null, Flood = ff });
                     }
                 }
+                bool* painted = paintedPath != null ? Pin(paintedPath, "painted") : null;
                 var exclude = new bool[w * h];
                 sw.Restart();
                 ZoneAutoTuner.LeakVerdict[] verdicts;
@@ -1168,8 +1197,8 @@ namespace Iroca {
                     // 閾値を渡さなければ製品と同じ呼び出し(省略 = 製品の閾値)。
                     verdicts = customThresholds
                         ? ZoneAutoTuner.JudgeLeaks(p, s, e, w, h, coarse.ToArray(), fine.ToArray(), x, out exPx,
-                            thresholds: thresholds)
-                        : ZoneAutoTuner.JudgeLeaks(p, s, e, w, h, coarse.ToArray(), fine.ToArray(), x, out exPx);
+                            thresholds: thresholds, painted: painted)
+                        : ZoneAutoTuner.JudgeLeaks(p, s, e, w, h, coarse.ToArray(), fine.ToArray(), x, out exPx, painted: painted);
                 }
                 double judgeMs = sw.Elapsed.TotalMilliseconds;
                 WriteMaskRaw(pos[4], w, h, exclude);
@@ -1186,6 +1215,7 @@ namespace Iroca {
                         decision, proposalPx = v.ProposalPixels, same = Num(v.Same), cover = Num(v.Cover), seam = Num(v.Seam),
                         seamPairs = v.SeamPairs, outlinePairs = v.OutlinePairs, needsFine = v.NeedsFine,
                         finePx = v.FinePixels, fineCover = Num(v.FineCover), excludablePx = v.ExcludablePixels,
+                        written = v.Written, paintedPx = v.PaintedPixels,
                     });
                 }
                 Console.WriteLine("LEAKJUDGE " + JsonSerializer.Serialize(new {

@@ -363,10 +363,12 @@ namespace Iroca {
             public bool LeakChecked => _flow.LeakChecked;
             /// <summary>確かめた塊の数(探さなかったら 0)。</summary>
             public int LeakBlobCount => _flow.LeakBlobCount;
-            /// <summary>外すと決めた塊の数(<see cref="Status.Done"/> のとき)。</summary>
+            /// <summary>外すと決めて「塗らない」を書く部品の数(<see cref="Status.Done"/> のとき)。</summary>
             public int LeakExcludedParts => _flow.LeakExcludedParts;
-            /// <summary>外す範囲の画素数(作業解像度。塊どうしの重なりは 1 回)。</summary>
+            /// <summary>外す範囲の画素数(作業解像度。書く部品だけ。塊どうしの重なりは 1 回)。</summary>
             public int LeakExcludedPixels => _flow.LeakExcludedPixels;
+            /// <summary>外すと決めたが、塗る選択がほとんど入らないので「塗らない」を書かない部品の数(<see cref="AutoTuneFlow.LeakUnwrittenParts"/>)。</summary>
+            public int LeakUnwrittenParts => _flow.LeakUnwrittenParts;
             /// <summary>漏れの確かめを途中で飛ばした理由(<see cref="LeakSkipTimeout"/> など)。飛ばしていなければ null。</summary>
             public string LeakSkipReason => _flow.LeakSkipReason;
             /// <summary>

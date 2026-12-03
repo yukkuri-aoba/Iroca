@@ -222,6 +222,12 @@ namespace Iroca {
             // 使う(ZoneAutoTuner.SimMatcher。「サンプルより明るい似た色相の別の素材」が免除で入ってくる量を手がかりに
             // 許容範囲を決めているので、照合が通さない淡い画素も手がかりとしては数える)。製品の照合はいつも false。
             private readonly bool simWideBrightHueGate;
+            // 明部の免除が無ければ選ばれない淡い画素(彩度がサンプルの HueReliableSatFrac 倍未満)を、確信できる芯(matchConf)に
+            // しない(強さはそのまま)。塗る選択の照合だけが立てる(PixelProcessor.SelectionMatch.Paint)。白い服の淡い陰のように、
+            // サンプルより明るい淡い画素は免除で弱く選ばれても、芯にならなければ連結成分の伝播の起点にならず、離れた別の部品へ
+            // 点々と広がらない。自動調整の見積もり・漏れの確かめの塊探し・線の段は、免除で入ってくる淡い画素を手がかりに
+            // するので立てない(探り針の照合)。
+            private readonly bool paleForgivenNotCore;
 
             // サンプルごとに変わる派生値（HSV・彩度ゲート床など）。マルチサンプルでは
             // サンプル数ぶんの配列を持ち、マッチングは全サンプルの最大強度を採る（和集合）。
@@ -265,7 +271,10 @@ namespace Iroca {
             /// <summary><paramref name="zone"/> のいまの設定で照合を作る。</summary>
             /// <param name="disableBrightForgiveness">明部の免除を切る(自動調整の検証用。<see cref="simDisableBrightForgiveness"/>)。</param>
             /// <param name="wideBrightHueGate">明部の免除の色相の幅を彩度で絞らない(自動調整の検証用。<see cref="simWideBrightHueGate"/>)。</param>
-            internal Matcher(ColorZone zone, bool disableBrightForgiveness = false, bool wideBrightHueGate = false) {
+            /// <param name="paleForgivenNotCore">明部の免除でしか選ばれない淡い画素を芯にしない(塗る選択の照合。<see cref="paleForgivenNotCore"/>)。</param>
+            internal Matcher(ColorZone zone, bool disableBrightForgiveness = false, bool wideBrightHueGate = false,
+                bool paleForgivenNotCore = false) {
+                this.paleForgivenNotCore = paleForgivenNotCore;
                 enabled = zone.enabled;
                 mode = zone.mode;
                 uvRect = zone.uvRect;
@@ -563,6 +572,7 @@ namespace Iroca {
                 // 変えない(色相の合った明部の免除量は従来どおり)。幅を絞るのは色のはっきりしたサンプル(sc.hueTrusted)
                 // だけ。白に近いサンプルでは、サンプルの色相も画素の色相も当てにならず(純白の色相は 0 = 赤)、純白は
                 // その素材の地・ツヤなので、上の純白の扱いと同じく従来の幅のまま免除する。
+                float satConfidencePlain = satConfidence;   // 明部の免除を足す前(paleForgivenNotCore が読む)
                 float brightForgiveness = 0f;
                 bool brightActive = !simDisableBrightForgiveness && pV > sc.sV
                                     && (pS >= ChromaGateActivateSat || !sc.hueTrusted)
@@ -589,6 +599,14 @@ namespace Iroca {
                 // 表さない。dist(実マッチ距離)を「確信できる地色」の固定半径 CoreMatchDistance で正規化。
                 if (strength > 0f) {
                     matchConf = Mathf.Clamp01(1f - dist / CoreMatchDistance);
+                    // 明部の免除が無ければ選ばれない淡い画素は、確信できる芯にしない(強さはそのまま。paleForgivenNotCore)。
+                    if (paleForgivenNotCore && brightForgiveness > 0f && pS < sc.sS * HueReliableSatFrac) {
+                        float distPlain = dist / Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness);
+                        float gatePlain = Mathf.Lerp(1f, satConfidencePlain, sc.chromaConfidence);
+                        if (CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain <= 0f) {
+                            matchConf = 0f;
+                        }
+                    }
                 }
 
                 if (highlightRecovery) {

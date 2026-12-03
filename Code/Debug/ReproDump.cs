@@ -240,7 +240,8 @@ namespace Iroca.DebugTools {
             public bool autoTuneMaskUsed;
             // 書き出し時点でゾーンのパラメータが自動調整の適用値のまま(手で触っていない)か。
             public bool autoTuneParamsIntact;
-            // 自動調整の漏れの確かめで外した塊の数と画素数(作業解像度)。0 でなければ、excludeMask には導出の後に足した
+            // 自動調整の漏れの確かめで「塗らない」を書いた部品の数と画素数(作業解像度。外すと判定して書かなかった部品は入らない。
+            // その数は由来の "unwritten N")。0 でなければ、excludeMask には導出の後に足した
             // 「塗らない」が入っている(導出の時点の除外マスクより広い。由来 autoTune の "leak=…" にも載る)。
             public int autoTuneLeakParts;
             public int autoTuneLeakPixels;

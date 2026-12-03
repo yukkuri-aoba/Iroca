@@ -20,7 +20,7 @@ namespace Iroca {
         // internal はハーネスの --selkey-audit が直接呼ぶため(名前の文字列で反射して呼ぶと、改名がコンパイルで分からない)。
         internal static string BuildSelectionKey(
             ColorZone z, float edgeFeather, int aaCleanup, int holeFillPasses, int holeFillMinNeighbors,
-            float relaxedSatMin, int maskW, int maskH, bool mixtureBand) {
+            float relaxedSatMin, int maskW, int maskH, bool mixtureBand, SelectionMatch match = SelectionMatch.Paint) {
             var sb = new StringBuilder(320);
             void F(float v) { sb.Append(BitConverter.SingleToInt32Bits(v)); sb.Append(','); }
             void I(int v) { sb.Append(v); sb.Append(','); }
@@ -55,6 +55,12 @@ namespace Iroca {
             // マスクの寸法。マスクは packed ulong[] で寸法が別持ちのため、寸法が変われば同じビット列でも
             // 指す画素が変わる（レビュー §4 低 / 監査 L-6）。除外マスクの比べ直しも同じ寸法どうしでしか成り立たない。
             I(maskW); I(maskH);
+            // 照合の種類(SelectionMatch)。塗る照合と探り針は同じゾーンの値でも選択が違うので、鍵を分ける(塗る照合の鍵は
+            // 照合を分ける前と同じ文字列のまま)。
+            if (match != SelectionMatch.Paint) {
+                sb.Append("match=");
+                I((int)match);
+            }
             return sb.ToString();
         }
 

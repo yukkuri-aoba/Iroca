@@ -42,10 +42,10 @@ namespace Iroca {
             int antiAliasCleanup = run.AntiAliasCleanup, holeFillPasses = run.HoleFillPasses;
             int holeFillMinNeighbors = run.HoleFillMinNeighbors;
             var debug = run.Debug;
-            // 絞らない照合で選ぶとき(SimulateSelection の wideBrightHueGate)は、製品の塗りと別の選択なので、選択キャッシュを
-            // 読まず、保存もしない(同じ鍵で製品の選択と取り違えないように)。原本のハッシュ・色の表は入口が同じキャッシュから引く。
-            bool wideBrightHueGate = run.SelectionOnly != null && run.SelectionOnly.WideBrightHueGate;
-            var selectionCache = wideBrightHueGate ? null : run.SelectionCache;
+            // 照合の種類(SelectionMatch)。通常の塗りは Paint、選択だけを回すとき(SimulateSelection)は呼び手が決める。
+            // 照合が違えば選択も違うので、鍵に入れて取り違えない(BuildSelectionKey)。
+            var match = run.SelectionOnly != null ? run.SelectionOnly.Match : SelectionMatch.Paint;
+            var selectionCache = run.SelectionCache;
             var _phaseTicks = run.PhaseTicks;
             var _sub = run.Sub;
             long _tp = run.Tp;
@@ -61,7 +61,7 @@ namespace Iroca {
             bool selCached = false;
             if (selectionCache != null) {
                 selKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses,
-                    holeFillMinNeighbors, relaxedSatMin, maskW, maskH, zMixMode);
+                    holeFillMinNeighbors, relaxedSatMin, maskW, maskH, zMixMode, match);
             }
 
             // 1. 元のピクセルカラーを使用した強度マップを構築(キャッシュヒット時は復元のみ)
@@ -93,7 +93,8 @@ namespace Iroca {
                 var highlightPotLocal = highlightPot;
                 var matchConfLocal = matchConf;
                 // 照合は、このゾーンのいまの設定から作る(書き換えないので、下の並列のループからそのまま呼べる)。
-                var matcher = new ColorZone.Matcher(zone, wideBrightHueGate: wideBrightHueGate);
+                var matcher = new ColorZone.Matcher(zone, wideBrightHueGate: match == SelectionMatch.ProbeWide,
+                    paleForgivenNotCore: match == SelectionMatch.Paint);
                 _sub.Mark(SpAlloc);
                 // ColorPick のマッチは画素の色(と色から求めた HSV)だけで決まる(位置を見るのは
                 // Rect モードだけ)ので、色の表があれば色ごとに 1 回だけ求めて配る。

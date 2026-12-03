@@ -22,6 +22,14 @@ namespace Iroca {
     //   - ただし「自動」の提案は、細い部品の上でも服全体を返すことがある(細い金の帯の上の点で服全体。服から見ると帯は
     //     1 割しか塗られていない)。同じ点の「細かい」提案でも半分未満しか塗られていないときだけ外す。
     // 外す範囲は P2 から最初の提案を除いた所(クリックした部品は削らない)。
+    // 塊を探す選択は探り針の照合(PixelProcessor.SelectionMatch.Probe。明部の免除で入る淡い画素も芯にする)で回すので、白い服の
+    // 淡い陰のような「免除で入ってくる別の部品」も見つかる。製品が塗る照合はその淡い画素を芯にしないので、外すと判定した部品にも
+    // 塗る選択はほとんど入らないことがある。そういう部品に「塗らない」を書くと、マスクの見栄えが悪く、後から「ここも塗る」
+    // 「ここのマスクを消す」をした順で結果が変わるので書かない: 外す部品ごとに、P2 ∖ 証拠 のうち塗る選択(JudgeLeaks の painted)が
+    // 入る画素を数え、漏れの塊の面積の下限(LeakMinBlobArea)に届かなければ書かない。選択の画素数に対する割合(LeakMinBlobFrac)は
+    // ここでは使わない(割合は AI の問い合わせを減らすための下限で、もう判定の済んだ部品には理由が無い。割合も使うと、塗る選択が
+    // 数百画素入る部品を書かなくなり、目の陰の帯の 1 例で塗り残しが増えた。2026-12-02)
+    // (LeakVerdict.Written)。判定(Exclude)はそのままなので、線の段(ZoneAutoTuner.LeakLines.cs)は書かない部品の中も探す。
     // 確かめるのは、最初の提案の縁(LeakEvidenceMargin の幅)から離れた塊だけ。縁に触れて最初の提案から選択のまま続く塊は、
     // AI の提案の境目が部品の境目とずれた所(部品が地の色へ溶けていくぼかし・縁)で、別の部品への漏れではない。白い地に
     // 青い部品がぼけて溶けている所で、地の提案(画像の 2 割)の一部だけが塗られているとして部品のぼかしを外していた
@@ -141,6 +149,13 @@ namespace Iroca {
             public double FineCover;
             /// <summary>P2 ∖ 証拠 の画素数(Exclude のときに外す画素。ほかの塊と重なることがある)。</summary>
             public int ExcludablePixels;
+            /// <summary>Exclude のとき: P2 ∖ 証拠 のうち、塗る選択(<see cref="JudgeLeaks"/> の painted)が入る画素数。数えなければ 0。</summary>
+            public int PaintedPixels;
+            /// <summary>
+            /// Exclude のとき、「塗らない」を書くか。painted を渡さなければ外す部品はどれも書く。渡せば <see cref="PaintedPixels"/> が
+            /// 漏れの塊の面積の下限(<see cref="LeakMinBlobArea"/>)に届く部品だけ(ファイルの冒頭の説明)。
+            /// </summary>
+            public bool Written;
         }
 
         /// <summary>
@@ -397,8 +412,10 @@ namespace Iroca {
         /// 外す ⇔ |P2 ∩ 選択| / |P2| &lt; <see cref="LeakCoverMax"/> かつ 継ぎ目の割合 ≥ <see cref="LeakSeamMin"/> かつ
         /// 細かい提案があって |P2f ∩ 選択| / |P2f| &lt; <see cref="LeakFineCoverMax"/>(P2 の半分以上が証拠と重なるなら外さない)。
         /// 画素の並びはファイルの冒頭の説明。数はどれも整数の和なので、並列の分け方に依らず同じ結果になる。
+        /// <paramref name="painted"/>(w*h 要素。null 可)は製品が塗る選択(<see cref="PixelProcessor.SelectionMatch.Paint"/>)。渡すと、
+        /// 外す部品のうち塗る選択がほとんど入らない部品は excludeOut へ書かない(<see cref="LeakVerdict.Written"/>。判定は Exclude のまま)。
         /// </summary>
-        /// <param name="excludedPixels">除外マスクの画素数(塊どうしの重なりは 1 回)。</param>
+        /// <param name="excludedPixels">除外マスクの画素数(書く部品だけ。塊どうしの重なりは 1 回)。</param>
         /// <param name="thresholds">判定の閾値。省略で製品の閾値(<see cref="LeakThresholds.Default"/>)。テストの掃引だけが渡す。</param>
         /// <param name="coarseVerdicts">
         /// 同じ入力(同じ pixels・selected・evidence・proposals、同じ閾値)で <see cref="MeasureLeakProposal"/> が塊ごとに
@@ -407,7 +424,8 @@ namespace Iroca {
         /// </param>
         internal static LeakVerdict[] JudgeLeaks(Color32* pixels, bool* selected, bool* evidence, int w, int h,
             LeakProposal[] proposals, LeakProposal[] fineProposals, bool* excludeOut, out int excludedPixels,
-            CancellationToken ct = default, LeakThresholds? thresholds = null, LeakVerdict[] coarseVerdicts = null) {
+            CancellationToken ct = default, LeakThresholds? thresholds = null, LeakVerdict[] coarseVerdicts = null,
+            bool* painted = null) {
             var th = thresholds ?? LeakThresholds.Default;
             CheckLeakArgs(selected, evidence, w, h);
             if (pixels == null) {
@@ -449,16 +467,27 @@ namespace Iroca {
                 verdicts[b] = v;
             }
 
-            // 外す塊の P2 ∖ 証拠 の和。行ごとに自分の行だけを書く。
+            // 外す部品ごとに「塗らない」を書くか(ファイルの冒頭の説明)。
             int nEx = 0;
             for (int b = 0; b < verdicts.Length; b++) {
-                if (verdicts[b].Decision == LeakDecision.Exclude) {
+                if (verdicts[b].Decision != LeakDecision.Exclude) {
+                    continue;
+                }
+                ct.ThrowIfCancellationRequested();
+                if (painted != null) {
+                    verdicts[b].PaintedPixels = (int)CountOutsideEvidence(proposals[b].Mask, evidence, painted, w, h, po);
+                    verdicts[b].Written = verdicts[b].PaintedPixels >= LeakMinBlobArea;
+                } else {
+                    verdicts[b].Written = true;
+                }
+                if (verdicts[b].Written) {
                     nEx++;
                 }
             }
+            // 書く部品の P2 ∖ 証拠 の和。行ごとに自分の行だけを書く。
             var masks = new LeakProposal[nEx];
             for (int b = 0, k = 0; b < verdicts.Length; b++) {
-                if (verdicts[b].Decision == LeakDecision.Exclude) {
+                if (verdicts[b].Decision == LeakDecision.Exclude && verdicts[b].Written) {
                     masks[k++] = proposals[b];
                 }
             }
@@ -598,6 +627,30 @@ namespace Iroca {
                 throw new ArgumentOutOfRangeException(nameof(w), $"invalid size: {w}x{h}");
             }
             return w * h;
+        }
+
+        // |mask ∖ evidence ∩ selected|(mask の外接矩形の中だけを数える。外は mask が偽なので数に入らない)。
+        private static long CountOutsideEvidence(bool* mask, bool* evidence, bool* selected, int w, int h, ParallelOptions po) {
+            if (mask == null || !MaskRegionEdit.RegionBounds(mask, w, h, out int bx0, out int by0, out int bx1, out int by1)) {
+                return 0;
+            }
+            long total = 0;
+            object gate = new object();
+            Parallel.For(by0, by1, po, () => 0L, (y, _, local) => {
+                int rowOff = y * w;
+                for (int x = bx0; x < bx1; x++) {
+                    int i = rowOff + x;
+                    if (mask[i] && !evidence[i] && selected[i]) {
+                        local++;
+                    }
+                }
+                return local;
+            }, local => {
+                lock (gate) {
+                    total += local;
+                }
+            });
+            return total;
         }
 
         // true の数(行ごとに数えて足す。整数の和なので分け方に依らない)。

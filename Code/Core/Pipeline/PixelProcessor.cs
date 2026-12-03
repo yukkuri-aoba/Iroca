@@ -194,6 +194,28 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 選択の照合の種類(<see cref="SimulateSelection"/>。選択キャッシュの鍵にも入る)。どの呼び出しがどれを使うかは
+        /// 入口ごとに決めてある: 塗り(プレビュー・書き出し・NDMF・自動化の塗り。<see cref="SimulateSelection"/> を通らない通常の道)と、
+        /// 塗られる範囲を表す選択(自動調整の最終の選択・「ここも塗る」の絞り込み・ハーネスの --sel)は <see cref="Paint"/>。
+        /// 自動調整の漏れの確かめの塊探しは <see cref="Probe"/> か <see cref="ProbeWide"/>(色のはっきりしたサンプル)。
+        /// 自動調整の解析・線の段は選択を回さず、照合(<see cref="ColorZone.Matcher"/>)を探り針の設定で直接使う。
+        /// </summary>
+        internal enum SelectionMatch {
+            /// <summary>製品が塗る照合(明部の免除でしか選ばれない淡い画素を芯にしない。Matcher の paleForgivenNotCore)。</summary>
+            Paint = 0,
+            /// <summary>
+            /// 探り針: 明部の免除で入る淡い画素も芯にする照合。白い服の淡い陰のように「免除で入ってくる別の部品」を、塗りが
+            /// 選ばなくても見つけ、AI で確かめるために使う。
+            /// </summary>
+            Probe = 1,
+            /// <summary>
+            /// 探り針に加え、明部の免除の色相の幅を画素の彩度で絞らない(Matcher の wideBrightHueGate。少し広い選択になる)。
+            /// いまの許容範囲では塗られないが、利用者が許容範囲を上げると塗られる隣の淡い部品を、先に見つけて外すため。
+            /// </summary>
+            ProbeWide = 2,
+        }
+
+        /// <summary>
         /// 1 つのゾーンの選択だけを、製品が塗るときと同じ道(<see cref="ProcessPixelsArrayCore"/> → RunZone の
         /// 選択 → マスクの契約)に通し、最終の強度を返す。再着色の段は走らせない(マスクの契約の後で止まる。
         /// <see cref="RunContext.SelectionOnly"/>)。自動調整の後の確かめ(<see cref="ZoneAutoTuner.FindLeakBlobs"/>。
@@ -208,16 +230,15 @@ namespace Iroca {
         /// 選択があれば写して使い、原本のハッシュもそこから引く・そこへ覚える(どれも通常の塗りに渡したときと同じ契約で、
         /// 返す強度は渡さないときとビット単位で同じ)。渡すのは、pixels と同じ原本で作ったキャッシュだけ(覚えたハッシュは
         /// 原本を読み直さずに信じるので、別の画素のキャッシュを渡すと色の表を取り違える)。
-        /// wideBrightHueGate = true なら、明部の免除の色相の幅を画素の彩度で絞らない照合で選ぶ(<see cref="ColorZone.Matcher"/> の
-        /// wideBrightHueGate。製品が塗る選択を含む、少し広い選択になる)。自動調整の漏れの確かめだけが使う: いまの許容範囲では
-        /// 塗られないが、利用者が許容範囲を上げると塗られる隣の淡い部品を、先に見つけて外すため。このとき選択キャッシュの選択は
-        /// 読まず、保存もしない(原本のハッシュと色の表は同じキャッシュから引く)。
+        /// match はどの照合で選ぶか(<see cref="SelectionMatch"/>)。既定の <see cref="SelectionMatch.Paint"/> は製品が塗る選択そのもの。
+        /// 探り針(<see cref="SelectionMatch.Probe"/>・<see cref="SelectionMatch.ProbeWide"/>)は自動調整の漏れの確かめの塊探しだけが使う。
+        /// 照合が違えば選択も違うので、選択キャッシュの鍵に照合を入れる(<see cref="BuildSelectionKey"/>。塗る選択と取り違えない)。
         /// 作業配列をプールから借りるので、製品では計算の間(NativeMemoryLifecycle.WorkStarted 〜 WorkEnded)に呼ぶ。
         /// </summary>
         internal static void SimulateSelection(Color32* pixels, int w, int h, ColorZone zone,
             in RecolorSettings settings, MaskSnapshot masks, bool* selected, float* strength,
             CancellationToken cancellationToken = default, SelectionCache selectionCache = null,
-            bool wideBrightHueGate = false) {
+            SelectionMatch match = SelectionMatch.Paint) {
             if (pixels == null) {
                 throw new System.ArgumentNullException(nameof(pixels));
             }
@@ -225,7 +246,7 @@ namespace Iroca {
                 throw new System.ArgumentNullException(nameof(zone));
             }
             CheckSize(w, h);
-            var sink = new SelectionSink { Selected = selected, Strength = strength, WideBrightHueGate = wideBrightHueGate };
+            var sink = new SelectionSink { Selected = selected, Strength = strength, Match = match };
             // 入力の控えに pixels そのものを渡す(選択だけなら pixels へは書かないので、写さない)。
             ProcessPixelsArrayCore(pixels, w, h, masks, new[] { zone }, in settings,
                 cancellationToken, null, selectionCache, pixels, sink);

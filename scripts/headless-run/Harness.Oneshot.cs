@@ -428,6 +428,8 @@ namespace Iroca {
                     leak["blobs"] = flow.LeakBlobCount;
                     leak["excludedParts"] = flow.LeakExcludedParts;
                     leak["excludedPixels"] = flow.LeakExcludedPixels;
+                    // 外すと判定したが、塗る選択がほとんど入らないので「塗らない」を書かなかった部品の数
+                    leak["unwrittenParts"] = flow.LeakUnwrittenParts;
                     leak["skip"] = flow.LeakSkipReason;
                     leak["applied"] = false;
                     // 線の段(外す部品の中の淡い線を「ここも塗る」で戻す。ZoneAutoTuner.LeakLines.cs)

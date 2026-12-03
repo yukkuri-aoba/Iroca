@@ -375,3 +375,35 @@ def test_union_of_excluded_blobs(harness, tmp_path):
     ])
     assert [v["decision"] for v in info["blobs"]] == ["exclude", "exclude", "same-part"]
     assert np.array_equal(excl, B | c)
+
+
+def test_parts_with_little_painted_selection_are_not_written(harness, tmp_path):
+    """塗る選択(--painted。製品の AutoTuneFlow が塗る照合で回した選択)を渡すと、外すと判定した部品のうち、提案 ∖ 証拠 に塗る選択が
+    漏れの塊の面積の下限(400 画素)未満しか入らない部品は「塗らない」を書かない。
+    判定は外す(exclude)のまま(線の段はその中も探す)で、除外マスクと excludedPx は書く部品だけ。下限ちょうどの部品は書く。"""
+    rgba = _gradient_part()
+    c = _rect(210, 250, 100, 200)
+    for y in range(210, 250):
+        v = 40 + (y - 210)
+        rgba[y, 100:200, :3] = (20, v, v)
+    c_top = _rect(210, 214, 100, 200)           # 400 画素
+    sel = A | B_TOP | c_top                     # 塊を探した選択(探り針)
+    painted = A | c_top
+    painted[100, 100:200] = True
+    painted[101, 100:200] = True
+    painted[102, 100:200] = True
+    painted[103, 100:199] = True                # B の中は 399 画素
+    lk = Leak(harness, tmp_path, rgba, A)
+    pp = tmp_path / "painted.raw"
+    G.write_raw(pp, painted.astype(np.uint8))
+    info, excl = lk.judge(sel, [(B, False, B, False), (c, False, c, False)], extra=("--painted", str(pp)))
+    assert [v["decision"] for v in info["blobs"]] == ["exclude", "exclude"], info
+    assert [v["paintedPx"] for v in info["blobs"]] == [399, 400], info
+    assert [v["written"] for v in info["blobs"]] == [False, True], info
+    assert np.array_equal(excl, c), "書くのは塗る選択が下限まで入る部品だけ"
+    assert info["excludedPx"] == int(c.sum())
+    # 塗る選択を渡さなければ、外す部品はどれも書く(今までどおり)。
+    (tmp_path / "all").mkdir()
+    info2, excl2 = Leak(harness, tmp_path / "all", rgba, A).judge(sel, [(B, False, B, False), (c, False, c, False)])
+    assert [v["written"] for v in info2["blobs"]] == [True, True], info2
+    assert np.array_equal(excl2, B | c)

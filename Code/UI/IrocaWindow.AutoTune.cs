@@ -657,15 +657,24 @@ namespace Iroca {
             if (MaskSuggestPerf.Enabled && run.LeakDiag.Length > 0) {
                 MaskSuggestPerf.Log($"自動調整の漏れの確かめ: {run.LeakDiag}");
             }
-            string done = run.UsedEvidence ? Localization.AutoTuneDoneWithEvidence : Localization.AutoTuneDone;
-            if (leakApplied && leakResult.changed > 0) {
-                done += "\n" + string.Format(Localization.AutoTuneLeakExcludedFormat, run.LeakExcludedParts);
-            }
-            if (linesChanged > 0) {
-                done += "\n" + Localization.AutoTuneLeakLinesKept;
-            }
-            ShowNotification(new GUIContent(done));
+            bool leakWritten = leakApplied && leakResult.changed > 0;
+            ShowNotification(new GUIContent(AutoTuneDoneMessage(run.UsedEvidence, leakWritten ? run.LeakExcludedParts : 0,
+                linesChanged > 0)));
             Repaint();
+        }
+
+        // 自動調整の完了の知らせの文。excludedParts = 「塗らない」を書いた部品の数(書かなければ 0)、linesChanged = 線の段の
+        // 「ここも塗る」を書いたか。「塗らない」を書かずに線だけを入れたとき(外した部品に塗る選択がほとんど入らない)は、前の行を
+        // 指さない文にする。
+        internal static string AutoTuneDoneMessage(bool usedEvidence, int excludedParts, bool linesChanged) {
+            string done = usedEvidence ? Localization.AutoTuneDoneWithEvidence : Localization.AutoTuneDone;
+            if (excludedParts > 0) {
+                done += "\n" + string.Format(Localization.AutoTuneLeakExcludedFormat, excludedParts);
+            }
+            if (linesChanged) {
+                done += "\n" + (excludedParts > 0 ? Localization.AutoTuneLeakLinesKept : Localization.AutoTuneLeakLinesOnly);
+            }
+            return done;
         }
 
         // 始められなかった・途中で終わった理由を知らせる(解析は始めない。従来導出へは落とさない)。
