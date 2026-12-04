@@ -36,6 +36,11 @@
 ## 作り直す
 
 ```powershell
+# 書きながら確かめる（プレビュー）。ブラウザが http://127.0.0.1:8765/ を開き、原稿・CSS・JS・素材を保存するたびに
+# 組み立て直してページを読み直す（スクロールの位置は保つ）。書き間違いでビルドが止まる原稿は、前の版を出したまま
+# 理由をページの下に赤く出す。dist/ には書かない。Ctrl+C で終わり。--port で番号、--no-open でブラウザを開かない
+.venv\Scripts\python.exe docs/manual/build_manual.py --watch
+
 # 原稿を直したとき（docs/manual/dist/ ができる。index.html をダブルクリックで確認）
 .venv\Scripts\python.exe docs/manual/build_manual.py
 
