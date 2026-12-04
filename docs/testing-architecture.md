@@ -646,7 +646,8 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   相手にサインインしたデスクトップが無ければ（`status` の `desktop_sessions` が空）、1 行出して手元で回る。
   - RDP で入って切断すると、セッションは画面の無いまま残る。`scripts/remote-test/Enable-DesktopSession.ps1` を相手で
     1 回（管理者で）実行すると、切断したセッションを本体の画面へ移すタスク（`\Iroca\keep-desktop-session`、SYSTEM が
-    `tscon <id> /dest:console`）が入る。再起動の後もサインインした状態に戻すには、相手の PC で人が Sysinternals の
+    `tscon <id> /dest:console`）が入る。移すのは切断から 3 分たっても切断のままのときだけ（`-DelaySeconds`。2026-12-04 まで
+    5 秒で、相手の Wi-Fi が途切れたときに RDP のクライアントがつなぎ直す前に移し、利用者の RDP を「別の接続」で切っていた）。再起動の後もサインインした状態に戻すには、相手の PC で人が Sysinternals の
     Autologon にパスワードを入れる（このリポジトリの道具はパスワードを扱わない）。
   - 中断（Ctrl+C・制限時間）では、タスクと、そのホストを開いた Unity を止める。ssh が切れて受け手が子を強制終了した
     ときは止められないので、`-SdkBuild` は台本の制限時間で、`-UndoReload` は Unity が自分で終わるのを待つ。

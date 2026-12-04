@@ -19,6 +19,11 @@
 .PARAMETER User
   サインインしたままにするユーザー名。既定は実行したユーザー。
 
+.PARAMETER DelaySeconds
+  切断から移すまでに待つ秒数（既定 180）。待つ間に RDP のクライアントが自分でつなぎ直せば、セッションは切断のままでなくなり
+  移さない。2026-12-04 までは 5 秒で、Wi-Fi が数十秒途切れて RDP のクライアントがつなぎ直す前にセッションを本体の画面へ
+  移してしまい、利用者の RDP が「別の接続」で切れていた（相手の PC は Wi-Fi。途切れは 3 日で 29 回）。
+
 .PARAMETER Remove
   1 のタスクを消す。
 
@@ -27,6 +32,7 @@
 #>
 param(
     [string]$User = $env:USERNAME,
+    [int]$DelaySeconds = 180,
     [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
@@ -71,7 +77,7 @@ $xml = @"
     <EventTrigger>
       <Enabled>true</Enabled>
       <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"&gt;&lt;Select Path="Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"&gt;*[System[(EventID=24)]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
-      <Delay>PT5S</Delay>
+      <Delay>PT$($DelaySeconds)S</Delay>
     </EventTrigger>
   </Triggers>
   <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
