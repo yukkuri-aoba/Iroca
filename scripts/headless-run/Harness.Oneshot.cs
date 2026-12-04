@@ -366,6 +366,8 @@ namespace Iroca {
             // マスクの寸法の画素(寸法が原本と違うとき、提案を写した後に AA 包含をやり直すのに読む。製品の窓の SourceTexture)。
             public NativePixels MaskPixels;
             public SamProposalSource Sam;
+            // マスクの由来(--explain のときだけ。Harness.MaskOrigin.cs)。手でマスクを書くたびに Sync する。
+            public readonly MaskOriginTracker Origins;
 
             public EditSession(Color32[] pixels, int w, int h, List<ColorZone> zones, SettingsCfg settings,
                                bool[] common, int mw, int mh, List<(string zoneId, string path, bool include)> zoneMasks) {
@@ -389,6 +391,12 @@ namespace Iroca {
                         Masks.SetLayer(include, zoneId, NativeBitMask.FromBools(ToBoolMask(ibytes, iw * ih), iw, ih));
                     }
                 }
+                if (ExplainOn) {
+                    // 入力のマスク(共通の除外・ゾーン別の層)は手を見ていないので由来不明。
+                    Origins = new MaskOriginTracker();
+                    Origins.Seed(Masks);
+                    s_maskOrigins = Origins;
+                }
             }
 
             /// <summary>
@@ -396,7 +404,7 @@ namespace Iroca {
             /// スナップショット — で AutoTuneFlow を回し、結果をゾーンへ当て、外す範囲を窓の LeakRegionFor と同じ手順で
             /// 「ここは塗らない」として書く)。返すのは診断(ONESHOT・SCRIPT の行)。
             /// </summary>
-            public Dictionary<string, object> AutoTune(ColorZone z) {
+            public Dictionary<string, object> AutoTune(ColorZone z, int scriptStep = -1) {
                 var leak = new Dictionary<string, object>();
                 var evidence = new Dictionary<string, object>();
                 int asked0 = Sam.Asked.Count;
@@ -408,8 +416,20 @@ namespace Iroca {
                     Settings.ToRecolorSettings(), Masks.ToSnapshot(), keepSelection: true);
                 string failure = null;
                 string evidenceDiag = null;
+                Dictionary<string, object> traceDoc = null;
+                // --explain: 提案を控えて、判断の記録の絵を描く(Harness.AutoTuneTrace.cs)。
+                var capture = BeginAutoTuneCapture(z.id, W, H);
+                var prevHook = Sam.OnAutoTuneProposal;
+                if (capture != null) {
+                    Sam.OnAutoTuneProposal = (a, m) => {
+                        prevHook?.Invoke(a, m);
+                        CaptureAutoTuneProposal(capture, a, m);
+                    };
+                }
                 try {
                     var step = AutoTuneFlow.RunSynchronously(flow, Sam, CancellationToken.None);
+                    // 判断の記録(製品の AutoTuneFlow.Trace を JSON にしたもの。読むだけ)
+                    traceDoc = AutoTuneTraceDocument(flow);
                     if (step == AutoTuneStep.Done) {
                         // 導出の診断(製品の TuneResult.evidenceDiag そのまま。証拠を使えず従来の導出へ戻ったら "fallback …"、
                         // 証拠なしの解析なら空)。provenance の文字列にも入っているが、切り出さずに読めるよう単独で出す。
@@ -455,6 +475,7 @@ namespace Iroca {
                             if (incl != null) {
                                 leak["lineApplied"] = Masks.ApplyRegion(incl.Ptr, z.id, MaskRegionOp.PaintHere, null, out var ir);
                                 leak["lineChanged"] = ir.changed;
+                                Origins?.Sync(Masks, MaskOrigin.AutoTuneLine);
                             }
                         } finally {
                             incl?.Release();
@@ -466,6 +487,14 @@ namespace Iroca {
                     }
                 } finally {
                     Sam.CountIndex = -1;
+                    Sam.OnAutoTuneProposal = prevHook;
+                    if (traceDoc != null) {
+                        EndAutoTuneCapture(capture, flow, traceDoc, new Dictionary<string, object> {
+                            ["step"] = scriptStep,
+                            ["zoneId"] = z.id,
+                            ["zoneName"] = z.name,
+                        });
+                    }
                     flow.Dispose();
                 }
                 return new Dictionary<string, object> {
@@ -477,6 +506,7 @@ namespace Iroca {
                     ["evidence"] = evidence,
                     ["failure"] = failure,
                     ["evidenceDiag"] = evidenceDiag,
+                    ["autotuneTrace"] = traceDoc,
                 };
             }
 
@@ -494,6 +524,7 @@ namespace Iroca {
                     }
                     bool ok = Masks.ApplyRegion(region.Ptr, z.id, MaskRegionOp.DontPaintHere, null, out var result);
                     changed = result.changed;
+                    Origins?.Sync(Masks, MaskOrigin.AutoTuneLeak);
                     return ok;
                 } finally {
                     region.Release();
@@ -594,6 +625,7 @@ namespace Iroca {
                         return doc;
                     }
                     bool ok = Masks.ApplyRegion(region.Ptr, zoneId, op, null, out var result);
+                    Origins?.Sync(Masks, OriginOf(op));
                     doc["applied"] = ok;
                     doc["changed"] = result.changed;
                     doc["commonOverlap"] = result.commonOverlap;
@@ -662,6 +694,13 @@ namespace Iroca {
                 Source.Release();
                 MaskPixels?.Release();
                 Masks.Clear();
+                if (s_maskOrigins == Origins) {
+                    s_maskOrigins = null;
+                }
+                if (ExplainOn) {
+                    // 塗らずに終わった自動調整の絵は、元の明るさに重ねて書く。
+                    FlushPendingLeakRenders(null, null, Original, W, H);
+                }
             }
         }
 
@@ -951,7 +990,7 @@ namespace Iroca {
                         }
                     case "autotune": {
                             RequireZone(z, op);
-                            foreach (var kv in s.AutoTune(z)) {
+                            foreach (var kv in s.AutoTune(z, k)) {
                                 line[kv.Key] = kv.Value;
                             }
                             break;

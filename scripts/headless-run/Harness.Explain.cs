@@ -271,16 +271,50 @@ namespace Iroca {
                     masks.zones.TryGetValue(t.Id, out zoneEx);
                 }
                 NativeBitMask commonEx = masks?.common;
+                NativeBitMask zoneInc = null;
+                if (masks != null && masks.zoneIncludes != null && t.Id != null) {
+                    masks.zoneIncludes.TryGetValue(t.Id, out zoneInc);
+                }
                 int mw = masks?.width ?? 0, mh = masks?.height ?? 0;
-                bool Excluded(int x, int y) {
-                    if (mw <= 0 || mh <= 0 || (commonEx == null && zoneEx == null)) {
-                        return false;
-                    }
+                // マスクの由来(--oneshot・--script のときだけ。Harness.MaskOrigin.cs)。無ければ立っている画素はどれも由来不明。
+                var origins = s_maskOrigins != null && s_maskOrigins.Width == mw && s_maskOrigins.Height == mh ? s_maskOrigins : null;
+                int MaskIndex(int x, int y) {
                     int mx = Mathf.Clamp(x * mw / w, 0, mw - 1);
                     int my = Mathf.Clamp(y * mh / h, 0, mh - 1);
-                    int idx = my * mw + mx;
-                    return (commonEx != null && commonEx.Get(idx)) || (zoneEx != null && zoneEx.Get(idx));
+                    return my * mw + mx;
                 }
+                // 除外の由来(除外されていなければ None)。
+                MaskOrigin ExcludedOrigin(int x, int y) {
+                    if (mw <= 0 || mh <= 0 || (commonEx == null && zoneEx == null)) {
+                        return MaskOrigin.None;
+                    }
+                    int idx = MaskIndex(x, y);
+                    if (!((commonEx != null && commonEx.Get(idx)) || (zoneEx != null && zoneEx.Get(idx)))) {
+                        return MaskOrigin.None;
+                    }
+                    MaskOrigin o = origins != null ? origins.ExcludeOrigin(t.Id, idx) : MaskOrigin.Unknown;
+                    return o == MaskOrigin.None ? MaskOrigin.Unknown : o;
+                }
+                // 含めるの由来(含めていなければ None)。
+                MaskOrigin IncludedOrigin(int x, int y) {
+                    if (mw <= 0 || mh <= 0 || zoneInc == null) {
+                        return MaskOrigin.None;
+                    }
+                    int idx = MaskIndex(x, y);
+                    if (!zoneInc.Get(idx)) {
+                        return MaskOrigin.None;
+                    }
+                    MaskOrigin o = origins != null ? origins.IncludeOrigin(t.Id, idx) : MaskOrigin.Unknown;
+                    return o == MaskOrigin.None ? MaskOrigin.Unknown : o;
+                }
+                int includeStage = t.Stages.IndexOf(DebugStages.Include) + 1;
+                int reapplyStage = t.Stages.IndexOf(DebugStages.MaskReapply) + 1;
+                // 由来ごとの画素数(テクスチャの画素で数える): 除外・含める・除外の掛け直しで落ちた画素・含めるで最後に上がった画素。
+                var originEx = new long[8];
+                var originInc = new long[8];
+                var originDropped = new long[8];
+                var originRaised = new long[8];
+                var originRows = new Color32[w];
                 int nst = t.Stages.Count;
                 var lastSel = new long[nst + 1];
                 var lastDrop = new long[nst + 1];
@@ -307,6 +341,9 @@ namespace Iroca {
                 using var pngLastOver = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_last_overlay.png"), w, h);
                 using var pngFirst = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_first_overlay.png"), w, h);
                 using var pngStrength = new PngRgbWriter(Path.Combine(dir, prefix + "_strength.png"), w, h);
+                using var pngOrigin = new PngRgbWriter(Path.Combine(dir, prefix + "_mask_origin.png"), w, h);
+                // 自動調整の判断の絵が待っていれば、理由の画像(重ねた版)を全部控えて土台にする(Harness.AutoTuneTrace.cs)。
+                Color32[] leakBase = HasPendingLeakRender(t.Id) ? new Color32[len] : null;
                 for (int row = 0; row < h; row++) {
                     int y = s_explainTopOrigin ? row : h - 1 - row;
                     int rowOff = y * w;
@@ -321,19 +358,35 @@ namespace Iroca {
                         Color32 c;
                         bool marked = true;
                         bool neverPixel = false;
+                        MaskOrigin exO = ExcludedOrigin(x, y);
+                        MaskOrigin inO = IncludedOrigin(x, y);
+                        originEx[(int)exO]++;
+                        originInc[(int)inO]++;
                         if (s > ExplainCapture.ChangeEps) {
                             selected++;
                             lastSel[last]++;
-                            c = last > 0 ? StageColor(t.Stages[last - 1]) : s_neverColor;
+                            if (last > 0 && last == includeStage && inO != MaskOrigin.None) {
+                                // 含めるの段で最後に上がった画素は、含めるの由来の色(利用者の「ここも塗る」・線の段・由来不明)。
+                                originRaised[(int)inO]++;
+                                c = MaskOriginColor(inO, true);
+                            } else {
+                                c = last > 0 ? StageColor(t.Stages[last - 1]) : s_neverColor;
+                            }
                         } else if (first > 0) {
                             lastDrop[last]++;
-                            c = last > 0 ? Shade(StageColor(t.Stages[last - 1]), DroppedShade) : s_neverColor;
+                            if (last > 0 && last == reapplyStage && exO != MaskOrigin.None) {
+                                // 除外の掛け直しで落ちた画素は、除外の由来の色(利用者の「塗らない」・自動調整の「塗らない」・由来不明)。
+                                originDropped[(int)exO]++;
+                                c = MaskOriginColor(exO, false);
+                            } else {
+                                c = last > 0 ? Shade(StageColor(t.Stages[last - 1]), DroppedShade) : s_neverColor;
+                            }
                         } else {
                             Color32 a = original[i], b = output[i];
                             bool outChanged = a.r != b.r || a.g != b.g || a.b != b.b;
-                            if (Excluded(x, y)) {
+                            if (exO != MaskOrigin.None) {
                                 excluded++;
-                                c = s_excludedColor;
+                                c = MaskOriginColor(exO, false);
                             } else if (outChanged) {
                                 outputOnly++;
                                 c = s_outputOnlyColor;
@@ -374,11 +427,19 @@ namespace Iroca {
                         }
                         byte sv = (byte)Mathf.Clamp(Mathf.RoundToInt(s * 255f), 0, 255);
                         strengthRows[x] = new Color32(sv, sv, sv, 255);
+                        // マスクの由来だけの絵(選択に依らない。含めるを除外の上に)。
+                        originRows[x] = inO != MaskOrigin.None ? Mix(MaskOriginColor(inO, true), gray, 0.75f)
+                            : exO != MaskOrigin.None ? Mix(MaskOriginColor(exO, false), gray, 0.75f)
+                            : Shade(gray, 0.6f);
                     }
                     pngLast.WriteRow(lastRows);
                     pngLastOver.WriteRow(lastOverRows);
+                    if (leakBase != null) {
+                        Array.Copy(lastOverRows, 0, leakBase, row * w, w);
+                    }
                     pngFirst.WriteRow(firstRows);
                     pngStrength.WriteRow(strengthRows);
+                    pngOrigin.WriteRow(originRows);
                     if (mr != null) {
                         pngMatch.WriteRow(matchRows);
                         pngMatchOver.WriteRow(matchOverRows);
@@ -386,6 +447,9 @@ namespace Iroca {
                 }
                 pngMatch?.Dispose();
                 pngMatchOver?.Dispose();
+                if (leakBase != null) {
+                    FlushPendingLeakRenders(t.Id, leakBase, original, w, h);
+                }
                 var stages = new List<object>();
                 for (int k = 0; k < nst; k++) {
                     Color32 sc = StageColor(t.Stages[k]);
@@ -403,7 +467,7 @@ namespace Iroca {
                 }
                 var files = new List<string> {
                     prefix + "_reason_last.png", prefix + "_reason_last_overlay.png",
-                    prefix + "_reason_first_overlay.png", prefix + "_strength.png",
+                    prefix + "_reason_first_overlay.png", prefix + "_strength.png", prefix + "_mask_origin.png",
                 };
                 if (mr != null) {
                     files.Add(prefix + "_match_reason.png");
@@ -426,6 +490,11 @@ namespace Iroca {
                     ["neverSelectedByMatchReason"] = mr != null ? MatchReasonCounts(mrNever) : null,
                     ["selectedByMatchReason"] = mr != null ? MatchReasonCounts(mrSelected) : null,
                     ["quantSmoothedPixels"] = mr != null ? mrQuant : -1,
+                    ["maskOriginTracked"] = origins != null,
+                    ["excludedByOrigin"] = OriginCounts(originEx),
+                    ["includedByOrigin"] = OriginCounts(originInc),
+                    ["droppedByReapplyByOrigin"] = OriginCounts(originDropped),
+                    ["raisedByIncludeByOrigin"] = OriginCounts(originRaised),
                 });
             }
             var legend = new Dictionary<string, object> {
@@ -434,7 +503,12 @@ namespace Iroca {
                 ["selectedMeans"] = "最終の強さ(混色帯モードなら合成が使う実効の重み) > changeEps",
                 ["rowOrder"] = s_explainTopOrigin ? "raw の行 0 が画像の上(--explain-top-origin)" : "raw の行 0 が画像の下(製品の規約。PNG は上下を戻した)",
                 ["reasonLast"] = "選ばれた画素: 強さを最後に(changeEps を超えて)変えた段の色。一度選ばれて最後に落ちた画素: 落とした段の色を "
-                    + DroppedShade + " 倍に暗く。一度も選ばれなかった画素: 黒(照合で選ばれず)・除外マスク: 紺・出力だけ変わった: 白",
+                    + DroppedShade + " 倍に暗く。一度も選ばれなかった画素: 黒(照合で選ばれず)・除外マスク: 除外の由来の色・出力だけ変わった: 白。"
+                    + "含めるの段(Include)で最後に上がった画素は含めるの由来の色、除外の掛け直し(MaskReapply)で落ちた画素は除外の由来の色(暗くしない)",
+                ["maskOrigin"] = "マスクの由来(maskOriginColors)。--oneshot・--script の手ごとに編集中のマスクの層の差を見て、新しく立った画素に手の種類の札を付ける"
+                    + "(自動調整の漏れの確かめ・線の段・利用者の右クリック)。入力のマスク・再現データの層・単発の実行など、手を見ていない画素は unknown。"
+                    + "<zone>_mask_origin.png は選択に依らずマスクの由来だけを元の明るさに重ねた絵(含めるを除外の上に)",
+                ["maskOriginColors"] = MaskOriginColorLegend(),
                 ["reasonFirst"] = "選ばれた画素を、最初に changeEps を超えて強さを上げた段の色で(元の明るさに重ねて)",
                 ["notes"] = new[] {
                     "Recolor(合成)は強さを変えない段なので差を取らない(混色帯の後に比べると戻したように見えるため)",
@@ -461,6 +535,16 @@ namespace Iroca {
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                 }));
             Console.Error.WriteLine($"EXPLAIN {dir} zones={cap.Zones.Count}");
+        }
+
+        private static Dictionary<string, long> OriginCounts(long[] counts) {
+            var d = new Dictionary<string, long>();
+            for (int k = 1; k < counts.Length; k++) {
+                if (counts[k] > 0) {
+                    d[MaskOriginName((MaskOrigin)k)] = counts[k];
+                }
+            }
+            return d;
         }
 
         private static Dictionary<string, int[]> MatchReasonColorLegend() {

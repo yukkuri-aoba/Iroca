@@ -104,6 +104,7 @@
 | ファイル | 数 |
 |---|---|
 | `Code/Core/AutoTuneFlow.cs` | 0 |
+| `Code/Core/AutoTuneTrace.cs` | 0 |
 | `Code/Core/Color/OkLab.cs` | 43 |
 | `Code/Core/Color/PixelProcessor.Hsv.cs` | 0 |
 | `Code/Core/Color/PixelProcessor.Palette.cs` | 0 |
@@ -554,6 +555,7 @@
 | `LeakSeamMin` | `0.10` | 実測 | LK | 塗りの境目のうち入力で見分けられない組の割合の下限（境目が面の途中を通る）。表の 2 行目で、足すと悪くなった件が 15 → 5。製品の選択を入力にした掃引（2026-11-16、198 件、被覆の上限 0.50）: 0.05 は黒いレースに白い花の 2 色の部品（塗られた割合が自然に半分前後・継ぎ目 0.06）を外して 3 件が退行床を割る崖、0.08・0.10・0.12 は同じ結果（+0.0030・良 22・悪 2）、0.15 は +0.0026。台地の中ほど |
 | `LeakFineCoverMax` | `0.5` | 実測 | LK | 同じ点の細かい提案のうち塗られている割合がこれ未満のときだけ外す。0.7 は平均が高い（+0.006）が、細い金の縁取りで退行床を割った（「自動」の提案が服全体になる形）。0.5 で違反 0。製品の掃引では `LeakCoverMax` と同じ値で動かした |
 | `LeakColumnBlock` | `64` | 計算 | LK | 距離変換の列の処理を並列に分ける幅。どう分けても結果は同じ |
+| `LeakScanUncheckedMax` | `64` | 計算 | LK | 判断の記録（`LeakBlobScan.Unchecked`。ハーネスの autotuneTrace）に並べる、確かめなかった塊の数の上限。記録の大きさを抑えるだけで、選ぶ塊・判定には効かない（総数は `UncheckedCount` に別に残る） |
 
 ## `Code/Core/ZoneAutoTuner.LeakLines.cs`・`Code/Core/ZoneAutoTuner.LeakLinesGrow.cs`
 

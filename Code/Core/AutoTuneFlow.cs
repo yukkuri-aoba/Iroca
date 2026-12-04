@@ -229,6 +229,11 @@ namespace Iroca {
         public int LineIncludedPixels { get; private set; }
         /// <summary>線の段を途中で飛ばした理由(飛ばしていなければ null)。漏れの確かめの外す範囲は残る。</summary>
         public string LineSkipReason { get; private set; }
+        /// <summary>
+        /// 判断の記録(導出の主な値・塊ごとの判定・確かめなかった塊・線の候補ごとの結果。読むだけ)。段の結果を受け取る所で
+        /// 小さな配列を写すだけで、判定には使わない(<see cref="AutoTuneTrace"/>)。<see cref="Dispose"/> の後も読める。
+        /// </summary>
+        public AutoTuneTrace Trace { get; } = new AutoTuneTrace();
 
         /// <summary>証拠が実際に導出に使われたか(導出診断が "fallback" で始まれば従来の導出へ戻った)。</summary>
         public bool UsedEvidence => UsedEvidenceOf(Result);
@@ -349,6 +354,7 @@ namespace Iroca {
                 || proposal.Mask.Width != TextureWidth || proposal.Mask.Height != TextureHeight);
             if ((empty || mismatch) && _leak.LinePhase) {
                 // 線の段では、その候補だけを落として次へ(先に届いた提案は捨てない。判定は無い提案を飛ばす)。
+                Trace.SetLineProposal(Ask.Blob, false, false);
                 _leak.Store(Ask.Blob, null, false);
                 return NextLeak();
             }
@@ -357,6 +363,11 @@ namespace Iroca {
             }
             if (mismatch) {
                 return SkipLeaks(LeakSkipSizeMismatch);
+            }
+            if (_leak.LinePhase) {
+                Trace.SetLineProposal(Ask.Blob, true, proposal.Flood);
+            } else {
+                Trace.SetProposal(_leak.FinePhase, Ask.Blob, proposal.Flood);
             }
             _leak.Store(Ask.Blob, proposal.Mask.AddRef(), proposal.Flood);
             return NextLeak();
@@ -432,6 +443,7 @@ namespace Iroca {
                 Result = r.Result;
                 EvidencePacked = r.EvidencePacked;
                 LeakSkipReason = r.LeakSkip;
+                Trace.SetAnalysis(r.Result.evidenceDiag, r.Blobs, r.Scan);
                 if (r.Blobs != null) {
                     LeakChecked = true;
                     LeakBlobCount = r.Blobs.Length;
@@ -463,6 +475,7 @@ namespace Iroca {
                 // 線の段の判定: 含める範囲を持ち、外す範囲からその画素を除く(外す範囲は流れが持っていて、計算には渡していない)。
                 LinePassed = r.LinePassed;
                 LineIncludedPixels = r.IncludedPixels;
+                Trace.SetLineOutcomes(r.LineOutcomes);
                 _leakInclusion = r.Inclusion;
                 r.Inclusion = null;
                 if (_leakInclusion != null && _leakExclusion != null) {
@@ -480,6 +493,7 @@ namespace Iroca {
                 // 自動の提案を測り終えた: 細かい提案が要る塊(外す側に入った塊)だけ、同じ点で頼み直す。
                 _leak.NeedsFine = r.NeedsFine;
                 _leak.CoarseVerdicts = r.CoarseVerdicts;
+                Trace.SetCoarse(r.CoarseVerdicts);
                 if (Array.IndexOf(_leak.NeedsFine, true) < 0) {
                     return Finish();   // 外す側に入った塊が無い(細かい提案が無いと外さない)
                 }
@@ -490,6 +504,7 @@ namespace Iroca {
             LeakExcludedParts = r.ExcludedParts;
             LeakExcludedPixels = r.ExcludedPixels;
             LeakUnwrittenParts = r.UnwrittenParts;
+            Trace.SetFinal(r.Verdicts);
             _leakExclusion = r.Exclusion;
             r.Exclusion = null;
             var lineT = r.LineT;
@@ -499,6 +514,7 @@ namespace Iroca {
                 // 外す部品(「塗らない」を書かない部品も含む)の中に淡い線の候補がある: 候補ごとに細かい提案を頼む(線の段)。
                 _leak.BeginLines(r.LineCands, lineT);
                 LineAsks = r.LineCands.Length;
+                Trace.BeginLines(r.LineCands);
                 return NextLeak();
             }
             lineT?.Release();
@@ -893,6 +909,8 @@ namespace Iroca {
         public NativeBools Painted;
         /// <summary>確かめなかった理由(探す前に飛ばした)。</summary>
         public string LeakSkip;
+        /// <summary>塊探しの数(判断の記録用。塊を探したときだけ)。</summary>
+        public ZoneAutoTuner.LeakBlobScan Scan;
         // 漏れの段
         public bool Judged;
         public bool[] NeedsFine;
@@ -901,6 +919,8 @@ namespace Iroca {
         public NativeBools Exclusion;
         /// <summary>判定の段: 「塗らない」を書く部品の数と外す範囲の画素数、外すと判定したが書かない部品の数。</summary>
         public int ExcludedParts, ExcludedPixels, UnwrittenParts;
+        /// <summary>判定の段: 塊ごとの最後の判定(判断の記録用)。</summary>
+        public ZoneAutoTuner.LeakVerdict[] Verdicts;
         /// <summary>判定の段: 線の段で問い合わせる候補(無ければ null)と、その画素 T'(外す部品すべての和。w*h)。</summary>
         public ZoneAutoTuner.LeakLineCand[] LineCands;
         public NativeBools LineT;
@@ -909,6 +929,8 @@ namespace Iroca {
         /// <summary>線の段: 含める範囲(無ければ null)・その画素数・通った提案の数。</summary>
         public NativeBools Inclusion;
         public int IncludedPixels, LinePassed;
+        /// <summary>線の段: 候補ごとの結果(判断の記録用)。</summary>
+        public ZoneAutoTuner.LeakLineOutcome[] LineOutcomes;
 
         /// <summary>持っている範囲(選択・塗る選択・外す範囲・線の候補の画素・含める範囲)を返す。</summary>
         public void Discard() {
@@ -1096,8 +1118,10 @@ namespace Iroca {
                 // selections は解析が同じ原本で作った流れ専用のキャッシュ(解析が覚えた原本のハッシュを使う。選択は照合ごとの鍵で
                 // 保存する)。返す選択は渡さないときとビット単位で同じ(SimulateSelection の説明)。
                 PixelProcessor.SimulateSelection(px.Ptr, w, h, tuned, in settings, masks, sel.Ptr, null, ct, selections, probe);
+                var scan = new ZoneAutoTuner.LeakBlobScan();
                 outcome.Blobs = ZoneAutoTuner.FindLeakBlobs(sel.Ptr, evidence.Ptr, w, h, ct,
-                    ZoneAutoTuner.AddsSeamLeakCandidates(tuned) ? px.Ptr : null);
+                    ZoneAutoTuner.AddsSeamLeakCandidates(tuned) ? px.Ptr : null, scan);
+                outcome.Scan = scan;
                 bool hasBlobs = outcome.Blobs.Length > 0;
                 if (hasBlobs || (selections != null && selections.KeepsWholeSelection)) {
                     painted = hasBlobs ? NativeBools.AllocateUninitialized(w, h) : null;
@@ -1150,6 +1174,7 @@ namespace Iroca {
                         }
                     }
                     o.ExcludedPixels = excludedPixels;
+                    o.Verdicts = verdicts;
                     if (excludedPixels == 0) {
                         o.Exclusion.Release();
                         o.Exclusion = null;
@@ -1184,9 +1209,10 @@ namespace Iroca {
             try {
                 ct.ThrowIfCancellationRequested();
                 o.Inclusion = NativeBools.AllocateUninitialized(_w, _h);
+                o.LineOutcomes = new ZoneAutoTuner.LeakLineOutcome[_lineCands.Length];
                 o.IncludedPixels = ZoneAutoTuner.JudgeLeakLines(_px.Ptr, _ev.Ptr, _lineT.Ptr, _tuned,
                     Proposals(_coarse, _coarseFlood), _lineCands, Proposals(_lineFine, _lineFineFlood), _w, _h,
-                    o.Inclusion.Ptr, out int passed, ct);
+                    o.Inclusion.Ptr, out int passed, ct, o.LineOutcomes);
                 o.LinePassed = passed;
                 if (o.IncludedPixels == 0) {
                     o.Inclusion.Release();

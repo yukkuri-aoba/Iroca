@@ -38,6 +38,33 @@ namespace Iroca {
             public int Part;
         }
 
+        /// <summary>線の段の候補 1 つの判定の結果(<see cref="JudgeLeakLines"/> の outcomes。判断の記録用)。</summary>
+        internal enum LeakLineResult : byte {
+            /// <summary>通った(含める範囲にした)。</summary>
+            Passed,
+            /// <summary>細かい提案が来なかった。</summary>
+            NoProposal,
+            /// <summary>提案が背景まで広がった。</summary>
+            Flood,
+            /// <summary>属する部品の提案が無い。</summary>
+            NoPart,
+            /// <summary>多数決で落ちた(提案の半分以上が T' でない)。</summary>
+            Majority,
+            /// <summary>くっきりしていない(またいで見分けられない組が縁の組の半分以上)。</summary>
+            Blurry,
+            /// <summary>大きすぎる(提案が部品 D の半分以上)。</summary>
+            TooLarge,
+        }
+
+        /// <summary>線の段の候補 1 つの判定の結果と材料(数えていない値は -1)。</summary>
+        internal struct LeakLineOutcome {
+            public LeakLineResult Result;
+            /// <summary>|Pf| と |Pf ∩ T'|(多数決)。</summary>
+            public long ProposalPixels, ProposalInT;
+            /// <summary>|D| と |Pf ∩ D|(小ささ。D = 部品の提案 ∖ 証拠)。</summary>
+            public long PartPixels, ProposalInPart;
+        }
+
         /// <summary>
         /// 外すと判定した部品ごとに T' の成分を求め、問い合わせる成分を返す(ファイルの冒頭の説明の (1))。
         /// T' = 部品の提案 ∧ ¬証拠 ∧ ¬選択 ∧ 調整後のゾーンのハイライト候補(highlightPot &gt; 0)。<paramref name="tOut"/>(w*h 要素。全画素を書く)に
@@ -283,8 +310,10 @@ namespace Iroca {
         /// <param name="coarse">塊ごとの自動の提案(cands の Part で引く。D = 提案 ∖ 証拠)。</param>
         /// <param name="tuned">導いた値を当てた後のゾーン(広げるときのハイライト候補)。</param>
         /// <param name="passed">通った提案の数。</param>
+        /// <param name="outcomes">候補ごとの結果と材料を書く先(cands と同じ長さ。null なら書かない。判断の記録用で、判定には効かない)。</param>
         internal static int JudgeLeakLines(Color32* pixels, bool* evidence, bool* t, ColorZone tuned, LeakProposal[] coarse,
-            LeakLineCand[] cands, LeakProposal[] fine, int w, int h, bool* includeOut, out int passed, CancellationToken ct = default) {
+            LeakLineCand[] cands, LeakProposal[] fine, int w, int h, bool* includeOut, out int passed, CancellationToken ct = default,
+            LeakLineOutcome[] outcomes = null) {
             int len = CheckLeakArgs(t, evidence, w, h);
             if (pixels == null) {
                 throw new ArgumentNullException(nameof(pixels));
@@ -298,32 +327,64 @@ namespace Iroca {
             if (includeOut == null) {
                 throw new ArgumentNullException(nameof(includeOut));
             }
+            if (outcomes != null && outcomes.Length != cands.Length) {
+                throw new ArgumentException("outcomes の長さが cands と違います", nameof(outcomes));
+            }
             new Span<bool>(includeOut, len).Clear();
             passed = 0;
             for (int k = 0; k < fine.Length; k++) {
                 ct.ThrowIfCancellationRequested();
                 var f = fine[k];
                 var cc = cands[k];
+                var oc = new LeakLineOutcome { ProposalPixels = -1, ProposalInT = -1, PartPixels = -1, ProposalInPart = -1 };
                 if (f.Mask == null || f.Flood || cc.Part < 0 || cc.Part >= coarse.Length) {
+                    if (outcomes != null) {
+                        oc.Result = f.Mask == null ? LeakLineResult.NoProposal : f.Flood ? LeakLineResult.Flood : LeakLineResult.NoPart;
+                        outcomes[k] = oc;
+                    }
                     continue;
                 }
                 bool* p2 = coarse[cc.Part].Mask;
                 if (p2 == null) {
+                    if (outcomes != null) {
+                        oc.Result = LeakLineResult.NoPart;
+                        outcomes[k] = oc;
+                    }
                     continue;
                 }
                 // 多数決: |Pf ∩ T'| × 2 ≥ |Pf|。
                 CountMaskAnd(f.Mask, t, w, h, out long n, out long nt);
+                oc.ProposalPixels = n;
+                oc.ProposalInT = nt;
                 if (n == 0 || 2 * nt < n) {
+                    if (outcomes != null) {
+                        oc.Result = LeakLineResult.Majority;
+                        outcomes[k] = oc;
+                    }
                     continue;
                 }
                 // くっきり: またいで見分けられない組が縁の組の半分未満。
                 if (2L * cc.SeamPairsX >= cc.Outline) {
+                    if (outcomes != null) {
+                        oc.Result = LeakLineResult.Blurry;
+                        outcomes[k] = oc;
+                    }
                     continue;
                 }
                 // 小ささ: |Pf ∩ D| × 2 < |D|(D = 部品の提案 ∖ 証拠)。
                 CountPartAndProposal(p2, evidence, f.Mask, w, h, out long nD, out long nPD);
+                oc.PartPixels = nD;
+                oc.ProposalInPart = nPD;
                 if (2 * nPD >= nD) {
+                    if (outcomes != null) {
+                        oc.Result = LeakLineResult.TooLarge;
+                        outcomes[k] = oc;
+                    }
                     continue;
+                }
+                if (outcomes != null) {
+                    oc.Result = LeakLineResult.Passed;
+                    outcomes[k] = oc;
                 }
                 passed++;
                 if (MaskRegionEdit.RegionBounds(f.Mask, w, h, out int fx0, out int fy0, out int fx1, out int fy1)) {

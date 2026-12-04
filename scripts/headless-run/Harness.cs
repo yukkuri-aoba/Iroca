@@ -938,7 +938,18 @@ namespace Iroca {
                     lineAsks = flow.LineAsks, linePassed = flow.LinePassed, lineIncludedPixels = flow.LineIncludedPixels,
                     lineSkip = flow.LineSkipReason, tunedHighlightRecovery = step == AutoTuneStep.Done && flow.Result.highlightRecovery,
                     tunedZone = step == AutoTuneStep.Done ? ZoneDocument(TunedCopy(flow)) : null,
+                    // 判断の記録(製品の AutoTuneFlow.Trace を JSON にしたもの。Harness.AutoTuneTrace.cs)
+                    autotuneTrace = AutoTuneTraceDocument(flow),
                 }));
+                if (ExplainOn) {
+                    // 台本の提案は控えないので、絵は問い合わせ点と判定だけ(元の明るさに重ねる)。
+                    var capture = BeginAutoTuneCapture(zoneList[zoneIndex].id, w, h);
+                    EndAutoTuneCapture(capture, flow, AutoTuneTraceDocument(flow), new Dictionary<string, object> {
+                        ["zoneId"] = zoneList[zoneIndex].id,
+                        ["zoneName"] = zoneList[zoneIndex].name,
+                    });
+                    FlushPendingLeakRenders(null, null, pixels, w, h);
+                }
                 return 0;
             } finally {
                 flow.Dispose();

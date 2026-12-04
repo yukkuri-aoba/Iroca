@@ -158,6 +158,40 @@ namespace Iroca {
             public bool Written;
         }
 
+        /// <summary>確かめる資格があったが上限の外で確かめなかった塊 1 つ(<see cref="LeakBlobScan.Unchecked"/>)。</summary>
+        internal struct LeakBlobSkip {
+            /// <summary>塊の画素の 1 つ(塊の最初の run の左端。問い合わせ点ではない)。並びはファイルの冒頭の説明(下原点)。</summary>
+            public int X, Y;
+            /// <summary>塊の画素数。</summary>
+            public int Area;
+            /// <summary>縁の見分けられない割合(縁の見分けられない塊を足す作りのときだけ。そうでなければ NaN)。</summary>
+            public double SeamFrac;
+        }
+
+        /// <summary>
+        /// 塊探しの数(<see cref="FindLeakBlobs"/> の scan。判断の記録用で、選ぶ塊には効かない)。
+        /// </summary>
+        internal sealed class LeakBlobScan {
+            /// <summary>選択の画素数・証拠の画素数・証拠のうち選ばれている画素数。</summary>
+            public long SelectedPixels, EvidencePixels, EvidenceSelectedPixels;
+            /// <summary>クリックした部品が半分も塗られていないので塊を探さなかった(ファイルの冒頭の説明)。</summary>
+            public bool EvidenceUndercovered;
+            /// <summary>塊の面積の下限(画素)。</summary>
+            public long MinArea;
+            /// <summary>証拠を広げた所の外の選択の成分の数、そのうち面積が下限未満の数・証拠を広げた所に接する数・確かめる資格のあった数。</summary>
+            public int Components, TooSmall, TouchingEvidence, Eligible;
+            /// <summary>面積の順で選んだ数(返す塊の前から。後ろは縁の見分けられない割合の順で足した塊)。</summary>
+            public int AreaPicked;
+            /// <summary>縁の見分けられない塊を足す作りだったか(seamPixels を渡した)。</summary>
+            public bool SeamOrder;
+            /// <summary>資格があったが上限(<see cref="LeakMaxBlobs"/>)の外で確かめなかった塊の数と、面積の大きい順に最大 <see cref="LeakScanUncheckedMax"/> 個。</summary>
+            public int UncheckedCount;
+            public LeakBlobSkip[] Unchecked = Array.Empty<LeakBlobSkip>();
+        }
+
+        /// <summary>記録に並べる、確かめなかった塊の数の上限(記録の大きさの上限。判定には効かない)。</summary>
+        internal const int LeakScanUncheckedMax = 64;
+
         /// <summary>
         /// 漏れの塊と問い合わせ点を求める(漏れの確かめの 1 段目。ファイルの冒頭の説明)。
         /// 塊 = 選択 ∧ ¬(証拠を L1 距離 <see cref="LeakEvidenceMargin"/> まで広げた所) の 8 近傍の連結成分のうち、面積が
@@ -176,19 +210,33 @@ namespace Iroca {
         /// null なら面積の順だけ。
         /// </param>
         internal static LeakBlob[] FindLeakBlobs(bool* selected, bool* evidence, int w, int h, CancellationToken ct = default,
-            Color32* seamPixels = null) {
+            Color32* seamPixels = null, LeakBlobScan scan = null) {
             int len = CheckLeakArgs(selected, evidence, w, h);
             var po = CoreParallelism.Options(ct);
             long nSel = CountTrue(selected, w, h, po);
+            if (scan != null) {
+                scan.SelectedPixels = nSel;
+                scan.SeamOrder = seamPixels != null;
+            }
             if (nSel == 0) {
                 return Array.Empty<LeakBlob>();
             }
             // クリックした部品そのものが半分も塗られていなければ確かめない(ファイルの冒頭の説明)。
             CountMaskAndSelected(evidence, selected, w, h, po, out long nEv, out long nEvSel);
+            if (scan != null) {
+                scan.EvidencePixels = nEv;
+                scan.EvidenceSelectedPixels = nEvSel;
+            }
             if (nEv == 0 || nEvSel < LeakCoverMax * nEv) {
+                if (scan != null) {
+                    scan.EvidenceUndercovered = true;
+                }
                 return Array.Empty<LeakBlob>();
             }
             long minArea = Math.Max(LeakMinBlobArea, (long)(LeakMinBlobFrac * nSel));
+            if (scan != null) {
+                scan.MinArea = minArea;
+            }
 
             // 証拠からの L1 距離(LeakEvidenceMargin + 2 で頭打ち。+ 1 ちょうどの画素 = 広げた所に 4 近傍で接する画素を見分ける)。
             // 塊の画素 = 選択されていて、距離が幅を超える画素。
@@ -274,11 +322,14 @@ namespace Iroca {
                     pick[at] = c;
                     nPick = Math.Min(nPick + 1, LeakMaxBlobs);
                 }
+                int areaPicked = nPick;
+                long* outline = null, seamPairs = null;
                 // 足す候補: 残りの資格のある塊から、塊の縁のうち入力で見分けられない組(色の差 < EvCutSeamDeltaE。判定の継ぎ目と
                 // 同じ物差し)の割合の大きい順に、もう最大 LeakMaxBlobs 個(同じなら面積の大きい順、同じなら成分の番号の順)。
                 // 面積の順で枠が埋まり、部品の陰・ツヤだけが塗られた塊が確かめられないのを補う(ファイルの冒頭の説明)。
                 if (seamPixels != null) {
-                    long* outline = scratch.Long(nComp, true), seamPairs = scratch.Long(nComp, true);
+                    outline = scratch.Long(nComp, true);
+                    seamPairs = scratch.Long(nComp, true);
                     CountBlobOutlines(runs, comp, area, touches, minArea, selected, seamPixels, w, h, outline, seamPairs);
                     bool* first = scratch.Bool(nComp, true);
                     for (int b = 0; b < nPick; b++) {
@@ -311,6 +362,10 @@ namespace Iroca {
                     }
                     nPick = baseN + nExtra;
                 }
+                if (scan != null) {
+                    FillLeakScan(scan, runs, comp, nComp, area, touches, minArea, pick, nPick, areaPicked, outline, seamPairs,
+                        scratch);
+                }
                 var blobs = new LeakBlob[nPick];
                 for (int b = 0; b < nPick; b++) {
                     ct.ThrowIfCancellationRequested();
@@ -324,6 +379,58 @@ namespace Iroca {
                     WorkPools.Byte.Return(dist);
                 }
                 runs.Dispose();
+            }
+        }
+
+        // 記録(LeakBlobScan)の成分の数と、資格があったが上限の外で確かめなかった塊を数える(選ぶ塊には効かない)。
+        // outline・seamPairs は縁の見分けられない塊を足す作りのときだけ(そうでなければ null)。
+        private static void FillLeakScan(LeakBlobScan scan, in RunLabels runs, int* comp, int nComp, long* area, int* touches,
+            long minArea, int[] pick, int nPick, int areaPicked, long* outline, long* seamPairs, WorkScratch scratch) {
+            scan.Components = nComp;
+            scan.AreaPicked = areaPicked;
+            bool* picked = scratch.Bool(nComp, true);
+            for (int b = 0; b < nPick; b++) {
+                picked[pick[b]] = true;
+            }
+            var rest = new System.Collections.Generic.List<int>();
+            for (int c = 0; c < nComp; c++) {
+                if (area[c] < minArea) {
+                    scan.TooSmall++;
+                } else if (touches[c] != 0) {
+                    scan.TouchingEvidence++;
+                } else {
+                    scan.Eligible++;
+                    if (!picked[c]) {
+                        rest.Add(c);
+                    }
+                }
+            }
+            scan.UncheckedCount = rest.Count;
+            if (rest.Count == 0) {
+                return;
+            }
+            // 面積の大きい順(同じなら成分の番号の順)。
+            var keys = new long[rest.Count];
+            var ids = rest.ToArray();
+            for (int i = 0; i < ids.Length; i++) {
+                keys[i] = -area[ids[i]] * (long)(nComp + 1) + ids[i];
+            }
+            Array.Sort(keys, ids);
+            int n = Math.Min(ids.Length, LeakScanUncheckedMax);
+            int* firstRun = scratch.Int(nComp, true);   // 成分の最初の run の番号 + 1
+            for (int k = 0; k < runs.Count; k++) {
+                if (firstRun[comp[k]] == 0) {
+                    firstRun[comp[k]] = k + 1;
+                }
+            }
+            scan.Unchecked = new LeakBlobSkip[n];
+            for (int i = 0; i < n; i++) {
+                int c = ids[i];
+                int k = firstRun[c] - 1;
+                scan.Unchecked[i] = new LeakBlobSkip {
+                    X = runs.X0[k], Y = runs.Y[k], Area = (int)area[c],
+                    SeamFrac = outline != null ? seamPairs[c] / (double)Math.Max(1L, outline[c]) : double.NaN,
+                };
             }
         }
 
