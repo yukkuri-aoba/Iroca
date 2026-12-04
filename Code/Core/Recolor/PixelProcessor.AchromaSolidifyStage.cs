@@ -20,6 +20,7 @@ namespace Iroca {
                 // (achromaWeight≈0)では no-op = byte 不変。
                 if (z.AchromaWeight > AchromaWeightActiveMin) {
                     SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct);
+                    run.Debug?.RecordStage(z.Zone.id, DebugStages.AchromaSolidify, ToManaged(z.Strength, run.Len), run.W, run.H);
                 }
 
                 run.Sub.Mark(SpSolidify);

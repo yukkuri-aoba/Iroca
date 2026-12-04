@@ -80,6 +80,8 @@ namespace Iroca {
                         solidifyOnly: zMixMode);
                     _sub.Mark(SpDecontam);
                     debug?.RecordDecontamination(zone.id, ToManaged(aaMask, len), w, h);
+                    // α 分解は、背景が実質無い画素の強さを 1 にする(選択の内部とみなす)ので、強さも記録する。
+                    debug?.RecordStage(zone.id, DebugStages.Decontaminate, ToManaged(strength, len), w, h);
                 }
 
                 _phaseTicks[PhDecontam] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();

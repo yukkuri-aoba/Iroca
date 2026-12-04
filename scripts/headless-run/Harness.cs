@@ -467,6 +467,8 @@ namespace Iroca {
         }
 
         public static int Main(string[] args) {
+            // --explain <dir>(理由の画像。Harness.Explain.cs)は、どの入口とも一緒に使えるようにここで抜く。
+            args = TakeExplainArgs(args);
             // --serve: 1 行 1 件の依頼を同じプロセスで続けて処理する(テストの起動の固定費を省く。RunServe の説明)。
             if (args.Length == 1 && args[0] == "--serve") {
                 return RunServe();
@@ -1293,12 +1295,23 @@ namespace Iroca {
         private static void ProcessZones(Color32[] pixels, int w, int h,
                                          MaskSnapshot masks, List<ColorZone> zoneList, SettingsCfg st,
                                          SelectionCache selectionCache = null, Color32[] source = null) {
+            // --explain: 段ごとの強さを記録し、選択キャッシュは使わない(Harness.Explain.cs)。出力は変わらない。
+            ExplainCapture explain = null;
+            Color32[] explainOriginal = null;
+            if (ExplainOn) {
+                explain = new ExplainCapture();
+                explainOriginal = source ?? (Color32[])pixels.Clone();
+                selectionCache = null;
+            }
             var sw = Stopwatch.StartNew();
             PixelProcessor.ProcessPixelsArray(
                 pixels, w, h, masks, zoneList, st.ToRecolorSettings(),
-                selectionCache: selectionCache, sourcePixels: source);
+                selectionCache: selectionCache, debug: explain, sourcePixels: source);
             sw.Stop();
             Console.Error.WriteLine($"PROCESS_MS {sw.Elapsed.TotalMilliseconds:F2}");
+            if (explain != null) {
+                WriteExplain(explain, explainOriginal, pixels, w, h, masks, zoneList);
+            }
         }
 
         private static void WriteRawRgba(string path, int w, int h, Color32[] pixels) {

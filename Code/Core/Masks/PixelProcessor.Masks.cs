@@ -50,7 +50,7 @@ namespace Iroca {
                 return;
             }
             ForceIncluded(strength, includedPx, aaMask, run.W, includedBox, run.Po);
-            run.Debug?.RecordStage(zone.id, DebugStages.MaskReapply, ToManaged(strength, run.Len), run.W, run.H);
+            run.Debug?.RecordStage(zone.id, DebugStages.Include, ToManaged(strength, run.Len), run.W, run.H);
         }
 
         /// <summary>

@@ -66,6 +66,7 @@
     <Compile Include="OrtSamInference.cs" />
     <Compile Include="SamPropose.cs" />
     <Compile Include="Harness.Oneshot.cs" />
+    <Compile Include="Harness.Explain.cs" />
   </ItemGroup>
 
   <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。版は dev_safe の Python の onnxruntime と同じにそろえる

@@ -77,6 +77,11 @@ namespace Iroca {
                     (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask),
                     out cachedBox);
             }
+            if (selCached) {
+                // 復元した強さは照合〜ぼかしの全部の段の結果で、途中の段は走らない(記録も無い)。理由の記録が嘘を
+                // つかないよう、復元したことを段として残す。
+                debug?.RecordStage(zone.id, DebugStages.SelectionCacheRestore, ToManaged(strength, len), w, h);
+            }
             bool needMatchConf = ffNeedsMatchConf && !selCached;
 
             if (!selCached) {
@@ -182,6 +187,7 @@ namespace Iroca {
                     }
                 }
                 _sub.Mark(SpMatchLoop);
+                debug?.RecordStage(zone.id, DebugStages.Match, ToManaged(strength, len), w, h);
                 // 彩度天井ゲート(グレーモード以外では内部で no-op): 無彩素材の彩度包絡を
                 // 超える独立した高彩度の別素材(クリーム布等)を選択から除去する。素材自身の
                 // 高彩度装飾は低彩度コア近接で保護される。ハイライト伝播・FF・穴埋めより前に
@@ -195,15 +201,16 @@ namespace Iroca {
                     ApplyChromaCeilingGate(strength, matchConf, hsv, sampS, sampV,
                         zone.chromaThreshold, zone.chromaCeiling, w, h, cancellationToken);
                     _sub.Mark(SpChromaCeiling);
+                    debug?.RecordStage(zone.id, DebugStages.ChromaCeiling, ToManaged(strength, len), w, h);
                     // 中性ツヤ復帰(グレーモード以外では内部で no-op): 彩度整合ゲートが純白
                     // パディングと一緒に落とした「素材自身の純白ツヤ」を、選択領域に囲まれた
                     // 閉領域という空間条件だけで戻す。連結性は大域演算なので画像全体で解く。
                     RecoverEnclosedNeutral(strength, hsv, originalPixels,
                         zone.sampleColor, zone.tolerance, sampS, sampV,
                         zone.chromaThreshold, w, h, cancellationToken);
+                    debug?.RecordStage(zone.id, DebugStages.EnclosedNeutral, ToManaged(strength, len), w, h);
                 }
                 _sub.Mark(SpEnclosedNeutral);
-                debug?.RecordStage(zone.id, DebugStages.Match, ToManaged(strength, len), w, h);
             }
             _phaseTicks[PhMatch] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
 
@@ -223,7 +230,7 @@ namespace Iroca {
                 GrowHighlightBand(strength, originalPixels, hsv, zone, w, h, cancellationToken,
                     palette, relaxVFloor: match == SelectionMatch.Paint);
                 _sub.Mark(SpHlBand);
-                debug?.RecordStage(zone.id, DebugStages.HighlightPropagate, ToManaged(strength, len), w, h);
+                debug?.RecordStage(zone.id, DebugStages.HighlightBandGrow, ToManaged(strength, len), w, h);
             }
 
             // 1.a.3 閉領域ハイライト復帰: 選択に囲まれ、グロー(本体より明るい周囲)に縁取られた
@@ -235,7 +242,7 @@ namespace Iroca {
                     hsv, zone, w, h, cancellationToken);
                 _sub.Mark(SpHlEnclosed);
                 if (nForced > 0) {
-                    debug?.RecordStage(zone.id, DebugStages.HighlightPropagate, ToManaged(strength, len), w, h);
+                    debug?.RecordStage(zone.id, DebugStages.EnclosedHighlight, ToManaged(strength, len), w, h);
                 }
                 // 白へ抜ける淡いグラデーションの途中で選択が切れた穴を塞ぐ(同じく閉領域だけ)。走るかの条件は選択キャッシュの
                 // 鍵と同じ所(EnclosedNearWhiteMayRun)で決める。
@@ -243,7 +250,7 @@ namespace Iroca {
                     int nNearWhite = RecoverEnclosedNearWhite(strength, originalPixels, hsv, zone, w, h, cancellationToken);
                     _sub.Mark(SpHlEnclosed);
                     if (nNearWhite > 0) {
-                        debug?.RecordStage(zone.id, DebugStages.HighlightPropagate, ToManaged(strength, len), w, h);
+                        debug?.RecordStage(zone.id, DebugStages.EnclosedNearWhite, ToManaged(strength, len), w, h);
                     }
                 }
             }
@@ -275,6 +282,9 @@ namespace Iroca {
                     // 直前に掛け直し、線の向こうにコアが無い成分は落とす。閉領域の判定は除外を通れるままにする
                     // (除外は選択の外ではなく、囲まれた穴として戻す)。最後に消す段(Masks.cs)は残す。
                     ReapplyExclusion(strength, w, h, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, po);
+                    if (maskColOf != null) {
+                        debug?.RecordStage(zone.id, DebugStages.ExclusionWall, ToManaged(strength, len), w, h);
+                    }
                     ApplyConnectedComponentMask(strength, matchConf, originalPixels, w, h, seedX, seedY,
                         hsv, zone.shadowValueFloor, zone.partSatCeiling,
                         ffHueBand, sampH, sampS * ColorZone.HueReliableSatFrac,
@@ -429,9 +439,11 @@ namespace Iroca {
                     s_floatPool.Return(zb.PalFill);
                     zb.PalFill = null;
                 }
+                // 走ったときだけ記録する(以前は走らなかったとき・キャッシュから復元したときも記録していて、
+                // 復元した強さの全部が穴埋めの変化に見えていた)。
+                debug?.RecordStage(zone.id, DebugStages.HoleFill, ToManaged(strength, len), w, h);
             }
             _sub.Mark(SpHoleFill);
-            debug?.RecordStage(zone.id, DebugStages.HoleFill, ToManaged(strength, len), w, h);
             _phaseTicks[PhHoleFill] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
 
             // 1c. 境界復元：マッチしたピクセルに隣接するマッチしないピクセルを再評価

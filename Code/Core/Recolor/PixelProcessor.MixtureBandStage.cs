@@ -68,6 +68,10 @@ namespace Iroca {
                     // 帯は選択の外側にも伸びるので、ループの範囲を広げる。
                     rcMinX = mixMinX; rcMinY = mixMinY; rcMaxX = mixMaxX; rcMaxY = mixMaxY;
                     mixAlphaLocal = mixAlpha;
+                    if (run.Debug != null) {
+                        MixtureStrengthRecorder.Record(run, zone, strengthForRecolor, mixAlpha,
+                            rcMinX, rcMinY, rcMaxX, rcMaxY);
+                    }
                 }
                 _sub.Mark(SpMixBand);
 

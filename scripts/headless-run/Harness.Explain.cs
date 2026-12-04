@@ -1,0 +1,447 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+// 理由の画像(--explain)。開発者だけが使う調べの口で、製品の出力は変えない。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json;
+using UnityEngine;
+
+namespace Iroca {
+    internal static partial class Harness {
+        // --explain <出力フォルダ>: どの入口(単発・--batch・--session・--oneshot・--script・--stage)とも一緒に使える。
+        // 塗る処理(ProcessZones)を 1 回呼ぶごとに、<出力フォルダ>/call<n>/ へゾーンごとの理由の画像を書く。
+        // 記録(IDebugCapture)を渡し、選択キャッシュは使わない(キャッシュから復元すると途中の段が走らず、理由が
+        // 分からないため。復元と計算し直しがビット一致することは --selcache が見ている)。
+        // --explain-top-origin: raw の行 0 を画像の上にする(dev_safe の fixtures.run_harness の経路は上原点の配列を
+        // そのまま渡す)。既定は製品の規約(raw の行 0 = 下端。oneshot.py の経路)で、PNG は上下を戻して書く。
+        [ThreadStatic] private static string s_explainDir;
+        [ThreadStatic] private static bool s_explainTopOrigin;
+        [ThreadStatic] private static int s_explainCall;
+
+        /// <summary>引数から --explain と --explain-top-origin を抜いて、残りを返す(Main の最初に呼ぶ)。</summary>
+        private static string[] TakeExplainArgs(string[] args) {
+            s_explainDir = null;
+            s_explainTopOrigin = false;
+            s_explainCall = 0;
+            var rest = new List<string>(args.Length);
+            for (int i = 0; i < args.Length; i++) {
+                if (args[i] == "--explain" && i + 1 < args.Length) {
+                    s_explainDir = args[++i];
+                } else if (args[i] == "--explain-top-origin") {
+                    s_explainTopOrigin = true;
+                } else {
+                    rest.Add(args[i]);
+                }
+            }
+            return rest.ToArray();
+        }
+
+        private static bool ExplainOn => s_explainDir != null;
+
+        /// <summary>
+        /// 段ごとの強さの記録から、画素ごとに「強さを最後に変えた段」「最初に選んだ段」を集める記録。
+        /// 強さの配列は Core が記録のたびに写した管理配列(ToManaged)で、ここでは直前の 1 本だけを持つ。
+        /// </summary>
+        private sealed class ExplainCapture : IDebugCapture {
+            /// <summary>
+            /// 変わったとみなす強さの差。1/255 は、塗り先との差が最大(255 段)の色でも出力の 8bit を 1 段動かすのに要る
+            /// 強さの差で、これより小さい変化は出力の丸めの中に入る。段どうしの比べは float のままで量子化しないので、
+            /// float の誤差(1e-7 程度)には十分大きい。「選ばれた」もこの幅を超えたものにする。
+            /// </summary>
+            internal const float ChangeEps = 1f / 255f;
+
+            internal sealed class ZoneTrace {
+                public string Id;
+                public readonly List<string> Stages = new List<string>();
+                public readonly List<long> Up = new List<long>();
+                public readonly List<long> Down = new List<long>();
+                public float[] Prev;
+                // 画素ごと: 最後に変えた段・最初に選んだ段(どちらも段の番号 + 1。0 = 無し)。
+                public byte[] Last;
+                public byte[] First;
+                public bool Overflow;
+                public Dictionary<string, long> Branches;
+                public long AaPixels = -1;
+            }
+
+            internal readonly List<ZoneTrace> Zones = new List<ZoneTrace>();
+            private readonly Dictionary<string, ZoneTrace> _byId = new Dictionary<string, ZoneTrace>();
+            internal int W, H;
+
+            public void BeginCapture(int width, int height) {
+                W = width;
+                H = height;
+            }
+
+            private ZoneTrace Of(string zoneId) {
+                string key = zoneId ?? "";
+                if (!_byId.TryGetValue(key, out var t)) {
+                    t = new ZoneTrace { Id = key };
+                    _byId[key] = t;
+                    Zones.Add(t);
+                }
+                return t;
+            }
+
+            public void RecordStage(string zoneId, string stageName, float[] strength, int width, int height) {
+                var t = Of(zoneId);
+                int len = width * height;
+                if (t.Last == null) {
+                    t.Last = new byte[len];
+                    t.First = new byte[len];
+                }
+                // 合成(Recolor)は強さを変えない段で、記録は合成に入ったときの強さの配列そのもの。混色帯の実効の強さ
+                // (MixtureBand)の後に比べると「戻した」ように見えるので、段の一覧には載せるが差は取らない。
+                bool diff = stageName != DebugStages.Recolor;
+                t.Stages.Add(stageName);
+                long up = 0, down = 0;
+                if (diff) {
+                    if (t.Stages.Count > 254) {
+                        t.Overflow = true;
+                        diff = false;
+                    }
+                }
+                if (diff) {
+                    byte code = (byte)t.Stages.Count;
+                    float[] prev = t.Prev;
+                    for (int i = 0; i < len; i++) {
+                        float p = prev != null ? prev[i] : 0f;
+                        float s = strength[i];
+                        float d = s - p;
+                        if (d > ChangeEps) {
+                            up++;
+                            t.Last[i] = code;
+                            if (t.First[i] == 0) {
+                                t.First[i] = code;
+                            }
+                        } else if (d < -ChangeEps) {
+                            down++;
+                            t.Last[i] = code;
+                        }
+                    }
+                    t.Prev = strength;
+                }
+                t.Up.Add(up);
+                t.Down.Add(down);
+            }
+
+            public void RecordDecontamination(string zoneId, bool[] aaMask, int width, int height) {
+                if (aaMask == null) {
+                    return;
+                }
+                long n = 0;
+                foreach (bool b in aaMask) {
+                    if (b) {
+                        n++;
+                    }
+                }
+                Of(zoneId).AaPixels = n;
+            }
+
+            public void RecordRecolorBranches(string zoneId, byte[] branchMap, int width, int height) {
+                var counts = new long[256];
+                foreach (byte b in branchMap) {
+                    counts[b]++;
+                }
+                var d = new Dictionary<string, long>();
+                for (int k = 0; k < 256; k++) {
+                    if (counts[k] > 0) {
+                        d[Enum.IsDefined(typeof(DebugBranch), (byte)k) ? ((DebugBranch)k).ToString() : k.ToString()] = counts[k];
+                    }
+                }
+                Of(zoneId).Branches = d;
+            }
+        }
+
+        // 段の色(凡例は legend.json)。知らない段は名前から決まる色。
+        private static readonly Dictionary<string, Color32> s_stageColors = new Dictionary<string, Color32> {
+            [DebugStages.Match] = new Color32(66, 133, 244, 255),
+            [DebugStages.ChromaCeiling] = new Color32(171, 71, 188, 255),
+            [DebugStages.EnclosedNeutral] = new Color32(0, 172, 193, 255),
+            [DebugStages.HighlightPropagate] = new Color32(255, 214, 0, 255),
+            [DebugStages.HighlightBandGrow] = new Color32(255, 138, 0, 255),
+            [DebugStages.EnclosedHighlight] = new Color32(255, 64, 129, 255),
+            [DebugStages.EnclosedNearWhite] = new Color32(255, 171, 145, 255),
+            [DebugStages.ExclusionWall] = new Color32(120, 120, 120, 255),
+            [DebugStages.FloodFill] = new Color32(229, 57, 53, 255),
+            [DebugStages.HoleFill] = new Color32(124, 179, 66, 255),
+            [DebugStages.BoundaryRecover] = new Color32(0, 137, 123, 255),
+            [DebugStages.Blur] = new Color32(189, 189, 140, 255),
+            [DebugStages.SelectionCacheRestore] = new Color32(200, 200, 255, 255),
+            [DebugStages.MaskReapply] = new Color32(141, 110, 99, 255),
+            [DebugStages.AchromaSolidify] = new Color32(205, 220, 57, 255),
+            [DebugStages.Decontaminate] = new Color32(213, 0, 249, 255),
+            [DebugStages.Include] = new Color32(0, 255, 200, 255),
+            [DebugStages.MixtureBand] = new Color32(140, 90, 255, 255),
+            [DebugStages.Recolor] = new Color32(255, 255, 255, 255),
+        };
+        // 選ばれなかった画素: 照合から一度も選ばれていない / 除外マスクの画素 / 出力だけ変わった(このゾーンの強さは 0)。
+        private static readonly Color32 s_neverColor = new Color32(0, 0, 0, 255);
+        private static readonly Color32 s_excludedColor = new Color32(40, 40, 80, 255);
+        private static readonly Color32 s_outputOnlyColor = new Color32(255, 255, 255, 255);
+        // 一度選ばれて最後に落ちた画素は、落とした段の色をこの割合に暗くする。
+        private const float DroppedShade = 0.4f;
+
+        private static Color32 StageColor(string name) {
+            if (s_stageColors.TryGetValue(name, out var c)) {
+                return c;
+            }
+            int hsh = 17;
+            foreach (char ch in name) {
+                hsh = hsh * 31 + ch;
+            }
+            Color rgb = Color.HSVToRGB((hsh & 0xFFFF) / 65536f, 0.6f, 0.95f);
+            return rgb;
+        }
+
+        private static Color32 Shade(Color32 c, float k) =>
+            new Color32((byte)(c.r * k), (byte)(c.g * k), (byte)(c.b * k), 255);
+
+        /// <summary>
+        /// 記録を書く。original は処理前の画素、output は処理後。zoneNames は zone.id → 表示名。
+        /// </summary>
+        private static void WriteExplain(ExplainCapture cap, Color32[] original, Color32[] output, int w, int h,
+            MaskSnapshot masks, List<ColorZone> zones) {
+            string dir = Path.Combine(s_explainDir, $"call{s_explainCall++}");
+            Directory.CreateDirectory(dir);
+            int len = w * h;
+            var summary = new List<object>();
+            for (int zi = 0; zi < cap.Zones.Count; zi++) {
+                var t = cap.Zones[zi];
+                ColorZone zone = zones.Find(z => z.id == t.Id);
+                int zoneIndex = zone != null ? zones.IndexOf(zone) : -1;
+                string prefix = $"zone{(zoneIndex >= 0 ? zoneIndex : zi)}";
+                float[] fin = t.Prev ?? new float[len];
+                // 除外マスク(共通 ∪ ゾーン)。マスクの寸法は原本と違ってよい(製品と同じ整数の拡縮)。
+                NativeBitMask zoneEx = null;
+                if (masks != null && masks.zones != null && t.Id != null) {
+                    masks.zones.TryGetValue(t.Id, out zoneEx);
+                }
+                NativeBitMask commonEx = masks?.common;
+                int mw = masks?.width ?? 0, mh = masks?.height ?? 0;
+                bool Excluded(int x, int y) {
+                    if (mw <= 0 || mh <= 0 || (commonEx == null && zoneEx == null)) {
+                        return false;
+                    }
+                    int mx = Mathf.Clamp(x * mw / w, 0, mw - 1);
+                    int my = Mathf.Clamp(y * mh / h, 0, mh - 1);
+                    int idx = my * mw + mx;
+                    return (commonEx != null && commonEx.Get(idx)) || (zoneEx != null && zoneEx.Get(idx));
+                }
+                int nst = t.Stages.Count;
+                var lastSel = new long[nst + 1];
+                var lastDrop = new long[nst + 1];
+                var firstSel = new long[nst + 1];
+                long selected = 0, never = 0, excluded = 0, outputOnly = 0;
+                var lastRows = new Color32[w];
+                var lastOverRows = new Color32[w];
+                var firstRows = new Color32[w];
+                var strengthRows = new Color32[w];
+                using var pngLast = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_last.png"), w, h);
+                using var pngLastOver = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_last_overlay.png"), w, h);
+                using var pngFirst = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_first_overlay.png"), w, h);
+                using var pngStrength = new PngRgbWriter(Path.Combine(dir, prefix + "_strength.png"), w, h);
+                for (int row = 0; row < h; row++) {
+                    int y = s_explainTopOrigin ? row : h - 1 - row;
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int i = rowOff + x;
+                        Color32 o = original[i];
+                        byte g = (byte)((o.r * 299 + o.g * 587 + o.b * 114) / 1000);
+                        Color32 gray = new Color32(g, g, g, 255);
+                        float s = fin[i];
+                        int last = t.Last != null ? t.Last[i] : 0;
+                        int first = t.First != null ? t.First[i] : 0;
+                        Color32 c;
+                        bool marked = true;
+                        if (s > ExplainCapture.ChangeEps) {
+                            selected++;
+                            lastSel[last]++;
+                            c = last > 0 ? StageColor(t.Stages[last - 1]) : s_neverColor;
+                        } else if (first > 0) {
+                            lastDrop[last]++;
+                            c = last > 0 ? Shade(StageColor(t.Stages[last - 1]), DroppedShade) : s_neverColor;
+                        } else {
+                            Color32 a = original[i], b = output[i];
+                            bool outChanged = a.r != b.r || a.g != b.g || a.b != b.b;
+                            if (Excluded(x, y)) {
+                                excluded++;
+                                c = s_excludedColor;
+                            } else if (outChanged) {
+                                outputOnly++;
+                                c = s_outputOnlyColor;
+                            } else {
+                                never++;
+                                c = s_neverColor;
+                                marked = false;
+                            }
+                        }
+                        if (first > 0 && s > ExplainCapture.ChangeEps) {
+                            firstSel[first]++;
+                        }
+                        lastRows[x] = c;
+                        // 重ねた版: 印のある画素は段の色 65% + 元の明るさ 35%、印の無い画素は元の明るさを 60% に落とす。
+                        lastOverRows[x] = marked ? Mix(c, gray, 0.65f) : Shade(gray, 0.6f);
+                        if (s > ExplainCapture.ChangeEps && first > 0) {
+                            firstRows[x] = Mix(StageColor(t.Stages[first - 1]), gray, 0.65f);
+                        } else {
+                            firstRows[x] = Shade(gray, 0.6f);
+                        }
+                        byte sv = (byte)Mathf.Clamp(Mathf.RoundToInt(s * 255f), 0, 255);
+                        strengthRows[x] = new Color32(sv, sv, sv, 255);
+                    }
+                    pngLast.WriteRow(lastRows);
+                    pngLastOver.WriteRow(lastOverRows);
+                    pngFirst.WriteRow(firstRows);
+                    pngStrength.WriteRow(strengthRows);
+                }
+                var stages = new List<object>();
+                for (int k = 0; k < nst; k++) {
+                    Color32 sc = StageColor(t.Stages[k]);
+                    stages.Add(new Dictionary<string, object> {
+                        ["order"] = k,
+                        ["stage"] = t.Stages[k],
+                        ["color"] = new int[] { sc.r, sc.g, sc.b },
+                        ["raised"] = t.Up[k],
+                        ["lowered"] = t.Down[k],
+                        ["lastChangedSelected"] = lastSel[k + 1],
+                        ["lastChangedDropped"] = lastDrop[k + 1],
+                        ["firstSelectedStillSelected"] = firstSel[k + 1],
+                        ["diffed"] = t.Stages[k] != DebugStages.Recolor,
+                    });
+                }
+                summary.Add(new Dictionary<string, object> {
+                    ["zoneIndex"] = zoneIndex,
+                    ["zoneId"] = t.Id,
+                    ["name"] = zone?.name,
+                    ["files"] = new[] {
+                        prefix + "_reason_last.png", prefix + "_reason_last_overlay.png",
+                        prefix + "_reason_first_overlay.png", prefix + "_strength.png",
+                    },
+                    ["selectedPixels"] = selected,
+                    ["neverSelectedPixels"] = never,
+                    ["excludedNeverSelectedPixels"] = excluded,
+                    ["outputChangedUnselectedPixels"] = outputOnly,
+                    ["aaPixels"] = t.AaPixels,
+                    ["recolorBranches"] = t.Branches,
+                    ["stagesOverflow"] = t.Overflow,
+                    ["stages"] = stages,
+                });
+            }
+            var legend = new Dictionary<string, object> {
+                ["changeEps"] = ExplainCapture.ChangeEps,
+                ["changeEpsReason"] = "1/255: 塗り先との差が最大の色でも出力の 8bit を 1 段動かすのに要る強さの差。段どうしは float のまま比べる",
+                ["selectedMeans"] = "最終の強さ(混色帯モードなら合成が使う実効の重み) > changeEps",
+                ["rowOrder"] = s_explainTopOrigin ? "raw の行 0 が画像の上(--explain-top-origin)" : "raw の行 0 が画像の下(製品の規約。PNG は上下を戻した)",
+                ["reasonLast"] = "選ばれた画素: 強さを最後に(changeEps を超えて)変えた段の色。一度選ばれて最後に落ちた画素: 落とした段の色を "
+                    + DroppedShade + " 倍に暗く。一度も選ばれなかった画素: 黒(照合で選ばれず)・除外マスク: 紺・出力だけ変わった: 白",
+                ["reasonFirst"] = "選ばれた画素を、最初に changeEps を超えて強さを上げた段の色で(元の明るさに重ねて)",
+                ["notes"] = new[] {
+                    "Recolor(合成)は強さを変えない段なので差を取らない(混色帯の後に比べると戻したように見えるため)",
+                    "出力だけ変わった(白): このゾーンの強さは 0 だが出力が変わった画素。無彩のフチ消し(強さを使わず画素を書く)か、ほかのゾーン",
+                    "ゾーンが複数のとき、上のゾーンが占めた分(claimed)は強さに出ない",
+                    "選択キャッシュは使わない(--explain のとき)。製品のデバッグ窓でキャッシュから復元したときは SelectionCacheRestore が出る",
+                },
+                ["unselectedColors"] = new Dictionary<string, object> {
+                    ["never"] = new int[] { s_neverColor.r, s_neverColor.g, s_neverColor.b },
+                    ["excluded"] = new int[] { s_excludedColor.r, s_excludedColor.g, s_excludedColor.b },
+                    ["outputOnly"] = new int[] { s_outputOnlyColor.r, s_outputOnlyColor.g, s_outputOnlyColor.b },
+                },
+                ["zones"] = summary,
+            };
+            File.WriteAllText(Path.Combine(dir, "legend.json"),
+                JsonSerializer.Serialize(legend, new JsonSerializerOptions {
+                    WriteIndented = true,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                }));
+            Console.Error.WriteLine($"EXPLAIN {dir} zones={cap.Zones.Count}");
+        }
+
+        private static Color32 Mix(Color32 a, Color32 b, float ka) {
+            float kb = 1f - ka;
+            return new Color32((byte)(a.r * ka + b.r * kb), (byte)(a.g * ka + b.g * kb), (byte)(a.b * ka + b.b * kb), 255);
+        }
+
+        /// <summary>8bit RGB の PNG を行ごとに書く(画像全体の配列を持たない)。フィルタは無し。</summary>
+        private sealed class PngRgbWriter : IDisposable {
+            private readonly FileStream _fs;
+            private readonly MemoryStream _idat = new MemoryStream();
+            private readonly ZLibStream _z;
+            private readonly byte[] _row;
+
+            public PngRgbWriter(string path, int w, int h) {
+                _fs = new FileStream(path, FileMode.Create, FileAccess.Write);
+                _fs.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+                var ihdr = new byte[13];
+                WriteBE(ihdr, 0, w);
+                WriteBE(ihdr, 4, h);
+                ihdr[8] = 8;   // ビット深度
+                ihdr[9] = 2;   // RGB
+                WriteChunk("IHDR", ihdr, ihdr.Length);
+                _z = new ZLibStream(_idat, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true);
+                _row = new byte[1 + w * 3];
+            }
+
+            public void WriteRow(Color32[] px) {
+                _row[0] = 0;
+                for (int x = 0; x < px.Length; x++) {
+                    _row[1 + x * 3] = px[x].r;
+                    _row[2 + x * 3] = px[x].g;
+                    _row[3 + x * 3] = px[x].b;
+                }
+                _z.Write(_row, 0, _row.Length);
+            }
+
+            public void Dispose() {
+                _z.Dispose();
+                WriteChunk("IDAT", _idat.GetBuffer(), (int)_idat.Length);
+                WriteChunk("IEND", Array.Empty<byte>(), 0);
+                _fs.Dispose();
+            }
+
+            private void WriteChunk(string type, byte[] data, int n) {
+                var hdr = new byte[8];
+                WriteBE(hdr, 0, n);
+                for (int k = 0; k < 4; k++) {
+                    hdr[4 + k] = (byte)type[k];
+                }
+                _fs.Write(hdr, 0, 8);
+                _fs.Write(data, 0, n);
+                uint crc = Crc32(hdr, 4, 4, 0xFFFFFFFFu);
+                crc = Crc32(data, 0, n, crc) ^ 0xFFFFFFFFu;
+                var c = new byte[4];
+                WriteBE(c, 0, (int)crc);
+                _fs.Write(c, 0, 4);
+            }
+
+            private static void WriteBE(byte[] b, int o, int v) {
+                b[o] = (byte)(v >> 24);
+                b[o + 1] = (byte)(v >> 16);
+                b[o + 2] = (byte)(v >> 8);
+                b[o + 3] = (byte)v;
+            }
+
+            private static uint[] s_crcTable;
+
+            private static uint Crc32(byte[] b, int o, int n, uint crc) {
+                if (s_crcTable == null) {
+                    var t = new uint[256];
+                    for (uint k = 0; k < 256; k++) {
+                        uint c = k;
+                        for (int j = 0; j < 8; j++) {
+                            c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+                        }
+                        t[k] = c;
+                    }
+                    s_crcTable = t;
+                }
+                for (int k = 0; k < n; k++) {
+                    crc = s_crcTable[(crc ^ b[o + k]) & 0xFF] ^ (crc >> 8);
+                }
+                return crc;
+            }
+        }
+    }
+}

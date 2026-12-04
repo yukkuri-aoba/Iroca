@@ -74,5 +74,35 @@ namespace Iroca {
                 debug.RecordRecolorBranches(zone.id, branchMap, w, h);
             }
         }
+
+        /// <summary>
+        /// 混色帯の段の後に、デバッグの記録があるときだけ呼ぶ観察者。混色帯は強さの配列を書き換えず、合成が
+        /// 被覆率(mixAlpha)を強さの代わりに使うので、合成が実際に使う重みを強さの形で記録する
+        /// (<see cref="DebugStages.MixtureBand"/>)。読み方は合成の段(ComposeStage)の先頭と同じ:
+        /// 範囲の中で mixAlpha ≥ MixAsMaterial なら 1(素材として全強度)、0 ≤ mixAlpha &lt; MixAsMaterial なら被覆率、
+        /// ほか(負 = 対象外・範囲の外)は強さのまま。合成の読み方を変えたら、ここも合わせる。
+        /// </summary>
+        private static class MixtureStrengthRecorder {
+            internal static void Record(RunContext run, ColorZone zone, float* strength, float* mixAlpha,
+                int x0, int y0, int x1, int y1) {
+                int w = run.W, h = run.H;
+                float[] eff = ToManaged(strength, run.Len);
+                if (x1 >= x0 && y1 >= y0) {
+                    Parallel.For(y0, y1 + 1, run.Po, y => {
+                        int rowOff = y * w;
+                        for (int x = x0; x <= x1; x++) {
+                            int i = rowOff + x;
+                            float ma = mixAlpha[i];
+                            if (ma >= MixAsMaterial) {
+                                eff[i] = 1f;
+                            } else if (ma >= 0f) {
+                                eff[i] = ma;
+                            }
+                        }
+                    });
+                }
+                run.Debug.RecordStage(zone.id, DebugStages.MixtureBand, eff, w, h);
+            }
+        }
     }
 }
