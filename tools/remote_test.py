@@ -769,8 +769,8 @@ def sweep_local_caches() -> None:
 
     pytest の開始時の掃除は、回す機械(相手)の dev_safe しか見ない。テストを相手で回すようになってから手元では
     pytest が始まらず、手元で使った DLL(visual_review・golden など)の分も、日数の切れた作業ファイルも残っていた。
-    使われなくなった DLL の実行キャッシュ(印が IROCA_CACHE_GC_DLL_DAYS、手元の 2TB では 1 日動いていない分)は毎回、
-    日数での掃除は 6 時間に 1 回。ふだんは一瞬で終わる。失敗してもテストは止めない。"""
+    6 時間に 1 回(空きが下限を切っていれば毎回)。キャッシュは空きが足りないときだけ消す(2026-12-05)。
+    ふだんは一瞬で終わる。失敗してもテストは止めない。"""
     if os.environ.get("IROCA_CACHE_GC", "1") == "0":
         return
     tests = REPO / "dev_safe" / "Tests"
