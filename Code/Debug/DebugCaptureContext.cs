@@ -103,6 +103,10 @@ namespace Iroca.DebugTools {
             BranchMaps[zoneId] = (byte[])branchMap.Clone();
         }
 
+        // 照合の理由(どの関門で決まったか)。窓にはまだ出さないので持たない(ハーネスの --explain が画像にする)。
+        public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
+        }
+
         /// <summary>キャプチャに登場した zone id の一覧（重複排除）。</summary>
         public List<string> CollectZoneIds() {
             var seen = new HashSet<string>();

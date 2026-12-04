@@ -30,6 +30,13 @@ namespace Iroca {
         /// <see cref="DebugBranch"/> の値が格納された byte[] を受け取る。
         /// </summary>
         void RecordRecolorBranches(string zoneId, byte[] branchMap, int width, int height);
+
+        /// <summary>
+        /// 照合の段で、各画素の強さがどの関門で決まったかを記録する(<see cref="MatchReason"/> の値。
+        /// 量子化のならしの色で照合した画素は <see cref="MatchReason.QuantSmoothedFlag"/> を足す)。
+        /// 記録があるときだけ、照合の直後(彩度の天井などの後段の前)に 1 回呼ぶ。
+        /// </summary>
+        void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height);
     }
 
     /// <summary>
@@ -90,5 +97,64 @@ namespace Iroca {
         Highlight = 2,
         Shadow = 3,
         Decontaminate = 4,
+    }
+
+    /// <summary>
+    /// 照合(ColorZone.Matcher)で、画素の強さがどの関門で決まったか(記録があるときだけ照合が書く。
+    /// <see cref="IDebugCapture.RecordMatchReasons"/>)。サンプルが複数あるときは、強さを決めたサンプルの理由
+    /// (どのサンプルでも 0 なら主サンプルの理由)。番号は記録の中でだけ使う(保存しない)。
+    /// </summary>
+    internal enum MatchReason : byte {
+        /// <summary>記録されていない。</summary>
+        None = 0,
+        /// <summary>除外マスクの画素(照合しない)。</summary>
+        Excluded = 1,
+        /// <summary>ゾーンが無効。</summary>
+        Disabled = 2,
+        /// <summary>矩形モードで矩形の中。</summary>
+        RectInside = 3,
+        /// <summary>矩形モードで矩形の外。</summary>
+        RectOutside = 4,
+
+        // ── 選ばれなかった(強さ 0) ──
+        /// <summary>彩度ガード(高彩度のサンプルで、画素の彩度が床より低い)。</summary>
+        SaturationGuard = 10,
+        /// <summary>グレーモード: 距離(RGB・暗いサンプルは彩度へ寄せた距離)が許容の外。</summary>
+        GrayFar = 11,
+        /// <summary>グレーモード: 暗いサンプルの輝度超過の罰が無ければ許容の内だった。</summary>
+        GrayLumExcess = 12,
+        /// <summary>グレーモード: 中性の罰(彩度整合ゲート)が無ければ許容の内だった。</summary>
+        GrayNeutralPenalty = 13,
+        /// <summary>グレーモード: 許容の内だが、照合の上限距離(matchCutoff)で切った。</summary>
+        GrayCutoff = 14,
+        /// <summary>有彩: ハイブリッド距離が許容の外。距離の項のうち色相が最も大きい。</summary>
+        HueFar = 15,
+        /// <summary>有彩: ハイブリッド距離が許容の外。彩度の差の項が最も大きい。</summary>
+        SatFar = 16,
+        /// <summary>有彩: ハイブリッド距離が許容の外。明るさの差の項が最も大きい。</summary>
+        ValueFar = 17,
+        /// <summary>有彩: ハイブリッド距離が許容の外。RGB の距離の項が最も大きい(色の確信度の低いサンプル)。</summary>
+        RgbFar = 18,
+        /// <summary>有彩: 距離は許容の内だが、彩度の確信度(画素の彩度がサンプルに比べて低い)で 0。</summary>
+        SatGate = 19,
+
+        // ── 選ばれた(強さ > 0) ──
+        /// <summary>グレーモードで選ばれ、芯(matchConf &gt; 0)。</summary>
+        GrayMatch = 30,
+        /// <summary>有彩で、免除なしで選ばれ、芯。</summary>
+        ChromaMatch = 31,
+        /// <summary>選ばれたが、色がサンプルから遠く芯にならない(matchConf = 0)。</summary>
+        MatchNotCore = 32,
+        /// <summary>暗部の免除が無ければ選ばれない。</summary>
+        DarkForgiven = 33,
+        /// <summary>明部の免除が無ければ選ばれない(芯にはなる)。</summary>
+        BrightForgiven = 34,
+        /// <summary>明部の免除でしか選ばれない淡い画素で、芯にしない(塗る選択の照合だけ)。</summary>
+        PaleNotCore = 35,
+
+        /// <summary>記録のために呼び直した強さが、照合の段の強さと合わなかった(記録の誤り。出たら記録を直す)。</summary>
+        Inconsistent = 127,
+        /// <summary>量子化のならし(TryQuantSmoothedColor)の色で照合した印(上の値に足す)。</summary>
+        QuantSmoothedFlag = 128,
     }
 }

@@ -380,26 +380,34 @@ namespace Iroca {
             /// <summary>
             /// 画素(HSV は計算済みのものを受ける)とゾーンの一致の強さ・ハイライトの候補の強さ・色の一致の確信度を求める。
             /// 位置(x, y)を見るのは Rect モードだけ。
+            /// <paramref name="reason"/>: null でなければ、強さがどの関門で決まったか(<see cref="MatchReason"/>)を書く
+            /// (デバッグの記録だけが渡す。強さ・候補・確信度は渡さないときと同じ)。
             /// </summary>
-            public void GetMatchScoresPrecomputedHSV(
+            public unsafe void GetMatchScoresPrecomputedHSV(
                 float pH, float pS, float pV, Color pixelColor,
                 int x, int y, int texWidth, int texHeight,
-                out float strength, out float highlightPot, out float matchConf) {
+                out float strength, out float highlightPot, out float matchConf, byte* reason = null) {
                 strength = 0f;
                 highlightPot = 0f;
                 matchConf = 0f;
                 if (!enabled) {
+                    if (reason != null) {
+                        *reason = (byte)MatchReason.Disabled;
+                    }
                     return;
                 }
 
                 switch (mode) {
                     case SelectionMode.ColorPick:
-                        GetColorMatchScores(pixelColor, pH, pS, pV, out strength, out highlightPot, out matchConf);
+                        GetColorMatchScores(pixelColor, pH, pS, pV, out strength, out highlightPot, out matchConf, reason);
                         break;
                     case SelectionMode.Rect:
                         if (IsInRect(x, y, texWidth, texHeight)) {
                             strength = 1f;
                             matchConf = 1f; // 矩形選択は確定領域=完全確信
+                        }
+                        if (reason != null) {
+                            *reason = (byte)(strength > 0f ? MatchReason.RectInside : MatchReason.RectOutside);
                         }
                         break;
                 }
@@ -408,7 +416,12 @@ namespace Iroca {
             // マルチサンプルの和集合マッチング。全サンプル（主＋内部サンプル(extraSamples)）に対して
             // 1 サンプル分のマッチを計算し、最大強度を採る。サンプルが 1 個なら従来の
             // 単一サンプル計算と完全に一致する（内部サンプル(extraSamples)が無い限り出力はビット不変）。
-            private void GetColorMatchScores(Color pixelColor, float pH, float pS, float pV, out float strength, out float highlightPotential, out float matchConf) {
+            // reason を渡したときは、理由を集める版(GetColorMatchScoresExplained)へ回す(渡さない照合のループに分岐を足さない)。
+            private unsafe void GetColorMatchScores(Color pixelColor, float pH, float pS, float pV, out float strength, out float highlightPotential, out float matchConf, byte* reason) {
+                if (reason != null) {
+                    GetColorMatchScoresExplained(pixelColor, pH, pS, pV, out strength, out highlightPotential, out matchConf, reason);
+                    return;
+                }
                 strength = 0f;
                 highlightPotential = 0f;
                 matchConf = 0f;
@@ -416,7 +429,7 @@ namespace Iroca {
                 var caches = _sampleCaches;
 
                 for (int si = 0; si < caches.Length; si++) {
-                    MatchOneSample(in caches[si], pixelColor, pH, pS, pV, out float s, out float hPot, out float mc);
+                    MatchOneSample(in caches[si], pixelColor, pH, pS, pV, out float s, out float hPot, out float mc, null);
                     if (s > strength) {
                         strength = s;
                     }
@@ -429,9 +442,40 @@ namespace Iroca {
                 }
             }
 
+            // GetColorMatchScores の、理由を集める版(デバッグの記録だけが通る)。強さ・候補・確信度の選び方は同じ
+            // (サンプルごとの最大)。理由は、強さを決めた(最初に最大へ届いた)サンプルのもの。どのサンプルでも 0 なら主サンプルのもの。
+            private unsafe void GetColorMatchScoresExplained(Color pixelColor, float pH, float pS, float pV, out float strength, out float highlightPotential, out float matchConf, byte* reason) {
+                strength = 0f;
+                highlightPotential = 0f;
+                matchConf = 0f;
+                byte winner = 0, primary = 0;
+
+                var caches = _sampleCaches;
+
+                for (int si = 0; si < caches.Length; si++) {
+                    byte r = 0;
+                    MatchOneSample(in caches[si], pixelColor, pH, pS, pV, out float s, out float hPot, out float mc, &r);
+                    if (si == 0) {
+                        primary = r;
+                    }
+                    if (s > strength) {
+                        strength = s;
+                        winner = r;
+                    }
+                    if (hPot > highlightPotential) {
+                        highlightPotential = hPot;
+                    }
+                    if (mc > matchConf) {
+                        matchConf = mc;
+                    }
+                }
+                *reason = strength > 0f ? winner : primary;
+            }
+
             // 1 サンプル分のマッチ強度／ハイライト候補を計算する。サンプル依存の値は sc から、
             // ゾーン共通の値（tolerance・各 range・重み・閾値）は照合の欄(ゾーンの設定の写し)から読む。
-            private void MatchOneSample(in SampleCache sc, Color pixelColor, float pH, float pS, float pV, out float strength, out float highlightPotential, out float matchConf) {
+            // reason: null でなければ、強さがどの関門で決まったか(MatchReason)を書く。照合の値は変えない。
+            private unsafe void MatchOneSample(in SampleCache sc, Color pixelColor, float pH, float pS, float pV, out float strength, out float highlightPotential, out float matchConf, byte* reason) {
                 strength = 0f;
                 highlightPotential = 0f;
                 // matchConf: 連結成分アンカリング(flood fill)のコア判定専用の「色一致の確信度」。
@@ -446,6 +490,9 @@ namespace Iroca {
                 // 画素を hard reject する。源色 S が低い（グレー/黒）の場合は
                 // saturationGuardFloor が 0 になり、このゲートは作動しない（自動無効）。
                 if (sc.saturationGuardFloor > 0f && pS < sc.saturationGuardFloor) {
+                    if (reason != null) {
+                        *reason = (byte)MatchReason.SaturationGuard;
+                    }
                     return;
                 }
 
@@ -463,13 +510,16 @@ namespace Iroca {
                     // サンプルが暗いほど、無彩色ピクセルの彩度（≒中立からの逸脱度）を距離指標として使い、
                     // 輝度差があっても無彩色なら「同素材」とみなせるようにする。
                     float effectiveDist = rgbDist;
+                    // 距離に足した罰(理由の記録が「罰が無ければ許容の内だったか」を見るのに読む)。
+                    float lumPenalty = 0f, neutralPenalty = 0f;
                     if (sc.isDarkGray) {
                         effectiveDist = Mathf.Lerp(rgbDist, pS, sc.darknessFactor);
                         // 輝度盲対策: pS へ寄せると輝度差を捨て純白(pS=0)まで距離0でマッチする。
                         // ヘッドルームを超えて明るい画素に輝度超過ペナルティを加え、白装飾/UV 背景を弾く。
                         // 中間グレーハイライト(V ≲ sV+headroom)は超過0で無罰=recall 維持。
                         float lumExcess = Mathf.Max(0f, (pV - sc.sV) - GrayHighlightHeadroom);
-                        effectiveDist += lumExcess * GrayLumExcessWeight;
+                        lumPenalty = lumExcess * GrayLumExcessWeight;
+                        effectiveDist += lumPenalty;
                     }
 
                     // 彩度整合ゲート: サンプルが微小な tint を持つ(sS>ActivateSat)ときのみ作動。
@@ -485,7 +535,8 @@ namespace Iroca {
                     // 加算していただけなので、分岐で飛ばしても値は同じ。
                     if (sc.grayGateActive) {
                         float shortfall = Mathf.Clamp01((sc.graySatFloor - pS) / sc.graySatFloorDen);
-                        effectiveDist += shortfall * ChromaGatePenalty * _cTolerance * sc.grayGateWeight;
+                        neutralPenalty = shortfall * ChromaGatePenalty * _cTolerance * sc.grayGateWeight;
+                        effectiveDist += neutralPenalty;
                     }
 
                     // 彩度天井(高彩度の別素材排除)は主経路では距離加算しない。
@@ -510,6 +561,9 @@ namespace Iroca {
                     if (strength > 0f) {
                         matchConf = Mathf.Clamp01(1f - effectiveDist / CoreMatchDistance);
                     }
+                    if (reason != null) {
+                        *reason = (byte)ExplainGray(effectiveDist, lumPenalty, neutralPenalty, beyondCutoff, matchConf);
+                    }
                     // ハイライト復元は輝度で判定するが、彩度ゲートを付ける。グレー/黒素材の
                     // ハイライトはグレー/白(低彩度)なので、明るい高彩度画素(隣接する別の有彩素材)を
                     // highlightPotential から除外する。これが無いと明るいグレーサンプルの隣にある有彩
@@ -524,6 +578,7 @@ namespace Iroca {
                 }
 
                 float satConfidence = Mathf.Clamp01((pS - sc.satMin) / sc.satRamp);
+                float satConfidenceBase = satConfidence;    // 暗部・明部の免除を足す前(理由の記録が読む)
                 float hDist = CalculateHueDistance(pH, sc.sH);
                 float sRatio = (sc.sS > 0.01f) ? Mathf.Clamp01(pS / sc.sS) : 1f;
 
@@ -590,13 +645,15 @@ namespace Iroca {
 
                     satConfidence = Mathf.Max(satConfidence, brightForgiveness);
                 }
+                // reason を渡すと、距離が許容の外のときに効いた項(色相・彩度・明るさ・RGB)をここで仮に書く。
                 float dist = CalculateHybridDistance(in sc, pixelColor, pS, pV, effectiveHDist, sRatio,
-                                                     brightActive, brightForgiveness);
+                                                     brightActive, brightForgiveness, reason);
                 float gate = Mathf.Lerp(1f, satConfidence, sc.chromaConfidence);
 
                 strength = CalculateEdgeStrength(dist, hardRange, softRange) * gate;
                 // FF コア判定用: 有彩モードの色一致確信度。strength は彩度ゲートを掛けるため色の近さを
                 // 表さない。dist(実マッチ距離)を「確信できる地色」の固定半径 CoreMatchDistance で正規化。
+                bool paleCut = false;
                 if (strength > 0f) {
                     matchConf = Mathf.Clamp01(1f - dist / CoreMatchDistance);
                     // 明部の免除が無ければ選ばれない淡い画素は、確信できる芯にしない(強さはそのまま。paleForgivenNotCore)。
@@ -605,8 +662,13 @@ namespace Iroca {
                         float gatePlain = Mathf.Lerp(1f, satConfidencePlain, sc.chromaConfidence);
                         if (CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain <= 0f) {
                             matchConf = 0f;
+                            paleCut = true;
                         }
                     }
+                }
+                if (reason != null) {
+                    *reason = (byte)ExplainChroma(in sc, *reason, strength, dist, satConfidenceBase,
+                        brightActive, brightForgiveness, matchConf, paleCut);
                 }
 
                 if (highlightRecovery) {
@@ -621,8 +683,10 @@ namespace Iroca {
 
             // brightActive / brightForgiveness は呼び出し側(MatchOneSample)が算出済みの値を渡す。
             // 旧版はここで同じ条件式と同じ免除量をもう一度計算していた(完全に同一入力の重複評価)。
-            private float CalculateHybridDistance(in SampleCache sc, Color pixelColor, float pS, float pV, float hDist, float sRatio,
-                                                  bool brightActive, float brightForgiveness) {
+            // reason: null でなければ、距離の項(色相・彩度の差・明るさの差・RGB の距離。混ぜる重みを掛けた後)のうち
+            // 最も大きいものを書く(距離が許容の外のときの理由。MatchOneSample が選ばれた・彩度の確信度で落ちたときは上書きする)。
+            private unsafe float CalculateHybridDistance(in SampleCache sc, Color pixelColor, float pS, float pV, float hDist, float sRatio,
+                                                  bool brightActive, float brightForgiveness, byte* reason) {
                 float sDist = Mathf.Abs(pS - sc.sS);
                 float vDist = Mathf.Abs(pV - sc.sV);
                 float hsvDist = hDist + sDist * satDistWeight + vDist * valueWeight * (1f - sRatio);
@@ -650,7 +714,75 @@ namespace Iroca {
                     finalDist *= Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness);
                 }
 
+                if (reason != null) {
+                    float cc = sc.chromaConfidence;
+                    float termHue = hDist * cc;
+                    float termSat = sDist * satDistWeight * cc;
+                    float termVal = vDist * valueWeight * (1f - sRatio) * cc;
+                    float termRgb = rgbDist * (1f - cc);
+                    MatchReason far = MatchReason.HueFar;
+                    float top = termHue;
+                    if (termSat > top) {
+                        top = termSat;
+                        far = MatchReason.SatFar;
+                    }
+                    if (termVal > top) {
+                        top = termVal;
+                        far = MatchReason.ValueFar;
+                    }
+                    if (termRgb > top) {
+                        far = MatchReason.RgbFar;
+                    }
+                    *reason = (byte)far;
+                }
+
                 return finalDist;
+            }
+
+            // グレーモードの理由。strength(上限距離で切る前)は effectiveDist だけで決まるので、同じ関数でもう一度求める。
+            // 落ちた画素は、足した罰(中性 → 輝度超過の順)を引いて許容の内に入るかで、どの罰が落としたかを決める。
+            private MatchReason ExplainGray(float effectiveDist, float lumPenalty, float neutralPenalty,
+                bool beyondCutoff, float matchConf) {
+                if (CalculateEdgeStrength(effectiveDist, aaHardRange, aaSoftRange) > 0f) {
+                    if (beyondCutoff) {
+                        return MatchReason.GrayCutoff;
+                    }
+                    return matchConf > 0f ? MatchReason.GrayMatch : MatchReason.MatchNotCore;
+                }
+                if (neutralPenalty > 0f
+                    && CalculateEdgeStrength(effectiveDist - neutralPenalty, aaHardRange, aaSoftRange) > 0f) {
+                    return MatchReason.GrayNeutralPenalty;
+                }
+                if (lumPenalty > 0f
+                    && CalculateEdgeStrength(effectiveDist - neutralPenalty - lumPenalty, aaHardRange, aaSoftRange) > 0f) {
+                    return MatchReason.GrayLumExcess;
+                }
+                return MatchReason.GrayFar;
+            }
+
+            // 有彩の理由。farReason は CalculateHybridDistance が書いた「距離の項のうち最も大きいもの」。
+            // 選ばれた画素は、免除(暗部は彩度の確信度の底上げ、明部はそれに加えて距離の短縮)を外しても選ばれるかで分ける
+            // (外し方は paleForgivenNotCore の判定と同じ: 距離は短縮の倍率で割り戻す)。暗部と明部の免除は pV < sV と
+            // pV > sV で同時には効かない。
+            private MatchReason ExplainChroma(in SampleCache sc, byte farReason, float strength, float dist,
+                float satConfidenceBase, bool brightActive, float brightForgiveness, float matchConf, bool paleCut) {
+                if (strength <= 0f) {
+                    if (CalculateEdgeStrength(dist, hardRange, softRange) <= 0f) {
+                        return (MatchReason)farReason;
+                    }
+                    return MatchReason.SatGate;
+                }
+                if (paleCut) {
+                    return MatchReason.PaleNotCore;
+                }
+                float distPlain = brightActive
+                    ? dist / Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness)
+                    : dist;
+                float gatePlain = Mathf.Lerp(1f, satConfidenceBase, sc.chromaConfidence);
+                if (CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain <= 0f) {
+                    return brightForgiveness > 0f ? MatchReason.BrightForgiven : MatchReason.DarkForgiven;
+                }
+                return matchConf > 0f ? MatchReason.ChromaMatch : MatchReason.MatchNotCore;
             }
 
             private float CalculateHighlightRecovery(in SampleCache sc, float pS, float pV, float hDist, float sRatio) {

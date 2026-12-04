@@ -64,6 +64,8 @@ namespace Iroca {
                 public bool Overflow;
                 public Dictionary<string, long> Branches;
                 public long AaPixels = -1;
+                // 画素ごとの照合の理由(MatchReason。量子化のならしの印つき)。照合が走らなかったら null。
+                public byte[] MatchReasons;
             }
 
             internal readonly List<ZoneTrace> Zones = new List<ZoneTrace>();
@@ -153,6 +155,55 @@ namespace Iroca {
                 }
                 Of(zoneId).Branches = d;
             }
+
+            public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
+                // Core が記録のたびに写した管理配列(ToManaged)なので、そのまま持つ。
+                Of(zoneId).MatchReasons = reasons;
+            }
+        }
+
+        // 照合の理由の色(凡例は legend.json の matchReasonColors)。落ちた理由は色相の違う色、選ばれたものは白・明るい色。
+        private static readonly Dictionary<MatchReason, Color32> s_matchReasonColors = new Dictionary<MatchReason, Color32> {
+            [MatchReason.None] = new Color32(0, 0, 0, 255),
+            [MatchReason.Excluded] = new Color32(40, 40, 80, 255),
+            [MatchReason.Disabled] = new Color32(90, 90, 90, 255),
+            [MatchReason.RectInside] = new Color32(255, 255, 255, 255),
+            [MatchReason.RectOutside] = new Color32(60, 60, 60, 255),
+            [MatchReason.SaturationGuard] = new Color32(171, 71, 188, 255),
+            [MatchReason.GrayFar] = new Color32(120, 120, 120, 255),
+            [MatchReason.GrayLumExcess] = new Color32(255, 235, 59, 255),
+            [MatchReason.GrayNeutralPenalty] = new Color32(0, 188, 212, 255),
+            [MatchReason.GrayCutoff] = new Color32(255, 87, 34, 255),
+            [MatchReason.HueFar] = new Color32(229, 57, 53, 255),
+            [MatchReason.SatFar] = new Color32(33, 150, 243, 255),
+            [MatchReason.ValueFar] = new Color32(130, 119, 23, 255),
+            [MatchReason.RgbFar] = new Color32(121, 85, 72, 255),
+            [MatchReason.SatGate] = new Color32(233, 30, 99, 255),
+            [MatchReason.GrayMatch] = new Color32(224, 224, 255, 255),
+            [MatchReason.ChromaMatch] = new Color32(255, 255, 255, 255),
+            [MatchReason.MatchNotCore] = new Color32(149, 117, 205, 255),
+            [MatchReason.DarkForgiven] = new Color32(27, 94, 32, 255),
+            [MatchReason.BrightForgiven] = new Color32(255, 193, 7, 255),
+            [MatchReason.PaleNotCore] = new Color32(0, 230, 118, 255),
+            [MatchReason.Inconsistent] = new Color32(255, 0, 255, 255),
+        };
+
+        private static MatchReason MatchReasonOf(byte r) => (MatchReason)(r & ~(int)MatchReason.QuantSmoothedFlag);
+
+        private static Color32 MatchReasonColor(MatchReason r) =>
+            s_matchReasonColors.TryGetValue(r, out var c) ? c : new Color32(255, 0, 255, 255);
+
+        private static string MatchReasonName(MatchReason r) =>
+            Enum.IsDefined(typeof(MatchReason), r) ? r.ToString() : ((int)r).ToString();
+
+        private static Dictionary<string, long> MatchReasonCounts(long[] counts) {
+            var d = new Dictionary<string, long>();
+            for (int k = 0; k < counts.Length; k++) {
+                if (counts[k] > 0) {
+                    d[MatchReasonName((MatchReason)k)] = counts[k];
+                }
+            }
+            return d;
         }
 
         // 段の色(凡例は legend.json)。知らない段は名前から決まる色。
@@ -235,6 +286,19 @@ namespace Iroca {
                 var lastDrop = new long[nst + 1];
                 var firstSel = new long[nst + 1];
                 long selected = 0, never = 0, excluded = 0, outputOnly = 0;
+                byte[] mr = t.MatchReasons != null && t.MatchReasons.Length == len ? t.MatchReasons : null;
+                // 照合の理由ごとの画素数: 全体・「最後に変えた段」で黒(照合から一度も選ばれず)だった画素・最後に選ばれた画素。
+                var mrAll = new long[128];
+                var mrNever = new long[128];
+                var mrSelected = new long[128];
+                long mrQuant = 0;
+                var matchRows = new Color32[w];
+                var matchOverRows = new Color32[w];
+                PngRgbWriter pngMatch = null, pngMatchOver = null;
+                if (mr != null) {
+                    pngMatch = new PngRgbWriter(Path.Combine(dir, prefix + "_match_reason.png"), w, h);
+                    pngMatchOver = new PngRgbWriter(Path.Combine(dir, prefix + "_match_reason_overlay.png"), w, h);
+                }
                 var lastRows = new Color32[w];
                 var lastOverRows = new Color32[w];
                 var firstRows = new Color32[w];
@@ -256,6 +320,7 @@ namespace Iroca {
                         int first = t.First != null ? t.First[i] : 0;
                         Color32 c;
                         bool marked = true;
+                        bool neverPixel = false;
                         if (s > ExplainCapture.ChangeEps) {
                             selected++;
                             lastSel[last]++;
@@ -276,6 +341,7 @@ namespace Iroca {
                                 never++;
                                 c = s_neverColor;
                                 marked = false;
+                                neverPixel = true;
                             }
                         }
                         if (first > 0 && s > ExplainCapture.ChangeEps) {
@@ -289,6 +355,23 @@ namespace Iroca {
                         } else {
                             firstRows[x] = Shade(gray, 0.6f);
                         }
+                        if (mr != null) {
+                            MatchReason r = MatchReasonOf(mr[i]);
+                            int rk = (int)r;
+                            mrAll[rk]++;
+                            if (neverPixel) {
+                                mrNever[rk]++;
+                            }
+                            if (s > ExplainCapture.ChangeEps) {
+                                mrSelected[rk]++;
+                            }
+                            if ((mr[i] & (byte)MatchReason.QuantSmoothedFlag) != 0) {
+                                mrQuant++;
+                            }
+                            Color32 mc = MatchReasonColor(r);
+                            matchRows[x] = mc;
+                            matchOverRows[x] = Mix(mc, gray, 0.65f);
+                        }
                         byte sv = (byte)Mathf.Clamp(Mathf.RoundToInt(s * 255f), 0, 255);
                         strengthRows[x] = new Color32(sv, sv, sv, 255);
                     }
@@ -296,7 +379,13 @@ namespace Iroca {
                     pngLastOver.WriteRow(lastOverRows);
                     pngFirst.WriteRow(firstRows);
                     pngStrength.WriteRow(strengthRows);
+                    if (mr != null) {
+                        pngMatch.WriteRow(matchRows);
+                        pngMatchOver.WriteRow(matchOverRows);
+                    }
                 }
+                pngMatch?.Dispose();
+                pngMatchOver?.Dispose();
                 var stages = new List<object>();
                 for (int k = 0; k < nst; k++) {
                     Color32 sc = StageColor(t.Stages[k]);
@@ -312,14 +401,19 @@ namespace Iroca {
                         ["diffed"] = t.Stages[k] != DebugStages.Recolor,
                     });
                 }
+                var files = new List<string> {
+                    prefix + "_reason_last.png", prefix + "_reason_last_overlay.png",
+                    prefix + "_reason_first_overlay.png", prefix + "_strength.png",
+                };
+                if (mr != null) {
+                    files.Add(prefix + "_match_reason.png");
+                    files.Add(prefix + "_match_reason_overlay.png");
+                }
                 summary.Add(new Dictionary<string, object> {
                     ["zoneIndex"] = zoneIndex,
                     ["zoneId"] = t.Id,
                     ["name"] = zone?.name,
-                    ["files"] = new[] {
-                        prefix + "_reason_last.png", prefix + "_reason_last_overlay.png",
-                        prefix + "_reason_first_overlay.png", prefix + "_strength.png",
-                    },
+                    ["files"] = files,
                     ["selectedPixels"] = selected,
                     ["neverSelectedPixels"] = never,
                     ["excludedNeverSelectedPixels"] = excluded,
@@ -328,6 +422,10 @@ namespace Iroca {
                     ["recolorBranches"] = t.Branches,
                     ["stagesOverflow"] = t.Overflow,
                     ["stages"] = stages,
+                    ["matchReasons"] = mr != null ? MatchReasonCounts(mrAll) : null,
+                    ["neverSelectedByMatchReason"] = mr != null ? MatchReasonCounts(mrNever) : null,
+                    ["selectedByMatchReason"] = mr != null ? MatchReasonCounts(mrSelected) : null,
+                    ["quantSmoothedPixels"] = mr != null ? mrQuant : -1,
                 });
             }
             var legend = new Dictionary<string, object> {
@@ -344,6 +442,12 @@ namespace Iroca {
                     "ゾーンが複数のとき、上のゾーンが占めた分(claimed)は強さに出ない",
                     "選択キャッシュは使わない(--explain のとき)。製品のデバッグ窓でキャッシュから復元したときは SelectionCacheRestore が出る",
                 },
+                ["matchReason"] = "照合(Match の段)で、画素の強さがどの関門で決まったか。照合そのものが書く(同じ関数を理由つきで呼び直す)。"
+                    + "サンプルが複数なら強さを決めたサンプルの理由(どれでも 0 なら主サンプル)。Far は距離が許容の外で、項(色相・彩度・明るさ・RGB)の最大で分ける。"
+                    + "Gray* はグレーモード(サンプルが無彩)。*Forgiven は免除が無ければ選ばれない。PaleNotCore は明部の免除でしか選ばれない淡い画素で芯にしない。"
+                    + "MatchNotCore は選ばれたが色が遠く芯にならない。照合の後の段(天井・ハイライト・連結成分など)の前の状態",
+                ["neverSelectedByMatchReason"] = "reasonLast で黒(照合から一度も選ばれず、除外でも出力だけの変化でもない)だった画素の、照合の理由ごとの数",
+                ["matchReasonColors"] = MatchReasonColorLegend(),
                 ["unselectedColors"] = new Dictionary<string, object> {
                     ["never"] = new int[] { s_neverColor.r, s_neverColor.g, s_neverColor.b },
                     ["excluded"] = new int[] { s_excludedColor.r, s_excludedColor.g, s_excludedColor.b },
@@ -357,6 +461,14 @@ namespace Iroca {
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                 }));
             Console.Error.WriteLine($"EXPLAIN {dir} zones={cap.Zones.Count}");
+        }
+
+        private static Dictionary<string, int[]> MatchReasonColorLegend() {
+            var d = new Dictionary<string, int[]>();
+            foreach (var kv in s_matchReasonColors) {
+                d[MatchReasonName(kv.Key)] = new int[] { kv.Value.r, kv.Value.g, kv.Value.b };
+            }
+            return d;
         }
 
         private static Color32 Mix(Color32 a, Color32 b, float ka) {

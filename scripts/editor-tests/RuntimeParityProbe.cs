@@ -170,6 +170,10 @@ namespace Iroca.EditorTests {
                     _lines.Add($"branches\tBranches\t{name}");
                 }
             }
+
+            // 照合の理由は突き合わせの対象にしない(強さの段の記録で足りる)。
+            public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
+            }
         }
 
         // ───────── ゾーン(1 行 1 項目。浮動小数は float のビット列の 16 進) ─────────

@@ -136,6 +136,7 @@
 | `Code/Core/Selection/ColorZone.Match.cs` | 6 |
 | `Code/Core/Selection/PixelProcessor.FloodFill.cs` | 0 |
 | `Code/Core/Selection/PixelProcessor.Highlight.cs` | 6 |
+| `Code/Core/Selection/PixelProcessor.MatchReasonRecorder.cs` | 0 |
 | `Code/Core/Selection/PixelProcessor.RunSelection.cs` | 0 |
 | `Code/Core/Selection/PixelProcessor.Selection.cs` | 2 |
 | `Code/Core/Selection/PixelProcessor.SelectionKey.cs` | 0 |

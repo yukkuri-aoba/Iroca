@@ -181,6 +181,10 @@ namespace Iroca {
                             }
                         }
                     });
+                    // 照合のどの関門で決まったか(記録があるときだけ。上のループと同じ道筋で、同じ照合を理由つきで呼び直す)。
+                    if (debug != null) {
+                        MatchReasonRecorder.Record(run, zone, matcher, palMatch, strength, zoneMask, exRows);
+                    }
                 } finally {
                     if (palMatch != null) {
                         s_bytePool.Return((byte*)palMatch);

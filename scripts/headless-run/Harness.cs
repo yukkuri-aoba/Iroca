@@ -2103,6 +2103,7 @@ namespace Iroca {
             }
             public void RecordDecontamination(string zoneId, bool[] aaMask, int width, int height) { }
             public void RecordRecolorBranches(string zoneId, byte[] branchMap, int width, int height) { }
+            public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) { }
         }
 
         /// <summary>
