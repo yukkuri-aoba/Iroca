@@ -64,7 +64,7 @@ namespace Iroca {
                         decontaminatedPixels, mixAlpha,
                         rcMinX, rcMinY, rcMaxX, rcMaxY,
                         out int mixMinX, out int mixMinY, out int mixMaxX, out int mixMaxY,
-                        mixExcluded, cancellationToken);
+                        mixExcluded, cancellationToken, zone);
                     // 帯は選択の外側にも伸びるので、ループの範囲を広げる。
                     rcMinX = mixMinX; rcMinY = mixMinY; rcMaxX = mixMaxX; rcMaxY = mixMaxY;
                     mixAlphaLocal = mixAlpha;
