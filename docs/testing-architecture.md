@@ -847,6 +847,34 @@ abcheck の入力キャッシュ）は**日数でも DLL の印でも消さな�
 作業ディレクトリ（`WORK_DIRS` と `srcbuild/`。開発機 3 日・テスト用 PC 1 日）と、名前に `.tmp` を含む書きかけ（1 日）と、
 DLL の使用の印（`dlls/`、0 バイト。30 日）だけ。ドライブを空けておきたいなら下限を上げる。
 
+**入力がもう使われないエントリはすぐ消す（同日の追加。`dev_safe/Tests/regression/cache_deps.py`）**: ユーザーの「無効になった
+ものはすぐ消え、有効なものは空き容量が無くならない限り残り続ける」。キャッシュを書くとき（と当たったとき）に、エントリの横へ
+**鍵に中身を入れたファイルの記録**を付ける（0 バイトの `<key>.dep-<id>`、ビルドの一式は中に `.dep-<id>`。中身は
+`_harness_cache/deps/sets/<id>.json` に 1 回だけ）。追跡されたファイル（本体の `Code/`・`scripts/`、dev_safe の `Tests/`・
+`scripts/` など）は （リポジトリ, パス, git の blob の id。CRLF の作業ツリーは LF にした id も）、追跡されていない入力
+（`texture_sample` の大半・ONNX のモデルなど）は中身の sha256 で記録する。DLL は鍵にダイジェストしか入らないので、その DLL を
+作ったソースの一覧（`tools/harness_build.py` の `BuildInfo.sources`）を `deps/dll/<sha256>/` に、AI 提案の鍵（samops）は鍵用の
+DLL の入力を `deps/samops/` に置く（コメントだけの違いで同じ DLL になるので、見つかった一覧を全部置き、どれか 1 つが使えれば有効）。
+記録の無い古いエントリも、DLL の印（`<key>.dllref`）と DLL の写しの `provenance.json` から DLL のソースが分かるので判定する。
+pytest の開始時（xdist は親）・`generalization_report.py run`・`phantom_edges_report.py run`・`remote_test.py` の手元の掃除で
+**毎回**、記録のファイルが**今の状態**のどれにも無いエントリを消す（作業ファイルの日数の掃除は今までどおり 6 時間に 1 回）。
+今の状態は、本体と dev_safe それぞれの作業ツリー（index と、index と違うファイルの中身）・各 worktree・全ローカルブランチと
+タグの先頭・その上の最近 30 日のコミットに現れる blob の id（`refs/remote-test/*` は入れない。入れると試したもの全部が有効に
+なる）。開発機で 1〜2 秒（数え直すのは 0.5 秒。コミットの組が同じなら `deps/live/` のメモを使う）。最後に使ってから 1 時間
+以内のものは残す（未コミットの編集を戻す行き来・走っている実行）。記録の無いもの・判定できないもの（DLL のソースの一覧が無い
+外の DLL など）は消さない。テスト用 PC には開発機のブランチも作業ツリーも無いので、`remote_test.py` が開発機の今の状態の一覧を
+毎回送り（`live.json.gz`。相手の `iroca-remote/live.json.gz` に置き、`IROCA_CACHE_LIVE_FILE` で渡す）、相手は自分の各スロットの
+作業ツリーを足して判定する。一覧が無い・1 日より古ければ git の記録では消さない。追跡されていない入力は、キャッシュのある機械の
+ファイルの中身で判定する。空きが下限を切ったときは、（1） 無効で猶予中 （2） 記録なし・判定できない （3） 有効 の順に、それぞれ
+古い順に消す（`fixtures._cache_evict` も同じ順）。`python dev_safe/Tests/regression/cache_gc.py --dry-run` は、キャッシュの種類
+ごとに「無効・猶予中・記録なし・判定できない・有効」の内訳を出す。記録を付けているのは、実行キャッシュ（直下）・`results/`
+（oneshot・oneshot_script・sam_proposals・pick_clicks・gtl_*）・`rows/`・`metrics/`・`phantom/`・`ball/`・`decoded/`・
+`gt_tolerance/`・`cropemb/`、DLL の写し（`dllsnap/`・`builds/`。provenance.json から）。`oneshot_samemb/`（ハーネスが自分で書く
+埋め込みの控え）・`oneshot_masks/`（中身のアドレスのマスク）・作業の置き場の類には記録が無く、空きが足りないときだけ消える。
+**鍵に入っていないファイルを記録に入れない**（入れると、そのファイルを変えただけで有効なエントリを消してしまう）。入れ忘れは
+「残す」側に倒れるだけ。新しいキャッシュを足すときは、鍵に中身を入れたファイルを `fixtures.cache_deps`（か
+`cache_deps.record`）に渡す。
+
 以下は経緯。
 キーがハッシュなので、DLL やソースを変えた後の古いエントリは二度と当たらない。容量上限があったのは
 実行キャッシュ（`*.raw`）だけで、ほかのキャッシュ（`decoded/` `results/` `rows/` `metrics/`

@@ -1077,6 +1077,24 @@ def _build_dlls(venv_py: Path, env: dict, dlls: dict[str, str]) -> dict[str, str
     return built
 
 
+LIVE_FILE = BASE / "live.json.gz"   # 呼び手の今の状態の一覧(どのスロットの実行も同じものを読む)
+
+
+def _place_live(run_dir: Path, req: dict) -> dict[str, str]:
+    """呼び手が送った今の状態の一覧(cache_deps.compute_live)を全スロット共通の置き場へ移し、キャッシュの掃除
+    (dev_safe/Tests/regression/cache_gc.py)へ渡す環境変数を返す(2026-12-05)。送られなかった回も、前に置いた一覧と
+    各スロットの作業ツリーの場所は渡す(一覧が 1 日より古ければ、掃除は git の記録で判定しない)。"""
+    name = req.get("live")
+    if name:
+        src = run_dir / _safe_name(name)
+        try:
+            os.replace(src, LIVE_FILE)
+        except OSError as e:
+            log(f"今の状態の一覧を置けない(キャッシュの無効な分は消えない): {e}")
+    repos = [str(slot_paths(n)[0]) for n in range(MAX_SLOTS) if (slot_paths(n)[0] / ".git").exists()]
+    return {"IROCA_CACHE_LIVE_FILE": str(LIVE_FILE), "IROCA_CACHE_LIVE_REPOS": os.pathsep.join(repos)}
+
+
 def cmd_run(argv: list[str]) -> int:
     """従来の入口: --slot のスロットの排他を待ってから実行する。"""
     run_id = argv[0]
@@ -1134,6 +1152,7 @@ def _execute(run_id: str, caller: _Caller) -> int:
             return SYNC_FAILED
         env = os.environ.copy()
         env.update(req.get("env", {}))
+        env.update(_place_live(run_dir, req))
         env.setdefault("PYTHONUTF8", "1")
         env.setdefault("PYTHONIOENCODING", "utf-8")
         env["IROCA_REMOTE_TEST"] = "1"

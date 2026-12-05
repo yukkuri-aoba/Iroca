@@ -639,6 +639,7 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
             bundle.unlink()
         repos[key] = {"commit": commit, "bundle": bundle.name if bundle else None}
 
+    live = _upload_live(t, run_id, tmpdir)
     local = local_data_manifest()
     remote = {k: tuple(v) for k, v in info.get("manifest", {}).items()}
     send = sorted(rel for rel, sig in local.items() if remote.get(rel) != sig)
@@ -651,6 +652,7 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
         "repos": repos,
         "data_tar": "data.tar" if send else None,
         "data_delete": delete,
+        "live": live,
         "env": env,
         "argv": argv,
         "dlls": dlls,
@@ -663,6 +665,51 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
     # 成功したら「相手に届いた」印を進める（次回はここからの差分だけ送る）
     for key, repo in (("main", REPO), ("dev_safe", DEV_SAFE)):
         git(repo, "update-ref", SENT_REF, repos[key]["commit"])
+
+
+def _cache_deps():
+    """dev_safe のキャッシュの依存の記録(dev_safe/Tests/regression/cache_deps.py)。無ければ None。"""
+    tests = DEV_SAFE / "Tests"
+    if not (tests / "regression" / "cache_deps.py").is_file():
+        return None
+    sys.path.insert(0, str(tests))
+    try:
+        from regression import cache_deps
+    except Exception:
+        return None
+    finally:
+        sys.path.remove(str(tests))
+    return cache_deps
+
+
+LIVE_NAME = "live.json.gz"
+
+
+def _upload_live(t: Transport, run_id: str, tmpdir: Path) -> str | None:
+    """手元の今の状態(作業ツリー・index・ブランチとタグ・最近のコミットに現れる blob の id。cache_deps.compute_live)を
+    相手へ送る(2026-12-05)。相手のキャッシュの掃除は、これに無い入力から作ったエントリを消す。相手の作業ツリーには
+    手元のブランチや未コミットの変更が無いので、相手だけでは「今も使いうるか」を決められない。
+    refs/remote-test/* は入れない(試したスナップショット全部が有効になるため)。数えられなければ送らない
+    (相手は git の記録での判定をせず、消さない)。"""
+    try:
+        cd = _cache_deps()
+        if cd is None:
+            return None
+        t0 = time.monotonic()
+        gc = sys.modules.get("regression.cache_gc")     # 手元の掃除(sweep_local_caches)が数えたばかりなら使い回す
+        live = gc.live_state()[0] if gc is not None and gc.DEV_SAFE == DEV_SAFE else None
+        if live is None:
+            live = cd.compute_live(cd.local_repos(DEV_SAFE), DEV_SAFE / "_harness_cache" / cd.DEPS_DIR / "live")
+        path = tmpdir / LIVE_NAME
+        cd.save_live(live, path)
+        _upload(t, run_id, LIVE_NAME, path)
+        n = sum(len(v) for v in live.values())
+        if time.monotonic() - t0 > 5:
+            log(f"今の状態の一覧({n} 件)を作るのに {time.monotonic() - t0:.1f} 秒かかりました")
+        return LIVE_NAME
+    except Exception as e:      # 送れなくてもテストは回す(相手は消さない側に倒れる)
+        log(f"今の状態の一覧を送れませんでした(相手のキャッシュの無効な分は消えません): {e!r}")
+        return None
 
 
 def run_local(argv: list[str]) -> int:
@@ -769,8 +816,8 @@ def sweep_local_caches() -> None:
 
     pytest の開始時の掃除は、回す機械(相手)の dev_safe しか見ない。テストを相手で回すようになってから手元では
     pytest が始まらず、手元で使った DLL(visual_review・golden など)の分も、日数の切れた作業ファイルも残っていた。
-    6 時間に 1 回(空きが下限を切っていれば毎回)。キャッシュは空きが足りないときだけ消す(2026-12-05)。
-    ふだんは一瞬で終わる。失敗してもテストは止めない。"""
+    作ったときの入力がもう使われないキャッシュは毎回、作業ファイルは 6 時間に 1 回(空きが下限を切っていれば毎回)消す。
+    有効なキャッシュは空きが足りないときだけ消す(2026-12-05)。ふだんは 1〜2 秒で終わる。失敗してもテストは止めない。"""
     if os.environ.get("IROCA_CACHE_GC", "1") == "0":
         return
     tests = REPO / "dev_safe" / "Tests"
