@@ -174,8 +174,9 @@ namespace Iroca {
         /// 共有モデルフォルダにモデルが無く、旧プロジェクト内フォルダ(共有化以前の配置先)に
         /// 残っているときだけ、共有フォルダへ onnx を引き継ぐ。共有化(80d1000)後に既存ユーザーが
         /// 「モデル無し」に戻って再ダウンロードを強いられるのを防ぐ。
-        /// 非破壊(旧フォルダは消さない・既存の共有ファイルは上書きしない)かつベストエフォート
-        /// (失敗してもダウンロード導線で復帰できる)。セッション中 1 回だけ実行する。
+        /// 共有フォルダに同じ大きさのモデルが揃ったら(引き継いだ・前からあった)、旧フォルダのモデルと変換キャッシュを消す
+        /// (旧フォルダはもう読まれず、プロジェクトごとに 44MB と変換キャッシュが残っていた)。既存の共有ファイルは上書きしない。
+        /// ベストエフォート(失敗してもダウンロード導線で復帰できる)。セッション中 1 回だけ実行する。
         /// </summary>
         public static void MigrateLegacyModelsIfNeeded() {
             if (_legacyMigrationDone) {
@@ -191,27 +192,65 @@ namespace Iroca {
 
                 string sharedEnc = System.IO.Path.Combine(shared, EncoderFileName);
                 string sharedDec = System.IO.Path.Combine(shared, DecoderFileName);
-                if (System.IO.File.Exists(sharedEnc) && System.IO.File.Exists(sharedDec)) {
-                    return; // 既に共有先にある(移行済み or ダウンロード済み)
-                }
-
                 string legacyEnc = System.IO.Path.Combine(legacy, EncoderFileName);
                 string legacyDec = System.IO.Path.Combine(legacy, DecoderFileName);
-                if (!System.IO.File.Exists(legacyEnc) || !System.IO.File.Exists(legacyDec)) {
-                    return; // 引き継ぐモデルが無い
+                bool legacyEncExists = System.IO.File.Exists(legacyEnc), legacyDecExists = System.IO.File.Exists(legacyDec);
+                if (!legacyEncExists && !legacyDecExists) {
+                    return; // 旧フォルダにモデルが無い(ふつうはここ)
                 }
 
-                System.IO.Directory.CreateDirectory(shared);
-                if (!System.IO.File.Exists(sharedEnc)) {
-                    System.IO.File.Copy(legacyEnc, sharedEnc);
+                if (legacyEncExists && legacyDecExists
+                    && !(System.IO.File.Exists(sharedEnc) && System.IO.File.Exists(sharedDec))) {
+                    System.IO.Directory.CreateDirectory(shared);
+                    if (!System.IO.File.Exists(sharedEnc)) {
+                        System.IO.File.Copy(legacyEnc, sharedEnc);
+                    }
+                    if (!System.IO.File.Exists(sharedDec)) {
+                        System.IO.File.Copy(legacyDec, sharedDec);
+                    }
+                    Debug.Log($"[Iroca] 旧フォルダの AI モデルを共有フォルダへ引き継ぎました: {legacy} → {shared}");
                 }
-                if (!System.IO.File.Exists(sharedDec)) {
-                    System.IO.File.Copy(legacyDec, sharedDec);
+
+                // 共有先に同じ大きさのものが揃っていれば、旧フォルダの分はもう要らない(読まれない)。
+                if ((!legacyEncExists || SameLength(legacyEnc, sharedEnc)) && (!legacyDecExists || SameLength(legacyDec, sharedDec))) {
+                    DeleteLegacyModels(legacy);
                 }
-                Debug.Log($"[Iroca] 旧フォルダの AI モデルを共有フォルダへ引き継ぎました: {legacy} → {shared}");
             } catch (System.Exception e) {
                 Debug.LogWarning(
                     $"[Iroca] AI モデルの共有フォルダ移行に失敗しました(ダウンロードで復帰できます): {e.Message}");
+            }
+        }
+
+        static bool SameLength(string a, string b)
+            => System.IO.File.Exists(b) && new System.IO.FileInfo(a).Length == new System.IO.FileInfo(b).Length;
+
+        // 旧フォルダのモデル(onnx 2 本)と、そこで作った変換キャッシュ(<モデル名>.*.sentis とその書きかけ)を消し、空になれば
+        // フォルダも消す。ほかのファイルには触らない。
+        static void DeleteLegacyModels(string legacy) {
+            long freed = 0;
+            foreach (string model in new[] { EncoderFileName, DecoderFileName }) {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(model);
+                var files = new System.Collections.Generic.List<string> { System.IO.Path.Combine(legacy, model) };
+                files.AddRange(System.IO.Directory.GetFiles(legacy, stem + ".*.sentis*"));
+                foreach (string f in files) {
+                    try {
+                        var info = new System.IO.FileInfo(f);
+                        if (!info.Exists) {
+                            continue;
+                        }
+                        long length = info.Length;
+                        info.Delete();
+                        freed += length;
+                    } catch (System.Exception) { /* 使用中などは次のセッションで */ }
+                }
+            }
+            try {
+                if (System.IO.Directory.GetFileSystemEntries(legacy).Length == 0) {
+                    System.IO.Directory.Delete(legacy);
+                }
+            } catch (System.Exception) { /* 残っても害は無い */ }
+            if (freed > 0) {
+                Debug.Log($"[Iroca] 共有フォルダへ移した後の古い AI モデルを消しました({freed / (1024 * 1024)} MB): {legacy}");
             }
         }
     }
