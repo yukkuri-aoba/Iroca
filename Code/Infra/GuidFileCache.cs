@@ -15,7 +15,13 @@ namespace Iroca {
         // 未解決 GUID のファイルは即削除せずこの接尾辞を付けて退避する（CleanupOrphans 参照）。
         private const string OrphanSuffix = ".orphan";
         // 退避したまま GUID がこの日数を超えて解決できなければ初めて実削除する（猶予期間）。
+        // 読めなかったファイルの退避(.bak)も、作ってからこの日数で消す。
         private const int OrphanRetentionDays = 30;
+        // 読めなかったファイルを上書きする前の退避(MaskFileStore・SessionFileStore)と、書き込み(AtomicFile)の一時ファイル。
+        private const string BackupSuffix = ".bak";
+        private const string TempSuffix = ".tmp";
+        // 一時ファイルがこれより新しければ書いている途中かもしれないので触らない(書き込みは数 ms で終わる)。
+        private static readonly TimeSpan TempInUseWindow = TimeSpan.FromHours(1);
 
         /// <summary>
         /// 保存の鍵(<see cref="PathForAsset"/> に渡す文字列)で、アセットのパスとサブアセットの番号を分ける文字。パスには入らない。
@@ -162,6 +168,7 @@ namespace Iroca {
         /// <summary>
         /// キャッシュフォルダを走査し、GUID が引けない現用ファイルを <c>.orphan</c> へ退避、
         /// GUID が再び引けた退避ファイルを元名へ復元、猶予期間を過ぎた退避ファイルを実削除する。
+        /// 読めなかったファイルの退避(<c>.bak</c>)と書き込みの残り(<c>.tmp</c>)も日数で消す(以前は誰も消さなかった)。
         /// 即削除しない理由は各ストアの CleanupOrphans を参照。
         /// </summary>
         public void CleanupOrphans() {
@@ -180,7 +187,14 @@ namespace Iroca {
                     continue;
                 }
 
-                if (fileName.EndsWith(_extension + OrphanSuffix, StringComparison.OrdinalIgnoreCase)) {
+                if (fileName.EndsWith(_extension + BackupSuffix, StringComparison.OrdinalIgnoreCase)) {
+                    DeleteIfOlderThan(file, TimeSpan.FromDays(OrphanRetentionDays));
+                } else if (fileName.EndsWith(_extension + TempSuffix, StringComparison.OrdinalIgnoreCase)) {
+                    // 書いている途中で落ちた残り。今のファイルがあれば、残りは書きかけ(使わない)。今のファイルが無いのは、
+                    // 置き換えの途中で元が消えたとき(AtomicFile は新しい中身の一時ファイルを残す)なので、退避と同じ日数だけ残す。
+                    string active = file.Substring(0, file.Length - TempSuffix.Length);
+                    DeleteIfOlderThan(file, File.Exists(active) ? TempInUseWindow : TimeSpan.FromDays(OrphanRetentionDays));
+                } else if (fileName.EndsWith(_extension + OrphanSuffix, StringComparison.OrdinalIgnoreCase)) {
                     string activeName = fileName.Substring(0, fileName.Length - OrphanSuffix.Length);
                     string guid = GuidOfName(activeName.Substring(0, activeName.Length - _extension.Length));
                     if (string.IsNullOrEmpty(guid)) {
@@ -229,6 +243,17 @@ namespace Iroca {
                     File.Move(orphan, activePath);
                 }
             } catch (Exception ex) { Debug.LogWarning($"[Iroca] Orphan {_labelLower} restore failed: {ex.Message}"); }
+        }
+
+        // 作った・書いた時刻(遅い方。コピーは元の更新時刻を引き継ぐので、作った時刻も見る)から age より経っていれば消す。
+        private void DeleteIfOlderThan(string file, TimeSpan age) {
+            try {
+                DateTime created = File.GetCreationTimeUtc(file), written = File.GetLastWriteTimeUtc(file);
+                DateTime stamp = created > written ? created : written;
+                if (stamp < DateTime.UtcNow - age) {
+                    File.Delete(file);
+                }
+            } catch (Exception ex) { Debug.LogWarning($"[Iroca] Leftover {_labelLower} delete failed: {ex.Message}"); }
         }
 
         private void DeleteOrphanIfExpired(string orphan) {

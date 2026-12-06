@@ -268,6 +268,50 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 読めなかったファイルの退避(.bak)と書き込みの残り(.tmp)も掃除で消す(以前は誰も消さなかった)。
+        // .bak は作ってから 30 日。.tmp は今のファイルがあれば 1 時間(書いている途中には触らない)、無ければ(新しい中身の
+        // 唯一の写しかもしれない)30 日。
+        [Test]
+        public void Mask_Cleanup_RemovesOldBackupsAndLeftoverTemps() {
+            Directory.CreateDirectory(MaskFileStore.CacheDir);
+            File.WriteAllText(MaskPath, "{}");
+            string missing = Path.Combine(MaskFileStore.CacheDir, Guid.NewGuid().ToString("N") + ".iroca-mask.json");
+            string oldBak = MaskPath + ".bak", oldTmp = MaskPath + ".tmp";
+            string newBak = missing + ".bak", newTmp = missing + ".tmp";
+            void Age(string f, double days) {
+                File.SetCreationTimeUtc(f, DateTime.UtcNow.AddDays(-days));
+                File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-days));
+            }
+            var all = new[] { oldBak, oldTmp, newBak, newTmp };
+            try {
+                foreach (var f in all) {
+                    File.WriteAllText(f, "{}");
+                }
+                Age(oldBak, 31);
+                Age(oldTmp, 0.1);   // 今のファイルがあるので 1 時間を過ぎた残りは消す
+                Age(newBak, 29);
+                Age(newTmp, 29);    // 今のファイルが無いので 30 日まで残す
+
+                MaskFileStore.CleanupOrphans();
+
+                Assert.IsFalse(File.Exists(oldBak), "30 日を過ぎた .bak が残った");
+                Assert.IsFalse(File.Exists(oldTmp), "書き込みの残りの .tmp が残った");
+                Assert.IsTrue(File.Exists(newBak), "30 日に満たない .bak を消した");
+                Assert.IsTrue(File.Exists(newTmp), "今のファイルの無い .tmp を 30 日より前に消した");
+                Assert.IsTrue(File.Exists(MaskPath), "今のファイルを消した");
+
+                File.WriteAllText(oldTmp, "{}");   // できたばかり(書いている途中かもしれない)
+                MaskFileStore.CleanupOrphans();
+                Assert.IsTrue(File.Exists(oldTmp), "書いている途中かもしれない .tmp を消した");
+            } finally {
+                foreach (var f in all) {
+                    if (File.Exists(f)) {
+                        File.Delete(f);
+                    }
+                }
+            }
+        }
+
         // 窓を開いたときの掃除の後で GUID が引けるようになったテクスチャでも、退避されたファイルを読む
         // (読まないと空で始まり、次の掃除で退避が消えて以前の編集を失っていた)。
         [Test]
