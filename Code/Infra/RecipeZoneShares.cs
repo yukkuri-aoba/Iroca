@@ -13,6 +13,7 @@ namespace Iroca {
     /// 元テクスチャの取り込み・作業解像度・いろかのコードが同じなら同じ)。差し替えテクスチャを作る計算が同じ計算の中で控えて
     /// 入れる(<see cref="Store"/>)。テクスチャをキャッシュから読んで計算しなかったときに無ければ、1 回だけ計算して控える。
     /// メモリ(最近のもの)とファイル(Library/Iroca/ZoneShareCache。1 つ 64KB × ゾーンの数ほど)に置く。メインスレッドで使う。
+    /// ファイルは、同じ鍵の差し替えテクスチャのキャッシュを消すときに一緒に消す(<see cref="RecipeTextureBuilder.SweepCache"/> ほか)。
     /// </summary>
     internal static class RecipeZoneShares {
         // メモリに置く数と、ファイルに残す数(古いものから消す)。

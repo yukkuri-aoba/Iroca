@@ -44,7 +44,11 @@ namespace Iroca {
 
         // キャッシュの中身の作り方を変えたら上げる(古いキャッシュを読まないため)。
         // 2: ミップ・圧縮・アルファを取り込みと同じ処理(TextureGenerator)で作るようにした(2026-11-11。中身が変わる)。
-        private const int CacheFormatVersion = 2;
+        // 3: 見出しに持ち主(コードの同一性・レシピ・元テクスチャ・中身・ビルド対象)を書き、無効になったものをすぐ消す
+        //    ようにした(2026-12-06。それまでは合計が上限を超えるまで残していた)。
+        private const int CacheFormatVersion = 3;
+        // 合計の上限(最後の歯止め)。無効になったものは上限に関係なくすぐ消す(DeleteSuperseded・SweepCache)ので、
+        // ふつうはレシピの数 × ビルド対象の数(PC と Android を行き来するとき)しか残らない。
         private const long CacheMaxBytes = 2L * 1024 * 1024 * 1024;
 
         internal static string CacheDir =>
@@ -75,7 +79,7 @@ namespace Iroca {
                 } finally {
                     pixels.Release();
                 }
-                TryStoreCache(key, tex);
+                TryStoreCache(key, tex, OwnerOf(recipe, like));
                 RecipeZoneShares.Store(key, shares);
                 FinishLike(tex, like);
                 return tex;
@@ -216,7 +220,7 @@ namespace Iroca {
             if (cached != null) { done(cached); return; }
 
             if (!TryLoadState(recipe, out var state, out _)) { done(null); return; }
-            var build = new AsyncBuild { like = like, key = key, state = state, ct = ct, done = done };
+            var build = new AsyncBuild { like = like, key = key, owner = OwnerOf(recipe, like), state = state, ct = ct, done = done };
             PostOrFail(done, () => {
                 // 読む前に取り消された(待っていたプレビューがもう要らない)。
                 if (ct.IsCancellationRequested) { done(null); return; }
@@ -236,6 +240,8 @@ namespace Iroca {
         private sealed class AsyncBuild {
             public Texture2D like;
             public string key;
+            // キャッシュに書くときの持ち主(作り始めたときのもの)。
+            public CacheOwner owner;
             public IrocaSessionState state;
             public CancellationToken ct;
             public Action<Texture2D> done;
@@ -368,7 +374,7 @@ namespace Iroca {
                     if (!compressed) {
                         Compress(tex, like, b.fromFile);
                     }
-                    TryStoreCache(key, tex);
+                    TryStoreCache(key, tex, b.owner);
                     RecipeZoneShares.Store(key, b.shares);
                     FinishLike(tex, like);
                     return tex;
@@ -913,8 +919,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 入力の鍵: 元テクスチャの取り込み結果(ファイル内容と取り込み設定のハッシュ)・寸法・形式・ミップ・レシピの formatVersion・
-        /// 作業解像度の規則・レシピの中身(sessionJson)の SHA256。いろかのコードは入れない(コードの同一性とは分けて持つ。
+        /// 入力の鍵: 元テクスチャの取り込み結果(ファイル内容と取り込み設定のハッシュ)・寸法・形式・ミップ・作業解像度の規則と、
+        /// 中身の鍵(レシピの formatVersion・元テクスチャの GUID・レシピの中身(sessionJson))の SHA256。いろかのコードは入れない(コードの同一性とは分けて持つ。
         /// 「前の版の仕上がりのままか」の判定は、いまは <see cref="RecipeOutputVersion"/> が版の番号で行い、この鍵は使っていない。
         /// この鍵だけを読むのはテスト)。
         /// </summary>
@@ -923,6 +929,7 @@ namespace Iroca {
         private static KeyMemo InputsMemo(IrocaRecipe recipe, Texture2D like) {
             string srcPath = AssetDatabase.GetAssetPath(like);
             var depHash = AssetDatabase.GetAssetDependencyHash(srcPath);
+            string sourceGuid = AssetDatabase.AssetPathToGUID(srcPath) ?? "";
             string json = recipe.sessionJson;
             int formatVersion = recipe.formatVersion;
             int w = like.width, h = like.height, mips = like.mipmapCount;
@@ -935,7 +942,7 @@ namespace Iroca {
             // ハッシュ・寸法・形式・ミップ・formatVersion)は毎回読んで比べ、1 つでも違えば計算し直す。
             // 作業解像度の上限はドメインの中で変わらない(リロードで static ごと作り直す)。
             if (json != null && s_keyMemo.TryGetValue(json, out var memo)
-                && memo.depHash == depHash && memo.formatVersion == formatVersion
+                && memo.depHash == depHash && memo.sourceGuid == sourceGuid && memo.formatVersion == formatVersion
                 && memo.width == w && memo.height == h && memo.mipmapCount == mips
                 && memo.format == format && memo.graphicsFormat == graphicsFormat) {
                 return memo;
@@ -949,18 +956,23 @@ namespace Iroca {
             sb.Append("src").Append(WorkingResolution.MaxSourceSide).Append('|');
             sb.Append((int)format).Append('|').Append((int)graphicsFormat).Append('|');
             sb.Append(mips).Append('|');
-            sb.Append(formatVersion).Append('|');
+            // 中身の鍵: レシピの formatVersion・元テクスチャの GUID・sessionJson。取り込み結果(ビルド対象で変わる)に依らないので、
+            // 同じレシピの別のビルド対象の出来上がりが同じ中身のものか(まだ使うか)を見分けられる(DeleteSuperseded)。
             // 「前置き + sessionJson」をつないだ文字列の UTF-8 の SHA256。sessionJson をつないだ写し・UTF-8 のバイト列を
             // 丸ごと作らず、小さい作業配列で少しずつハッシュにかける(Sha256Hex)。
+            string contentKey = Sha256Hex(formatVersion + "|" + sourceGuid + "|", json);
+            sb.Append(contentKey);
             var fresh = new KeyMemo {
                 depHash = depHash,
+                sourceGuid = sourceGuid,
                 formatVersion = formatVersion,
                 width = w,
                 height = h,
                 mipmapCount = mips,
                 format = format,
                 graphicsFormat = graphicsFormat,
-                inputsKey = Sha256Hex(sb.ToString(), json),
+                contentKey = contentKey,
+                inputsKey = Sha256Hex(sb.ToString(), null),
             };
             if (json != null) {
                 s_keyMemo.Remove(json);
@@ -973,10 +985,11 @@ namespace Iroca {
         // メインスレッドからしか触らないが、ConditionalWeakTable はスレッド安全なのでどこから触っても壊れない。
         private sealed class KeyMemo {
             public Hash128 depHash;
+            public string sourceGuid;
             public int formatVersion, width, height, mipmapCount;
             public TextureFormat format;
             public GraphicsFormat graphicsFormat;
-            public string inputsKey;
+            public string contentKey, inputsKey;
             public string code, key;
         }
 
@@ -1042,6 +1055,7 @@ namespace Iroca {
                     if (br.ReadInt32() != CacheFormatVersion) {
                         return null;
                     }
+                    ReadOwner(br, out _);   // 鍵が同じならコードも持ち主の中身も同じ(読み飛ばす)
                     int w = br.ReadInt32(), h = br.ReadInt32(), fmt = br.ReadInt32();
                     int mipCount = br.ReadInt32();
                     bool linear = br.ReadBoolean();
@@ -1117,6 +1131,8 @@ namespace Iroca {
             AssemblyReloadEvents.beforeAssemblyReload += DrainStores;
             EditorApplication.quitting -= DrainStores;
             EditorApplication.quitting += DrainStores;
+            // 読み込み直しのたびに(いろかを更新した後も)、もう読まれない出来上がりを消す。
+            ScheduleSweep();
         }
 
         // リロード・終了の前に呼ばれる。ここで投げると他ツールの後始末が呼ばれないので止める。
@@ -1142,7 +1158,7 @@ namespace Iroca {
             s_pendingStores.Remove(key);
         }
 
-        private static unsafe void TryStoreCache(string key, Texture2D tex) {
+        private static unsafe void TryStoreCache(string key, Texture2D tex, CacheOwner owner) {
             NativeBuffer data = null;
             try {
                 // 書き終えた分を一覧から外す(ここと読むときにしか見ないので、溜めない)。
@@ -1170,10 +1186,10 @@ namespace Iroca {
                     linear = !GraphicsFormatUtility.IsSRGBFormat(tex.graphicsFormat),
                     length = len,
                 };
-                string dir = CacheDir, path = CachePath(key);
+                string dir = CacheDir, path = CachePath(key), sharesDir = RecipeZoneShares.CacheDir;
                 var buffer = data;
                 data = null;
-                var store = s_lastStore.ContinueWith(_ => WriteCacheFile(dir, path, buffer, header),
+                var store = s_lastStore.ContinueWith(_ => WriteCacheFile(dir, path, buffer, header, owner, sharesDir),
                     CancellationToken.None, TaskContinuationOptions.DenyChildAttach, TaskScheduler.Default);
                 s_lastStore = store;
                 s_pendingStores[key] = store;
@@ -1190,12 +1206,15 @@ namespace Iroca {
         }
 
         // 背景のスレッド。中身(buffer)は書き終えたら手放す。失敗は警告に残すだけ(Debug.Log はどのスレッドからでもよい)。
-        private static unsafe void WriteCacheFile(string dir, string path, NativeBuffer buffer, CacheHeader h) {
+        // 書いたら、同じレシピの古い出来上がりなど、もう読まれないものを消す(DeleteSuperseded)。
+        private static unsafe void WriteCacheFile(string dir, string path, NativeBuffer buffer, CacheHeader h,
+            CacheOwner owner, string sharesDir) {
             try {
                 Directory.CreateDirectory(dir);
                 AtomicFile.WriteAll(path, fs => {
                     using (var bw = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: true)) {
                         bw.Write(CacheFormatVersion);
+                        WriteOwner(bw, owner);
                         bw.Write(h.width); bw.Write(h.height); bw.Write(h.format);
                         bw.Write(h.mipCount);
                         bw.Write(h.linear);
@@ -1205,7 +1224,8 @@ namespace Iroca {
                         CopyExactly(src, fs, h.length);
                     }
                 });
-                TrimCache(dir);
+                DeleteSuperseded(dir, path, owner, sharesDir);
+                TrimCache(dir, sharesDir);
             } catch (Exception ex) {
                 Debug.LogWarning($"[Iroca] テクスチャのキャッシュを書けませんでした: {ex.Message}");
             } finally {
@@ -1231,7 +1251,8 @@ namespace Iroca {
 
         // 合計が上限を超えたら、最後に使った時刻が古いものから消す(背景の書き込みのスレッドで呼ぶ。
         // メインスレッドが同時に読んでいるファイルは消せずに残るか、読む側が読めなかったものとして作り直す)。
-        private static void TrimCache(string dir) {
+        // 無効なものは先に DeleteSuperseded・SweepCache が消すので、ここは有効なものが多すぎるときの歯止め。
+        private static void TrimCache(string dir, string sharesDir) {
             DeleteLeftoverTempFiles(dir);
             var files = new List<FileInfo>(new DirectoryInfo(dir).GetFiles("*.tex"));
             long total = 0;
@@ -1246,7 +1267,245 @@ namespace Iroca {
                 if (total <= CacheMaxBytes) {
                     break;
                 }
-                try { total -= f.Length; f.Delete(); } catch (Exception) { /* 使用中などは次回 */ }
+                long length = f.Length;
+                if (DeleteEntry(f.FullName, sharesDir)) {
+                    total -= length;
+                }
+            }
+        }
+
+        // ───────────── 無効になったキャッシュを消す ─────────────
+        // 鍵はハッシュなので、ファイル名からは何の出来上がりか分からない。見出しに持ち主(CacheOwner)を書いておき、
+        // もう読まれないもの(鍵が二度と求められないもの)を見分けてすぐ消す。合計の上限(CacheMaxBytes)まで待たない
+        // (利用者のディスクを、使わないもので 2GB まで埋めていた)。
+
+        /// <summary>キャッシュの 1 件の持ち主(見出しに書く)。無効になった出来上がりを見分けるのに使う。</summary>
+        internal struct CacheOwner {
+            /// <summary>作ったいろかのコード(<see cref="CodeIdentity"/>)。</summary>
+            public string code;
+            /// <summary>レシピのアセットの GUID(アセットでなければ空)。</summary>
+            public string recipeGuid;
+            /// <summary>元テクスチャの GUID(アセットでなければ空)。</summary>
+            public string sourceGuid;
+            /// <summary>中身の鍵(レシピの中身と元テクスチャ。取り込み結果を含まない。<see cref="InputsMemo"/>)。</summary>
+            public string contentKey;
+            /// <summary>作ったときのビルド対象(<see cref="BuildTarget"/>)。取り込み結果の形式はこれで決まる。</summary>
+            public int buildTarget;
+        }
+
+        // 今の持ち主(メインスレッド)。
+        internal static CacheOwner OwnerOf(IrocaRecipe recipe, Texture2D like) {
+            var memo = InputsMemo(recipe, like);
+            string recipeGuid = AssetDatabase.TryGetGUIDAndLocalFileIdentifier(recipe, out string guid, out long _) ? guid : null;
+            return new CacheOwner {
+                code = CodeIdentity,
+                recipeGuid = recipeGuid ?? "",
+                sourceGuid = memo.sourceGuid ?? "",
+                contentKey = memo.contentKey ?? "",
+                buildTarget = (int)EditorUserBuildSettings.activeBuildTarget,
+            };
+        }
+
+        // 見出しの文字列は長さを先に書く。読むときは長さを確かめてから確保する(壊れたファイルの長さを信じて大きく確保しない)。
+        private const int MaxOwnerStringBytes = 1024;
+
+        private static void WriteOwner(BinaryWriter bw, CacheOwner o) {
+            WriteShortString(bw, o.code);
+            WriteShortString(bw, o.recipeGuid);
+            WriteShortString(bw, o.sourceGuid);
+            WriteShortString(bw, o.contentKey);
+            bw.Write(o.buildTarget);
+        }
+
+        /// <summary>テスト用: 見出し(形式と持ち主)だけのキャッシュのファイルを書く(消すかどうかの判定は見出ししか読まない)。</summary>
+        internal static void WriteOwnerOnlyForTest(string path, CacheOwner owner) {
+            using (var fs = File.Create(path))
+            using (var bw = new BinaryWriter(fs, Encoding.UTF8)) {
+                bw.Write(CacheFormatVersion);
+                WriteOwner(bw, owner);
+            }
+        }
+
+        private static void ReadOwner(BinaryReader br, out CacheOwner o) {
+            o = new CacheOwner {
+                code = ReadShortString(br),
+                recipeGuid = ReadShortString(br),
+                sourceGuid = ReadShortString(br),
+                contentKey = ReadShortString(br),
+                buildTarget = br.ReadInt32(),
+            };
+        }
+
+        private static void WriteShortString(BinaryWriter bw, string s) {
+            var bytes = Encoding.UTF8.GetBytes(s ?? "");
+            if (bytes.Length > MaxOwnerStringBytes) {
+                throw new InvalidDataException("cache owner string too long");
+            }
+            bw.Write(bytes.Length);
+            bw.Write(bytes);
+        }
+
+        private static string ReadShortString(BinaryReader br) {
+            int len = br.ReadInt32();
+            if (len < 0 || len > MaxOwnerStringBytes) {
+                throw new InvalidDataException($"cache owner string length {len}");
+            }
+            var bytes = br.ReadBytes(len);
+            if (bytes.Length != len) {
+                throw new EndOfStreamException();
+            }
+            return Encoding.UTF8.GetString(bytes);
+        }
+
+        private enum EntryState {
+            /// <summary>今のコードで作ったもの(持ち主を読めた)。</summary>
+            Current,
+            /// <summary>形式が古い・壊れている・別のコードで作った。二度と読まれない。</summary>
+            Obsolete,
+            /// <summary>開けなかった(使用中など)。今回は触らない。</summary>
+            Busy,
+        }
+
+        // 見出しを読んで持ち主を返す。
+        private static EntryState ReadEntryOwner(string path, out CacheOwner owner) {
+            owner = default;
+            try {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var br = new BinaryReader(fs)) {
+                    if (br.ReadInt32() != CacheFormatVersion) {
+                        return EntryState.Obsolete;
+                    }
+                    ReadOwner(br, out owner);
+                    return owner.code == CodeIdentity ? EntryState.Current : EntryState.Obsolete;
+                }
+            } catch (EndOfStreamException) {
+                return EntryState.Obsolete;
+            } catch (InvalidDataException) {
+                return EntryState.Obsolete;
+            } catch (IOException) {
+                return EntryState.Busy;
+            } catch (UnauthorizedAccessException) {
+                return EntryState.Busy;
+            }
+        }
+
+        // 出来上がりと、同じ鍵の影の色の控え(RecipeZoneShares)を消す。出来上がりを消せたら true。
+        private static bool DeleteEntry(string texPath, string sharesDir) {
+            try {
+                File.Delete(texPath);
+            } catch (Exception) {
+                return false;   // 使用中などは次回
+            }
+            if (!string.IsNullOrEmpty(sharesDir)) {
+                try {
+                    File.Delete(Path.Combine(sharesDir, Path.GetFileNameWithoutExtension(texPath) + ".shares"));
+                } catch (Exception) { /* 控えは数で上限がある。次回 */ }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 書いたもの(<paramref name="written"/>)のほかで、もう読まれない出来上がりを消す(背景の書き込みのスレッド)。
+        /// <list type="bullet">
+        /// <item>形式が古い・壊れている・別のいろかのコード(更新の前・Unity の版を上げる前)で作ったもの。鍵にコードを含むので二度と読まれない。</item>
+        /// <item>同じレシピの、中身が違うもの(レシピを編集した・元テクスチャを替えた)。</item>
+        /// <item>同じレシピ・同じ中身・同じビルド対象で鍵が違うもの(元テクスチャを描き直した・取り込み設定を変えた)。
+        ///   1 つのレシピの出来上がりは、ビルド対象ごとに今の 1 つしか読まれない。</item>
+        /// </list>
+        /// 同じ中身で別のビルド対象のもの(PC と Android を行き来するとき)は残す。Undo でレシピを前の中身へ戻したときは
+        /// 作り直しになる(消さずに残すと、編集するたびに 1 枚ずつ溜まる)。消した数を返す(テスト用)。
+        /// </summary>
+        internal static int DeleteSuperseded(string dir, string written, CacheOwner owner, string sharesDir) {
+            int deleted = 0;
+            string keep = Path.GetFullPath(written);
+            foreach (var f in new DirectoryInfo(dir).GetFiles("*.tex")) {
+                if (string.Equals(f.FullName, keep, StringComparison.OrdinalIgnoreCase)) {
+                    continue;
+                }
+                var state = ReadEntryOwner(f.FullName, out var other);
+                bool obsolete = state == EntryState.Obsolete
+                    || (state == EntryState.Current && !string.IsNullOrEmpty(owner.recipeGuid)
+                        && other.recipeGuid == owner.recipeGuid
+                        && (other.contentKey != owner.contentKey || other.buildTarget == owner.buildTarget));
+                if (obsolete && DeleteEntry(f.FullName, sharesDir)) {
+                    deleted++;
+                }
+            }
+            return deleted;
+        }
+
+        /// <summary>
+        /// キャッシュ全体を点検して、もう読まれないものを消す(メインスレッド。読み込み直しの後と、アセットを消した後)。
+        /// 形式が古い・壊れている・別のコードで作ったものに加えて、レシピか元テクスチャがプロジェクトから消えたもの。
+        /// 影の色の控え(ZoneShareCache)は、対になる出来上がりが無いものを消す(控えは出来上がりと同じ計算で作るので、
+        /// 出来上がりが消えたら、次に作るときにまた控える)。書いている途中の鍵には触らない。消した数を返す(テスト用)。
+        /// </summary>
+        internal static int SweepCache() {
+            string dir = CacheDir, sharesDir = RecipeZoneShares.CacheDir;
+            int deleted = 0;
+            if (Directory.Exists(dir)) {
+                foreach (var f in new DirectoryInfo(dir).GetFiles("*.tex")) {
+                    if (s_pendingStores.ContainsKey(Path.GetFileNameWithoutExtension(f.Name))) {
+                        continue;
+                    }
+                    var state = ReadEntryOwner(f.FullName, out var o);
+                    bool obsolete = state == EntryState.Obsolete
+                        || (state == EntryState.Current && (IsMissingAsset(o.recipeGuid) || IsMissingAsset(o.sourceGuid)));
+                    if (obsolete && DeleteEntry(f.FullName, sharesDir)) {
+                        deleted++;
+                    }
+                }
+            }
+            if (Directory.Exists(sharesDir)) {
+                foreach (var f in new DirectoryInfo(sharesDir).GetFiles("*.shares")) {
+                    string key = Path.GetFileNameWithoutExtension(f.Name);
+                    if (s_pendingStores.ContainsKey(key) || File.Exists(CachePath(key))) {
+                        continue;
+                    }
+                    try {
+                        f.Delete();
+                        deleted++;
+                    } catch (Exception) { /* 使用中などは次回 */ }
+                }
+            }
+            return deleted;
+        }
+
+        // GUID のアセットがプロジェクトに無いか(空の GUID は「分からない」なので無いとしない)。
+        private static bool IsMissingAsset(string guid) {
+            if (string.IsNullOrEmpty(guid)) {
+                return false;
+            }
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            return string.IsNullOrEmpty(path) || AssetDatabase.GetMainAssetTypeAtPath(path) == null;
+        }
+
+        private static bool s_sweepScheduled;
+
+        // 次のエディタの tick で 1 回点検する(続けて呼んでも 1 回)。
+        private static void ScheduleSweep() {
+            if (s_sweepScheduled) {
+                return;
+            }
+            s_sweepScheduled = true;
+            EditorApplication.delayCall += () => {
+                s_sweepScheduled = false;
+                try {
+                    SweepCache();
+                } catch (Exception ex) {
+                    Debug.LogWarning($"[Iroca] テクスチャのキャッシュの掃除に失敗しました: {ex.Message}");
+                }
+            };
+        }
+
+        // アセットが消えたら点検する(消えたレシピ・元テクスチャの出来上がりを消す)。どのアセットの削除でも呼ばれるので、
+        // ここでは予約するだけ(点検はキャッシュのフォルダが無ければすぐ終わる)。
+        private sealed class SweepOnDelete : AssetPostprocessor {
+            private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets,
+                string[] movedAssets, string[] movedFromAssetPaths) {
+                if (deletedAssets != null && deletedAssets.Length > 0) {
+                    ScheduleSweep();
+                }
             }
         }
     }

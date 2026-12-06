@@ -454,6 +454,96 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 無効になったキャッシュは合計の上限を待たずにすぐ消す: レシピを編集して作り直したら、前の中身の出来上がりと
+        // その影の色の控えを消す。レシピを消したら、点検(SweepCache)が今の出来上がりも消す。
+        [Test]
+        public void Cache_EditedRecipeDropsTheOldEntry_DeletedRecipeDropsAll() {
+            var src = ImportSource(readable: true);
+            var recipe = RecipeStore.Create(src, RedToGreenWithInclude(), _assets.Folder);
+            string oldKey = RecipeTextureBuilder.CacheKey(recipe, src);
+            string oldFile = RecipeTextureBuilder.CachePath(oldKey), oldShares = RecipeZoneShares.CachePath(oldKey);
+            string newFile = null, newShares = null;
+            try {
+                Assert.IsNotNull(Track(RecipeTextureBuilder.Build(recipe, out var f1)), f1.ToString());
+                RecipeTextureBuilder.WaitForCacheWrites();
+                Assert.IsTrue(File.Exists(oldFile), "キャッシュが書かれていない(テストの前提)");
+                Assert.IsTrue(File.Exists(oldShares), "影の色の控えが書かれていない(テストの前提)");
+
+                var changed = RedToGreenWithInclude();
+                changed.zones[0].targetColor = Color.yellow;
+                RecipeStore.Save(recipe, changed);
+                string newKey = RecipeTextureBuilder.CacheKey(recipe, src);
+                newFile = RecipeTextureBuilder.CachePath(newKey);
+                newShares = RecipeZoneShares.CachePath(newKey);
+                Assert.IsNotNull(Track(RecipeTextureBuilder.Build(recipe, out var f2)), f2.ToString());
+                RecipeTextureBuilder.WaitForCacheWrites();
+                Assert.IsTrue(File.Exists(newFile), "作り直した出来上がりが書かれていない");
+                Assert.IsFalse(File.Exists(oldFile), "編集する前の中身の出来上がりが残った");
+                Assert.IsFalse(File.Exists(oldShares), "編集する前の中身の影の色の控えが残った");
+
+                AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(recipe));
+                RecipeTextureBuilder.SweepCache();
+                Assert.IsFalse(File.Exists(newFile), "消したレシピの出来上がりが残った");
+                Assert.IsFalse(File.Exists(newShares), "消したレシピの影の色の控えが残った");
+            } finally {
+                DeleteCache(oldFile);
+                DeleteCache(oldShares);
+                if (newFile != null) {
+                    DeleteCache(newFile);
+                    DeleteCache(newShares);
+                }
+            }
+        }
+
+        // 書いたときの判定: 同じレシピでも、同じ中身の別のビルド対象(PC と Android を行き来する)は残す。
+        // 別のレシピ・今のコードのものは残し、別のコード(いろかの更新の前)・古い形式・壊れたものは消す。
+        [Test]
+        public void DeleteSuperseded_KeepsOtherTargetsAndRecipes_DropsStaleOnes() {
+            string dir = Path.Combine(Path.GetTempPath(), "iroca-texcache-test-" + System.Guid.NewGuid().ToString("N"));
+            string sharesDir = Path.Combine(dir, "shares");
+            Directory.CreateDirectory(sharesDir);
+            try {
+                var me = new RecipeTextureBuilder.CacheOwner {
+                    code = RecipeTextureBuilder.CodeIdentity, recipeGuid = "r1", sourceGuid = "s1", contentKey = "c2", buildTarget = 5,
+                };
+                string Entry(string name, RecipeTextureBuilder.CacheOwner o) {
+                    string p = Path.Combine(dir, name + ".tex");
+                    RecipeTextureBuilder.WriteOwnerOnlyForTest(p, o);
+                    File.WriteAllText(Path.Combine(sharesDir, name + ".shares"), "x");
+                    return p;
+                }
+                var sameTargetOld = me; sameTargetOld.contentKey = "c1";
+                var otherTargetOld = me; otherTargetOld.contentKey = "c1"; otherTargetOld.buildTarget = 13;
+                var otherTargetSame = me; otherTargetSame.buildTarget = 13;
+                var reimported = me;   // 同じ中身・同じビルド対象で鍵が違う(元テクスチャを描き直した)
+                var otherRecipe = me; otherRecipe.recipeGuid = "r2"; otherRecipe.contentKey = "c9";
+                var oldCode = otherRecipe; oldCode.code = "old-version";
+
+                string written = Entry("written", me);
+                string[] drop = {
+                    Entry("sameTargetOld", sameTargetOld), Entry("otherTargetOld", otherTargetOld),
+                    Entry("reimported", reimported), Entry("oldCode", oldCode),
+                };
+                string[] keep = { Entry("otherTargetSame", otherTargetSame), Entry("otherRecipe", otherRecipe) };
+                string broken = Path.Combine(dir, "broken.tex");
+                File.WriteAllBytes(broken, new byte[] { 2, 0, 0, 0, 1 });   // 前の形式(2)の書き出し
+
+                Assert.AreEqual(drop.Length + 1, RecipeTextureBuilder.DeleteSuperseded(dir, written, me, sharesDir));
+                Assert.IsTrue(File.Exists(written), "書いたものを消した");
+                foreach (var p in drop) {
+                    Assert.IsFalse(File.Exists(p), Path.GetFileName(p) + " が残った");
+                    string name = Path.GetFileNameWithoutExtension(p);
+                    Assert.IsFalse(File.Exists(Path.Combine(sharesDir, name + ".shares")), name + " の控えが残った");
+                }
+                foreach (var p in keep) {
+                    Assert.IsTrue(File.Exists(p), Path.GetFileName(p) + " を消した");
+                }
+                Assert.IsFalse(File.Exists(broken), "前の形式のものが残った");
+            } finally {
+                Directory.Delete(dir, true);
+            }
+        }
+
         // ───────────── 作業配列(ネイティブメモリ)の後始末 ─────────────
 
         // いろかのウィンドウを閉じた後に非破壊ビルド・シーンのプレビューが色替えを計算したら、終わった後に
