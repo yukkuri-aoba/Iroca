@@ -69,7 +69,8 @@ wadatumi_mp4
 [オリジナル3Dアバター「Rito_null」](https://booth.pm/ja/items/7934905)
 
 brochiManac  
-[【無料】Julius ユリウス【VRChatアバター】](https://booth.pm/ja/items/5380991)
+[【無料】Julius ユリウス【VRChatアバター】](https://booth.pm/ja/items/5380991)  
+[【無料】MINIUS ミニウス【VRChatアバター】](https://booth.pm/ja/items/6014250)
 
 Box78（Box3D）  
 [オリジナル3Dモデル【カミルレ-Kamille】](https://booth.pm/ja/items/5052835)
@@ -182,6 +183,9 @@ marmota
 [【VRChat想定3Dモデル】アンダーウェアセット](https://booth.pm/ja/items/4590002)  
 [【VRChat想定3Dモデル】レッグウォーマー](https://booth.pm/ja/items/4590084)
 
+もやししなしな  
+[【VRChat/VRM】オリジナル3Dモデル　作務衣ねこ](https://booth.pm/ja/items/5001252)
+
 ALPHANO  
 [ALPHANO#SUPER_MAME_T-REX For mamehinata, clonka, Uzuruha, Linla, BAMi](https://booth.pm/ja/items/5002021)
 
@@ -193,6 +197,10 @@ ALPHANO
 
 めるぞぺる  
 [【謹賀新年】夕映.vrm](https://booth.pm/ja/items/5379381)
+
+monoTone  
+[【無料】オリジナル3Dモデル「Diva」](https://booth.pm/ja/items/5808954)  
+[【無料】オリジナル3Dモデル「Audrey」](https://booth.pm/ja/items/6607536)
 
 kamony-land  
 [mini_Shirts_Bikini](https://booth.pm/ja/items/6028490)
@@ -244,6 +252,9 @@ SOWLD-OUT
 ゆう製作所  
 [オリジナル3Dモデル【凛華】-Rinka-](https://booth.pm/ja/items/7362737)
 
+個人の趣味店  
+[【無料】にのんちゃん-Ninon-/オリジナル3Dモデル](https://booth.pm/ja/items/7437328)
+
 しらぬいサンセット  
 [【猫猫 - ニャオマオ - 用】フレアビキニ / swimwear_for_NyaoMao](https://booth.pm/ja/items/7461022)
 
@@ -265,6 +276,9 @@ Orcinus_machina
 keissen  
 [【Free! 無料!】 Cor Floris | Graphic Tee](https://booth.pm/ja/items/8061477)
 
+月の雫  
+[【５アバター対応】LogoRoomShirt【Free】](https://booth.pm/ja/items/8257751)
+
 うずらのおみせ  
 [【free】Maid dress for AENITAS_A](https://booth.pm/ja/items/8334934)
 
@@ -276,6 +290,12 @@ MetaCreatorsTYO Item
 
 Birdie Time  
 [【無料】しなの対応さきゅぎゃるセーラー服](https://booth.pm/ja/items/8655721)
+
+神のおとしもの  
+[【無料】Glory / オリジナル3Dモデル](https://booth.pm/ja/items/8888295)
+
+usuha  
+[【無料】猫スウェット / Cat Sweat【18アバター対応】](https://booth.pm/ja/items/9280708)
 
 ### データの扱い
 
