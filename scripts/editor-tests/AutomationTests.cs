@@ -186,6 +186,38 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(File.Exists(TestAssets.Abs(_assets.Folder + "/out_preview.png")), "Assets に比較画像を書いた");
         }
 
+        // テクスチャごとの作業画像(比較画像・調べた縮小画像)は、今のテクスチャの分だけ残す。テクスチャが消えた・名前が
+        // 変わった・前の名前の形(GUID の先頭 8 桁)の画像は消す(以前は誰も消さなかった)。
+        [Test]
+        public void PerTextureImages_OnlyTheLiveOnesAreKept() {
+            string src = _assets.WritePng("live", Enumerable.Repeat(Red, W * H).ToArray(), W, H);
+            string guid = UnityEditor.AssetDatabase.AssetPathToGUID(src);
+            string live = AutomationOutputRules.PerTexturePngPath(AutomationOutputRules.InspectKind, src);
+            string dir = Path.GetDirectoryName(live);
+            string renamed = Path.Combine(dir, $"before-rename_{guid}.png");
+            string shortName = Path.Combine(dir, $"live_{guid.Substring(0, 8)}.png");
+            string gone = Path.Combine(dir, $"gone_{System.Guid.NewGuid():N}.png");
+            var all = new[] { live, renamed, shortName, gone };
+            try {
+                StringAssert.EndsWith($"live_{guid}.png", live);
+                Directory.CreateDirectory(dir);
+                foreach (var f in all) {
+                    File.WriteAllBytes(f, new byte[] { 1 });
+                }
+                Assert.GreaterOrEqual(AutomationOutputRules.SweepPerTexturePngs(), 3);
+                Assert.IsTrue(File.Exists(live), "今のテクスチャの画像を消した");
+                Assert.IsFalse(File.Exists(renamed), "名前が変わる前の画像が残った");
+                Assert.IsFalse(File.Exists(shortName), "前の名前の形の画像が残った");
+                Assert.IsFalse(File.Exists(gone), "消えたテクスチャの画像が残った");
+            } finally {
+                foreach (var f in all) {
+                    if (File.Exists(f)) {
+                        File.Delete(f);
+                    }
+                }
+            }
+        }
+
         [System.Serializable]
         private class PresetListJson {
             public System.Collections.Generic.List<PresetEntryJson> presets = new System.Collections.Generic.List<PresetEntryJson>();

@@ -69,13 +69,105 @@ namespace Iroca {
             return null;
         }
 
+        /// <summary>比較画像(左=前 / 中=後 / 右=変わった画素)の置き場の種類。</summary>
+        internal const string PreviewKind = "preview";
+        /// <summary>iroca_inspect の縮小画像の置き場の種類。</summary>
+        internal const string InspectKind = "inspect";
+        private static readonly string[] PerTextureKinds = { PreviewKind, InspectKind };
+
         /// <summary>
-        /// 比較画像(左=前 / 中=後 / 右=変わった画素)の置き場。テクスチャごとに 1 枚(呼ぶたびに増えない)で、Assets の外。
+        /// テクスチャごとの作業画像の置き場(<c>mcp/&lt;種類&gt;/&lt;テクスチャ名&gt;_&lt;GUID&gt;.png</c>)。テクスチャごとに 1 枚
+        /// (呼ぶたびに増えない)で、Assets の外。名前に GUID を全部入れるのは、テクスチャが消えた・名前が変わった画像を
+        /// 見分けて消すため(<see cref="SweepPerTexturePngs"/>)。
         /// </summary>
-        internal static string PreviewPanelPath(string textureAssetPath) {
-            string stem = Path.GetFileNameWithoutExtension(textureAssetPath);
+        internal static string PerTexturePngPath(string kind, string textureAssetPath) {
+            string stem = Path.GetFileNameWithoutExtension(textureAssetPath ?? "");
             string guid = string.IsNullOrEmpty(textureAssetPath) ? "" : AssetDatabase.AssetPathToGUID(textureAssetPath);
-            return Path.Combine(McpDir, "preview", $"{stem}_{(string.IsNullOrEmpty(guid) ? "x" : guid.Substring(0, 8))}.png");
+            return Path.Combine(McpDir, kind, $"{stem}_{(string.IsNullOrEmpty(guid) ? "x" : guid)}.png");
+        }
+
+        /// <summary>
+        /// テクスチャごとの作業画像を書いてパスを返す。書く前に、もう要らない画像を消す(<see cref="SweepPerTexturePngs"/>)。
+        /// </summary>
+        internal static string WritePerTexturePng(string kind, string textureAssetPath, byte[] png) {
+            SweepPerTexturePngs();
+            string file = PerTexturePngPath(kind, textureAssetPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            AtomicFile.WriteAllBytes(file, png);
+            return file;
+        }
+
+        /// <summary>
+        /// テクスチャごとの作業画像のうち、もう要らないものを消す: テクスチャが消えた・名前が変わった(今の名前の画像を別に書く)・
+        /// 前の名前の形(GUID の先頭 8 桁)のもの・GUID の無いテクスチャのもの・書きかけの一時ファイル。画像は依頼の結果を
+        /// 見るためだけのもので、消しても次の依頼でまた書く。メインスレッドで呼ぶ。消した数を返す(テスト用)。
+        /// </summary>
+        internal static int SweepPerTexturePngs() {
+            int deleted = 0;
+            foreach (string kind in PerTextureKinds) {
+                string dir = Path.Combine(McpDir, kind);
+                if (!Directory.Exists(dir)) {
+                    continue;
+                }
+                foreach (string file in Directory.GetFiles(dir)) {
+                    if (IsLivePerTexturePng(Path.GetFileName(file))) {
+                        continue;
+                    }
+                    try {
+                        File.Delete(file);
+                        deleted++;
+                    } catch (Exception) { /* 使用中などは次回 */ }
+                }
+            }
+            return deleted;
+        }
+
+        // 「<今のテクスチャ名>_<引ける GUID>.png」か。
+        private static bool IsLivePerTexturePng(string fileName) {
+            if (!fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) {
+                return false;
+            }
+            string name = fileName.Substring(0, fileName.Length - ".png".Length);
+            int sep = name.LastIndexOf('_');
+            if (sep < 0) {
+                return false;
+            }
+            string guid = name.Substring(sep + 1);
+            if (guid.Length != 32) {
+                return false;
+            }
+            string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+            return !string.IsNullOrEmpty(assetPath)
+                && AssetDatabase.GetMainAssetTypeAtPath(assetPath) != null
+                && string.Equals(Path.GetFileNameWithoutExtension(assetPath), name.Substring(0, sep), StringComparison.Ordinal);
+        }
+
+        private static bool s_sweepScheduled;
+
+        // 読み込み直しのたびと、アセットを消したときに 1 回点検する(置き場が無ければすぐ終わる)。
+        [InitializeOnLoadMethod]
+        private static void ScheduleSweep() {
+            if (s_sweepScheduled) {
+                return;
+            }
+            s_sweepScheduled = true;
+            EditorApplication.delayCall += () => {
+                s_sweepScheduled = false;
+                try {
+                    SweepPerTexturePngs();
+                } catch (Exception ex) {
+                    Debug.LogWarning($"[Iroca] Could not clean up the automation images: {ex.Message}");
+                }
+            };
+        }
+
+        private sealed class SweepOnDelete : AssetPostprocessor {
+            private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets,
+                string[] movedAssets, string[] movedFromAssetPaths) {
+                if ((deletedAssets != null && deletedAssets.Length > 0) || (movedAssets != null && movedAssets.Length > 0)) {
+                    ScheduleSweep();
+                }
+            }
         }
 
         /// <summary>

@@ -140,10 +140,7 @@ namespace Iroca {
                 return "";
             }
             try {
-                string file = AutomationOutputRules.PreviewPanelPath(texturePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(file));
-                AtomicFile.WriteAllBytes(file, c.panelPng);
-                return file;
+                return AutomationOutputRules.WritePerTexturePng(AutomationOutputRules.PreviewKind, texturePath, c.panelPng);
             } catch (Exception ex) {
                 warnings.Add($"preview failed: {ex.GetType().Name}: {ex.Message}");
                 return "";

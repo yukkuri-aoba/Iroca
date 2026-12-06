@@ -353,13 +353,8 @@ namespace Iroca {
                     DrawRing(img, tw, th, cx, cy, 5, new Color32(255, 255, 255, 255));
                     DrawRing(img, tw, th, cx, cy, 4, new Color32(0, 0, 0, 255));
                 }
-                string stem = Path.GetFileNameWithoutExtension(texturePath);
-                string guid = AssetDatabase.AssetPathToGUID(texturePath);
-                string file = Path.Combine(AutomationOutputRules.McpDir, "inspect",
-                    $"{stem}_{(string.IsNullOrEmpty(guid) ? "x" : guid.Substring(0, 8))}.png");
-                Directory.CreateDirectory(Path.GetDirectoryName(file));
-                AtomicFile.WriteAllBytes(file, ExportPipeline.EncodePng(img, tw, th));
-                return file;
+                return AutomationOutputRules.WritePerTexturePng(AutomationOutputRules.InspectKind, texturePath,
+                    ExportPipeline.EncodePng(img, tw, th));
             } catch (Exception ex) {
                 warnings.Add($"thumbnail failed: {ex.GetType().Name}: {ex.Message}");
                 return "";
