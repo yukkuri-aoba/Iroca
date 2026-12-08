@@ -9,8 +9,13 @@
 手元の git の索引・ブランチには触らない（索引の写しでスナップショットのコミットを作り、`refs/remote-test/*` にだけ書く）。
 
 相手の決め方:
-- ssh の Host 名 `iroca-remote`（`IROCA_REMOTE_HOST` か `--host` で変更）。IP・ユーザー名・鍵は `~/.ssh/config` に書く。
-  公開リポにテスト用の PC の名前やアドレスを書かないため。
+- ssh の Host 名 `iroca-remote`（主）と `iroca-remote-2`（溢れ先）。IP・ユーザー名・鍵は `~/.ssh/config` に書く。
+  公開リポにテスト用の PC の名前やアドレスを書かないため。並びは `IROCA_REMOTE_HOSTS`（カンマ区切り・好む順）で変え、
+  `IROCA_REMOTE_HOST` か `--host` で 1 台に固定する。
+- 相手が複数あるとき（2026-12-08〜）: 前の実行の結果に頼らない実行（is_stateless）は、前の相手のスロットが全部
+  埋まっている（か予約の列に待ちがある）ときだけ、次の相手の空いたスロットへ回る。どこも空いていなければ、使える最初の
+  相手の列に並ぶ。スロット 0 に固定する実行は、使える最初の相手で回る（例: 主に Unity が無ければ EditMode は次の相手）。
+  視覚レビューは snapshot と compare を同じ所で回すので、主だけを使う（visual_review.py は make_transport(None)）。
 - 既定（auto）は、ssh のポートに 1.5 秒以内につながり、鍵で入れて、相手の準備が済んでいればリモート。
   どれかが欠ければ理由を 1 行出して手元で回す。`--remote` はリモート必須（だめなら失敗）、`--local` は常に手元。
 
@@ -50,7 +55,8 @@ REPO = Path(__file__).resolve().parents[1]
 DEV_SAFE = REPO / "dev_safe"
 AGENT_SRC = Path(__file__).resolve().parent / "remote_test_agent.py"
 AGENT_REMOTE = "iroca-remote/agent.py"
-DEFAULT_HOST = "iroca-remote"
+DEFAULT_HOSTS = ("iroca-remote", "iroca-remote-2")  # 好む順（主・溢れ先）
+DEFAULT_HOST = DEFAULT_HOSTS[0]
 # git では届かない（無視されている）が、テストが入力として読むデータの置き場（dev_safe からの相対）
 DATA_DIRS = ("texture_sample", "Tests/Baselines")
 SYNC_FAILED = 97  # remote_test_agent.py と合わせる（相手で同期に失敗し、何も実行していない）
@@ -148,12 +154,20 @@ class LoopbackTransport(Transport):
         shutil.copyfile(AGENT_SRC, dst)
 
 
+def remote_hosts(host: str | None = None) -> list[str]:
+    """使う相手の ssh の Host 名を好む順に返す。--host・IROCA_REMOTE_HOST は 1 台に固定する。"""
+    one = host or os.environ.get("IROCA_REMOTE_HOST")
+    if one:
+        return [one]
+    hosts = [h.strip() for h in os.environ.get("IROCA_REMOTE_HOSTS", "").split(",") if h.strip()]
+    return hosts or list(DEFAULT_HOSTS)
+
+
 def make_transport(host: str | None) -> Transport:
     loop = os.environ.get("IROCA_REMOTE_LOOPBACK")
     if loop:
         return LoopbackTransport(Path(loop))
-    return Transport(host or os.environ.get("IROCA_REMOTE_HOST") or DEFAULT_HOST,
-                     os.environ.get("IROCA_REMOTE_PYTHON", "py -3.14"))
+    return Transport(remote_hosts(host)[0], os.environ.get("IROCA_REMOTE_PYTHON", "py -3.14"))
 
 
 def reachable(t: Transport, timeout: float = 1.5) -> bool:
@@ -786,29 +800,94 @@ def resolve(t: Transport, mode: str, manifest: bool, need_editor: bool = False,
     if mode == "local":
         return None
     try:
-        if not reachable(t):
-            raise Unavailable(f"{t.host} につながらない")
-        info = remote_info(t)
-        missing = check_ready(info, need_editor, need_desktop)
-        if missing:
-            raise Unavailable("相手の準備が足りない: " + "・".join(missing))
-        cands = candidate_slots(info, argv, slot, need_editor)
-        slots = info.get("slots") or []
-        for n in cands:
-            if n >= len(slots):
-                raise Unavailable(f"相手にスロット {n} は無い")
-            if n > 0 and not slots[n].get("ready"):
-                log(f"スロット {n} を作ります（スロット 0 の写し。データを相手の中で写すので数分かかる）")
-                r = t.run_agent("slot-init", "--slot", str(n), *DATA_DIRS, capture=False)
-                if r.returncode != 0:
-                    raise Unavailable(f"スロット {n} を作れなかった")
-        info["candidates"] = cands
-        return info
+        info = probe(t, need_editor, need_desktop)
+        return prepare_slots(t, info, argv, slot, need_editor)
     except Unavailable as e:
         if mode == "remote":
             raise SystemExit(f"[remote-test] リモートを使えない: {e}")
         log(f"{e} → 手元で実行します")
         return None
+
+
+def probe(t: Transport, need_editor: bool = False, need_desktop: bool = False) -> dict:
+    """つながって準備が済んでいれば相手の情報を返す。だめなら Unavailable。"""
+    if not reachable(t):
+        raise Unavailable(f"{t.host} につながらない")
+    info = remote_info(t)
+    missing = check_ready(info, need_editor, need_desktop)
+    if missing:
+        raise Unavailable(f"{t.host} の準備が足りない: " + "・".join(missing))
+    return info
+
+
+def has_free_slot(info: dict, cands: list[int]) -> bool:
+    """候補のスロットのどれかがすぐ使えるか（予約の列に待ちがあれば空きとみなさない）。"""
+    if info.get("queue"):
+        return False
+    slots = {int(s["slot"]): s for s in info.get("slots") or []}
+    return any(n in slots and not (slots[n].get("ready") and slots[n].get("busy")) for n in cands)
+
+
+def pick_remote(mode: str, host: str | None, need_editor: bool, need_desktop: bool,
+                argv: list[str], slot: int | None) -> tuple[Transport | None, dict | None]:
+    """相手を選ぶ（2026-12-08〜。モジュールの説明の「相手が複数あるとき」）。使えなければ (None, None)。"""
+    hosts = remote_hosts(host)
+    if len(hosts) == 1 or os.environ.get("IROCA_REMOTE_LOOPBACK"):
+        t = make_transport(hosts[0])
+        return t, resolve(t, mode, True, need_editor, need_desktop, argv, slot)
+    if mode == "local":
+        return None, None
+    overflow = slot is None and not need_editor and is_stateless(argv)
+    usable: list[tuple[Transport, dict]] = []
+    reasons: list[str] = []
+    chosen = None
+    for h in hosts:
+        t = make_transport(h)
+        try:
+            info = probe(t, need_editor, need_desktop)
+        except Unavailable as e:
+            reasons.append(str(e))
+            continue
+        usable.append((t, info))
+        if not overflow or has_free_slot(info, candidate_slots(info, argv, slot, need_editor)):
+            chosen = (t, info)
+            break
+    if chosen is None and usable:
+        chosen = usable[0]     # どこも埋まっている: 使える最初の相手の列に並ぶ
+    if chosen is None:
+        msg = "使える相手が無い（" + "／".join(reasons) + "）"
+        if mode == "remote":
+            raise SystemExit(f"[remote-test] リモートを使えない: {msg}")
+        log(f"{msg} → 手元で実行します")
+        return None, None
+    t, info = chosen
+    if t.host != hosts[0]:
+        why = "のスロットが埋まっている" if usable and usable[0][0] is not t else "を使えない"
+        log(f"{hosts[0]} {why}ので {t.host} で回します")
+    try:
+        return t, prepare_slots(t, info, argv, slot, need_editor)
+    except Unavailable as e:
+        if mode == "remote":
+            raise SystemExit(f"[remote-test] リモートを使えない: {e}")
+        log(f"{e} → 手元で実行します")
+        return None, None
+
+
+def prepare_slots(t: Transport, info: dict, argv: list[str] | None, slot: int | None,
+                  need_editor: bool) -> dict:
+    """使ってよいスロットを info["candidates"] に入れ、まだ無いスロットは作る。"""
+    cands = candidate_slots(info, argv, slot, need_editor)
+    slots = info.get("slots") or []
+    for n in cands:
+        if n >= len(slots):
+            raise Unavailable(f"相手にスロット {n} は無い")
+        if n > 0 and not slots[n].get("ready"):
+            log(f"スロット {n} を作ります（スロット 0 の写し。データを相手の中で写すので数分かかる）")
+            r = t.run_agent("slot-init", "--slot", str(n), *DATA_DIRS, capture=False)
+            if r.returncode != 0:
+                raise Unavailable(f"スロット {n} を作れなかった")
+    info["candidates"] = cands
+    return info
 
 
 def sweep_local_caches() -> None:
@@ -841,10 +920,8 @@ def cmd_run(ns) -> int:
     argv = ns.argv[1:] if ns.argv and ns.argv[0] == "--" else ns.argv
     if not argv:
         raise SystemExit("`--` の後ろに Python へ渡す引数を書く（例: -- -m pytest scripts/source_checks -q）")
-    t = make_transport(ns.host)
     mode = "local" if ns.local else ("remote" if ns.remote else "auto")
-    info = resolve(t, mode, manifest=True, need_editor=needs_editor(argv), need_desktop=needs_desktop(argv),
-                   argv=argv, slot=ns.slot)
+    t, info = pick_remote(mode, ns.host, needs_editor(argv), needs_desktop(argv), argv, ns.slot)
     if info is None:
         return run_local(argv)
     sweep_local_caches()
@@ -858,7 +935,19 @@ def cmd_run(ns) -> int:
 
 
 def cmd_status(ns) -> int:
-    t = make_transport(ns.host)
+    hosts = remote_hosts(ns.host)
+    if len(hosts) == 1 or os.environ.get("IROCA_REMOTE_LOOPBACK"):
+        return _status_one(make_transport(hosts[0]), ns.json)
+    rcs = []
+    for i, h in enumerate(hosts):
+        if i:
+            print()
+        print(f"==== {'主' if i == 0 else '溢れ先'}: {h} ====")
+        rcs.append(_status_one(make_transport(h), ns.json))
+    return 0 if 0 in rcs else 1
+
+
+def _status_one(t: Transport, as_json: bool) -> int:
     try:
         hostname, port = t.endpoint()
         print(f"相手: {t.host}（{hostname}:{port}）")
@@ -869,7 +958,7 @@ def cmd_status(ns) -> int:
     except Unavailable as e:
         print(f"使えない: {e}")
         return 1
-    if not ns.json:
+    if not as_json:
         info_brief = {k: v for k, v in info.items() if k not in ("slots", "queue")}
         print(json.dumps(info_brief, ensure_ascii=False, indent=2))
         n = slot_count()
@@ -924,7 +1013,8 @@ def main() -> int:
     sp_setup = sub.add_parser("setup", help="相手へ Unity の DLL・モデル・リポジトリ・データを送って .venv を作る")
     rp = sub.add_parser("run", help="（既定）Python を相手か手元で動かす。`--` の後ろが Python の引数")
     for p in (sp_status, sp_setup, rp):
-        p.add_argument("--host", help=f"ssh の Host 名（既定 {DEFAULT_HOST}・IROCA_REMOTE_HOST）")
+        p.add_argument("--host", help=f"ssh の Host 名で 1 台に固定する（既定は {'→'.join(DEFAULT_HOSTS)} の順・"
+                                      "IROCA_REMOTE_HOSTS。setup の既定は先頭）")
     g = rp.add_mutually_exclusive_group()
     g.add_argument("--remote", action="store_true", help="リモート必須（使えなければ失敗）")
     g.add_argument("--local", action="store_true", help="常に手元で回す")
