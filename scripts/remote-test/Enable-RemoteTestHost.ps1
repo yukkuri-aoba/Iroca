@@ -57,6 +57,15 @@ if ($cap -and $cap.State -ne 'Installed') {
     Write-Host "[入れる] OpenSSH サーバー"
     Add-WindowsCapability -Online -Name $cap.Name | Out-Null
 }
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+    # オプション機能が見つからない・入らない PC がある（2026-12-08、新しいテスト用 PC で sshd が無いまま止まった）。
+    # そのときは Microsoft の Win32-OpenSSH を winget で入れる（sshd のサービスとファイアウォールの規則を作る）。
+    Write-Host "[入れる] OpenSSH サーバー（winget の Win32-OpenSSH）"
+    winget install --id Microsoft.OpenSSH.Preview -e --silent --accept-package-agreements --accept-source-agreements
+    if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+        throw "OpenSSH サーバーを入れられませんでした。設定 → システム → オプション機能 から「OpenSSH サーバー」を入れて、もう一度実行してください。"
+    }
+}
 Set-Service -Name sshd -StartupType Automatic
 # 道具を入れた後の PATH を ssh のセッションに渡すため、起動し直す
 Restart-Service -Name sshd -Force -ErrorAction SilentlyContinue
