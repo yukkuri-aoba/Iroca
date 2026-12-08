@@ -572,8 +572,10 @@ class _FileLock:
 
 
 def _slot_free(n: int) -> bool:
+    """スロット n を配れるか。0 は同期そのものが作るので、まだ無くても配る（2026-12-08、新しいテスト用 PC の初回の
+    setup が、未作成の 0 の空きを待ち続けた）。1〜 は 0 の写しから slot-init で作るので、作ってあるものだけ。"""
     main, lock = slot_paths(n)
-    return (main / ".git").exists() and not _lock_busy(lock)
+    return (n == 0 or (main / ".git").exists()) and not _lock_busy(lock)
 
 
 def _read_tickets(now: float, me: Path | None = None) -> list[tuple[Path, dict]]:

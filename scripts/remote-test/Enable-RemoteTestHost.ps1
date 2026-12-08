@@ -50,6 +50,12 @@ function Install-WingetPackage([string]$Id, [string]$Probe) {
 Install-WingetPackage 'Git.Git' 'git'
 Install-WingetPackage 'Python.Python.3.14' $null
 Install-WingetPackage 'Microsoft.DotNet.SDK.8' $null
+# onnxruntime（AI 提案のテスト）が要る。無いと DLL を読めず回帰の 260 件ほどが落ちる（2026-12-08、新しいテスト用 PC）
+if (-not (Test-Path "$env:SystemRoot\System32\vcruntime140_1.dll")) {
+    Install-WingetPackage 'Microsoft.VCRedist.2015+.x64' $null
+} else {
+    Write-Host "[済] Microsoft.VCRedist.2015+.x64"
+}
 
 # 2. OpenSSH サーバー
 $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
