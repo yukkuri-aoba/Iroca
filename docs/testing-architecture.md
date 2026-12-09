@@ -492,6 +492,10 @@ dev_safe から `scripts/source_checks/` へ移した。資産を要らない検
 （`scripts/source_checks/unnamed_float_literals.json`。2026-11-10〜）と違うときに落ちる。手元の被写体で選んだ値（実測）と由来の記録が無い値（不明）を
 区別しておき、減らす候補と、新しい被写体で外れたときに疑う先にするため。
 
+`test_pipeline_stages`（2026-12-10〜）は、段の台帳 `docs/pipeline-stages.md` を `DebugStages`（`Code/Core/IDebugCapture.cs`）と、
+各段の「名前」の行に書いた関数名・ファイル名と突き合わせる。段の記録名を足した・消した・改名したのに台帳が古いとき、台帳が名指す関数・ファイルを
+ソースで消した・改名したときに落ちる（行番号と、段の役目・きっかけの記述は見ない）。
+
 - マーカー: `perf`（性能計測・品質検査なし）/ `slow`（メモリ・時間コスト大）/ `mesh_assisted`（メッシュの UV チャートから
   作った除外マスクを足した選択。メッシュが見つかったときの任意機能で、`test_uv_chart_map` の一部）。
   マーカー登録とルート rootdir はリポジトリルートの `pytest.ini` が持つ。
