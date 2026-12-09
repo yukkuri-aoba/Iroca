@@ -543,6 +543,19 @@ namespace Iroca {
             }
         }
 
+        /// <summary>
+        /// マウスがプレビューを描いている欄(UI Toolkit の IMGUIContainer)から出たときに、殻が呼ぶ。IMGUI の窓だった頃は、
+        /// プレビューの外での移動も同じ OnGUI に届いたので HandleHoverRepaint が見本・カーソルを消せたが、欄に分かれた後は
+        /// 外での移動は別の欄に届く。出たことを受けて、前の描画の見本・カーソルを消す。
+        /// </summary>
+        internal void OnPointerLeftPreviewElement() {
+            if (!_hoverInside) {
+                return;
+            }
+            _hoverInside = false;
+            _host.RequestPreviewRepaint();
+        }
+
         // u,v(0-1, v は下端=0)を実フル解像度ソース画素にマップして色を返す。
         // TrueSource は GetPixels32 と同じ並びで行 0 = 画像下端。取得不能なら false。
         private bool SampleTrueSourceColor(float u, float v, int srcW, int srcH, out Color color) {

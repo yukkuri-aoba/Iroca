@@ -12,39 +12,10 @@ namespace Iroca {
         // 旧「上級モード」で出し分けていた項目をここへ移した（DrawProcessingSection のコメント参照）。
         [SerializeField] private bool processingDetailFoldout;
 
-        private Vector2 scrollPos;
-        private Vector2 leftScrollPos;
         // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む
         // (PreviewView.availableColumnHeight)が、下限(MinViewportHeight)まで縮んでも
-        // 収まらない低ウィンドウではあふれるため、外側にも ScrollView を挟んで逃がす。
+        // 収まらない低ウィンドウではあふれるため、プレビューの列の中に ScrollView を挟んで逃がす。
         private Vector2 rightScrollPos;
-
-        // 横並びモードのテクスチャフィールド込み上部（toolbar＋テクスチャフィールド）の実高を
-        // Repaint 時に実測しキャッシュする。WorkflowHint/ReadWriteError の HelpBox は可変高で
-        // 固定見積もりに入らないため、前フレーム Repaint の実測値を今フレームの horizH 算出に使う
-        // （Layout/Repaint で同一値→GUILayout 整合）。0（未計測）時は決定論フォールバックを使う。
-        // PreviewView._viewportWidth と同方針。
-        [System.NonSerialized] private float _sideBySideTopHeight;
-
-        // ジョブオーバーレイ（進捗バー＋キャンセル）の実測高。オーバーレイは DisabledScope の外で
-        // ウィンドウ下端に重ねて描くので、この高さぶん上から置かないとキャンセルボタンが下端で切れて
-        // 押せなくなる（ジョブ中の唯一の脱出口が消える）。
-        // _sideBySideTopHeight と同方針で前フレーム Repaint の実測値を使う（定数で見積もると
-        // オーバーレイの中身を変えたときに黙ってずれる）。0（未計測）時は決定論フォールバック。
-        [System.NonSerialized] private float _jobOverlayHeight;
-
-        // 書き出し欄の下端をウィンドウの下端にそろえるための補正(2026-11-23)。中ほどの領域の高さは「窓の高さ − 枠の見積もり
-        // (WindowChromeMargin)− 書き出し欄の見積もり」で決めるので、見積もりの誤差がそのまま書き出し欄の下の余白になっていた。
-        // 書き出し欄の後ろに伸びる空きを置いて Repaint 時に実際の描画領域の下端を測り、ずれの分を次の描画の高さに足す
-        // (_sideBySideTopHeight と同じく前フレームの実測を使う)。_clientBottomInset は position.height と描画領域の下端の差。
-        [System.NonSerialized] private float _bottomFitAdjust;
-        // 浮いた窓では差がほぼ 0(端数で負にもなる)なので、測ったかどうかは別に持つ。
-        [System.NonSerialized] private float _clientBottomInset;
-        [System.NonSerialized] private bool _clientBottomMeasured;
-        // 中ほどの領域が下限(MiddleAreaMinHeight)に張り付いている(補正しても高さが変わらない)か。
-        [System.NonSerialized] private bool _middleAreaClamped;
-        // この Repaint で上部の高さ(_sideBySideTopHeight)を測り直したか。書き出し欄の下端の補正を、この描画では積まない。
-        [System.NonSerialized] private bool _topHeightRemeasured;
 
         /// <summary>
         /// ジョブ実行中で UI 操作を止めるべきか。エクスポート中と自動調整中（証拠待ちを含む）は
@@ -58,20 +29,28 @@ namespace Iroca {
             // 途中でゾーンを触られると待ち中の入力と食い違う）。
             || _autoTune != null;
 
-        /// <summary>設定とプレビューを横に並べるか(狭い窓は縦に並べ、本体にプレビューを描かない)。</summary>
-        private bool IsSideBySideLayout => position.width >= IrocaUiConsts.Layout.SideBySideMinWidth;
+        /// <summary>
+        /// 設定とプレビューを横に並べるか(狭い窓は縦に並べ、本体にプレビューを描かない)。窓の殻(IrocaWindow.Shell)を
+        /// 組んだ後は、殻が実際に並べている形を返す(幅が変わった直後の 1 回も、描く中身と並びを食い違わせない)。
+        /// </summary>
+        private bool IsSideBySideLayout =>
+            _shellBuilt ? !_stacked : position.width >= IrocaUiConsts.Layout.SideBySideMinWidth;
 
         /// <summary>
-        /// 本体がプレビューを描くか: 横並びで、別ウィンドウへ切り出していないとき(<see cref="DrawSideBySideLayout"/>)。
+        /// 本体がプレビューを描くか: 横並びで、別ウィンドウへ切り出していないとき(<see cref="DrawPreviewColumnGUI"/>)。
         /// 縦並び・切り出し中は案内(DrawPreviewDetachedSection)だけを描く。
         /// </summary>
         private bool DrawsPreviewInWindow => IsSideBySideLayout && !IrocaPreviewWindow.IsOpen;
 
-        private void OnGUI() {
+        /// <summary>
+        /// 殻の欄(IMGUIContainer)の描画の頭で毎回呼ぶ。以前の OnGUI の頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
+        /// ゾーンとテクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
+        /// </summary>
+        private void BeginShellGUI() {
             // 描かれている = 見えている(Scene のクリックを見る条件。IrocaWindow.SceneClick)。
             _windowShown = true;
             _maskView?.RememberActiveTarget();
-            // 入力があったら、別ウィンドウ(プレビュー・マスク編集)に描き直しを知らせる(DrawStamp)。
+            // 入力があったら、UI の版を進める(殻と別ウィンドウが描き直す。DrawStamp)。
             if (MayChangeState(Event.current.type)) {
                 BumpUiState();
             }
@@ -101,115 +80,11 @@ namespace Iroca {
                 (SourceTexture == null || FindZoneById(_soloZoneId) == null)) {
                 SetSoloZone(null);
             }
-
-            // ジョブ実行中はウィンドウ内 UI を全て無効化する。
-            // ただしジョブのオーバーレイ（進捗バー＋キャンセル）は DisabledScope の外で
-            // 描画し、キャンセルだけは押せるようにする。
-            // 対象のジョブはエクスポートと自動調整（証拠待ちを含む）。
-            bool blocking = IsJobBlockingUI;
-
-            // ヘッダーは DisabledScope の外に置く（言語切替・クレジットはジョブ中でも安全）。
-            // ただしリセットはセッション状態を破壊的に書き換えるので、ジョブ完了時の apply と
-            // 競合しないよう blocking を渡してヘッダー内で個別に無効化する。
-            DrawHeader(blocking);
-
-            EditorGUI.BeginDisabledGroup(blocking);
-
-            bool sideBySide = IsSideBySideLayout;
-
-            // position.height はウィンドウ枠（タイトル/タブバー）を含むため、
-            // 実描画領域はそれより低い。エクスポートが画面外に押し出されないよう安全マージンを引く。
-            // ジョブのオーバーレイの高さはここで引かない。引くとジョブの開始・終了のたびに
-            // プレビューが縮んで下の欄が上下に跳ねるので、オーバーレイは下端に重ねて描く。
-            float availableContentH = position.height - IrocaUiConsts.Layout.WindowChromeMargin + _bottomFitAdjust;
-            float exportH = _exportView.GetSectionHeight();
-            // 上部と中ほどの領域で分ける高さ(閉じられるお知らせを 1 行にまとめるかの判断に使う)。
-            _topAndMiddleH = availableContentH - exportH;
-            _topHeightRemeasured = false;
-
-            if (sideBySide) {
-                DrawSideBySideLayout(availableContentH, exportH);
-            } else {
-                DrawVerticalLayout(availableContentH, exportH);
-            }
-            // 書き出し欄の下の空き。高さが 0 より大きいとき、その下端が描画領域の下端になる。
-            var bottomSlack = GUILayoutUtility.GetRect(0f, 0f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
-            if (Event.current.type == EventType.Repaint) {
-                FitExportToWindowBottom(bottomSlack);
-            }
-
-            EditorGUI.EndDisabledGroup();
-
-            // DisabledScope の外でジョブオーバーレイ（進捗バー＋キャンセル）を描画。
-            // ウィンドウ全体が無効化されていてもキャンセルだけは押せる。
-            // 本体レイアウトの後ろに積まず、ウィンドウ下端の固定位置に重ねる（下に隠れる欄はジョブ中は押せない）。
-            if (blocking) {
-                float overlayH = JobOverlayReserve();
-                var area = new Rect(0f, Mathf.Max(0f, position.height - overlayH - 2f), position.width, overlayH + 2f);
-                EditorGUI.DrawRect(area, IrocaColors.WindowBackground);
-                GUILayout.BeginArea(area);
-                var overlayRect = EditorGUILayout.BeginVertical();
-                DrawJobOverlay();
-                EditorGUILayout.EndVertical();
-                GUILayout.EndArea();
-
-                // 実測値を次フレームの高さに使う。値が変わったら追い再描画を 1 回要求する
-                // （高さはオーバーレイ自身の中身では変わらないので収束する）。
-                if (Event.current.type == EventType.Repaint && overlayRect.height > 1f
-                    && Mathf.Abs(overlayRect.height - _jobOverlayHeight) > 0.5f) {
-                    _jobOverlayHeight = overlayRect.height;
-                    Repaint();
-                }
-                // 進捗バーの描き直しは、値が変わったとき・ジョブが終わったときだけ(書き出しと始まり・終わりは
-                // TickRepaintWatch、自動調整の進みは TickAutoTune)。以前はジョブ中ずっと毎フレーム描き直していた。
-            } else {
-                _jobOverlayHeight = 0f;
-            }
-        }
-
-        /// <summary>
-        /// 書き出し欄の下端(<paramref name="slack"/> の上端)と描画領域の下端のずれを測り、次の描画の中ほどの高さに足す。
-        /// 空きが残っていればその下端が描画領域の下端なので、position.height との差も測り直す(はみ出していて空きが 0 のときは、
-        /// 前に測った差で描画領域の下端を求める。まだ測っていなければ見積もりのまま)。
-        /// </summary>
-        private void FitExportToWindowBottom(Rect slack) {
-            if (slack.height > 0.5f) {
-                _clientBottomInset = position.height - slack.yMax;
-                _clientBottomMeasured = true;
-            }
-            if (!_clientBottomMeasured) {
-                return;
-            }
-            // 上部の高さをこの描画で測り直したときは、書き出し欄のずれはその分で、次の描画で上部の高さが直す。ここでも足すと
-            // 二重に補正し、次の描画で逆向きにずれて戻す(閉じられるお知らせをまとめる判断がその揺れで行き来し、止まらなかった)。
-            if (_topHeightRemeasured) {
-                return;
-            }
-            float error = (position.height - _clientBottomInset) - slack.y;
-            // 下限に張り付いているときは高さを足しても変わらないので、補正を積み増さない(描き直しが止まらなくなる)。
-            // ただし余った分(空き)を返すのはよい。1 未満のずれは整数への丸めなので追わない。
-            if (Mathf.Abs(error) < 1f || (_middleAreaClamped && error < 0f)) {
-                return;
-            }
-            _bottomFitAdjust += error;
-            Repaint();
         }
 
         // ジョブオーバーレイ 1 行（DrawJobProgressRow）の進捗バーとキャンセルボタンの高さ。
         internal const float JobProgressBarHeight = 18f;
         internal const float JobCancelButtonHeight = 22f;
-
-        /// <summary>
-        /// ジョブオーバーレイの高さ（ウィンドウ下端からこの高さの帯に描く）。
-        /// 実測値があればそれを、未計測の初回フレームだけ決定論フォールバックを返す。
-        /// </summary>
-        private float JobOverlayReserve() {
-            if (_jobOverlayHeight > 1f) {
-                return _jobOverlayHeight;
-            }
-            // 初回フレーム用の見積もり: DrawJobProgressRow 1 行ぶん（Space + 進捗バー + キャンセル + Space）＋行間。
-            return 2f + JobProgressBarHeight + JobCancelButtonHeight + 2f + EditorGUIUtility.standardVerticalSpacing * 3f;
-        }
 
         // 設定列のプレフィックスラベル幅。既定(150)のままだと狭いカラムでは
         // 「ラベル150＋スライダー最小幅＋数値フィールド」等の行最小幅がカラム幅を超え、
@@ -231,7 +106,7 @@ namespace Iroca {
         // ラベルを広げてもスライダー(~60)＋数値欄(50)＋カード余白が残るようにする幅。
         private const float SettingsFieldReserve = 125f;
 
-        // 設定列の実内容幅（カラム幅 − 縦スクロールバー）。行ごとにラベル幅を詰める判断に使う。
+        // 設定列の実内容幅（設定列の欄の幅。UI Toolkit の ScrollView が縦バーを除いて決める）。行ごとにラベル幅を詰める判断に使う。
         [System.NonSerialized] private float _settingsContentWidth;
 
         private static LanguageMode s_labelWidthLang = (LanguageMode)(-1);
@@ -287,209 +162,6 @@ namespace Iroca {
         private void DrawLeftColumnSettings() {
             DrawZoneList();
             DrawProcessingSection();
-        }
-
-        private void DrawSideBySideLayout(float availableContentH, float exportH) {
-            // 変更の検出はテクスチャ欄と設定群だけを囲み、間にある設定列の BeginScrollView は外す。
-            // スクロールバーは BeginScrollView の中で描かれ、つまんで動かすと GUI.changed が立つ。
-            // 1 つの ChangeCheck で通して囲んでいた頃は、設定列をスクロールするだけでプレビューの
-            // 再生成(ドラッグ中はプロキシの追従)が走り続けていた。縦並びレイアウトは
-            // BeginScrollView の後で ChangeCheck を始めているので元から起きない。
-            EditorGUI.BeginChangeCheck();
-            DrawTextureField();
-            bool textureFieldChanged = EditorGUI.EndChangeCheck();
-
-            // エクスポートセクションを常にウィンドウ下部に表示するため、
-            // 横並び領域の高さを「描画領域高 - ヘッダー/テクスチャフィールド - エクスポート高」に制限する。
-            //
-            // 上部（toolbar＋テクスチャフィールド）の高さは固定では見積もれない。テクスチャ未設定時の
-            // WorkflowHint や ReadWrite 不可時のエラー HelpBox が可変高で挿入され、固定見積もりだと
-            // horizH が過大になりエクスポートが画面外へはみ出すため。DrawTextureField 直後の
-            // GetLastRect().yMax はウィンドウ最上部(y=0)からの絶対値＝上部全体高そのものなので、
-            // それを Repaint 時に実測してキャッシュし、horizH 算出に使う。
-            // この描画の horizH は、測る前の値(前の描画の実測)で決める。測った値をこの Repaint で使うと、Layout と Repaint で
-            // horizH が違い、そこから決まる列の幅でプレビューの見出しが 1 行か 2 行かが変わって、並ぶ要素の数が食い違っていた
-            // (Getting control N's position…)。
-            // 未計測の初回フレームのみ決定論フォールバック（テクスチャ設定済み相当の見積もり）。
-            float fallbackTopH = EditorStyles.toolbar.fixedHeight
-                + 4f + (EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing) * 2 + 4f;
-            float topOverheadH = _sideBySideTopHeight > 1f ? _sideBySideTopHeight : fallbackTopH;
-            if (Event.current.type == EventType.Repaint) {
-                float measured = GUILayoutUtility.GetLastRect().yMax;
-                // 値が変わったら追い再描画を 1 回要求する。エディタウィンドウは要求が無い限り
-                // 再描画されないため、これが無いと HelpBox の出入り等で上部高が変わった操作の
-                // 最終フレームが旧値の horizH のまま画面に固定される(PreviewView の chrome
-                // 実測と同方針)。上部高は horizH に依存しないため 1 回で収束しループしない。
-                if (measured > 1f && Mathf.Abs(measured - _sideBySideTopHeight) > 0.5f) {
-                    _sideBySideTopHeight = measured;
-                    _topHeightRemeasured = true;
-                    Repaint();
-                }
-                // 上部のうち、閉じられるお知らせ(まとめた行を含む)が使った高さ。同じ描画で測った上部の高さと対で使う。
-                _sideBySideClosableNoticesH = _closableNoticesDrawnH;
-            }
-            float horizWanted = availableContentH - topOverheadH - exportH;
-            _middleAreaClamped = horizWanted < IrocaUiConsts.Layout.MiddleAreaMinHeight;
-            float horizH = Mathf.Max(IrocaUiConsts.Layout.MiddleAreaMinHeight, horizWanted);
-
-            EditorGUILayout.BeginHorizontal(GUILayout.Height(horizH));
-
-            float leftWidth = Mathf.Clamp(
-                position.width * IrocaUiConsts.Layout.LeftColumnRatio,
-                IrocaUiConsts.Layout.LeftColumnMin,
-                IrocaUiConsts.Layout.LeftColumnMax);
-            // プレビューを本体に描くときは、正方形の画像がカラムの高さいっぱいに収まる幅をプレビューに渡し、残りを
-            // 設定列にする(下限・上限の範囲で)。比率だけで分けると、横に広い窓ではプレビューが幅で頭打ちになって
-            // 下が空き、縦に長い窓では左右が空いた(2026-11-18)。枠より上の UI の高さが測れるまで(最初の描画)は比率で分ける。
-            // プレビューの見出しが 1 行か 2 行か(幅で決まる)で枠より上の高さが変わるが、幅が広いほど 1 行になって
-            // さらに広い幅を求める向きにしか動かないので、行ったり来たりせずに落ち着く。
-            if (!IrocaPreviewWindow.IsOpen && SourceTexture != null) {
-                float wantRight = _previewView.ColumnWidthForSquareFit(horizH);
-                if (wantRight > 0f) {
-                    leftWidth = Mathf.Clamp(position.width - wantRight,
-                        IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
-                }
-            }
-            // 等倍(100%)プレビューがバー無しで収まる幅(PreviewColumnReserve)を右カラムへ優先確保し、
-            // 左カラムは下限(LeftColumnMin)までの範囲で譲る。現行の定数(比率 0.4・下限 320・
-            // 上限 450・予約 408)では補正の前後で幅は変わらない(幅 728 未満は下限 320 が勝ち、
-            // 728 以上は Clamp 済みの幅のままで予約が残る)。Preview.MaxSize や比率を変えたときの
-            // 保険として残す。下限は既に狭いウィンドウで常用される幅なので設定 UI は崩れない。
-            leftWidth = Mathf.Max(IrocaUiConsts.Layout.LeftColumnMin,
-                Mathf.Min(leftWidth, position.width - IrocaUiConsts.Layout.PreviewColumnReserve));
-            EditorGUILayout.BeginVertical(GUILayout.Width(leftWidth));
-            // 縦バーを常時確保し、横バーは無効化する。簡易オーバーロードは縦バーが内容高で
-            // 出入り(トグル)し、その都度コンテンツ幅が ~13px 変わって設定UIが左右にガクつく
-            // (プレビュー生成で上部高/列高がわずかに揺れると境界付近でトグルしやすい)。
-            // 常時確保すれば内容の有無に関わらず横位置が一定になる。
-            leftScrollPos = EditorGUILayout.BeginScrollView(leftScrollPos,
-                false, true, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
-                GUILayout.ExpandHeight(true));
-
-            // ただし「常時表示」はバーを描くだけで、レイアウト上の幅は確保しない(2022.3 で
-            // Layout 中の GUIScrollGroup.needsVerticalScrollbar が false のままなのを実測)。
-            // Unity が内容幅からバー幅を引くのは内容が列からあふれたときだけで、収まっている
-            // ときは列の全幅で並べ、その右端 13px に縦バーが重なって数値欄・ボタンの文字が
-            // 隠れていた。内容をバーの手前までの幅に固定し、あふれの有無に関わらず同じ幅にする。
-            // 幅は切り捨てる: 列の矩形は整数に丸められるので、端数ぶん内容が広いと横あふれ扱いになる。
-            var vScrollbar = GUI.skin.verticalScrollbar;
-            _settingsContentWidth = Mathf.Floor(leftWidth) - vScrollbar.fixedWidth - vScrollbar.margin.left;
-            EditorGUILayout.BeginVertical(GUILayout.Width(_settingsContentWidth));
-
-            // 設定列の実内容幅に合わせてラベル幅を縮め、行の右端（数値フィールド・ボタン）が
-            // 切れないようにする。
-            float prevLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
-
-            EditorGUI.BeginChangeCheck();
-            DrawLeftColumnSettings();
-
-            // 設定・ゾーンのカードで何かを変えた(値を書いたのは IMGUI。開閉なども含むが、作り直しと保存が 1 回増えるだけ)。
-            if (EditorGUI.EndChangeCheck() || textureFieldChanged) {
-                Editing.NotifyChanged(EditChange.Content);
-            }
-
-            // マスク UI は ChangeCheck の外・スクロール領域内で描画する(DrawLeftColumnSettings のコメント参照)。
-            _maskView.Draw();
-
-            _presetsView.Draw();
-
-            // パイプライン透明化（Debug View）の描画フック。
-            // Code/Debug/ asmdef がない or 未登録なら subscriber がいないので何も描画されない。
-            // 左カラムのスクロール領域内に置くことで、エクスポートのピン留めと
-            // 競合せず、スクロールで到達できるようにする。
-            DebugWindowHooks.RaiseDrawFoldout(this);
-            RecordSettingsContentEnd();
-
-            EditorGUIUtility.labelWidth = prevLabelWidth;
-            EditorGUILayout.EndVertical();
-            EditorGUILayout.EndScrollView();
-            RecordSettingsScrollRect();
-            EditorGUILayout.EndVertical();
-
-            // ExpandHeight な ScrollView で囲うことで、プレビューが
-            // 横並びセクション高（horizH）を超えても列内でスクロールするようになり、
-            // 下部のエクスポートセクションを押し出さない。
-            float rightWidth = Mathf.Max(0f, position.width - leftWidth);
-            EditorGUILayout.BeginVertical();
-            // 横バーは描かない(GUIStyle.none)。この外側 ScrollView は縦オーバーフロー専用で、
-            // 横スクロールは内側プレビューに任せる。ただし GUIStyle.none は「描かない・幅0」で
-            // あってレイアウト上の横スクロールを禁止はしないので、カラム幅より最小幅の大きい子
-            // (狭幅時の操作行など)があると、この ScrollView はカラムより広いクライアント幅を
-            // 子へ配る。プレビュー枠が一緒に広がらないよう、枠幅は availableColumnWidth 経由で
-            // 明示的に固定する(PreviewView 側 frameW のコメント参照)。
-            rightScrollPos = EditorGUILayout.BeginScrollView(rightScrollPos,
-                false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
-                GUILayout.ExpandHeight(true));
-            // 別ウィンドウへ切り出している間は本体では描かない(同一 PreviewView の二重
-            // レイアウトを避ける。理由は IrocaPreviewWindow のクラスコメント)。
-            if (IrocaPreviewWindow.IsOpen) {
-                DrawPreviewDetachedSection(canReattach: true);
-            } else {
-                // プレビュー枠が右カラム高に収まるよう動的に縮むためのカラム高と、
-                // 枠幅を固定するためのカラム幅を渡す。
-                _previewView.availableColumnHeight = horizH;
-                _previewView.availableColumnWidth = rightWidth;
-                _previewView.Draw();
-            }
-            EditorGUILayout.EndScrollView();
-            EditorGUILayout.EndVertical();
-
-            EditorGUILayout.EndHorizontal();
-
-            _exportView.DrawExportSection();
-        }
-
-        private void DrawVerticalLayout(float availableContentH, float exportH) {
-            // エクスポートを常にウィンドウ下部に表示するため、上部だけをスクロール領域にする。
-            float toolbarH = EditorStyles.toolbar.fixedHeight + 4f;
-            float topScrollWanted = availableContentH - toolbarH - exportH;
-            _middleAreaClamped = topScrollWanted < IrocaUiConsts.Layout.MiddleAreaMinHeight;
-            float topScrollH = Mathf.Max(IrocaUiConsts.Layout.MiddleAreaMinHeight, topScrollWanted);
-
-            // 横バーは無効化(GUIStyle.none)。この外側 ScrollView は縦スクロール専用で、
-            // 横スクロールは内側プレビューに任せる（横並びレイアウトと同じ理由）。
-            scrollPos = EditorGUILayout.BeginScrollView(scrollPos,
-                false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
-                GUILayout.Height(topScrollH));
-
-            // 縦並び＝狭いウィンドウなので、設定行が右端で切れないよう
-            // ラベル幅を内容幅（ウィンドウ幅 − 縦スクロールバー）に追従させる。
-            float prevLabelWidth = EditorGUIUtility.labelWidth;
-            _settingsContentWidth = position.width - GUI.skin.verticalScrollbar.fixedWidth;
-            EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
-
-            EditorGUI.BeginChangeCheck();
-
-            DrawTextureField();
-            DrawLeftColumnSettings();
-
-            if (EditorGUI.EndChangeCheck()) {
-                Editing.NotifyChanged(EditChange.Content);
-            }
-
-            // マスク UI は ChangeCheck の外・スクロール領域内で描画する(DrawLeftColumnSettings のコメント参照)。
-            _maskView.Draw();
-
-            _presetsView.Draw();
-
-            // 縦並び(＝狭幅)ではプレビューを本体に描かない。設定列の下へ積まれると、
-            // プレビューに割ける高さも幅も足りず検分に使えないため、別ウィンドウへ
-            // 切り出す導線だけを置く。ウィンドウを広げれば従来どおり本体内に戻る。
-            DrawPreviewDetachedSection(canReattach: false);
-
-            // パイプライン透明化（Debug View）の描画フック。
-            // Code/Debug/ asmdef がない or 未登録なら subscriber がいないので何も描画されない。
-            // メインスクロール領域内に置くことで、エクスポートのピン留めと
-            // 競合せず、スクロールで到達できるようにする。
-            DebugWindowHooks.RaiseDrawFoldout(this);
-            RecordSettingsContentEnd();
-
-            EditorGUIUtility.labelWidth = prevLabelWidth;
-            EditorGUILayout.EndScrollView();
-            RecordSettingsScrollRect();
-
-            _exportView.DrawExportSection();
         }
 
         // 縦並び(狭幅)では常にここを描き、横並びでは別ウィンドウが開いている間だけ描く。
@@ -615,7 +287,8 @@ namespace Iroca {
             if (next != current) {
                 Localization.CurrentLanguage = (LanguageMode)next;
                 Localization.SaveLanguagePreference();
-                Repaint();
+                // 言語の切り替えも UI の版を進める(殻と別ウィンドウが描き直す)。
+                RequestRepaint();
             }
 
             GUILayout.FlexibleSpace();
@@ -1038,7 +711,7 @@ namespace Iroca {
             // 高さを恒常的に奪わないようにするため。手順が済めば消える。
             // 折り返しあり: ゾーン名が入って長くなり、狭いウィンドウや英語表示では 1 行に収まらない
             // （EditorGUILayout.LabelField は 1 行固定高で、折り返した 2 行目が隠れる）。
-            // 上部の高さは実測しているので（_sideBySideTopHeight）、行数が変わってもレイアウトは崩れない。
+            // 上部の欄の高さは UI Toolkit が中身から決めるので、行数が変わってもレイアウトは崩れない。
             // ドラッグ中は前の文面のまま据え置く。許容範囲のスライダーを動かした瞬間に案内が消えると、
             // つまんでいるスライダーごと設定列が上へずれる。文面は Layout のときだけ決め、同じフレームの
             // Repaint と行数を揃える。
@@ -1063,7 +736,7 @@ namespace Iroca {
         // 影の色)はいつも出す。急がない、閉じられるお知らせ(英語の翻訳・大きい画像・PNG のガンマ・AI の導入・更新)は、
         // 2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ「お知らせ N 件（…）▸」の 1 行にまとめ、押すと全部出す。
 
-        // 上部と中ほどの領域で分ける高さ(窓の描画領域 − 書き出し欄)。OnGUI が毎回入れる。
+        // 上部と中ほどの領域で分ける高さ(窓の描画領域 − 書き出し欄)。殻の大きさが変わったときに入れる(IrocaWindow.Shell)。
         [System.NonSerialized] private float _topAndMiddleH;
         // 閉じられるお知らせのどれを出すか。Layout のときに決め、同じフレームのほかのイベントもそれで描く。
         [System.NonSerialized] private bool _showPngGammaNotice;
@@ -1074,7 +747,8 @@ namespace Iroca {
         [System.NonSerialized] private string _closableNoticesRowText;
         // 閉じられるお知らせを全部出したときの高さの見積もり(Layout のときに決める)。実機で高さを見るときの欄。
         [System.NonSerialized] private float _closableNoticesAllShownH;
-        // この描画で閉じられるお知らせ(まとめた行を含む)が使った高さ(Repaint のときに測る)と、上部の高さと同じ描画で測った値。
+        // この描画で閉じられるお知らせ(まとめた行を含む)が使った高さ(Repaint のときに測る)と、上部の高さ(_topMeasuredH)と
+        // 同じ描画で測った値。
         [System.NonSerialized] private float _closableNoticesDrawnH;
         [System.NonSerialized] private float _sideBySideClosableNoticesH;
         // 判断に使うプレビューの枠より上の UI の高さ。枠より上の見出しは列の幅で 1 行か 2 行になり、列の幅はお知らせを
@@ -1209,14 +883,14 @@ namespace Iroca {
             _closableNoticesAllShownH = allH;
 
             bool fold = false;
-            if (DrawsPreviewInWindow && SourceTexture != null && _sideBySideTopHeight > 1f
+            if (DrawsPreviewInWindow && SourceTexture != null && _topMeasuredH > 1f
                 && _previewView != null && _previewView.ChromeAboveViewport > 0f) {
                 if (!Mathf.Approximately(_noticeChromeForWidth, w)) {
                     _noticeChromeForWidth = w;
                     _noticeChromeAbove = 0f;
                 }
                 _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, _previewView.ChromeAboveViewport);
-                float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _sideBySideTopHeight, _sideBySideClosableNoticesH);
+                float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _topMeasuredH, _sideBySideClosableNoticesH);
                 PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
                     out float byHeight, out float byWidth);
                 fold = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);

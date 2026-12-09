@@ -2,6 +2,7 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
@@ -24,7 +25,7 @@ namespace Iroca {
         // 縦オーバーフロー用の外側スクロール（本体の右カラムと同じ構成）。
         [System.NonSerialized] private Vector2 _scrollPos;
 
-        // 開閉判定のキャッシュ。IsOpen は本体の OnGUI から毎イベント呼ばれるため、
+        // 開閉判定のキャッシュ。IsOpen は本体の欄の描画から毎イベント呼ばれるため、
         // 探索(FindObjectsOfTypeAll=ロード済み全オブジェクト走査)を毎フレーム走らせない。
         // 窓が生まれるとき(新規作成・レイアウト復元・ドメインリロード)は必ず OnEnable が
         // 通るのでここが張り直され、閉じたら OnDestroy で外れる。static はドメインリロードで
@@ -117,7 +118,24 @@ namespace Iroca {
         // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ描き直す判断)。
         [System.NonSerialized] private IrocaWindow.HostWatch _watch;
 
-        private void OnGUI() {
+        // 窓いっぱいの欄(UI Toolkit の IMGUIContainer)。大きさは欄の contentRect から決める(本体の殻と同じ。以前は窓の高さから
+        // タブバーの見積もりを引いていた)。
+        [System.NonSerialized] private IMGUIContainer _gui;
+
+        private void CreateGUI() {
+            rootVisualElement.Clear();
+            _gui = new IMGUIContainer(DrawGUI) { name = "iroca-preview-window" };
+            _gui.style.flexGrow = 1f;
+            // マウスが窓から出たら、スポイトの見本・ブラシのカーソルを消す(本体の殻のプレビューの欄と同じ)。
+            _gui.RegisterCallback<MouseLeaveEvent>(_ => {
+                if (_host != null) {
+                    _host.Preview?.OnPointerLeftPreviewElement();
+                }
+            });
+            rootVisualElement.Add(_gui);
+        }
+
+        private void DrawGUI() {
             _shown = true;
             var host = _watch.BeginGUI(_host);
             if (host == null) {
@@ -134,24 +152,27 @@ namespace Iroca {
             host.TrackDeferredPreview(this);
 
             var preview = host.Preview;
-            if (preview == null) {
+            var r = _gui.contentRect;
+            if (preview == null || float.IsNaN(r.width) || float.IsNaN(r.height) || r.width <= 1f || r.height <= 1f) {
                 return;
             }
 
             // エクスポート中・手動の自動調整中は本体と同じく操作を止める。ここを開けておくと
             // 本体が固まっている間にプレビュー上のペイント/スポイトだけ通ってしまう。
             using (new EditorGUI.DisabledScope(host.IsJobBlockingUI)) {
+                GUILayout.BeginArea(new Rect(0f, 0f, r.width, r.height));
                 // 横バーは描かない(GUIStyle.none)。この外側 ScrollView は縦オーバーフロー専用で、
                 // 横スクロールは内側プレビューに任せる（本体の右カラムと同じ理由）。
                 _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos,
                     false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
                     GUILayout.ExpandHeight(true));
 
-                preview.availableColumnHeight = position.height - IrocaUiConsts.Layout.WindowChromeMargin;
-                preview.availableColumnWidth = position.width;
+                preview.availableColumnHeight = r.height;
+                preview.availableColumnWidth = r.width;
                 preview.Draw();
 
                 EditorGUILayout.EndScrollView();
+                GUILayout.EndArea();
             }
         }
 

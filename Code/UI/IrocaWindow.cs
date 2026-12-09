@@ -246,11 +246,13 @@ namespace Iroca {
         // プレビューの中だけが変わったときは RequestPreviewRepaint(IrocaWindow.Repaint。描いている窓だけ・版は進めない)。
         internal void RequestRepaint() { BumpUiState(); Repaint(); IrocaPreviewWindow.RepaintIfOpen(); }
 
+        // UI の版。本体の殻(IrocaWindow.Shell。エディタの更新で見て、変わったら欄を描き直す)と、
         // 別ウィンドウ(プレビュー・マスク編集)が「本体の状態が変わったか」を見る版番号。別ウィンドウは
         // OnInspectorUpdate(約 10 回/秒)でこれを見て、変わったときだけ描き直す(以前は操作しなくても毎回
         // 描き直していた)。増やすのは、プレビューの作り直しの要求(PreviewView.previewDirty)・マスクの変更
         // (MaskPaintView.maskDirty)・再描画の要求(RequestRepaint。ジョブの完了・AI の状態の変化・追い
-        // 再描画もここを通る)・いろかのウィンドウへの入力(MayChangeState)。書き出し・自動調整の
+        // 再描画もここを通る)・いろかのウィンドウへの入力(MayChangeState)・編集の合図(OnEditChanged。Undo の書き戻しも
+        // ここを通る)・言語の切り替え。書き出し・自動調整の
         // 始まりと終わりは、別ウィンドウが IsJobBlockingUI を直接比べる(DrawStamp)。
         [System.NonSerialized] private int _uiStateVersion;
 
@@ -687,7 +689,8 @@ namespace Iroca {
             // スポイト位置（ColorZone.sampleUV）はシリアライズ対象なので、sampleColor と対で
             // Undo が書き戻す。ここで手当てする必要はない。
             Editing.NotifyChanged(EditChange.Replaced);
-            Repaint();
+            // UI の版も進める(殻と別ウィンドウが描き直す)。
+            RequestRepaint();
         }
 
         // Undo/Redo でテクスチャが戻ったとき、文書の外にあるテクスチャごとの状態を合わせる。

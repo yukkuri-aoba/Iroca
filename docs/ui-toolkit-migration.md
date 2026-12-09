@@ -8,6 +8,11 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
+**進み具合（2026-12-10）**: 段 0（準備）と段 1（殻）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+（守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
+`capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
+5 章の表の後ろ。
+
 ## 1. なぜ移すか
 
 - **Unity の推奨が UITK に変わっている。** Unity 6 では、エディタの標準のインスペクターも UITK が既定になった。
@@ -34,7 +39,9 @@
 
 ## 3. 今の形（2026-11-18 の棚卸し）
 
-`Code/UI` は 40 ファイル・約 15,400 行。UITK の使用は 0。窓は `IrocaWindow`（partial 9 ファイル）・`IrocaPreviewWindow`・
+`Code/UI` は 40 ファイル・約 15,400 行（2026-12-10 の数え直しで 44 ファイル・17,029 行。40 は数え損ないで、11-18 の時点でも
+43 ファイル。A〜G の数で ±20% を超えて変わったものは無い。詳しくは dev_safe の `docs/uitk_migration/recount_2026-12-10.md`）。
+段 0 の時点で UITK の使用は 0。窓は `IrocaWindow`（partial 9 ファイル）・`IrocaPreviewWindow`・
 `MaskBrushWindow`・`Debug/DebugWindow`、インスペクターは `IrocaRecipeEditor`・`IrocaRecolorEditor`、ほかに Preferences の
 `SettingsProvider`（`UpdateNotice`）。
 
@@ -145,6 +152,23 @@ IrocaWindow.CreateGUI()
 | 5 | **残りの欄**: 加工設定・マスク欄・プリセット | B10・C の残り・`UndoHelper`（UITK 側では要素のイベントで `Undo.RecordObject`） | `IrocaWindow.Layout`・`MaskPaintView`・`MeshPartSection`・`PresetsView` |
 | 6 | **プレビューの見出しの行（任意）**: 比較・差分・元を表示・ズームを UITK に。1 行か 2 行かは flex-wrap に任せる | `PreviewView.HeaderLayout` の手計算・`_chromeAboveViewportH` | `PreviewView` |
 
+**段 1 で済んだこと（2026-12-10）**: 殻は `IrocaWindow.Shell.cs`（`CreateGUI`）。`OnGUI` は無くなり、ツールバー・テクスチャ欄・
+設定列（UITK の `ScrollView` の中）・プレビューの列・書き出し欄・ジョブの帯（absolute）がそれぞれ IMGUIContainer。消えたもの:
+B1（`_sideBySideTopHeight` と追い再描画）・B2（`_jobOverlayHeight`・`JobOverlayReserve`）・B14（初回の見積もり）・窓全体の高さの
+手計算（`availableContentH`・`horizH`・`_bottomFitAdjust` と `FitExportToWindowBottom`）・`WindowChromeMargin`・
+`ExportView.GetSectionHeight`（と `TextureExportOptionsHeight`・`RegisterDetailsHeight`・`HelpBoxHeight`）・設定列の幅の手計算
+（縦バーの幅を引く）・`scrollPos`/`leftScrollPos`。`IrocaPreviewWindow` も窓いっぱいの IMGUIContainer にした（高さは
+contentRect から）。更新のきっかけ（4.3）は `TickRepaintWatch` から呼ぶ `PollShellVersion`。
+残したもの（段 2 以降で扱う）: ツールバーは UITK の `Toolbar` にせず IMGUIContainer のまま（言語の選択肢の出し分けごと段 2 で）。
+`_settingsContentWidth` はゾーンカードと `SettingsLabelWidth` が使うので残し、値は欄の幅（UITK が決める）を入れる。
+閉じられるお知らせをまとめる判断は、上部の高さ（`_topMeasuredH`）とお知らせの高さを同じ描画で測る形で残る（段 2 の案内の
+置き換えで消える）。左右の幅の分け方（正方形のプレビューが収まる幅）は、GUI の書体を使うのでプレビューの欄の Layout で決め、
+当てるのはエディタの更新（`ApplySettingsColumnWidth`）。`MaskBrushWindow` は段 3 まで IMGUI の `OnGUI` のまま。
+見た目の違い: 以前の IMGUI は列の最小幅の和が窓より広いと固定幅の設定列も縮めていた（728 の窓で約 300pt）。殻では設定列が
+本来の 320pt で出る。設定列の縦バーは UITK の標準のもの。書き出し欄は窓の下端にそろう。
+ホバー: 欄に分けた後は、プレビューの外での移動がプレビューの欄に届かないので、スポイトの見本・ブラシのカーソルを消すきっかけを
+欄の `MouseLeaveEvent` にした（`PreviewView.OnPointerLeftPreviewElement`。本体の殻と別窓のプレビューの両方）。
+
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。
 
@@ -174,6 +198,11 @@ Code/UI はハーネスにも視覚レビューのゲートにも入らないの
 4. 段ごとに `docs/architecture.md` の UI の節（「IMGUI のビューは毎フレーム状態を読む」）を、4.3 の形に合わせて直す。
 
 ## 8. 危ないところ
+
+段 1 で確かめたこと（2026-12-10、Iroca_Lite・2022.3.22f1、`ui_input_check.py` の `SendEvent`）: プレビューのクリック（スポイト）・
+Ctrl+スクロール・中ボタンのパンと窓の外で離す・ブラシと窓の外で離す・設定列のホイール（IMGUIContainer から UITK の
+ScrollView へ届く）・ジョブの帯のボタン・別窓のプレビュー・窓へ送った Esc は、変更前と同じ結果。本物の入力（テキスト欄の
+入力中の Ctrl+Z、右クリックのメニュー、ホバー）は確かめていない（dev_safe の `docs/uitk_migration/manual_checks.md`）。
 
 - **入力が IMGUIContainer をまたぐ**: キーボードのフォーカス（テキスト欄に入力中の Ctrl+Z）、`hotControl` を取ったまま
   別の要素へ出たとき。プレビューの外で離したドラッグ。試作では実際の入力を確かめていない（段 1 で最初に見る）。

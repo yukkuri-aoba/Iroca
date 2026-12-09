@@ -136,12 +136,18 @@ namespace Iroca {
         // 写されるので、これを見ないと、書き出し欄を押したのに隠れたカードが選ばれる。
         [System.NonSerialized] private Rect _settingsScrollScreenRect;
 
+        // 設定列の欄(IrocaWindow.Shell の DrawSettingsGUI)の最後で呼ぶ。欄はスクロールの中身なので、欄の座標でスクロール位置の所が
+        // 見えている範囲の上端になる。
         private void RecordSettingsScrollRect() {
-            if (Event.current.type != EventType.Repaint) {
+            if (Event.current.type != EventType.Repaint || _settingsScroll == null) {
                 return;
             }
-            var r = GUILayoutUtility.GetLastRect();
-            _settingsScrollScreenRect = new Rect(GUIUtility.GUIToScreenPoint(r.position), r.size);
+            var viewport = _settingsScroll.contentViewport.layout;
+            if (float.IsNaN(viewport.width) || float.IsNaN(viewport.height)) {
+                return;
+            }
+            var top = GUIUtility.GUIToScreenPoint(new Vector2(0f, _settingsScroll.scrollOffset.y));
+            _settingsScrollScreenRect = new Rect(top, viewport.size);
         }
 
         /// <summary>設定列のスクロールの見えている高さ(前の Repaint のもの。まだなら 0)。</summary>

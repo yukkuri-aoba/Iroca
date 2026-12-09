@@ -110,7 +110,7 @@ namespace Iroca {
 
         /// <summary>
         /// <see cref="Draw(string, MessageType, float, GUIContent[])"/> が使う高さの見積もり(上下の余白を含む)。
-        /// 描く前に高さを決める欄(書き出し欄。<see cref="ExportView.GetSectionHeight"/>)が使う。
+        /// 描く前に高さを決める欄(閉じられるお知らせをまとめるかの判断)が使う。
         /// <paramref name="totalWidth"/> は案内を置く行の幅。
         /// </summary>
         public static float Height(string text, MessageType type, float columnW, int buttonCount, float totalWidth) {

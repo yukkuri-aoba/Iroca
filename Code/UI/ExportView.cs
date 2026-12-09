@@ -91,7 +91,7 @@ namespace Iroca {
             PreviewJobMainThread.Drain();
         }
 
-        // 並びと高さは GetSectionHeight と対で保つ(食い違うとエクスポート欄が画面外へ押し出される)。
+        // 欄の高さは中身なり(窓の殻の IMGUIContainer が測る。以前は高さの見積もりを描画と対で保っていた)。
         //
         // この欄はウィンドウの下端に固定で出続けるので、行を少なくする(2026-11-18)。見出しは実行ボタンの行のラベルにし
         // (以前は見出しの行と大きなボタンの行で 2 行)、書き出しの設定は 2 行にまとめる(以前は 4〜5 行)。
@@ -113,7 +113,7 @@ namespace Iroca {
                 }
             }
 #else
-            // 外側の DisabledScope（IrocaWindow.OnGUI で囲まれる）を壊さないよう、
+            // 外側の DisabledScope（窓の殻の書き出し欄で囲まれる）を壊さないよう、
             // GUI.enabled の直接代入ではなく BeginDisabledGroup を使う。
             EditorGUI.BeginDisabledGroup(_host.SourceTexture == null);
             if (HeadingButtonRow(Localization.StepPrefixExport + Localization.Export, ApplyAndSaveContent)) {
@@ -209,7 +209,7 @@ namespace Iroca {
             }
             // 欄の名前(「ファイル名」)は書かず、説明はツールチップで出す(欄の上に、イベントを取らない透明なラベルを重ねる)。
             GUI.Label(nameRect, TempContent.Of("", Localization.FileNameTooltip), GUIStyle.none);
-            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す(高さは TextureExportOptionsHeight と対)。
+            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す。
             string savedName = SavedNameHint();
             if (savedName != null) {
                 var hintRow = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
@@ -291,54 +291,6 @@ namespace Iroca {
         // (以前は見出しの下に 32 の高さで置いていた)。
         private const float PrimaryButtonHeight = 24f;
 
-        /// <summary>
-        /// エクスポートセクションの描画想定高さを返す。
-        /// IrocaWindow の横並びレイアウトで「上部 + プレビュー領域」の高さ計算に使う。
-        /// DrawExportSection と同じ並び・同じ条件で足し合わせる。
-        /// </summary>
-        public float GetSectionHeight() {
-            float lineH = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-
-            float h = PrimaryButtonHeight + EditorGUIUtility.standardVerticalSpacing;   // 見出しと主の操作の行
-#if IROCA_NDMF_PRESENT
-            h += RegisterDetailsHeight();
-            h += lineH;               // 「テクスチャとして書き出す」の折りたたみ
-            if (textureExportFoldout) {
-                h += TextureExportOptionsHeight();
-                h += lineH;           // 適用して保存
-            }
-#else
-            h += TextureExportOptionsHeight();
-            if (NdmfNoticeCompact()) {
-                h += NoticeBox.HelpBoxHeight(Localization.NdmfUnavailableShort, MessageType.Warning, EditorGUIUtility.currentViewWidth)
-                    + NoticeBox.ButtonLineHeight();
-            } else {
-                h += NoticeBox.Height(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), 1,
-                    EditorGUIUtility.currentViewWidth) + EditorGUIUtility.standardVerticalSpacing;
-            }
-            h += RegisterDetailsHeight();
-#endif
-            if (!string.IsNullOrEmpty(_lastError)) {
-                // エラー HelpBox +「閉じる」ボタン。エラーの文は長く(パスを含む)、狭い窓では何行にも折り返すので、文で測る
-                // (固定の 40 では足りず、「閉じる」が窓の下で切れうる)。
-                h += HelpBoxHeight(_lastError) + lineH;
-            }
-            return h;
-        }
-
-        private float TextureExportOptionsHeight() {
-            float lineH = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-            float h = lineH * 2f;     // 新規ファイル＋ファイル名 / インポート設定＋フォルダを開く・Project で表示
-            if (SavedNameHint() != null) {
-                h += lineH;           // 保存される名前
-            }
-            // HelpBox は内容と幅で高さが変わるので、文で測る(HelpBoxHeight)。
-            if (_host != null && _host.SoloZone != null) {
-                h += HelpBoxHeight(Localization.ExportSoloWarning);   // ソロ表示中の注意
-            }
-            return h;
-        }
-
         // 新規ファイルの名前を作り替える(拡張子を外す・使えない文字を直す・空なら既定の名前)ときの、保存される名前。そのままなら null。
         private string SavedNameHint() {
             if (!saveAsNewFile) {
@@ -353,25 +305,6 @@ namespace Iroca {
             string saved = ExportPipeline.NewFileName(newFileName);
             string typed = (newFileName ?? "").Trim();
             return saved == typed + ".png" || saved == typed ? null : saved;
-        }
-
-        private float RegisterDetailsHeight() {
-            float lineH = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-            float h = 0f;
-            if (_host != null && _host.BoundRecipe != null) {
-                h += lineH;           // 保存先のレシピ
-                if (BoundRecipeUnreadable(_host.BoundRecipe)) {
-                    h += HelpBoxHeight(Localization.BoundRecipeUnreadable);
-                }
-            }
-            if (_host != null && _host.HasShadowMatchToggle()) {
-                h += lineH;           // 影の色を変更先カラーに合わせる
-            }
-            int exportUsers = ExportUsersCount();
-            if (exportUsers > 0) {      // 書き出した画像を使うマテリアルの案内
-                h += HelpBoxHeight(string.Format(Localization.ExportUsersHintFormat, exportUsers));
-            }
-            return h;
         }
 
 #if !IROCA_NDMF_PRESENT
@@ -389,14 +322,6 @@ namespace Iroca {
             NoticeBox.TextLines(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(),
                 EditorGUIUtility.currentViewWidth) > NdmfNoticeMaxFullLines;
 #endif
-
-        // 長い HelpBox は縦並び(狭幅)では 3 行以上に折り返すので固定の 40 では足りない。
-        // ウィンドウ幅からアイコンと余白ぶんを引いた幅で実測し、40 を下限にする。
-        private static float HelpBoxHeight(string text) {
-            float textW = Mathf.Max(100f, EditorGUIUtility.currentViewWidth - 60f);
-            float measured = EditorStyles.helpBox.CalcHeight(TempContent.Of(text), textW);
-            return Mathf.Max(40f, measured) + EditorGUIUtility.standardVerticalSpacing;
-        }
 
         // 保存先のレシピを読めるか。描画のたびに JSON(マスク込み)を読まないよう、中身が変わったときだけ読み直す。
         [System.NonSerialized] private readonly RecipeSummaryCache _boundSummary = new RecipeSummaryCache();
@@ -782,7 +707,7 @@ namespace Iroca {
 
         /// <summary>
         /// エクスポート実行中の進捗バーとキャンセルボタンを描画する。
-        /// IrocaWindow.OnGUI の DisabledScope の外で呼び出すことで、ウィンドウ全体が
+        /// 窓の殻のジョブの帯(DisabledScope の外)で呼び出すことで、ウィンドウ全体が
         /// 無効化されている状況でもキャンセルだけは押せるようにする。
         /// </summary>
         public void DrawJobOverlay() {

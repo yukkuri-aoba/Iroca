@@ -36,6 +36,8 @@ namespace Iroca {
                 _maskView.maskDirty = true;
             }
             MarkPreviewDirty();
+            // 編集(自動化・Undo の書き戻しを含む)も UI の版を進める(殻と別ウィンドウが描き直す)。
+            BumpUiState();
         }
     }
 }

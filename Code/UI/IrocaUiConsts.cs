@@ -31,13 +31,7 @@ namespace Iroca {
             // (EyedropperIdle/Active)が JA/EN とも収まり、左カラム下限(LeftColumnMin)でも
             // カラーフィールドの操作幅を残せる値。
             public const float EyedropperButtonWidth = 96f;
-            // EditorWindow.position はタブバー（ウィンドウクローム）の高さを含むが、
-            // GUI 描画領域はそれより小さい。エクスポートを常にウィンドウ内に収めるための安全マージン。
-            // タブバーは ~21px。この差分がエクスポート下端の空白として見えるため、
-            // クリップしない範囲で詰める（過大だと下に大きな余白が出る）。
-            // 本体の窓は最初の描画で実際の下端を測って補正する（IrocaWindow.FitExportToWindowBottom）ので、ここは測るまでの見積もり。
-            public const float WindowChromeMargin = 26f;
-            // スクロール対象の中央領域に確保する最低高さ。
+            // 中ほどの領域(設定列とプレビューの列)に確保する最低高さ(窓の殻の min-height)。
             // ウィンドウが極端に低い時もこの高さは確保され、内部スクロールで残りを閲覧する。
             public const float MiddleAreaMinHeight = 120f;
         }
