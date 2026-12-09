@@ -5,6 +5,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) に従い、バージョン管理は [Semantic Versioning](https://semver.org/spec/v2.0.0.html) に準拠します。
 
+## [Unreleased]
+
+### 修正
+
+- AI モデルを共有の置き場へ移す前の版がプロジェクトの中に残したファイルのうち、変換済みのキャッシュ（`UserSettings/Iroca/Models/cache` の `.sentis`）と、空になったフォルダが消えずに残っていたのを直しました（0.4.0 ではモデル本体だけを消していました）
+
 ## [0.4.0] - 2026-12-09
 
 ### 追加

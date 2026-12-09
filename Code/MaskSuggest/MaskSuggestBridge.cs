@@ -168,6 +168,9 @@ namespace Iroca {
             System.IO.Path.GetFullPath(System.IO.Path.Combine(
                 Application.dataPath, "..", "UserSettings", "Iroca", "Models"));
 
+        // 変換キャッシュのフォルダ名(AI 統合アセンブリの SentisModelRepository.CacheDir と同じ名前。旧フォルダの掃除で見る)。
+        const string LegacyCacheFolderName = "cache";
+
         static bool _legacyMigrationDone;
 
         /// <summary>
@@ -225,13 +228,19 @@ namespace Iroca {
             => System.IO.File.Exists(b) && new System.IO.FileInfo(a).Length == new System.IO.FileInfo(b).Length;
 
         // 旧フォルダのモデル(onnx 2 本)と、そこで作った変換キャッシュ(<モデル名>.*.sentis とその書きかけ)を消し、空になれば
-        // フォルダも消す。ほかのファイルには触らない。
-        static void DeleteLegacyModels(string legacy) {
+        // フォルダも消す。ほかのファイルには触らない。変換キャッシュは版によって旧フォルダの直下か、その下の cache に
+        // ある(今の置き場は <モデルの置き場>/cache)ので、両方を見る。
+        internal static void DeleteLegacyModels(string legacy) {
             long freed = 0;
+            string legacyCache = System.IO.Path.Combine(legacy, LegacyCacheFolderName);
+            bool hasCacheFolder = System.IO.Directory.Exists(legacyCache);
             foreach (string model in new[] { EncoderFileName, DecoderFileName }) {
                 string stem = System.IO.Path.GetFileNameWithoutExtension(model);
                 var files = new System.Collections.Generic.List<string> { System.IO.Path.Combine(legacy, model) };
                 files.AddRange(System.IO.Directory.GetFiles(legacy, stem + ".*.sentis*"));
+                if (hasCacheFolder) {
+                    files.AddRange(System.IO.Directory.GetFiles(legacyCache, stem + ".*.sentis*"));
+                }
                 foreach (string f in files) {
                     try {
                         var info = new System.IO.FileInfo(f);
@@ -245,6 +254,9 @@ namespace Iroca {
                 }
             }
             try {
+                if (hasCacheFolder && System.IO.Directory.GetFileSystemEntries(legacyCache).Length == 0) {
+                    System.IO.Directory.Delete(legacyCache);
+                }
                 if (System.IO.Directory.GetFileSystemEntries(legacy).Length == 0) {
                     System.IO.Directory.Delete(legacy);
                 }

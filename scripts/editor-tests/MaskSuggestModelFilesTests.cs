@@ -246,6 +246,51 @@ namespace Iroca.EditorTests {
         }
 
         [Test]
+        public void LegacyFolderCleanup_AlsoRemovesTheCacheSubfolder() {
+            // 共有の置き場へ移した後、プロジェクト内の旧フォルダのモデルは消していたが、変換キャッシュは旧フォルダの直下しか
+            // 見ておらず、その下の cache フォルダ(今の置き場と同じ形)の .sentis と、空になった cache・旧フォルダが残っていた。
+            string encStem = Path.GetFileNameWithoutExtension(MaskSuggestBridge.EncoderFileName);
+            string decStem = Path.GetFileNameWithoutExtension(MaskSuggestBridge.DecoderFileName);
+            string legacy = Path.Combine(Path.GetTempPath(), TestStem());
+            string cache = Path.Combine(legacy, "cache");
+            try {
+                Directory.CreateDirectory(cache);
+                var ours = new[] {
+                    Path.Combine(legacy, MaskSuggestBridge.EncoderFileName),
+                    Path.Combine(legacy, MaskSuggestBridge.DecoderFileName),
+                    Path.Combine(legacy, encStem + ".2.1.3.sentis"),
+                    Path.Combine(cache, encStem + ".2.1.3.0123abcd.sentis"),
+                    Path.Combine(cache, decStem + ".2.1.3.0123abcd.sentis"),
+                    Path.Combine(cache, decStem + ".2.1.3.0123abcd.sentis.tmp.12345"),
+                };
+                foreach (var f in ours) {
+                    File.WriteAllText(f, "x");
+                }
+                string others = Path.Combine(cache, "other.txt");
+                File.WriteAllText(others, "x");
+
+                MaskSuggestBridge.DeleteLegacyModels(legacy);
+
+                foreach (var f in ours) {
+                    Assert.IsFalse(File.Exists(f), "旧フォルダのモデル・変換キャッシュが残っている: " + f);
+                }
+                Assert.IsTrue(File.Exists(others), "いろかのものでないファイルを消した");
+                Assert.IsTrue(Directory.Exists(cache), "ほかのファイルが残っているフォルダを消した");
+
+                // ほかのファイルが無ければ、空になった cache と旧フォルダも消える。
+                File.Delete(others);
+                File.WriteAllText(ours[3], "x");
+                MaskSuggestBridge.DeleteLegacyModels(legacy);
+                Assert.IsFalse(Directory.Exists(cache), "空になった cache フォルダが残っている");
+                Assert.IsFalse(Directory.Exists(legacy), "空になった旧フォルダが残っている");
+            } finally {
+                if (Directory.Exists(legacy)) {
+                    Directory.Delete(legacy, true);
+                }
+            }
+        }
+
+        [Test]
         public void CheckingModelFiles_DoesNotLoadTheModels() {
             // いろかのウィンドウは描くたびに(コンパイルや Play の開始の後も)モデルがあるかを見る。見るのは
             // ファイルがあるかだけで、読み込みは使うときまでしない(以前はここで読み込み、そのたびに
