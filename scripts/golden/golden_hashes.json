@@ -1,9 +1,10 @@
 {
   "_meta": {
-    "note": "C# 自己ゴールデン（製品 C# の出力ハッシュ）。Python 非依存の回帰検出。意図的変更・toolchain 更新時は `python scripts/golden/golden_lib.py --force` で再生成。",
+    "note": "C# 自己ゴールデン（製品 C# の出力ハッシュ）。Python 非依存の回帰検出。意図的変更・toolchain 更新時は `python scripts/golden/golden_lib.py --force` で再生成。outputVersion はこのハッシュの仕上がりの版（Code/Infra/RecipeOutputVersion.cs の Current と同じ数。再生成では保ち、上げるのはリリースの手順。docs/RELEASING.md）。",
     "unity": "2022.3.22f1",
     "assembly": "IrocaHeadless"
   },
+  "outputVersion": 1,
   "cases": {
     "aa_red_green_to_blue": {
       "sha256": "627baf3efb93fe435ef3ff356b5c6679d7ac3d6f3f4c84eaaffbcb61ee0c7f06",
@@ -77,6 +78,14 @@
         4
       ]
     },
+    "edge_gray_texture_red_sample_anchor": {
+      "sha256": "3217db4c5a88f5c3ab195be78ad77679ddc5d405b44b0871da677f709cdb0dd1",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
     "edge_odd_23x37_highlight": {
       "sha256": "62318257e218d70c25ca3a707a3bf8922ec42f13551bc5d9c611031f8435ad11",
       "shape": [
@@ -93,6 +102,22 @@
         4
       ]
     },
+    "feather_aa_red_green_no_decontam": {
+      "sha256": "7629c483da3fc92c3e72951c7140e03de5bb4cd4811b28cd8e1503a299dddecd",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "feather_chroma_on_white_to_blue": {
+      "sha256": "e13530b59d6616ca1847ee05746f4b848d2851d62dc05055425faa1aaebe50cb",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
     "grad_blue_to_white": {
       "sha256": "062a0cfbdd9ef3425b948d7b96f59a1149fe2f8272eb0bbae9b5060d6e4bdda5",
       "shape": [
@@ -102,7 +127,7 @@
       ]
     },
     "grad_red_to_blue_anchor": {
-      "sha256": "acfed491e6393377e9c19f0c672a6f36e92b362ed519893c979e3eedcf8cd002",
+      "sha256": "273f16ac5e2698828e4602e6cbc635793f55d3e82719179f1553bb7e8cfca49f",
       "shape": [
         48,
         48,
@@ -141,11 +166,35 @@
         4
       ]
     },
+    "mixband_tie_lightness": {
+      "sha256": "e3c12b1f719bb3374c8dab72b77e8a6ec39d7faa03ba034268b844a5cdc05fb0",
+      "shape": [
+        24,
+        20,
+        4
+      ]
+    },
     "nondefault_chromathreshold_graymode": {
       "sha256": "9bf7465b70090663408495493480df0edca376910bf9fffaf40f141a7b93e216",
       "shape": [
         48,
         48,
+        4
+      ]
+    },
+    "real_cube_chromatic_tuned": {
+      "sha256": "8516f057e7e046c72bf810e451551c6e6ad0627156af7ce583c5d0d1268469d4",
+      "shape": [
+        128,
+        128,
+        4
+      ]
+    },
+    "real_cube_pale_tuned": {
+      "sha256": "92b111de6d9a229c248a89dffa4bb231d64053fec68f58e30db923c27d512082",
+      "shape": [
+        128,
+        128,
         4
       ]
     },

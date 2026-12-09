@@ -3,40 +3,36 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>レシピ(<see cref="IrocaRecipe"/>)のインスペクタ。中身の要約と「いろかで開く」。</summary>
     [CustomEditor(typeof(IrocaRecipe))]
-    internal sealed class IrocaRecipeEditor : Editor
-    {
+    internal sealed class IrocaRecipeEditor : Editor {
         private readonly RecipeSummaryCache _summary = new RecipeSummaryCache();
 
-        public override void OnInspectorGUI()
-        {
+        public override void OnInspectorGUI() {
             var recipe = (IrocaRecipe)target;
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(IrocaRecipe.sourceTexture)),
-                new GUIContent(Localization.RecipeSourceField, Localization.RecipeSourceFieldTooltip));
+                TempContent.Of(Localization.RecipeSourceField, Localization.RecipeSourceFieldTooltip));
             serializedObject.ApplyModifiedProperties();
 
-            var state = _summary.Get(recipe);
-            if (recipe.sourceTexture == null)
+            var zones = _summary.Zones(recipe);
+            if (recipe.sourceTexture == null) {
                 EditorGUILayout.HelpBox(Localization.RecolorNoSource, MessageType.Warning);
-            if (state == null)
-            {
+            }
+            if (zones == null) {
                 EditorGUILayout.HelpBox(Localization.RecolorUnreadable, MessageType.Warning);
-            }
-            else
-            {
-                int enabled = SessionRecolor.CountEnabled(state.zones);
+            } else {
+                int enabled = RecolorInput.CountEnabled(zones);
                 EditorGUILayout.LabelField(string.Format(Localization.RecipeInspectorZonesFormat,
-                    state.zones.Count, enabled), EditorStyles.miniLabel);
+                    zones.Count, enabled), EditorStyles.miniLabel);
             }
+            RecipeOutputNotice.Draw(recipe);
 
-            using (new EditorGUI.DisabledScope(recipe.sourceTexture == null))
-            {
-                if (GUILayout.Button(new GUIContent(Localization.OpenInIroca, Localization.OpenInIrocaTooltip)))
+            using (new EditorGUI.DisabledScope(recipe.sourceTexture == null)) {
+                if (GUILayout.Button(TempContent.Of(Localization.OpenInIroca, Localization.OpenInIrocaTooltip))) {
                     IrocaWindow.OpenRecipe(recipe);
+                }
             }
         }
     }

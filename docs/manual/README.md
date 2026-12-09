@@ -36,6 +36,11 @@
 ## 作り直す
 
 ```powershell
+# 書きながら確かめる（プレビュー）。ブラウザが http://127.0.0.1:8765/ を開き、原稿・CSS・JS・素材を保存するたびに
+# 組み立て直してページを読み直す（スクロールの位置は保つ）。書き間違いでビルドが止まる原稿は、前の版を出したまま
+# 理由をページの下に赤く出す。dist/ には書かない。Ctrl+C で終わり。--port で番号、--no-open でブラウザを開かない
+.venv\Scripts\python.exe docs/manual/build_manual.py --watch
+
 # 原稿を直したとき（docs/manual/dist/ ができる。index.html をダブルクリックで確認）
 .venv\Scripts\python.exe docs/manual/build_manual.py
 
@@ -139,10 +144,10 @@
 原板は `dev_safe/manual_shots/*.png`。撮影は Unity を起動したまま行う
 （手順とスクリプトは `dev_safe/scripts/unity_ui_shot/README.md`）。
 
-- 撮影中だけ `Code/Debug/IrocaEditor.Debug.asmdef` の `defineConstraints` にダミーを入れて
-  Debug 衛星アセンブリを落とす。**配布物に Code/Debug は含まれない**ので、
-  入れたまま撮ると出荷物に無い「パフォーマンス」セクションが写り込む。
-  撮り終えたら必ず空配列へ戻す。
+- 撮影中はウィンドウのタブの「⋮」の「開発者向けの設定を表示」を切っておく。**配布物に Code/Debug は含まれない**ので、
+  入れたまま撮ると出荷物に無い「パフォーマンス」セクションが写り込む（2026-11-12 から、この欄はこの設定が ON の
+  ときだけ出る。それより前は `Code/Debug/IrocaEditor.Debug.asmdef` の `defineConstraints` にダミーを入れて
+  Debug 衛星アセンブリごと落としていた。今もそうしてよいが、撮り終えたら必ず空配列へ戻す）。
 - プレビューが写る画（全体・プレビュー・前後比較・差分）は、自動調整の導出値を入れた状態で撮る
   （素のゾーンだと黒いアッパーに点が乗る）。詳細設定・加工設定の画だけは製品既定に揃える
   （マニュアル本文の既定値表と食い違わせない）。

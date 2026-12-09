@@ -1,0 +1,440 @@
+{
+  "_note": "Unity が保存するフィールドの名前(2026-10-27)。消す・変えるときは FormerlySerializedAs を付ける。test_serialized_field_names.py を参照",
+  "types": {
+    "ColorZone": [
+      "applyHighlightWash",
+      "autoHighlightSample",
+      "autoRecolorAnchor",
+      "autoTunedStamp",
+      "chromaCeiling",
+      "chromaThreshold",
+      "derivedValueBlend",
+      "edgeSoftness",
+      "enabled",
+      "extraSamples",
+      "highlightBandExpand",
+      "highlightRecovery",
+      "holeFillMargin",
+      "id",
+      "layerIndex",
+      "matchCutoff",
+      "mode",
+      "name",
+      "outputSaturation",
+      "partHueBand",
+      "partSatCeiling",
+      "sampleColor",
+      "sampleColorSet",
+      "sampleUV",
+      "satDistWeight",
+      "satRampScale",
+      "saturationGuard",
+      "saturationStrictness",
+      "seedUV",
+      "shadowDesaturation",
+      "shadowForgivenessSatMin",
+      "shadowValueFloor",
+      "targetColor",
+      "targetColorSet",
+      "tolerance",
+      "useFloodFill",
+      "uvRect",
+      "valueBlend",
+      "valueWeight"
+    ],
+    "DebugWindow": [
+      "_mode",
+      "_scrollPos",
+      "_selectedStageIndex",
+      "_selectedZoneId"
+    ],
+    "ExportView": [
+      "_lastError",
+      "_lastSavedAssetPath",
+      "inheritImportSettings",
+      "newFileName",
+      "saveAsNewFile",
+      "textureExportFoldout"
+    ],
+    "IrocaAutomation.ChangeRequest": [
+      "at",
+      "from",
+      "name",
+      "to"
+    ],
+    "IrocaAutomation.ColorInfo": [
+      "coverage",
+      "hex",
+      "regionShare",
+      "rgb",
+      "uv"
+    ],
+    "IrocaAutomation.InspectResult": [
+      "ai",
+      "error",
+      "kind",
+      "ndmf",
+      "note",
+      "objects",
+      "ok",
+      "presets",
+      "recolorRunning",
+      "target",
+      "textures",
+      "version",
+      "warnings"
+    ],
+    "IrocaAutomation.JobRequest": [
+      "mode",
+      "output",
+      "overwrite",
+      "preset",
+      "source",
+      "zones"
+    ],
+    "IrocaAutomation.MaskEditInfo": [
+      "at",
+      "by",
+      "changedPixels",
+      "op",
+      "regionFraction",
+      "zone"
+    ],
+    "IrocaAutomation.MaskRequest": [
+      "at",
+      "by",
+      "common",
+      "op",
+      "size",
+      "zone"
+    ],
+    "IrocaAutomation.ObjectInfo": [
+      "instanceId",
+      "isAvatar",
+      "path",
+      "rendererCount",
+      "textureCount"
+    ],
+    "IrocaAutomation.OpenResult": [
+      "error",
+      "note",
+      "ok",
+      "recipe",
+      "texture",
+      "warnings"
+    ],
+    "IrocaAutomation.PointInfo": [
+      "afterHex",
+      "alpha",
+      "changed",
+      "commonExcluded",
+      "hex",
+      "island",
+      "mesh",
+      "paintedBy",
+      "uv",
+      "zones"
+    ],
+    "IrocaAutomation.PointZoneInfo": [
+      "excluded",
+      "included",
+      "name",
+      "strength"
+    ],
+    "IrocaAutomation.PresetEntry": [
+      "name",
+      "path",
+      "scope"
+    ],
+    "IrocaAutomation.PresetList": [
+      "presets"
+    ],
+    "IrocaAutomation.RecolorPending": [
+      "message",
+      "ok",
+      "pending",
+      "tunedZones",
+      "zonesToTune"
+    ],
+    "IrocaAutomation.RecolorRequest": [
+      "apply",
+      "autoTune",
+      "avatar",
+      "changes",
+      "masks",
+      "output",
+      "overwrite",
+      "preset",
+      "remove",
+      "reset",
+      "texture"
+    ],
+    "IrocaAutomation.RecolorResult": [
+      "changeBBox",
+      "changeComponentCount",
+      "changedFraction",
+      "changedPixels",
+      "error",
+      "height",
+      "largestComponentFraction",
+      "note",
+      "ok",
+      "output",
+      "preview",
+      "warnings",
+      "width",
+      "zonesApplied"
+    ],
+    "IrocaAutomation.RecolorTextureResult": [
+      "apply",
+      "avatar",
+      "changeComponentCount",
+      "changedFraction",
+      "error",
+      "largestComponentFraction",
+      "maskEdits",
+      "note",
+      "ok",
+      "output",
+      "preview",
+      "recipe",
+      "texture",
+      "warnings",
+      "zones"
+    ],
+    "IrocaAutomation.SchemaDoc": [
+      "fieldDocs",
+      "jobExample",
+      "methods",
+      "name",
+      "notes",
+      "settingsDefaults",
+      "version",
+      "zoneDefaults"
+    ],
+    "IrocaAutomation.SettingsDto": [
+      "antiAliasCleanup",
+      "decontaminationRadius",
+      "edgeFeather",
+      "holeFillMinNeighbors",
+      "holeFillPasses",
+      "relaxedSatMin",
+      "relaxedSatRamp",
+      "useDecontamination"
+    ],
+    "IrocaAutomation.TextureInfo": [
+      "colors",
+      "commonExcludedFraction",
+      "editableSource",
+      "height",
+      "materials",
+      "meshes",
+      "outdatedRecipes",
+      "path",
+      "points",
+      "recipes",
+      "renderers",
+      "thumbnail",
+      "width",
+      "workHeight",
+      "workWidth",
+      "zones",
+      "zonesFrom"
+    ],
+    "IrocaAutomation.ZoneDto": [
+      "applyHighlightWash",
+      "autoHighlightSample",
+      "autoRecolorAnchor",
+      "chromaCeiling",
+      "chromaThreshold",
+      "edgeSoftness",
+      "highlightBandExpand",
+      "highlightRecovery",
+      "holeFillMargin",
+      "layerIndex",
+      "matchCutoff",
+      "name",
+      "outputSaturation",
+      "partHueBand",
+      "partSatCeiling",
+      "sample",
+      "sampleUV",
+      "saturationGuard",
+      "saturationStrictness",
+      "seedUV",
+      "shadowDesaturation",
+      "shadowForgivenessSatMin",
+      "shadowValueFloor",
+      "target",
+      "tolerance",
+      "useFloodFill",
+      "valueBlend"
+    ],
+    "IrocaAutomation.ZoneInfo": [
+      "approxCoverage",
+      "at",
+      "autoTune",
+      "autoTuneExcludedParts",
+      "autoTuneExcludedPixels",
+      "enabled",
+      "excludedFraction",
+      "from",
+      "includedFraction",
+      "name",
+      "to",
+      "tolerance"
+    ],
+    "IrocaAutomation.ZonesRequest": [
+      "settings",
+      "zones"
+    ],
+    "IrocaEditingDocument": [
+      "boundRecipe",
+      "maskRevision",
+      "session",
+      "sourceTexture"
+    ],
+    "IrocaPresetData": [
+      "advancedMode",
+      "antiAliasCleanup",
+      "commonMaskBase64",
+      "decontaminationRadius",
+      "edgeFeather",
+      "holeFillMinNeighbors",
+      "holeFillPasses",
+      "maskHeight",
+      "maskWidth",
+      "name",
+      "relaxedSatMin",
+      "relaxedSatRamp",
+      "schemaVersion",
+      "sourceTextureGuid",
+      "useDecontamination",
+      "zoneIncludeMasks",
+      "zoneMasks",
+      "zones"
+    ],
+    "IrocaPreviewWindow": [
+      "_host"
+    ],
+    "IrocaRecipe": [
+      "formatVersion",
+      "outputVersion",
+      "sessionJson",
+      "sourceTexture"
+    ],
+    "IrocaRecolor": [
+      "recipe",
+      "recipes",
+      "shadowMatchMaterials"
+    ],
+    "IrocaSessionState": [
+      "antiAliasCleanup",
+      "decontaminationRadius",
+      "edgeFeather",
+      "editMode",
+      "holeFillMinNeighbors",
+      "holeFillPasses",
+      "maskState",
+      "relaxedSatMin",
+      "relaxedSatRamp",
+      "useDecontamination",
+      "zones"
+    ],
+    "IrocaWindow": [
+      "_boundRecipe",
+      "_document",
+      "_exportView",
+      "_lastSaveFailed",
+      "_maskView",
+      "_pendingShadowMaterials",
+      "_pendingShadowSource",
+      "_presetsView",
+      "_previewView",
+      "_recipeKeptOverUndo",
+      "_session",
+      "processingDetailFoldout",
+      "processingFoldout",
+      "sourceTexture",
+      "zonesFoldout"
+    ],
+    "MaskBrushWindow": [
+      "_host"
+    ],
+    "MaskPaintView": [
+      "activeMaskTarget",
+      "brushEraseMode",
+      "brushSize",
+      "editIncludeLayer",
+      "maskFoldout"
+    ],
+    "RecipeStore.ZonesOnly": [
+      "zones"
+    ],
+    "MaskPatchEntry": [
+      "include",
+      "maskBase64",
+      "zoneId"
+    ],
+    "MaskState": [
+      "commonMaskBase64",
+      "height",
+      "patches",
+      "schemaVersion",
+      "width",
+      "zoneIncludes",
+      "zones"
+    ],
+    "MaskZoneEntry": [
+      "maskBase64",
+      "zoneId"
+    ],
+    "PresetsView": [
+      "presetAdvancedFoldout",
+      "presetApplyMasks",
+      "presetIncludeMasks",
+      "presetSaveName",
+      "presetStorageProject",
+      "presetsFoldout"
+    ],
+    "PreviewView": [
+      "appearanceMode",
+      "comparisonMode",
+      "diffMode",
+      "previewZoom"
+    ],
+    "ReproDump.MetaDto": [
+      "assetPath",
+      "createdAt",
+      "maskH",
+      "maskW",
+      "packageVersion",
+      "textureH",
+      "textureW",
+      "unityVersion",
+      "zones"
+    ],
+    "ReproDump.ZoneMetaDto": [
+      "autoTune",
+      "autoTuneEvidence",
+      "autoTuneInputSample",
+      "autoTuneInputTarget",
+      "autoTuneLeakParts",
+      "autoTuneLeakPixels",
+      "autoTuneLineParts",
+      "autoTuneLinePixels",
+      "autoTuneMaskUsed",
+      "autoTuneParamsIntact",
+      "excludeMask",
+      "extraSamples",
+      "id",
+      "includeMask",
+      "name",
+      "sampleUV"
+    ],
+    "ZoneMaskEntry": [
+      "maskBase64",
+      "zoneId"
+    ]
+  }
+}

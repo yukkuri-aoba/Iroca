@@ -7,6 +7,8 @@
 - 値を変えた（→ 値と根拠を直す。測り直したならその記録を根拠に）
 - 定数を消した・改名した（→ 行を消す・直す）
 - 名前の無い小数のリテラルが増えた・減った（→ 増えたなら名前を付けて台帳へ、減ったなら数を下げる）
+- 名前の無い小数のリテラルの値を変えた・入れ替えた（→ 調整した値なら名前を付けて台帳へ。式の都合の値なら
+  `scripts/source_checks/unnamed_float_literals.json` の値を直す）
 
 対象は出力（選択・再着色・自動調整の結果・AI 提案のマスク）に効くファイルだけ: `Code/Core` の `ColorZone*`・
 `PixelProcessor*`・`ZoneAutoTuner*`・`HighlightSampleCorrector`・`UvChartMap` と `Code/MaskSuggest/Ops`。UI の寸法・
@@ -61,6 +63,7 @@
 | PH | 包絡ゲート: 別部品の色相幅 | DT | 離れた半透明を外す |
 | FH | 小さな穴埋め | BE | 境界の回復 |
 | RN | 無彩の塗り先で中性を外す | SA | 無彩の塗り先で内部を固める |
+| TC | tolerance の切り詰め（選択の境目が入力で見える縁に沿う所まで下げる。グレーモードは照合の上限距離に入れる） | LK | 漏れの確かめ（自動調整の後に、別の部品の一部だけが塗られた所を AI の提案で確かめて外す） |
 
 ## 足すとき・変えるとき
 
@@ -81,114 +84,101 @@
 | 計算 | 27 |
 | 定義 | 14 |
 
-計測の段の番号（`Ph*` 11 個・`Sp*` 30 個）はまとめ行なので数に入れていない。
+計測の段の番号（`Ph*` 11 個・`Sp*` 29 個）はまとめ行なので数に入れていない。
 この表は 2026-10-24 時点の記録で、テストでは突き合わせない（定数を足し引きしても直さなくてよい。今の数は下の行を数える）。
 
 ## 名前の無い小数の数（増やさない）
 
 定数の宣言の外にある小数のリテラルのうち、0・1・2・3・4・0.5・255・256 と 1e-4 以下の ε を除いた数。
 テストはこの数と一致することを確かめる。調整した値を直書きで足すと増えて落ちる（名前を付けて上の台帳へ）。
+値そのものは `scripts/source_checks/unnamed_float_literals.json` にファイルごとの多重集合で記録し、数が同じでも
+値を変えると落ちる（2026-11-10〜。この表は数だけ）。
 整数（`Mathf.Max(50, …)` のような画素数の床）は添字やループと見分けられないので数えていない。
 
-多いのは 2 つ。`PixelProcessor.ColorSpace.cs` の 43 は sRGB・OkLab の変換係数（定義）。`ZoneAutoTuner.cs` の 40 は
+多いのは 2 つ。`Color/OkLab.cs` の 43 は sRGB・OkLab の変換係数（定義）。`ZoneAutoTuner.cs` の 40 は
 ほとんどが `MergeAnalyzed` の段階関数（彩度の厳しさ・グレー判定のしきい値・模様保持・エッジの柔らかさ・影の彩度下限・
-ハイライト補助の初期値などを、サンプルの統計から階段状に決める）で、由来の記録が無く、そのままゾーンへ出荷される。
+ハイライト補助の初期値などを、サンプルの統計から階段状に決める。模様保持は 2026-11-23 に `ValueBlendFor` へ分けた。
+塗り先を変えたときの導き直し（`ZoneEdits.SetTarget`）も同じ式を使う）で、由来の記録が無く、そのままゾーンへ出荷される。
 名前の付いた定数より、こちらが「由来の分からない調整値」としては大きい（2026-10-24 の分類で確認）。
 
 | ファイル | 数 |
 |---|---|
+| `Code/Core/AutoTuneFlow.cs` | 0 |
+| `Code/Core/AutoTuneTrace.cs` | 0 |
+| `Code/Core/Color/OkLab.cs` | 43 |
+| `Code/Core/Color/PixelProcessor.Hsv.cs` | 0 |
+| `Code/Core/Color/PixelProcessor.Palette.cs` | 0 |
 | `Code/Core/ColorZone.cs` | 6 |
-| `Code/Core/ColorZone.Match.cs` | 6 |
-| `Code/Core/HighlightSampleCorrector.cs` | 0 |
-| `Code/Core/PixelProcessor.Achroma.cs` | 0 |
-| `Code/Core/PixelProcessor.ColorSpace.cs` | 43 |
-| `Code/Core/PixelProcessor.cs` | 6 |
-| `Code/Core/PixelProcessor.Decontam.cs` | 1 |
-| `Code/Core/PixelProcessor.FloodFill.cs` | 1 |
-| `Code/Core/PixelProcessor.Highlight.cs` | 6 |
-| `Code/Core/PixelProcessor.Hsv.cs` | 0 |
-| `Code/Core/PixelProcessor.MixtureBand.cs` | 0 |
-| `Code/Core/PixelProcessor.Palette.cs` | 2 |
-| `Code/Core/PixelProcessor.Recolor.cs` | 6 |
-| `Code/Core/PixelProcessor.Selection.cs` | 2 |
+| `Code/Core/Filters/PixelProcessor.Blur.cs` | 0 |
+| `Code/Core/Foundation/Bits.cs` | 0 |
+| `Code/Core/Foundation/CoreMemory.cs` | 0 |
+| `Code/Core/Foundation/CoreParallelism.cs` | 0 |
+| `Code/Core/Foundation/Histogram.cs` | 0 |
+| `Code/Core/Foundation/PixelRules.cs` | 0 |
+| `Code/Core/Foundation/RunLabeler.cs` | 0 |
+| `Code/Core/Recolor/HighlightSampleCorrector.cs` | 0 |
+| `Code/Core/Masks/PaintHereNarrowing.cs` | 0 |
+| `Code/Core/Masks/PixelProcessor.Masks.cs` | 0 |
+| `Code/Core/Pipeline/PixelProcessor.Bounds.cs` | 0 |
+| `Code/Core/Pipeline/PixelProcessor.Pipeline.cs` | 0 |
+| `Code/Core/Pipeline/PixelProcessor.Run.cs` | 0 |
+| `Code/Core/Pipeline/PixelProcessor.cs` | 1 |
+| `Code/Core/Recolor/PixelProcessor.Achroma.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.AchromaSolidifyStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.ComposeStage.cs` | 3 |
+| `Code/Core/Recolor/PixelProcessor.Decontam.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.DecontamStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.MixtureBand.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.MixtureBandStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.Recolor.cs` | 4 |
+| `Code/Core/Recolor/PixelProcessor.RecolorBranchRecorder.cs` | 1 |
+| `Code/Core/Recolor/PixelProcessor.RecolorStatsStage.cs` | 1 |
+| `Code/Core/Selection/ColorZone.Match.cs` | 6 |
+| `Code/Core/Selection/PixelProcessor.FloodFill.cs` | 0 |
+| `Code/Core/Selection/PixelProcessor.Highlight.cs` | 6 |
+| `Code/Core/Selection/PixelProcessor.MatchReasonRecorder.cs` | 0 |
+| `Code/Core/Selection/PixelProcessor.RunSelection.cs` | 0 |
+| `Code/Core/Selection/PixelProcessor.Selection.cs` | 2 |
+| `Code/Core/Selection/PixelProcessor.SelectionKey.cs` | 0 |
 | `Code/Core/UvChartMap.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.cs` | 40 |
+| `Code/Core/ZoneAutoTuner.Cut.cs` | 0 |
 | `Code/Core/ZoneAutoTuner.Evidence.cs` | 7 |
+| `Code/Core/ZoneAutoTuner.Leak.cs` | 0 |
+| `Code/Core/ZoneAutoTuner.LeakLines.cs` | 0 |
+| `Code/Core/ZoneAutoTuner.LeakLinesGrow.cs` | 0 |
 | `Code/Core/ZoneAutoTuner.Normalize.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Tolerance.cs` | 5 |
+| `Code/Core/ZoneAutoTuner.Tolerance.cs` | 4 |
 | `Code/Core/ZoneAutoTuner.Verify.cs` | 0 |
+| `Code/Core/ZoneAutoTuner.cs` | 40 |
+| `Code/Core/ZoneEdits.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestGranularity.cs` | 0 |
+| `Code/MaskSuggest/Ops/MaskSuggestUse.cs` | 0 |
+| `Code/MaskSuggest/Ops/ProposalMaskTransfer.cs` | 0 |
 | `Code/MaskSuggest/Ops/SamCoordMapper.cs` | 0 |
 | `Code/MaskSuggest/Ops/SamImageOps.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskPostprocess.ByColor.cs` | 0 |
 | `Code/MaskSuggest/Ops/SamMaskPostprocess.cs` | 0 |
-| `Code/MaskSuggest/Ops/SamMaskRefine.cs` | 3 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.AaTransition.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.Fringe.cs` | 1 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.Foreign.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.Peel.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.Snap.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.Transfer.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamMaskRefine.cs` | 2 |
+| `Code/MaskSuggest/Ops/SamModelFiles.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamProposal.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamProposalFlow.cs` | 0 |
+| `Code/MaskSuggest/Ops/SamProposalSteps.cs` | 0 |
 | `Code/MaskSuggest/Ops/SamZoomOps.cs` | 0 |
 
-## `Code/Core/ColorZone.cs`
+## `Code/Core/AutoTuneFlow.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `HighlightValueMin` | `0.80f` | 不明 | — | ハイライト候補の明度下限。導入時の記録は「高明度 V>0.80」だけで、計測なし |
-| `HighlightSaturationMax` | `0.20f` | 不明 | — | ハイライト候補の彩度上限の絶対床。導入時に計測記録なし |
-| `HighlightSaturationMaxSampleFrac` | `0.5f` | 実測 | — | 高彩度の青い靴のツヤが S0.2〜0.5 に分布した観察から、サンプル彩度の半分を上限にした |
-| `HighlightRelaxedSatMin` | `0.02f` | 不明 | — | ハイライト補助の彩度ランプの始点。通常マッチの彩度床 0.02 を写した値 |
-| `HighlightRelaxedSatRamp` | `0.08f` | 不明 | — | 同じランプの幅。通常マッチの satRamp 床 0.08 を写した値 |
-| `MatchStrengthFloor` | `0.05f` | 不明 | — | これ以下を未選択とみなす strength 床。局所定数 4 個を一本化したもので、由来の記録なし |
-| `SaturationGuardActiveSourceSat` | `0.40f` | 不明 | — | 彩度ガードが働く源色彩度の下限。ガード量は感度解析したが、この値は未掃引 |
-| `SaturationGuardFractionScale` | `0.30f` | 不明 | — | ガードの床＝源色 S×この値×ガード量。値そのものの計測記録なし |
-| `ChromaGateActivateSat` | `0.02f` | 実測 | — | 微 tint とみなす彩度の境界。圧縮ノイズは S≈0.01 台、見える tint は S≥0.02 という観察 |
-| `ChromaGateFloorFrac` | `0.5f` | 不明 | — | 中性すぎとみなす相対床（サンプル彩度の半分）。効果は測ったが値の根拠なし |
-| `ChromaGateFloorCap` | `0.02f` | 実測 | — | 床の絶対上限。白い布の地 S0.02〜0.05、純白背景 S≲0.012 の観察から |
-| `ChromaGatePenalty` | `1.0f` | 設計 | — | 加算距離を tolerance 1 個分にし、pS=0 なら確実に選択の外へ落とす |
-| `ChromaCeilSampleFrac` | `3.0f` | 不明 | — | 無彩サンプルの彩度天井の倍率。値の根拠も掃引の記録もなし |
-| `ChromaCeilAbs` | `0.04f` | 不明 | — | 彩度天井の絶対床（真の無彩サンプル用）。値の根拠の記録なし |
-| `ChromaCeilPenalty` | `1.0f` | 設計 | — | 緩和マッチ側の加算距離の上限。彩度整合ゲートと同じ tolerance 1 個分 |
-| `AchromaEdgeSoftness` | `0.7f` | 不明 | — | グレーモードの AA 縁ソフトランプ幅（tolerance 比）。効果は測ったが値の根拠なし |
-| `CoreMatchDistance` | `0.14f` | 実測 | CR | 連結成分の確信コアの固定半径。複数被写体の掃引で確定と記録あり |
-| `InvSqrt3` | `0.57735027f` | 定義 | — | RGB 単位立方体の対角 √3 で距離を [0,1] に正規化する 1/√3 |
-| `ForgivenessHueGate` | `0.15f` | 不明 | — | 陰影・ツヤ免除で同色相とみなす色相距離の上限。初期実装からあり、計測記録なし |
-| `ShadowValueThresholdFrac` | `0.75f` | 不明 | SF | 影とみなす明度（サンプル V 比）。初期実装からあり、計測記録なし |
-| `HighlightValueHeadroomFrac` | `0.25f` | 設計 | — | 明部免除の始まり。影側 0.75 の鏡像（1−0.75）として決めた |
-| `HighlightHueCapFloor` | `0.05f` | 不明 | — | ハイライト色相帯の下限。淡色の隣接布への誤マッチ対策として導入、計測なし |
-| `HighlightHueCapTolFrac` | `0.3f` | 不明 | — | ハイライト色相帯の tolerance 比。上と同時に導入、計測記録なし |
-| `ChromaConfidenceSpan` | `0.10f` | 不明 | — | 色相の確信度が 0→1 に立ち上がる彩度の幅。由来の記録なし |
-| `HueValueConfLo` | `0.05f` | 不明 | — | 暗い色の色相を信用し始めるサンプルの明度。初期実装からあり、記録なし |
-| `HueValueConfSpan` | `0.15f` | 不明 | — | 上から色相の確信度が 1 になるまでの明度の幅（V 0.05〜0.20）。初期実装からあり、記録なし |
-| `ForgivenessRangeFrac` | `0.6f` | 不明 | — | 陰影・ツヤ免除ランプの幅（使えるレンジに対する比）。初期実装からあり、計測記録なし |
-| `HueReliableSatFrac` | `0.35f` | 不明 | — | 色相を信用する彩度の下限比。自動トーン抽出の彩度帯から流用、値の掃引記録なし |
-| `BrightDistanceForgivenessMin` | `0.3f` | 不明 | BF | 明部の距離短縮の下限（最大 70%）。廃止した暗部側 0.3 と対称に置いた |
-| `GrayModeBaseChromaThreshold` | `0.30f` | 不明 | — | 真っ暗なサンプルでグレーモードに入る彩度上限。初期実装からあり、記録なし |
-| `GrayModeChromaConfidenceRamp` | `0.20f` | 不明 | — | グレーモードしきい値が通常値へ戻るサンプル明度。初期実装からあり、記録なし |
-| `GrayModeDarkSampleValue` | `0.3f` | 不明 | — | 暗いサンプルとみなす明度の上限。初期実装からあり、計測記録なし |
-| `GrayHighlightHeadroom` | `0.55f` | 不明 | — | 暗い無彩サンプルで罰しない明るさの余白。合成グラデで確かめただけ |
-| `GrayLumExcessWeight` | `1.2f` | 設計 | — | (1−0.55)×重み>0.40（無彩 tol 上限）で白を弾けるよう、式から決めた |
+| `WordsPerChunk` | `1 << 12` | 計算 | — | 外す範囲から「含める」の画素を外すとき(DropIncluded)、並列に回す区間の語(64 画素)の数。画素ごとに独立なので、どう分けても中身は同じ(自動調整の宿主から移した) |
 
-## `Code/Core/HighlightSampleCorrector.cs`
-
-| 定数 | 値 | 種類 | 段 | 根拠 |
-|---|---|---|---|---|
-| `MinSampleSat` | `0.20f` | 不明 | — | 灰色寄りの源色では補正しない彩度下限。帯成長の 0.20 と同じ趣旨、記録なし |
-| `BodySatFrac` | `0.50f` | 不明 | — | 地色とみなす彩度下限（源色比）。既定 OFF の機能で、計測記録なし |
-| `HueBand` | `0.15f` | 不明 | — | 地色とみなす色相帯。免除の色相ゲート 0.15 と同じ値、計測記録なし |
-| `HighlightGatePct` | `0.75f` | 不明 | — | スポイトの V が地色の P75 より上のときだけ補正。既定 OFF、計測記録なし |
-| `TargetPct` | `0.60f` | 不明 | — | 補正後の wash しきい＝地色 V の P60。既定 OFF、計測記録なし |
-| `MinBodyPixels` | `100` | 設計 | — | 地色統計に要る最小画素数。再着色アンカーの AnchorMinPixels とそろえた |
-
-## `Code/Core/PixelProcessor.Achroma.cs`
-
-| 定数 | 値 | 種類 | 段 | 根拠 |
-|---|---|---|---|---|
-| `AchromaSampleC` | `0.06f` | 不明 | — | サンプルを無彩とみなす OkLab 彩度の境。値を選んだ記録なし |
-| `AchromaTargetC` | `0.06f` | 不明 | — | 塗り先を無彩とみなす OkLab 彩度の境。サンプル側と同値。選んだ記録なし |
-| `AchromaFormGain` | `1.5f` | 実測 | — | 無彩パスの陰影の増幅率。ノイズ増幅が 2.5 で 1.78 倍・1.5 で 1.41 倍、形は保つと測って下げた |
-| `AchromaFormOffset` | `0.16f` | 実測 | — | 黒側の余白・白側の余白の上限。基準を P80 にした際、明部の明るさを測って 0.13→0.16 |
-| `AchromaRefPercentile` | `0.80f` | 実測 | — | 成分の地色基準の L 分位。中央値では暗い縁が混ざり模様ごとにばらつき、P80 で std 0.074→0.024 |
-| `AchromaHeadroomPercentile` | `0.90f` | 実測 | — | 白側の余白を測る明部の分位。P95 では細い文字の縁が入り余白が残ったと実測 |
-| `AchromaRegionCoreThr` | `0.5f` | 不明 | — | 領域の L 中央値に使う strength の下限。選んだ記録なし |
-| `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | SA | 同上（内部固め側の別名） |
-| `ClearChunk` | `1 << 18` | 計算 | — | 地図のゼロ埋めを並列に分ける塊。出力に効かない |
-
-## `Code/Core/PixelProcessor.ColorSpace.cs`
+## `Code/Core/Color/OkLab.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -198,7 +188,117 @@
 | `GamutEps` | `1e-4f` | 量子化 | — | 線形 RGB の丸め誤差を範囲内とみなす幅 |
 | `GamutBisectSteps` | `14` | 近似 | — | 彩度を縮める率の二分探索の回数。分解能 1/16384 で 8bit 出力には十分 |
 
-## `Code/Core/PixelProcessor.Decontam.cs`
+## `Code/Core/Color/PixelProcessor.Palette.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `PaletteCacheSize` | `2` | 計算 | — | 色の表のキャッシュ枠。縮小段とフル解像度段が互いを追い出さない数 |
+| `PaletteLargeLen` | `1 << 20` | 計算 | — | 大きい表を 1 枚までにする画素数の境。メモリだけに効く |
+| `Chunk` | `1 << 16` | 計算 | — | 画素のハッシュを並列に取る塊。キャッシュの鍵にだけ効く |
+| `Chunk` | `4096` | 計算 | — | 色番号を並列に分ける塊の大きさ |
+| `PaletteMaxColorsDivisor` | `4` | 計算 | — | 色数が画素数の 1/4 を超えたら表を作らない。表の有無で出力は同じ（test_palette_parity） |
+| `PaletteMaxColorsCap` | `1 << 20` | 計算 | — | 色の表の色数の上限。表の有無で出力は同じ |
+
+## `Code/Core/ColorZone.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MatchStrengthFloor` | `0.05f` | 不明 | — | これ以下を未選択とみなす strength 床。局所定数 4 個を一本化したもので、由来の記録なし |
+| `ChromaGateActivateSat` | `0.02f` | 実測 | — | 微 tint とみなす彩度の境界。圧縮ノイズは S≈0.01 台、見える tint は S≥0.02 という観察 |
+
+## `Code/Core/Selection/ColorZone.Match.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `HighlightValueMin` | `0.80f` | 不明 | — | ハイライト候補の明度下限。導入時の記録は「高明度 V>0.80」だけで、計測なし |
+| `HighlightSaturationMax` | `0.20f` | 不明 | — | ハイライト候補の彩度上限の絶対床。導入時に計測記録なし |
+| `HighlightSaturationMaxSampleFrac` | `0.5f` | 実測 | — | 高彩度の青い靴のツヤが S0.2〜0.5 に分布した観察から、サンプル彩度の半分を上限にした。明部の免除の色相の幅も、画素の彩度がここ（サンプル彩度の半分）に届くと `ForgivenessHueGate` いっぱいになる（2026-11-27） |
+| `HighlightRelaxedSatMin` | `0.02f` | 不明 | — | ハイライト補助の彩度ランプの始点。通常マッチの彩度床 0.02 を写した値 |
+| `HighlightRelaxedSatRamp` | `0.08f` | 不明 | — | 同じランプの幅。通常マッチの satRamp 床 0.08 を写した値 |
+| `SaturationGuardActiveSourceSat` | `0.40f` | 不明 | — | 彩度ガードが働く源色彩度の下限。ガード量は感度解析したが、この値は未掃引 |
+| `SaturationGuardFractionScale` | `0.30f` | 不明 | — | ガードの床＝源色 S×この値×ガード量。値そのものの計測記録なし |
+| `ChromaGateFloorFrac` | `0.5f` | 不明 | — | 中性すぎとみなす相対床（サンプル彩度の半分）。効果は測ったが値の根拠なし |
+| `ChromaGateFloorCap` | `0.02f` | 実測 | — | 床の絶対上限。白い布の地 S0.02〜0.05、純白背景 S≲0.012 の観察から |
+| `ChromaGatePenalty` | `1.0f` | 設計 | — | 加算距離を tolerance 1 個分にし、pS=0 なら確実に選択の外へ落とす |
+| `ChromaCeilSampleFrac` | `3.0f` | 不明 | — | 無彩サンプルの彩度天井の倍率。値の根拠も掃引の記録もなし |
+| `ChromaCeilAbs` | `0.04f` | 不明 | — | 彩度天井の絶対床（真の無彩サンプル用）。値の根拠の記録なし |
+| `ChromaCeilPenalty` | `1.0f` | 設計 | — | 緩和マッチ側の加算距離の上限。彩度整合ゲートと同じ tolerance 1 個分 |
+| `AchromaEdgeSoftness` | `0.7f` | 不明 | — | グレーモードの AA 縁ソフトランプ幅（tolerance 比）。効果は測ったが値の根拠なし |
+| `CoreMatchDistance` | `0.14f` | 実測 | CR | 連結成分の確信コアの固定半径。複数被写体の掃引で確定と記録あり |
+| `InvSqrt3` | `0.57735027f` | 定義 | — | RGB 単位立方体の対角 √3 で距離を [0,1] に正規化する 1/√3 |
+| `ForgivenessHueGate` | `0.15f` | 不明 | — | 陰影・ツヤ免除で同色相とみなす色相距離の上限。初期実装からあり、計測記録なし。色のはっきりしたサンプル（`hueTrusted`）の明部の免除では、この幅を許すのは彩度の残った画素だけで、淡い画素の幅は彩度に比例して狭め、ハイライトの色相帯（`HighlightHueCapFloor`・`HighlightHueCapTolFrac`）を下限にする（2026-11-27。白へ色が抜けるだけなら色相は変わらない。境の両側を測ると、色相差 18° 以上で免除でだけ選ばれる画素は、正解側がサンプルとの彩度の比 0.3 以上、外側が 0.3 未満に集まった）。自動調整の見積もりは幅を絞らずに数える（`ZoneAutoTuner.SimMatcher`） |
+| `ShadowValueThresholdFrac` | `0.75f` | 不明 | SF | 影とみなす明度（サンプル V 比）。初期実装からあり、計測記録なし |
+| `HighlightValueHeadroomFrac` | `0.25f` | 設計 | — | 明部免除の始まり。影側 0.75 の鏡像（1−0.75）として決めた |
+| `HighlightHueCapFloor` | `0.05f` | 不明 | — | ハイライト色相帯の下限。淡色の隣接布への誤マッチ対策として導入、計測なし |
+| `HighlightHueCapTolFrac` | `0.3f` | 不明 | — | ハイライト色相帯の tolerance 比。上と同時に導入、計測記録なし |
+| `ChromaConfidenceSpan` | `0.10f` | 不明 | — | 色相の確信度が 0→1 に立ち上がる彩度の幅。由来の記録なし |
+| `HueValueConfLo` | `0.05f` | 不明 | — | 暗い色の色相を信用し始めるサンプルの明度。初期実装からあり、記録なし |
+| `HueValueConfSpan` | `0.15f` | 不明 | — | 上から色相の確信度が 1 になるまでの明度の幅（V 0.05〜0.20）。初期実装からあり、記録なし |
+| `ForgivenessRangeFrac` | `0.6f` | 不明 | — | 陰影・ツヤ免除ランプの幅（使えるレンジに対する比）。初期実装からあり、計測記録なし |
+| `HueReliableSatFrac` | `0.35f` | 不明 | — | 色相を信用する彩度の下限比。自動トーン抽出の彩度帯から流用、値の掃引記録なし。2026-12 から塗る照合（`Matcher` の `paleForgivenNotCore`）が、明部の免除でしか選ばれない画素のうち彩度がサンプルのこの倍未満の淡い画素を確信できる芯にしない線にも使う（新しい定数を足さず、色相を信用しない淡い画素の線をそのまま当てた） |
+| `BrightDistanceForgivenessMin` | `0.3f` | 不明 | BF | 明部の距離短縮の下限（最大 70%）。廃止した暗部側 0.3 と対称に置いた |
+| `GrayModeBaseChromaThreshold` | `0.30f` | 不明 | — | 真っ暗なサンプルでグレーモードに入る彩度上限。初期実装からあり、記録なし |
+| `GrayModeChromaConfidenceRamp` | `0.20f` | 不明 | — | グレーモードしきい値が通常値へ戻るサンプル明度。初期実装からあり、記録なし |
+| `GrayModeDarkSampleValue` | `0.3f` | 不明 | — | 暗いサンプルとみなす明度の上限。初期実装からあり、計測記録なし |
+| `GrayHighlightHeadroom` | `0.55f` | 不明 | — | 暗い無彩サンプルで罰しない明るさの余白。合成グラデで確かめただけ |
+| `GrayLumExcessWeight` | `1.2f` | 設計 | — | (1−0.55)×重み>0.40（無彩 tol 上限）で白を弾けるよう、式から決めた |
+
+## `Code/Core/Foundation/CoreParallelism.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `s_default` | `ComputeDefault(Environment.ProcessorCount)` | 計算 | — | 既定の並列数（コア数から決める。出力は並列数によらない） |
+
+## `Code/Core/Foundation/PixelRules.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `OpaqueAlphaMin` | `128` | 設計 | — | α の中点（0.5）以上を不透明とみなす仕様の境目 |
+
+## `Code/Core/Foundation/Histogram.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `Chunk` | `1 << 14` | 計算 | — | ワーカーごとの集計を足し込むとき、ビンを並列に分ける区間。整数の和なので出力に効かない |
+
+## `Code/Core/Foundation/RunLabeler.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `BandMinRuns` | `1 << 14` | 計算 | — | 連結成分のラベル付けで、行間の結合を帯に分けて並列にする run の数の下限。これ未満は並列の起動のほうが高い。根は成分でいちばん小さい run 番号に決まるので、結ぶ順(帯の分け方)は出力に効かない |
+| `BandMinRows` | `64` | 計算 | — | 同、1 つの帯の行数の下限(帯の数 = 並列度と 行数 ÷ これ の小さい方)。出力に効かない |
+
+## `Code/Core/Recolor/HighlightSampleCorrector.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MinSampleSat` | `0.20f` | 不明 | — | 灰色寄りの源色では補正しない彩度下限。帯成長の 0.20 と同じ趣旨、記録なし |
+| `BodySatFrac` | `0.50f` | 不明 | — | 地色とみなす彩度下限（源色比）。既定 OFF の機能で、計測記録なし |
+| `HueBand` | `0.15f` | 不明 | — | 地色とみなす色相帯。免除の色相ゲート 0.15 と同じ値、計測記録なし |
+| `HighlightGatePct` | `0.75f` | 不明 | — | スポイトの V が地色の P75 より上のときだけ補正。既定 OFF、計測記録なし |
+| `TargetPct` | `0.60f` | 不明 | — | 補正後の wash しきい＝地色 V の P60。既定 OFF、計測記録なし |
+| `MinBodyPixels` | `PixelProcessor.AnchorMinPixels` | 設計 | — | 地色統計に要る最小画素数。再着色アンカーの AnchorMinPixels を読む（同じ基準） |
+
+## `Code/Core/Recolor/PixelProcessor.Achroma.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `AchromaSampleC` | `0.06f` | 不明 | — | サンプルを無彩とみなす OkLab 彩度の境。値を選んだ記録なし |
+| `AchromaDeepChromaPercentile` | `0.9f` | 設計 | — | 彩度を一律にする重みの上限に使う「素材の濃い側の彩度」の分位。基準色の明るい面（AnchorLPct）と同じく上位 1 割を外した濃い側。掃引していない（2026-11-09、淡いクリックの件 3） |
+| `AchromaDeepSameMaterialRatio` | `2f` | 設計 | — | 濃い側の彩度 ÷ 代表の彩度がこれを超えたら、濃い側は別の色の所とみなして上限を弱め、2 倍の比で外す。白から全色まで一様に抜ける布でも P90 ÷ 中央値は 1.8。手元では白へ抜ける布 1.7、色の所が範囲に入った白い布 5.8（上限を掛けると元に無い線 +69%）、実物の 2 件 4.8・5.7 |
+| `AchromaDeepChromaFloorFrac` | `0.5f` | 実測 | — | 濃い側の彩度が AchromaSampleC のこの割合（0.03）以下なら重みに上限を掛けない。手元の白っぽい布 5 件の濃い側は 0.014〜0.031（上限を掛けると元に無い線が +21%）、合成の白へ抜ける色の布は 0.063。dev_safe/_spike/pale_residuals |
+| `AchromaTargetC` | `0.06f` | 不明 | — | 塗り先を無彩とみなす OkLab 彩度の境。サンプル側と同値。選んだ記録なし |
+| `AchromaNeutralTargetC` | `0.01f` | 設計 | — | 明るい塗り先を純白に近いとみなす彩度。OkLab の見分けの目安 0.02 の半分で、これ以上は色味が見える。純白は濃い布を白へ寄せる従来の扱いを保ち、色味のある淡い色は部品ごとの基準を使わない |
+| `OkLabMidL` | `0.5f` | 設計 | — | 明るい塗り先と暗い塗り先の境。塗り先の極端さ 1−4L(1−L) が 0 になる明度なので切り替えに段差が無い |
+| `AchromaFormGain` | `1.5f` | 実測 | — | 無彩パスの陰影の増幅率。ノイズ増幅が 2.5 で 1.78 倍・1.5 で 1.41 倍、形は保つと測って下げた |
+| `AchromaFormOffset` | `0.16f` | 実測 | — | 黒側の余白・白側の余白の上限。基準を P80 にした際、明部の明るさを測って 0.13→0.16 |
+| `AchromaRefPercentile` | `0.80f` | 実測 | — | 成分の地色基準の L 分位。中央値では暗い縁が混ざり模様ごとにばらつき、P80 で std 0.074→0.024 |
+| `AchromaHeadroomPercentile` | `0.90f` | 実測 | — | 白側の余白を測る明部の分位。P95 では細い文字の縁が入り余白が残ったと実測 |
+| `ComponentMapNone` | `-1f` | 定義 | — | 成分の地図で「成分の外(地図なし)」を表す印。成分の代表 L は 0（純黒）以上なので負の値で区別する。NaN は毒入れの 0xFF と見分けられない |
+| `AchromaRegionCoreThr` | `0.5f` | 不明 | — | 領域の L 中央値に使う strength の下限。選んだ記録なし |
+| `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | SA | 同上（内部固め側の別名） |
+
+## `Code/Core/Recolor/PixelProcessor.Decontam.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -212,40 +312,45 @@
 | `DecontamLineDistSqMax` | `3000f` | 不明 | — | 混色の線分からの距離² の上限（各 ch 約 31 階調）。由来の記録なし |
 | `DecontamDirectCostRatioFull` | `32` | 計算 | — | 直接足す経路への切り替えの目安。速さの損益分岐 45 の手前。出力は同じ |
 | `DecontamDirectCostRatioSolid` | `8` | 計算 | — | 密度だけの経路の切り替えの目安。損益分岐 13 の手前。出力は同じ |
+| `DecontamBandRows` | `128` | 計算 | — | 密な経路で窓和を求める行の帯の高さの上限。帯ごとに窓の上下を余分に足す分と並列の粒度の兼ね合い。整数の和で出力に効かない |
+| `DecontamBandMinWindows` | `4` | 計算 | — | 同、帯の高さの下限（窓の高さの何倍か）。低い矩形を並列度ぶんに分けるときに、帯ごとの余分が 1/4 を超えないようにする。出力に効かない |
 | `FringeBgRadius` | `AchromaFringeBgRadius` | 設計 | — | AchromaFringeBgRadius のローカルな別名 |
 | `Band` | `64` | 計算 | — | 累積和の列方向を並列に分ける帯の幅。整数の加算で出力に効かない |
 | `MixSegment` | `32` | 計算 | — | 早い打ち切りをまとめて判定する行の区間。出力はビット単位で同じ |
 
-## `Code/Core/PixelProcessor.FloodFill.cs`
+## `Code/Core/Selection/PixelProcessor.FloodFill.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `CoreAbsoluteFloor` | `0.6f` | 不明 | CR | matchConf が無いときのコア閾値の床。製品経路では matchConf が常にあり、ここに来ない |
 | `ShadowFloorKeepFrac` | `0.5f` | 実測 | — | 包絡の内側が過半なら成分を残す。57 件で 1/4〜0.75 を試し、崩れる 0.75 から離した |
 | `PartHueKeepFrac` | `0.25f` | 実測 | PH | 色相帯は 1/4 で残す。過半にすると茶髪の房が落ちた（再現率 1.000→0.965） |
 
-## `Code/Core/PixelProcessor.Highlight.cs`
+## `Code/Core/Selection/PixelProcessor.Highlight.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `HlPropTile` | `64` | 計算 | HP | ハイライト伝播を並列にするタイルの一辺。出力はビット不変 |
 | `HlBandCoreThreshold` | `0.90f` | 不明 | HB | 帯成長の出発点（本体）とみなす strength の下限。導入時に記録なし |
-| `HlBandAxisEps` | `0.10f` | 不明 | — | sample→白 軸からの許容残差（RGB）。導入時に記録なし |
+| `HlBandAxisEps` | `0.10f` | 不明 | — | sample→白 軸からの許容残差（RGB）。導入時に記録なし。塗る選択では、サンプルの明るさの余地（1 − V）がこの値より狭いときに、帯候補の明るさの下限を「1 − この値」まで下げる幅にも使う（`HlBandVFloor`。V が上限に近いサンプルでは「サンプルより明るい」画素が無く、帯成長が動かないため）。幅をこの値にそろえる理由: 軸の残差の条件だけで、候補の V は「サンプルの V − この値」より上に限られる（最大の成分のずれがそのまま残差になる）。幅がこの値のとき、V が上限のサンプルでは明るさの条件が軸の条件に含まれ、これ以上広げても上限のサンプルでは何も変わらない（広げると、明るさの余地があるサンプルへ緩和が及ぶだけ）。掃引（2026-12-03。0.05・0.10・0.15・0.20）: 開発側の成績は 0.7494・0.7500・0.7500・0.7500 でどれも台地の中。0.05 では肌の被写体の 4 クリックの改善（+0.044）が消える。0.15 では GT の無い素材 5 件で塗る範囲が広がる（1 件は白い服の縁に細い線）。外すアバターで選ぶ値が変わる（4 桁目の同点）ので、手元の顔ぶれに敏感 |
 | `HlBandMinSampleSat` | `0.20f` | 不明 | — | 帯成長と閉領域復帰を無効にする源色彩度の下限。記録なし |
 | `HlBandMinSatFrac` | `0.15f` | 不明 | — | 帯候補の彩度下限（源色比）。「白素材への流入防止」とだけ記録 |
 | `EnclosedHlMinPixels` | `64` | 設計 | EH | 8×8 未満は穴埋めが受け持つので外す、最小画素数 |
 | `EnclosedHlMaxSelFrac` | `0.05f` | 不明 | EH | 芯は本体の数% という見立てによる成分の上限（選択量比）。掃引なし |
 | `EnclosedHlSatFrac` | `0.60f` | 設計 | EH | 芯を脱彩とみなす彩度比。自動調整のツヤ署名 EvSheenSatFrac と同じ値にそろえた |
 | `EnclosedHlRingRadius` | `4` | 実測 | EH | 1px 隣は AA 混色で地色を表さないという観察から、2〜4px 外側をリングにした |
+| `EnclosedNearWhiteSolidPerBoundary` | `1.25f` | 実測 | EH | 白へ抜ける途中のほぼ白を戻す条件。成分の境界の画素 1 つあたりの周りの密な選択の画素の数。リング幅 3 で全周なら約 3、片側なら約 1.5。淡い布 1 枚で測ると、別の白い部品は 1.03 以下、白へ抜ける途中は 1.6 以上で、その間。手元の 1 体の値なので、外れたら最初に疑う |
+| `EnclosedNearWhiteSameValue` | `2f / 255f` | 設計 | EH | サンプルと同じ明るさとみなす幅。明度のヒストグラムのビンの中心とサンプルの丸めの分で 8bit の 2 段。これより明るさの違う白い部品を戻すと、暗い塗り先で 155 階調も変わった |
+| `EnclosedNearWhiteMaxChromaGain` | `2f` | 設計 | EH | ほぼ白の彩度(OkLab で 0.006 程度)の増幅の上限。2 倍で 0.012 と、見分けられる色差 0.02 より小さく収まる。超える塗り先では真っ白との境に硬い縁が出た |
+| `EnclosedNearWhiteMaxLightnessDrop` | `0.01f` | 設計 | EH | 模様保持を下げたときにほぼ白が下がる明るさの上限 (1 − valueBlend)(1 − tL)。見分けられる色差 0.02 の半分。超えるとほぼ白が暗くなり、真っ白との境に硬い縁が出た |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | EH | MatchStrengthFloor の局所別名 |
 | `hueGate` | `ColorZone.ForgivenessHueGate` | 設計 | EH | ForgivenessHueGate の局所別名 |
 | `R` | `EnclosedHlRingRadius` | 設計 | EH | EnclosedHlRingRadius の局所別名 |
 
-## `Code/Core/PixelProcessor.MixtureBand.cs`
+## `Code/Core/Recolor/PixelProcessor.MixtureBand.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `MixBandRadius` | `2` | 設計 | — | 混色帯の幅（AA の幅）。透明からこの距離以内も面にしない |
+| `MixBandRadius` | `2` | 設計 | — | 混色帯の幅（AA の幅）。透明からこの距離以内も面にしない。確かな選択の画素を「素材と白っぽい別のものの混色の輪」として解析へ回すときの、自分より白い側の選ばれていない画素を探す範囲にも使う（`IsBoundaryBandMixture`。2026-12-04〜） |
 | `MixSolidStrength` | `DecontaminationInteriorThreshold` | 設計 | — | 確かな選択の下限。デコンタミの内部判定 0.97 と揃えた |
 | `MixMinChroma` | `24f` | 設計 | — | α を色度で測れる素材の最小色度。8bit の 1 階調が α の 4% を超えない境 |
 | `MixMinSeparation` | `24f` | 設計 | — | 素材と背景の色度の最小差。MixMinChroma と同じ理屈 |
@@ -253,9 +358,9 @@
 | `MixResidFrac` | `0.25f` | 不明 | — | 有彩の面のときに許す向きのずれの比（約 14°）。値を選んだ記録なし |
 | `MixHueFrac` | `0.10f` | 設計 | — | 無彩との混色で許す向きのずれ（約 6°）。無彩と混ぜても色相は変わらない理屈 |
 | `MixNoiseK` | `2f` | 設計 | — | 素材の色度のばらつき（標準偏差）に掛ける倍率。2σ の慣例 |
-| `MixLightAbs` | `24f` | 実測 | — | 明るさの合成式からのずれの許容。陰影の勾配が数 px で 20 階調前後という観察から |
+| `MixLightAbs` | `24f` | 実測 | — | 明るさの合成式からのずれの許容。陰影の勾配が数 px で 20 階調前後という観察から。整数の和から作る明るさとの差はちょうど 24 に並びうるので、比べる量は 1 演算ごとに float へ丸める（Unity の Mono と .NET で判定が割れないように。2026-11-23） |
 | `MixLightFrac` | `0.25f` | 不明 | — | 素材と面の明るさの差に対する許容比。選んだ記録なし |
-| `MixFlatChroma` | `12f` | 実測 | — | 面の色度の揃い方と、ほぼ無彩の境。生成り（色度 10 前後）が色づいた観察から |
+| `MixFlatChroma` | `12f` | 実測 | — | 面の色度の揃い方と、ほぼ無彩の境。生成り（色度 10 前後）が色づいた観察から。帯成長の候補の色をした確かな選択の画素が面か（面なら素材の面として残す。面でなければ混色の輪の候補）の判定にも同じ式で使う（`IsBoundaryBandMixture`。面の判定を外すと雑音のある素材の境で縁の誤差が 2.36 → 2.75 に悪くなった。2026-12-04） |
 | `MixAlphaMin` | `AchromaFringeMinAlpha` | 設計 | — | 素材がほぼ乗っていない被覆率。無彩フチ消しの下限 5% と揃えた |
 | `MixAlphaPure` | `0.90f` | 不明 | — | これ以上の被覆率は素材そのもの。0.90 の記録なし |
 | `MixAlphaOver` | `0.15f` | 不明 | — | 被覆率が 1＋これを超えたら F は出所でない。選んだ記録なし |
@@ -272,72 +377,81 @@
 | `EnclDy` | `{ 0, 0, 1, -1, 1, -1, 1, -1 }` | 定義 | — | 8 近傍の y の向き |
 | `R` | `MixBandRadius` | 設計 | — | MixBandRadius のローカルな別名 |
 
-## `Code/Core/PixelProcessor.Palette.cs`
-
-| 定数 | 値 | 種類 | 段 | 根拠 |
-|---|---|---|---|---|
-| `PaletteCacheSize` | `2` | 計算 | — | 色の表のキャッシュ枠。縮小段とフル解像度段が互いを追い出さない数 |
-| `PaletteLargeLen` | `1 << 20` | 計算 | — | 大きい表を 1 枚までにする画素数の境。メモリだけに効く |
-| `Chunk` | `1 << 16` | 計算 | — | 画素のハッシュを並列に取る塊。キャッシュの鍵にだけ効く |
-| `Chunk` | `4096` | 計算 | — | 色番号を並列に分ける塊の大きさ |
-| `PaletteMaxColorsDivisor` | `4` | 計算 | — | 色数が画素数の 1/4 を超えたら表を作らない。表の有無で出力は同じ（test_palette_parity） |
-| `PaletteMaxColorsCap` | `1 << 20` | 計算 | — | 色の表の色数の上限。表の有無で出力は同じ |
-| `RecolorMemoSize` | `8192` | 計算 | — | 無彩パスの再着色メモの枠数（2 のべき）。当たり率だけに効く |
-
-## `Code/Core/PixelProcessor.Recolor.cs`
+## `Code/Core/Recolor/PixelProcessor.Recolor.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `OklabRemapFullChromaFrac` | `0.35f` | 不明 | — | L 再マップを全量かける彩度比（サンプル比）。効果の検証はあるが値の比較の記録なし |
 | `HighlightLMult` | `2.0f` | 設計 | — | 暗い塗り先の明部の上限 tL×2。tL≥0.5 では従来どおりになる値 |
+| `ResidualSoftLimitFrac` | `2f` | 実測 | — | 1 倍で写す「残りの揺れ」を、素材の彩度のこの倍（ただし無彩の境 AchromaSampleC より狭くしない）で tanh の頭打ちにする。合成の白へ抜ける布の濃い側の残りは素材の彩度の 0.9 倍、範囲に入った別の鮮やかな所は 4〜6 倍だった。1.5・3 でもほぼ同じ数のケースが同じくらい変わり、2 はその中ほど（2026-11-09、淡いクリックの件 3。dev_safe/_spike/pale_residuals） |
+| `AnchorIntentQLo` | `0.5f` | 実測 | — | クリックの彩度 ÷ 素材の混色の予想の彩度（q）がこれ以下なら、クリックした色を塗り先に合わせる。別の地味な色をクリックした実物は q 0.36〜0.40 |
+| `AnchorIntentQHi` | `0.75f` | 実測 | — | q がこれ以上なら従来どおり素材の代表の色を塗り先に合わせる。合成の白へ抜ける布の淡いクリックは 0.85 以上、手元の白っぽい布 5 件は 0.77〜3.3 |
 | `HlWashResidEps` | `0.035f` | 実測 | — | 模様とみなす OkLab 残差。実測で模様 ≥0.033 と色相をずらした光点 ≤0.01 が分かれる |
 | `HlWashTintKeepLo` | `0.012f` | 実測 | — | 白寄せを保つ色相弧の上限。実測で鏡面ハイライトの色相弧は ≤0.007 |
 | `HlWashTintKeepHi` | `0.024f` | 実測 | — | 元色の保持へ切り替える色相弧。実測で色相をずらした光点は ≥0.023 |
 | `HlWashKeepWhiteLo` | `0.15f` | 実測 | — | 元色を全部残す白からの距離。光点の芯が実測 ΔE≈0.135 |
 | `HlWashKeepWhiteHi` | `0.25f` | 実測 | — | 元色の保持を 0 にする白からの距離。周りのにじみが実測 ΔE≥0.26 |
 | `AnchorStrengthMin` | `0.9f` | 不明 | — | アンカーの統計に使うコアマッチの strength の下限。値を比べた記録なし |
-| `AnchorMinPixels` | `100` | 設計 | — | 統計に要る最少画素数。ハイライトのサンプル補正と同じ基準 |
-| `AnchorBodySatrFrac` | `0.5f` | 不明 | — | 地色とみなす飽和度 C/L の下限（候補の中央値の半分）。選んだ記録なし |
-| `AnchorLPct` | `0.90f` | 不明 | — | 代表 L の分位。上位約 10% の鏡面の芯を外す意図。比べた記録なし |
-| `AnchorLBandLoPct` | `0.80f` | 不明 | — | 代表 C を取る L 帯の下限の分位。選んだ記録なし |
-| `AnchorLBandHiPct` | `0.97f` | 不明 | — | 代表 C を取る L 帯の上限の分位。選んだ記録なし |
-| `AnchorMinLSpread` | `0.02f` | 不明 | — | L の P95−P05 がこれ未満なら平坦として補正しない。選んだ記録なし |
-| `AnchorSatrHistMax` | `4f` | 近似 | — | 飽和度ヒストグラムの値域の上限。超えた分は最上位のビンに入る |
+| `AnchorMinPixels` | `100` | 設計 | — | スポイト補正（`HighlightSampleCorrector`）の地色に要る最少画素数。基準色の推定は使わない |
+| `AnchorModeHalfBins` | `2` | 設計 | — | 基準の代表 C（窓の中の、重み m² の中央値。m² は整数で (q·q)>>16 と書き、定数の表に載らない。素材の線から離れた画素を面積の割合より軽く数え、二山に分かれる暗い布でも解像度で値が動かない。指数 3 でもほぼ同じ）を取る明るさの窓（累積が届いた段 pBin の前後）の片側のビン数。窓の幅 5 ビン ≈ L 0.02 は「同じ明るさとみなす幅」（2026-10-29 に地色の山の窓として入れた値を引き継いだ） |
+| `AnchorMaterialKappa` | `0.25f` | 実測 | — | 基準色の推定で、サンプルと同じ素材の線（原点とサンプルの色を結ぶ線）からの近さの重み m の幅 σ の比例分（σ = κ·\|qs\|·L + 床）。0.25・0.35・0.5 を測り、0.5 は別の素材の混入の回帰（淡い色と濃い色が並ぶ服）が落ち、0.25 が指定色とのずれ最小（2026-11-18） |
+| `AnchorMaterialSigmaFloor` | `0.015f` | 実測 | — | 上の σ の床。暗い所で比例分が 0 に近くなっても、8bit の量子化の揺れを素材の線の近くに入れる。0.002・0.0035・0.005・0.007・0.010・0.015 を測った（2026-11-20）。下げるほど指定色とのずれ（自動調整・GT の無い素材）が一方的に悪くなり、0.005 以下では白い布で元に無い線が 1.1〜3.9 倍に増えるので、試作の値のまま。0.015 より大きい側は未掃引。彩度の低いサンプルではこの床が幅のほとんどを決め、真っ白の面も同じ素材に数える（選択に白い面が大きく混ざると基準を採れず、クリックした色に戻る。既知の弱点） |
+| `AnchorSampleLMin` | `1e-3f` | 量子化 | — | サンプルの L の下限。真っ黒のサンプルで qs = (a/L, b/L) がゼロ割りにならないための ε |
+| `AnchorDensityHalfBins` | `2` | 不明 | — | 基準色の推定で、明るさの 256 段のヒストグラム H を、重み H·Hs（Hs = H を前後このビン数でならしたもの）にするときのならしの半幅。試作の値のまま、感度は未掃引 |
+| `AnchorCumulativeFrac` | `0.80` | 実測 | — | 基準の明るさの段 pBin を決める、重み H·Hs の累積の位置。0.70・0.75・0.80・0.85・0.90 を測り、0.75〜0.85 は「目で選んだ基準の幅に入る例の数」（11 例中 9）も指定色とのずれも変わらない台地で、その中ほど（2026-11-19）。切り替えを持たない 1 本の式にした理由は `PixelProcessor.Recolor.cs` のコメント |
+| `AnchorWeightScale` | `65536f` | 量子化 | — | 素材の重み m（0〜1）を整数のヒストグラムに入れる倍率。整数の加算にして、画素を足す順・並列の分け方・2 つの経路（画素・色の表）で結果をビット単位で同じにする |
+| `AnchorLScale` | `65536f` | 量子化 | — | 基準の明るさの平均を整数で足すための L の倍率（同上。Σq·Lq は 16K でも 2.7e8×65536×65536 ≈ 1.2e18 で long に収まる） |
 | `AnchorChromaHistMax` | `0.5f` | 近似 | — | 彩度ヒストグラムの値域。sRGB の OkLab 彩度（約 0.33 まで）を覆う |
 | `AnchorCountBudget` | `1 << 21` | 計算 | — | 色ごとの個数を数える配列の合計の上限（8MB）。人数だけが変わり結果は同じ |
-| `AnchorRetrySatrFrac` | `0.25f` | 実測 | — | 推定し直しの境。実測で乗り換えたとき 0〜0.20、正しいとき 0.31 以上の間 |
-| `AnchorMaterialSatrFrac` | `OklabRemapFullChromaFrac` | 設計 | — | 推定し直しで地色から外す飽和度比。L 再マップの線（OklabRemapFullChromaFrac）と同じ |
-| `AnchorMaterialHueCos` | `0.70710678f` | 実測 | — | 推定し直しで外す色相差 45°。正解画素の 97% が 25° 以内という実測に余裕を取った |
+| `RecolorMemoSize` | `8192` | 計算 | — | 無彩パスの再着色メモの枠数（2 のべき）。当たり率だけに効く |
 
-## `Code/Core/PixelProcessor.Selection.cs`
+## `Code/Core/Selection/PixelProcessor.Selection.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `VBlock` | `16` | 計算 | — | ボックス和の縦パスを 16 列ずつまとめてキャッシュラインに合わせる。出力ビット不変 |
 | `QuantSmoothLevels` | `1` | 量子化 | QS | 8bit で 1 階調以内の隣だけ平均する（量子化誤差の幅そのもの） |
-| `Chunk` | `4096` | 計算 | FH | 穴埋め 2 パス目以降の並列の分割単位。書き込みはパスの最後なので出力は不変 |
-| `Chunk` | `4096` | 計算 | BE | 境界回復 2 パス目以降の並列の分割単位。出力は不変 |
+| `Chunk` | `4096` | 計算 | FH | 穴埋めと境界回復（段 BE）の 2 パス目以降（共通の WriteAndGrowFrontier）の並列の分割単位。書き込みはパスの最後なので出力は不変 |
 | `ChromaCeilProtectRadius` | `12` | 実測 | CC | 素材自身の高彩度の帯を守る半径。実測で GT の高彩度画素の 99%+ を覆う幅 |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | CC | MatchStrengthFloor の局所別名 |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | EN | MatchStrengthFloor の局所別名 |
 | `R` | `ChromaCeilProtectRadius` | 設計 | CC | ChromaCeilProtectRadius の局所別名 |
 | `Inf` | `1 << 28` | 量子化 | CC | 距離変換の「無限大」の番兵。どの距離より大きく、+1 しても桁あふれしない |
 
-## `Code/Core/PixelProcessor.cs`
+## `Code/Core/Pipeline/PixelProcessor.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `Ph*` | 11 個 | 計算 | — | 処理時間の計測の段の番号（PhaseCount を含む）。値は計測の表の位置だけ |
-| `Sp*` | 29 個 | 計算 | — | 処理時間の計測の小段の番号。値は計測の表の位置だけ |
-| `s_defaultParallelism` | `ComputeDefaultParallelism(Environment.ProcessorCount)` | 計算 | — | 既定の並列数（コア数から決める。出力は並列数によらない） |
-| `OpaqueAlphaMin` | `128` | 設計 | — | α の中点（0.5）以上を不透明とみなす仕様の境目 |
-| `SubPhaseCount` | `29` | 計算 | — | 計測の小段の数（Sp* の数） |
+| `Sp*` | 28 個 | 計算 | — | 処理時間の計測の小段の番号。値は計測の表の位置だけ |
+| `OpaqueAlphaMin` | `PixelRules.OpaqueAlphaMin` | 設計 | — | Foundation の PixelRules.OpaqueAlphaMin の転送役（0.4.0 の 3-4） |
+| `SubPhaseCount` | `28` | 計算 | — | 計測の小段の数（Sp* の数） |
 | `DecontaminationInteriorThreshold` | `0.97f` | 不明 | — | デコンタミが α 分解しない「内部」の strength 下限。導入時から記録なし |
 | `GaussianRadiusPerSigma` | `2.5f` | 近似 | — | ガウス核の打ち切り半径（σ の 2.5 倍、裾の質量は約 1%） |
 | `EdgeFeatherBlurMin` | `0.01f` | 量子化 | — | これ以下の σ では核がほぼ単位元になるので、ぼかし 0 とみなす境目 |
 | `RecolorMinStrength` | `0.001f` | 量子化 | — | 8bit で 1 階調未満の変化しか生まない強度を読み飛ばす境目 |
 | `AchromaWeightActiveMin` | `1e-4f` | 量子化 | — | 無彩パスの重みを 0 とみなす ε |
+| `MinBand` | `1 << 20` | 計算 | — | 入力の控えを並列に写すときの帯の最小の画素数。小さい画像は 1 本で写す。写すだけなので出力に効かない |
+| `Chunk` | `1 << 18` | 計算 | — | 占有率の作業配列を並列に 0 で埋める区間の要素数。小さい画像は 1 本で埋める。0 を書くだけなので出力に効かない |
+
+## `Code/Core/Recolor/PixelProcessor.ComposeStage.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `ClaimedFlagThreshold` | `0.001f` | 量子化 | — | 無彩のフチ消しが「上位ゾーン（と同じゾーンの合成）が占有した」とみなす占有率。もとは CleanAchromaFringe の直書きの 0.001f（2026-11-08 に、ゾーンが 1 つのときの占有の印と共有するため名前を付けた）。RecolorMinStrength と同じく 8bit で 1 階調未満の境目 |
+
+## `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
 | `fm` | `AchromaFringeExclusionMargin` | 設計 | — | 無彩フチ消しが読む範囲（照合半径＋背景窓）の局所別名 |
+
+## `Code/Core/Masks/PaintHereNarrowing.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `PaintHereNearColor` | `0.16f` | 実測 | — | 右クリック「ここも塗る」(粒度 自動)で範囲を押した所の色に近い画素へ絞るとき(`PaintHereNarrowing`。押した所が塗れていたとき、または押した色が足す画素の少数派のとき。2026-11-23 に `SamMaskRefine.Foreign.cs` から移した)に、範囲のうち押した所(5×5 の中央値)と同じ色とみなす色味の幅(OkLab の a・b 平面の距離。`KeepNearClickColor` の楕円の短い軸。2026-11-22 ユーザー判断: 黒い文字の上で押しても色の違う下地は塗らない)。`ForeignNearColor` とは目的が違う。開発側 33 被写体で自動調整のクリックと同じ点(もう塗れている所)を右クリックする入口で、明るさの幅 0.36 のとき 0.12・0.16・0.24 を掃引: アバター平均の design IoU 0.7624・0.7622・0.7621(差 0.0003 以内の台地。0.16 はその中ほど)、絞らない今の版から床(SELECTION_SLACK)を割る件はどれも 0(dev_safe/_spike/test_validity/paint_here_color/sweep2 の P1・P2) |
+| `PaintHereNearLightness` | `0.36f` | 実測 | — | 同じく、同じ色とみなす明るさの幅(OkLab の L の差。楕円の長い軸。判定は (dL/0.36)² + (da²+db²)/0.16² ≤ 1)。陰影は主に明るさで付くので色味より広く、白地の黒い文字(明るさの差約 0.7)は外れる有限の値。同じ入口で色味 0.16 のとき L 0.16・0.24・0.36・0.48・無制限を掃引: アバター平均の design IoU 0.7653・0.7638・0.7622・0.7614・0.7567(絞らない今の版 0.7552)。最良は 0.16 で、台地(最良から 0.003 以内)は 0.16〜0.24 だが、どちらも絞らない今の版から床を 2 件割る(星柄の布の明るい雲 −0.025・白い裏地 −0.071)ので選ばなかった。0.36 は床を割る件 0・今の版より悪くなる件 2(幅は小さい)・合計もアバター平均も今の版より上で、最良からアバター平均で 0.0031 下(台地のすぐ外)。境の両側は混ざる: 明るさの幅を広げると、星柄の布(0.969 → 0.994)・白い裏地(0.297 → 0.368)が良くなり、金属の縁(0.818 → 0.594)・瞳(0.948 → 0.912)・上着(0.935 → 0.895)が悪くなる。アバターを 1 体ずつ外すと(LOAO)、最良は 9 通りのうち 8 通りで 0.16、1 通りで 0.36(手元の顔ぶれに敏感)。塗れている所を押すのは稀な操作で、ここで守りたいのは「色の違う所を足さない」(契約 test_paint_here_near_color)ことなので、今の版より悪くする件を出さない側に置いた。新しい被写体で外れたら最初に疑う先 |
+| `ReadChunk` | `1 << 16` | 計算 | — | 範囲の画素の選択の強さを 1 回に読む数(管理配列の大きさを画素数に依らず抑える)。出力は変えない |
 
 ## `Code/Core/UvChartMap.cs`
 
@@ -347,6 +461,29 @@
 | `UvKeyStride` | `4_000_037L` | 量子化 | — | 量子化した UV (x,y) を long 1 つに詰める素数の係数。\|v\| が約 20 未満なら一意 |
 | `PaddingInf` | `int.MaxValue / 2` | 量子化 | — | にじみ代の距離変換で「届かない」を表す番兵。+1 しても桁あふれしない |
 | `Inf` | `PaddingInf` | 量子化 | — | PaddingInf を関数の中で別名にしたもの（距離変換の番兵） |
+| `Chunk` | `1 << 18` | 計算 | — | 画素ごとに独立なループ（初期化・距離の丸め・半径の外を落とす・マスク作り）を並列に分ける区間。どう分けても出力は同じ |
+
+## `Code/Core/ZoneAutoTuner.Cut.cs`
+
+測ったのは開発側の 33 被写体 × クリック 6 か所 = 198 件の設計 IoU と、「元に無い線」の物差し（2026-11-14）。採った値の組は、
+赤い布の 5 件が 0.79 → 0.98、残りの 193 件は出力が変わらない。継ぎ目の割合（切ると境目になる、入力では見分けられない組 ÷
+切った後の選択の輪郭の組）は、見える縁で切れる所が 0.0003〜0.005、同じ面の続きを切る所が 0.020 以上だった
+（2 色の髪 0.020〜0.032、紺の布 0.049、小さな部品の陰 0.105、肌の色の段 0.129、布のしわの陰 0.19）。
+この測定のときは、グレーモードの照合（無彩のサンプル）では切らなかった。後から同じ定数のまま、グレーモードでも境目を探し、
+許容範囲の代わりに照合の上限距離（`ColorZone.matchCutoff`）へ入れるようにした（同じ 198 件で改善 5・悪化 0）。
+下の台地の幅（`EvCutSeamMaxFrac` など）は、グレーモードを含めて測り直してはいない。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `EvCutGridRatio` | `1.15f` | 近似 | TC | 許容範囲を下へ刻む等比の比。導出した値から目盛りの下端まで 15〜27 段 |
+| `EvCutGridMin` | `0.008f` | 設計 | TC | 目盛りの下端。8bit の 2 階調ぶん（2/255）より小さい許容範囲は量子化の幅で、選択が色の点の集まりになる |
+| `EvCutEvidenceHold` | `0.90f` | 設計 | TC | 切った後も覆う証拠の芯の割合（いまの許容範囲での被覆に対して）。提案が隣の部品を 1 割まで含んでいても切れる。採った値の組で切れる件は 0.999 を保つので、0.5〜0.99 のどれでも結果は同じ |
+| `EvCutMinCoreCoverage` | `0.02f` | 設計 | TC | いまの許容範囲で証拠の芯をこれしか覆えていないなら、証拠と選択が重なっていないので切らない |
+| `EvCutMinGain` | `0.10f` | 設計 | TC | 切る得の下限（選択の点が 1.10 分の 1 以下になる）。切れる件は 1.25 倍。得の小さい切り詰めで境目だけ動かさない |
+| `EvCutSeamDeltaE` | `0.02f` | 定義 | TC | 隣り合う 2 点が見分けられない色の差（OkLab の ΔE）。元に無い線の物差し・合成シーンの継ぎ目と同じ値。漏れの確かめの判定の継ぎ目と、足す候補の順（塊の縁のうち見分けられない組の割合）にも使う |
+| `EvCutSeamMaxFrac` | `0.01f` | 実測 | TC | 継ぎ目が、切った後の選択の輪郭に占めてよい割合。0.0045〜0.020 のどれでも切れる件は同じ（赤い布だけ）。0.020 を超えると 2 色の髪が切れ（設計 IoU +0.087 だが、別の色の髪束が虫食い状に塗られ、元に無い線が 22% 増える）、0.049 で紺の布が切れる（再現率 −0.064）。台地の中ほど（等比で） |
+| `EvCutNoStep` | `byte.MaxValue` | 計算 | TC | 格子の点ごとの「最初に選ばれる目盛り」の、選ばれない印 |
+| `Chunk` | `4096` | 計算 | TC | 証拠の芯を数える並列区間の長さ。整数の和なので出力は変わらない |
 
 ## `Code/Core/ZoneAutoTuner.Evidence.cs`
 
@@ -355,7 +492,7 @@
 | `EvErodeR` | `2` | 設計 | EV | 証拠の芯の収縮量。残存島の計測の「境界 2px は無害」に揃えた |
 | `EvMinErodedPixels` | `256` | 不明 | EV | 収縮後の芯がこれ未満なら細い部位として収縮なしで使う。由来の記録なし |
 | `EvMinMaterialFrac` | `0.80f` | 実測 | EV | 無彩地色の汚染門。汚染したセグメント 0.63、他の 13 被写体 0.91 以上を見て間に置いた |
-| `EvMinMaterialFracChromatic` | `NormOutlierFrac` | 設計 | EV | 有彩地色の汚染門。裾判定と同じ 1/10。実測で裾 0.002 と通常 0.28 以上の間にあると確認 |
+| `EvMinMaterialFracChromatic` | `0.10f` | 設計 | EV | 有彩地色の汚染門（地色の素材がセグメントの何割か）。実測で裾 0.002 と通常 0.28 以上の間にあると確認。値は正規化の外れ値判定 NormOutlierFrac と同じ 1/10 だが意味が違うので、2026-11-10 に名前の連動を外した（点検 D-17 段 2。片方を動かしてももう片方は動かない） |
 | `EvMinDomainPixels` | `MinNearSampleCount` | 設計 | EV | ドメインの最小標本数。MinNearSampleCount に揃えた |
 | `EvCoverTarget` | `0.98f` | 実測 | XS | 補完を始める被覆率。0.2% の取り残しを埋めると別素材と衝突し、8% 未被覆では効いた |
 | `EvCoverGainMin` | `0.002f` | 不明 | EV | 1 色足しても被覆が増えないときの打ち切り幅（TB の被覆許容にも流用）。由来の記録なし |
@@ -382,6 +519,61 @@
 | `HB` | `512` | 近似 | EG | 色相のずれのビン数（1 bin≈0.35°）。結果は bin の上端に丸まる |
 | `Chunk` | `4096` | 計算 | EV | 被覆を数える並列区間の長さ。整数の和なので出力は変わらない |
 
+## `Code/Core/ZoneAutoTuner.Leak.cs`
+
+測ったのは試作（dev_safe の `_spike/autotune_gap/leak_check.py`、記録は `docs/autotune_gap_2026-11-14.md` の 9.20）で、
+開発側の 33 被写体 × クリック 6 か所 = 198 件の設計 IoU（実 C# の再生。外す範囲をゾーンの除外マスクにした）。
+外す条件を 1 つずつ足したときの比較（198 件の平均・開発クリック・未使用クリック、良くなった / 悪くなった = ±0.01 を超えた件数、退行床の違反）:
+
+- 提案の塗られた割合 < 0.5: −0.004・−0.002・−0.006、43 / 15、金の縁取り 6 件ほか
+- 上 + 継ぎ目 ≥ 0.05: +0.006・+0.009・+0.003、29 / 5、金の縁取り 2・白い服 1
+- 上 + 細かい提案の塗られた割合 < 0.7: +0.006・+0.006・+0.005、28 / 3、金の縁取り 1
+- 上 + 細かい提案の塗られた割合 < 0.5（採った組）: +0.003・+0.003・+0.004、24 / 2、なし
+
+採った組は、どのアバターも平均が下がらない（最小 −0.0005）。悪くなった 2 件は肌の明るい端（−0.011。耳が丸ごと元の色に戻る）。
+製品の実装は試作と、選択の作り方（試作は色替えの出力の「変わった画素」、製品は選択だけを回す入口の「選ばれた画素」）と
+問い合わせ点の求め方（距離変換の範囲）が少し違う。198 件を実装で測り直すまでは、上の数字は試作のもの。
+
+確かめる塊の足し方（2026-11-29）: 面積の大きい順の `LeakMaxBlobs` 個だけでは、同じ色の別の部品（縁が見える大きな塊。
+判定は外さない）で枠が埋まり、別の部品の陰だけが細かく塗られた塊（下限は超えている）が確かめられなかった（水色の服を
+クリックすると、白い服の淡い陰が資格のある 54 個のうち 50 位で落ち、まだらに塗られた）。サンプルが有彩のときだけ、残りから
+縁の見分けられない割合の大きい順にもう `LeakMaxBlobs` 個を足す。判定の閾値・下限・縁の扱いは変えない。無彩のサンプルにも
+足すと、白い素材の部品を外して退行床を割った（明るさの帯で選ぶので、同じ素材の部品が一部の明るさだけ塗られるのが普通）。
+198 件（製品の流れ）: 設計 IoU の平均 +0.0029（開発 +0.0025・未使用 +0.0033）、良くなった 10・悪くなった 0、退行床の違反 0。
+アバター平均の差は 95% [+0.0000, +0.0047]・p=0.25 で、改善は確かめられない。漏れの確かめの AI への問い合わせは平均 3.98 → 5.58 回、
+最大 10 → 22 回（増えたのは有彩の 51 件）。色の物差し・ハイライトの再現は変わらない。記録は dev_safe の
+`_spike/pale_part_blotch_2026-11-29/`。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `LeakEvidenceMargin` | `8` | 設計 | LK | 最初の提案の縁の混色・ぼけ（数画素）を、外の塊に数えない幅（L1 距離）。この幅まで広げた所に接する塊（最初の提案から選択のまま続く所）は確かめない。AI の提案の境目が部品の境目とずれた所（部品が地の色へ溶けるぼかし）で、別の部品への漏れではない。白い地へ溶ける青い部品のぼかしを外して塗り残しの島が退行床を割ったのを、この条件で止めた（2026-11-16。198 件で外して良かった塊は、どれも接していなかった）。掃引はしていない |
+| `LeakMaxBlobs` | `6` | 設計 | LK | 確かめる塊の数の上限（面積の大きい順）。サンプルが有彩のとき（照合がグレーモードで扱わないとき）は、残りの塊から縁の見分けられない割合（`EvCutSeamDeltaE`）の大きい順にもう同じ数を足す（2026-11-29。表の前の段落）。塊ごとに AI の提案を最大 2 回取るので、提案の回数の上限は 12 回（足すときは 24 回）。掃引はしていない |
+| `LeakMinBlobArea` | `400` | 設計 | LK | 確かめる塊の面積の下限（20 × 20 画素）。それより小さい塊は、外しても見た目と IoU にほとんど効かず、提案の待ちだけが増える。2026-12 から、外すと判定した部品に「塗らない」を書くかの下限にも使う: 部品の中に塗る選択がこの画素数まで入らなければ、書いても見た目が変わらず、マスクの見栄えと操作の順の不安定さだけが増える（こちらは画素数だけ。`LeakMinBlobFrac` の割合は使わない） |
+| `LeakMinBlobFrac` | `0.002` | 設計 | LK | 面積の下限の、選択の画素数に対する割合（大きな選択では小さな塊を確かめない）。掃引はしていない。AI の問い合わせを減らすための下限なので、「塗らない」を書くかの判定には使わない（使うと、塗る選択が数百画素入る部品を書かなくなり、目の陰の帯の 1 例で IoU が 0.9447 → 0.9441 に下がった。2026-12-02） |
+| `LeakSamePartMin` | `0.5` | 設計 | LK | 取り直した提案の半分以上が最初の提案と重なれば、クリックした部品の続きとみなす（多数決） |
+| `LeakCoverMax` | `0.5` | 実測 | LK | 取り直した提案のうち塗られている割合がこれ未満なら「部品の一部だけ」。クリックした部品（最初の提案）の塗られた割合がこれ未満なら、確かめそのものをしない（ゾーンが部品の一部の明るさだけを選んでいるので、ほかの部品の一部だけが塗られるのも同じ選び方の続き。198 件で外して良かったケースの最初の提案は 0.57 以上、目の陰の帯だけを選んだクリックは 0.31 で、同じ目の別の部品の帯を外して塗り残しの島が退行床を割っていた。2026-11-16）。半分以上塗られた部品は同じ色の別の部品（同じ色は全部塗る方針）。この条件だけでは上の表の 1 行目（悪くなった 15）。製品の選択を入力にした掃引（2026-11-16、198 件、細かい提案の上限も同じ値、継ぎ目 0.10）で 0.40 +0.0014・0.45 +0.0024・0.50 +0.0030・0.55 +0.0033、どれも退行床の違反 0。試作で 0.7 にすると細い金の縁取りが割れた。測った幅の中ほど |
+| `LeakSeamMin` | `0.10` | 実測 | LK | 塗りの境目のうち入力で見分けられない組の割合の下限（境目が面の途中を通る）。表の 2 行目で、足すと悪くなった件が 15 → 5。製品の選択を入力にした掃引（2026-11-16、198 件、被覆の上限 0.50）: 0.05 は黒いレースに白い花の 2 色の部品（塗られた割合が自然に半分前後・継ぎ目 0.06）を外して 3 件が退行床を割る崖、0.08・0.10・0.12 は同じ結果（+0.0030・良 22・悪 2）、0.15 は +0.0026。台地の中ほど |
+| `LeakFineCoverMax` | `0.5` | 実測 | LK | 同じ点の細かい提案のうち塗られている割合がこれ未満のときだけ外す。0.7 は平均が高い（+0.006）が、細い金の縁取りで退行床を割った（「自動」の提案が服全体になる形）。0.5 で違反 0。製品の掃引では `LeakCoverMax` と同じ値で動かした |
+| `LeakColumnBlock` | `64` | 計算 | LK | 距離変換の列の処理を並列に分ける幅。どう分けても結果は同じ |
+| `LeakScanUncheckedMax` | `64` | 計算 | LK | 判断の記録（`LeakBlobScan.Unchecked`。ハーネスの autotuneTrace）に並べる、確かめなかった塊の数の上限。記録の大きさを抑えるだけで、選ぶ塊・判定には効かない（総数は `UncheckedCount` に別に残る） |
+
+## `Code/Core/ZoneAutoTuner.LeakLines.cs`・`Code/Core/ZoneAutoTuner.LeakLinesGrow.cs`
+
+漏れの確かめの線の段（外すと決めた部品の中の、サンプルと同じ色相の淡い線を「ここも塗る」で戻す。2026-12-01）。**新しい定数は無い。**
+使う値と根拠（記録は dev_safe の `_spike/pale_part_blotch_2026-11-29/` の `lines2_notes.md`・`lines3_notes.md`）:
+
+- 候補の成分: 面積の下限は `LeakMinBlobArea`、1 部品の問い合わせの上限は `LeakMaxBlobs`、合計の上限は 2 × `LeakMaxBlobs`（漏れの確かめが確かめる塊の上限と同じ。外す部品ごとに確かめる順の候補を 1 つずつ順に取る）。並べる順の
+  「縁の見分けられない割合」は `EvCutSeamDeltaE`（判定の継ぎ目と同じ物差し）。面積の順だと、白い服の脇の線が枠の外へ落ちた（段 4）。
+- 3 つの関門はどれも「半分」（多数決）: 提案の半分以上が候補の画素 T'（`LeakSamePartMin` と同じ考え）、縁をまたいで見分けられない
+  組が半分未満（くっきり）、提案が部品 D の半分未満（小ささ）。片方だけでは足りなかった（段 10。くっきりだけでは部品そのものの
+  淡い面、小ささだけでは小さなぼかしが通る。両方で、知っている悪い例 4 つが余裕 0.35〜0.50 で止まり、線 4 本は余裕 0.28 以上で通る）。
+  悪い例・線とも再現データと GT の無い素材の数例だけで、境の確かめはそれだけ。
+- 線のインクの模型（`GrowLineInk`）: 地 = D の最頻の色、芯 = 種のうち外までの距離が最大の半分以上、λ = 芯の t の中央値、w = 種の
+  太さ（最大の距離 × 2）。どれも種と部品から測る量で、掃引した値ではない。λ の分位は 0.25〜0.75 で再現データの値が変わらない台地
+  （段 11。中央値はその中ほど）。ガード G2（ハイライト候補）・G3（半径 w の opening）・G4（長い辺が w より短い成分を落とす）は
+  形の決まり（定数なし）。既知の弱点（むらのある線・線と同じ濃さの陰の上を通る線・縫い目に接して深まる陰）は直していない。
+- 開発側の 198 件では関門を通る提案が無く、出力は変わらない（段 13）。良さは再現データ 1 枚（ホールドアウトの被写体）でしか示せない。
+
 ## `Code/Core/ZoneAutoTuner.Normalize.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
@@ -390,7 +582,7 @@
 | `NormValBins` | `32` | 近似 | NM | 正規化の明度の分割。粗いほど連結が切れにくい |
 | `NormSatFloorFrac` | `0.95f` | 量子化 | NM | 候補の彩度下限 = クリック S×0.95（8bit 量子化ぶんの緩み。1 階調より広め） |
 | `NormMinShift` | `0.02f` | 不明 | — | 実質同色とみなす RGB 距離（これ未満は寄せない）。縁クリックの判定にも流用。由来の記録なし |
-| `NormOutlierFrac` | `0.10f` | 設計 | — | クリック帯が最頻帯のこの割合未満なら裾。ツヤ・柄 1% 前後と陰影「数分の 1」の間 |
+| `NormOutlierFrac` | `0.10f` | 設計 | — | クリック帯が最頻帯のこの割合未満なら裾。ツヤ・柄 1% 前後と陰影「数分の 1」の間。証拠つき導出では、元のクリックの素材がセグメントに占める割合がこれ未満なら、色味の乗ったグレーの寄せ直し（`NormTintedChromaticPopFrac`）をしない（2026-11-23。別の色の大きな面に乗った小さな柄をクリックして、見本が面の色へ替わり周りの地を塗っていた）。境の両側（開発側の被写体の 108 クリック、うち寄せ直しを試した 79 件・見本が替わった 37 件。寄せ直す前の割合）: 赤い布の上のクリームの三角 7 クリックは 0.011（寄せ直すと地が塗られる）、格子の明るい筋・肌のツヤなど寄せ直しが救う側は 0.22〜0.80。0.011 と 0.19（寄せ直しが出力を変えない件）の間は空いていて、0.02〜0.19 のどこに置いても結果は同じ。境の下に混ざるのは格子のごく明るい細い線 1 クリック（0.009。正解は布の全体なので寄せ直す方が IoU は高いが、寄せ直さないとクリックした線の色が塗られる）。この線にも「クリックした色を塗る」を当てはめた（2026-11-23 ユーザー判断）: 線だけ塗られても地をクリックし直せば直せるが、逆（小さな柄で地が塗られる）はスポイトで取り直しても柄を塗る手が無いので、直せる方の外れ方を選ぶ。**右クリックの「ここも塗る」（粒度 自動）でも同じ線を使う**（`PaintHereNarrowing`。2026-11-23 ユーザー決定）: 塗り残しを押したとき、足すことになる画素（AI の範囲のうち、まだそのゾーンで塗れていない＝選択の強さが半分未満の画素）に占める、押した色に近い画素の割合がこれ未満なら、押した色に近い所だけを足す。境の両側（開発側の被写体で、自動調整の後の塗り残しのいちばん内側を押す 58 点。クリック 6 か所から。割合は製品の値。絞る版と絞らない版の design IoU の差）: 0.009 赤い布の上の白い三角（+0.194。絞らないと布 48 万画素を足す）・0.065 白い布に囲まれた金の小さな部品（+0.142。絞らないと白い布が灰色になる）・0.066 黒い布の縁（±0.000。布の上の金の紋章が、絞らないと全部・絞ると内側の暗い所と囲まれた細い線だけ塗られる）は絞る側。0.10 以上: 0.134 黒い布（+0.001。絞れば正解の外 5.6 万画素を足さずに済み、正解の中は失わない＝空きの中にある、絞る方が良い例）・0.195（差なし）の後、0.31〜0.43 で良い件と悪い件が混ざる（衣装の文字の帯 +0.006・瞳 +0.129 は数字では良いが目では塗りむら・髪 +0.002・靴 −0.003）。0.75〜0.89 の星柄の布の雲（クリックごとに 5 点）は −0.003〜−0.006（絞ると雲の芯が落ちる）。0.88 以上の同じ素材の塗り残し 38 点は −0.003〜+0.015。0.066 と 0.31 の間に悪い件は無く、0.10 はその中（ここに置いた根拠は「足す画素の 1 割に満たない色は、その部分の地ではなく上の柄」という正規化の門と同じ考え。空きの中の 0.134 の件を拾うなら 0.14〜0.30 でもよいが、外れたときに悪い件が混ざる 0.31 に近づく） |
 | `NormEdgeFrac` | `0.10f` | 不明 | NM | トーン連結域の端とみなす外側の割合。機能の実測（悪化 0）のみで、10% の由来は記録なし |
 | `NormTintedChromaticPopFrac` | `0.5f` | 設計 | NM | 寄せ直しの母集団の下限 = 過半。実測で採用 0.59〜0.81、不採用 0.18・0 の間 |
 | `NormAchromaSatBins` | `16` | 近似 | NM | 無彩クリックの彩度の分割（帯幅で正規化）。tint の有無を分けられる分解能 |
@@ -462,8 +654,8 @@
 | `SaturationGuardMaxAtHighSS` | `0.8f` | 不明 | — | 源色 S=1.0 でのガード値（補間の終点）。由来の記録なし |
 | `HistogramBins` | `32` | 近似 | — | 従来統計（H・S・V）のヒストグラム分割。P10・P90 の分解能は 1/32 |
 | `NearHueDist` | `0.10f` | 不明 | — | 近傍窓の色相の半幅。ほぼ全導出の母集団を決める。初版の値で由来の記録なし |
-| `NearSatDist` | `0.20f` | 不明 | — | 近傍窓の彩度の半幅。初版の値で由来の記録なし |
-| `NearValDist` | `0.30f` | 不明 | — | 近傍窓の明度の半幅（想定シェーディング幅）。初版の値で由来の記録なし |
+| `NearSatDist` | `0.20f` | 不明 | — | 近傍窓の彩度の半幅。初版の値で由来の記録なし。暗部の免除の彩度下限（MergeAnalyzed の shadowForgivenessSatMin）は窓の中の暗部からしか取らないので、下限は常に 0.95 ×（サンプル彩度 − この値）以上（2026-11-10 点検 自-4。コメントの「暗部が脱彩する素材なら下がる」は窓の幅までしか効かない） |
+| `NearValDist` | `0.30f` | 不明 | — | 近傍窓の明度の半幅（想定シェーディング幅）。初版の値で由来の記録なし。サンプルの明度が 0.4 + この値（0.7）以上だと窓に暗部（V < 0.4）が入らず、暗部の免除の彩度下限が既定の 0.05 に落ちる（明度 0.69 と 0.71 の間の崖。2026-11-10 点検 自-4） |
 | `MinTextureDim` | `32` | 不明 | — | これ未満の寸法は解析せずヒューリスティック既定を返す。由来の記録なし |
 | `MinNearSampleCount` | `64` | 不明 | — | 統計を信用する最小画素数。近傍・クラスタ・ドメインの床に広く流用。由来の記録なし |
 | `NoProgress` | `-1f` | 定義 | — | 進捗を報告しない印（進捗は 0〜1 なので負値）。出力に関係しない |
@@ -473,8 +665,19 @@
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `InputSize` | `1024` | 定義 | — | SAM エンコーダの入力正方形の一辺（モデル仕様） |
+| `EncoderInputLength` | `3 * InputSize * InputSize` | 定義 | — | エンコーダ入力（CHW の 3 チャンネル × InputSize²）の要素数。書き先の大きさで、出力に関係しない |
 | `Mean` | `{ 123.675f, 116.28f, 103.53f }` | 定義 | — | SAM の前処理の画素平均（参照実装の pixel_mean） |
 | `Std` | `{ 58.395f, 57.12f, 57.375f }` | 定義 | — | SAM の前処理の画素標準偏差（参照実装の pixel_std） |
+
+## `Code/MaskSuggest/Ops/SamMaskPostprocess.ByColor.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `ByColorBinStep` | `0.03f` | 近似 | — | 右クリックの自動の候補選びで、色の分布を数える OkLab の升の幅。重なりは隣の升まで見るので、陰影で少しずれた同じ素材の色が同じか隣の升に入る幅。精密化前の候補の試算(開発側 33 被写体 × 6 クリック)で 0.03 と 0.05 が同じ結果(2026-11-17) |
+| `ByColorGrowOverlap` | `0.3f` | 実測 | — | 大きい候補へ広げてよい、増える部分と今の候補の色の分布の重なりの下限。色の違う隣の部品はほぼ 0、陰の付き方が違う同じ素材の別の島は 0.4 前後(凍結クリックのパンツで 0.39)。実 C# の全経路(開発側 33 被写体 × 6 クリック)で 0.3〜0.5 が同じ最良、0.2・0.1 は効きが減るだけで悪化 0。0.4 以上は凍結クリックのパンツが崩れるので、0.3 を選んだ(2026-11-17) |
+| `ByColorStabilityTie` | `0.02f` | 実測 | — | 起点を選ぶとき安定度が「ほぼ同じ」とみなす差。隣の部品を巻き込んだ大きい候補は安定度が 0.03〜0.10 下がり、ツヤと部品全体のようにどちらもはっきりした候補の差は 0.005〜0.014 だった。実 C# の全経路で 0.02〜0.03 が同じ結果、0.01 で目のツヤの 1 件が崩れる(2026-11-17) |
+| `ByColorAbRange` | `0.4f` | 定義 | — | OkLab の a・b を数える範囲。sRGB の色域は a −0.234〜0.276・b −0.312〜0.199 に収まる |
+| `ByColorMinAlpha` | `128` | 設計 | — | 色を数える画素の不透明度の下限。透明な所の RGB は意味を持たないので外す(半分より不透明なら数える) |
 
 ## `Code/MaskSuggest/Ops/SamMaskPostprocess.cs`
 
@@ -508,7 +711,21 @@
 | `PeelLocalSameSq` | `2.0 * PeelStepSq` | 実測 | — | 近くの地と同じ色とみなす差（距離約 17）。布の粒の差 11 以内と歯の 22〜26 の間 |
 | `GrowReachCells` | `6` | 実測 | — | 描き込みの続きを足す範囲。SAM が端で切る長さの実測（約 5.5d）から 6d |
 | `GrowGap` | `2` | 設計 | — | 続きとして連ねる隙間 2px。縁取り 1px と AA 1px を挟む構造から |
-| `Inf` | `1 << 28` | 量子化 | — | L1 距離変換で「反対側が無い」を表す番兵。+1 しても桁あふれしない |
+| `Inf` | `ushort.MaxValue` | 量子化 | — | L1 距離変換で「反対側が無い」を表す番兵。距離は ushort で持ち、本当の距離(辺の和 ≤ 32766)と混ざらない。+1 は int で計算するので桁あふれしない |
+
+## `Code/MaskSuggest/Ops/SamMaskRefine.Foreign.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `ForeignNearColor` | `0.08f` | 実測 | — | 提案の成分ごとに「クリック色に近い画素の割合」を数える OkLab の距離。割合はクリックした成分との比で比べるので、陰影の付いた同じ素材を近いと数えられる幅であればよい。開発側 33 被写体 × 6 クリックの右クリックの提案(自動)で 0.04〜0.15 のどれでも結果が同じ台地の中ほど(2026-11-14)。当てるのは自動・大きいの提案だけで、細かい(細部を狙う)には当てない |
+| `ForeignNearFracRatio` | `0.5f` | 実測 | — | 外す成分の、クリック色の割合の上限(クリックした成分の割合との比)。同じ物差しで 0.3〜0.7 のどれでも結果が同じ台地の中ほど(2026-11-14) |
+| `ForeignRefRadius` | `2` | 設計 | — | クリック色を取る窓の半径(5×5 の中央値)。縁取り・ノイズの 1 画素に当たっても地色を取る |
+
+## `Code/MaskSuggest/Ops/SamProposalFlow.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `EmbeddingFloatCount` | `1 * 256 * 64 * 64` | 定義 | — | MobileSAM のエンコーダの出力 [1,256,64,64] の要素数（モデルの出力仕様）。切り出しの埋め込みの寸法の検査に使う |
 
 ## `Code/MaskSuggest/Ops/SamZoomOps.cs`
 

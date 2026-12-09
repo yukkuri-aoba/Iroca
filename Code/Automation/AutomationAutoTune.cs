@@ -1,184 +1,266 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>
-    /// 自動化 API(MCP)の自動調整。UI の「自動調整」と同じ手順をゾーンごとに順に行う:
-    /// スポイト位置のあるゾーンは AI(MobileSAM)にその位置の提案を 1 件求め、それを証拠に
-    /// <see cref="ZoneAutoTuner.AnalyzeWithEvidence"/>。位置の無いゾーン(色で指定)と、提案が背景まで
-    /// 広がったときは証拠なしの <see cref="ZoneAutoTuner.Analyze"/>。結果は <see cref="ZoneAutoTuner.TuneResult.ApplyTo"/>
+    /// 自動化 API(MCP)の自動調整。UI の「自動調整」と同じ手順(<see cref="AutoTuneService"/>)をゾーンごとに順に行う:
+    /// スポイト位置のあるゾーンは AI(MobileSAM)にその位置の提案を 1 件求めて証拠にし、位置の無いゾーン(色で指定)と、
+    /// 提案が背景まで広がったときは証拠なしで導出する。結果は <see cref="ZoneAutoTuner.TuneResult.ApplyTo"/>
     /// でゾーンに当てる(UI・ハーネスと同じ写像)。
     /// AI が無いときは、UI と同じく位置のあるゾーンを証拠なしの導出に落とさない(落とすとツヤを取りこぼす)。
     /// そのゾーンは新しいゾーンの初期値のまま残し、warnings で知らせる。
     ///
     /// AI の推論は EditorApplication.update で少しずつ進むので、この仕事もメインスレッドの <see cref="Advance"/>
     /// で進める(update と、MCP の問い合わせのたび)。解析そのものは背景のスレッドで走る。
+    /// 漏れの確かめ(<see cref="AutoTuneService.Run.LeakExclusion"/>)で外す範囲があれば、ウィンドウと同じく、ゾーンの値と一緒に
+    /// そのゾーンの「塗らない」へ書く(マスク操作 <see cref="AutomationMaskEdits"/> と同じ入口 <see cref="MaskWorkspace.ApplyRegion"/>
+    /// で書き、保存形式へ戻す)。
     /// </summary>
-    internal sealed class AutomationAutoTune
-    {
-        // UI と同じ待ちの上限(IrocaWindow.AutoTune の EvidenceWaitSeconds)。埋め込みの計算は
-        // CPU バックエンドの大きなテクスチャで数十秒かかることがある。
-        private const double EvidenceWaitSeconds = 180.0;
-
+    internal sealed unsafe class AutomationAutoTune {
         private readonly IrocaSessionState _state;
         private readonly Texture2D _texture;
-        private readonly Color32[] _pixels;
-        private readonly int _w, _h;
         private readonly List<string> _zoneIds;
         private readonly List<string> _warnings;
-        private readonly CancellationTokenSource _cts = new CancellationTokenSource();
+        // 作業解像度の原本(参照を 1 つ持つ。終わったら返す)と、AI の元のキー(窓のプレビューと同じ形)。
+        private NativePixels _pixels;
+        private readonly string _key;
+        // 除外マスク(状態のマスクを 1 回だけ展開する。終わったら返す)。漏れの確かめで外す範囲もここへ書いて、状態へ戻す。
+        private MaskWorkspace _masks;
 
         private int _index;
-        private Evidence _evidence;
-        private Task<ZoneAutoTuner.TuneResult> _analysis;
-        private bool _aiChecked;
-        private bool _aiAvailable;
+        private AutoTuneService.Run _run;
+        private bool _askedAi;
+        // AI の証拠待ちが 1 度時間切れになった(残りのゾーンでは AI に聞かない。聞くとゾーンの数だけ時間切れを待つ)。
+        private bool _aiTimedOut;
 
-        /// <summary>ゾーン名 → どう調整したか("evidence" / "conventional" / "skipped: …")。</summary>
+        /// <summary>
+        /// ゾーンの id → どう調整したか(<see cref="AutoTuneService.Run.Method"/> か "skipped: …")。名前を鍵にすると、同じ名前の
+        /// 調整していないゾーンにも同じ報告が付く。
+        /// </summary>
         public readonly Dictionary<string, string> How = new Dictionary<string, string>();
+
+        /// <summary>
+        /// ゾーンの id → 漏れの確かめで「塗らない」にした塊の数と、マスクで新しく塗らない側にした画素数(外していないゾーンは無い)。
+        /// </summary>
+        public readonly Dictionary<string, (int parts, int pixels)> LeakExcluded = new Dictionary<string, (int, int)>();
 
         public bool Done => _index >= _zoneIds.Count;
         public int Total => _zoneIds.Count;
         public int Finished => _index;
 
-        /// <param name="pixels">作業解像度の原本(下原点)。解析が背景で読むので、終わるまで書き換えないこと。</param>
-        public AutomationAutoTune(IrocaSessionState state, Texture2D texture, Color32[] pixels, int w, int h,
-            List<string> zoneIds, List<string> warnings)
-        {
+        /// <param name="pixels">作業解像度の原本(下原点)。参照を足して持つ。解析が背景で読むので、終わるまで書き換えないこと。</param>
+        public AutomationAutoTune(IrocaSessionState state, Texture2D texture, NativePixels pixels,
+            List<string> zoneIds, List<string> warnings) {
             _state = state;
             _texture = texture;
-            _pixels = pixels;
-            _w = w;
-            _h = h;
+            _pixels = pixels.AddRef();
+            _key = AiSuggestBroker.SourceKey(texture, pixels.Width, pixels.Height);
             _zoneIds = zoneIds ?? new List<string>();
             _warnings = warnings;
-        }
-
-        public void Cancel()
-        {
-            _cts.Cancel();
-            _evidence?.Dispose();
-            _evidence = null;
-            _index = _zoneIds.Count;
-        }
-
-        /// <summary>進められるところまで進める(待ちに入ったら返る)。メインスレッドから呼ぶ。</summary>
-        public void Advance()
-        {
-            while (!Done)
-            {
-                var zone = FindZone(_zoneIds[_index]);
-                if (zone == null) { _index++; continue; }
-
-                // 解析の結果待ち
-                if (_analysis != null)
-                {
-                    if (!_analysis.IsCompleted) return;
-                    var task = _analysis;
-                    _analysis = null;
-                    if (task.Status == TaskStatus.RanToCompletion)
-                    {
-                        task.Result.ApplyTo(zone, _state);
-                        zone.UpdateCacheIfNeeded();
-                    }
-                    else
-                    {
-                        var ex = task.Exception?.GetBaseException();
-                        How[zone.name] = "skipped: analysis failed";
-                        _warnings.Add($"auto-tune of '{zone.name}' failed ({ex?.GetType().Name}: {ex?.Message}); it keeps the initial settings.");
-                    }
-                    _index++;
-                    continue;
-                }
-
-                // 位置の無いゾーン(色で指定)は、UI と同じく証拠なしで導出する
-                if (!zone.HasSampleUV)
-                {
-                    StartAnalysis(zone, null, 0, 0, "conventional");
-                    continue;
-                }
-
-                if (!AiAvailable())
-                {
-                    How[zone.name] = "skipped: AI not available";
-                    _warnings.Add($"auto-tune of '{zone.name}' was skipped because the AI (Unity Sentis and the model) is not installed; "
-                        + "it keeps the initial settings, so highlights or shadows may be missed. See the manual's AI chapter to install it.");
-                    _index++;
-                    continue;
-                }
-
-                // 証拠(スポイト位置の AI 提案)待ち
-                if (_evidence == null)
-                    _evidence = new Evidence(_texture, _pixels, _w, _h, zone.sampleUV);
-                if (!_evidence.Poll(out var proposal, out string failure)) return;
-                _evidence.Dispose();
-                _evidence = null;
-
-                if (failure != null)
-                {
-                    How[zone.name] = "skipped: " + failure;
-                    _warnings.Add($"auto-tune of '{zone.name}' was skipped ({failure}); it keeps the initial settings.");
-                    _index++;
-                    continue;
-                }
-                // 背景まで広がった提案は素材の証拠にならない。UI と同じく、このときだけ証拠なしで導出する。
-                if (proposal.floodWarning)
-                    StartAnalysis(zone, null, 0, 0, "conventional (AI region spread to the background)");
-                else
-                    StartAnalysis(zone, proposal.maskBottomUp, proposal.width, proposal.height, "evidence");
+            if (Done) {
+                Release();
             }
         }
 
-        private void StartAnalysis(ColorZone zone, bool[] evidence, int evW, int evH, string how)
-        {
-            How[zone.name] = how;
-            // 背景の解析には値のコピーを渡す(IrocaWindow.SnapshotSessionForAutoTune と同じ中身)。
-            var zoneSnapshot = zone.Clone();
-            var session = new IrocaSessionState
-            {
-                antiAliasCleanup = _state.antiAliasCleanup,
-                useDecontamination = _state.useDecontamination,
+        public void Cancel() {
+            _run?.Cancel();
+            _run = null;
+            _index = _zoneIds.Count;
+            Release();
+        }
+
+        /// <summary>進められるところまで進める(待ちに入ったら返る)。メインスレッドから呼ぶ。</summary>
+        public void Advance() {
+            while (!Done) {
+                var zone = FindZone(_zoneIds[_index]);
+                if (zone == null) {
+                    _run?.Cancel();
+                    _run = null;
+                    Next();
+                    continue;
+                }
+
+                if (_run == null && _aiTimedOut && zone.HasSampleUV) {
+                    How[zone.id ?? ""] = "skipped: the AI timed out on an earlier zone";
+                    _warnings.Add($"auto-tune of '{zone.name}' was skipped because the AI timed out on an earlier zone; "
+                        + "it keeps its current settings. Call iroca_recolor again with the same name to tune it.");
+                    Next();
+                    continue;
+                }
+                if (_run == null) {
+                    NativeBools excluded = CombinedExclusion(zone.id, out int mw, out int mh);
+                    // 漏れの確かめで選択を回すときのマスク(この依頼の設定・マスク。持ち主は自動調整になる)。
+                    MaskSnapshot snapshot = _masks.Width > 0 && _masks.Height > 0 ? _masks.ToSnapshot() : null;
+                    _run = AutoTuneService.Start(zone, _pixels, _key, excluded, mw, mh,
+                        RecolorSettings.From(_state), snapshot, retryAiError: !_askedAi);
+                    _askedAi |= _run.AskedAi;
+                }
+                _run.Advance();
+                var run = _run;
+                switch (run.Status) {
+                    case AutoTuneService.Status.Done:
+                        try {
+                            run.ApplyTo(zone);
+                            ApplyLeakExclusion(zone, run);
+                        } finally {
+                            run.ReleaseLeakExclusion();
+                        }
+                        How[zone.id ?? ""] = run.Method;
+                        break;
+                    case AutoTuneService.Status.Failed:
+                        Skip(zone, run);
+                        break;
+                    default:
+                        return;   // 証拠・解析の待ち
+                }
+                _run = null;
+                Next();
+            }
+        }
+
+        private void Next() {
+            _index++;
+            if (Done) {
+                Release();
+            }
+        }
+
+        /// <summary>
+        /// 調整中のゾーンと残りのゾーンを飛ばして終える(依頼全体の期限。<see cref="IrocaAutomation.RequestBudgetSeconds"/>)。
+        /// 飛ばしたゾーンは今の設定のまま(新しいゾーンなら初期値)。
+        /// </summary>
+        public void SkipRemaining(double budgetSeconds) {
+            _run?.Cancel();
+            _run = null;
+            var skipped = new List<string>();
+            for (; _index < _zoneIds.Count; _index++) {
+                var zone = FindZone(_zoneIds[_index]);
+                if (zone == null) {
+                    continue;
+                }
+                How[zone.id ?? ""] = "skipped: time budget";
+                skipped.Add("'" + zone.name + "'");
+            }
+            if (skipped.Count > 0) {
+                _warnings.Add($"auto-tune of {string.Join(", ", skipped)} was skipped because this call ran out of its time budget "
+                    + $"({budgetSeconds:0} s; the AI may be slow on this computer). They keep their current settings; "
+                    + "call iroca_recolor again with the same names to tune them.");
+            }
+            Release();
+        }
+
+        private void Skip(ColorZone zone, AutoTuneService.Run run) {
+            switch (run.Failure) {
+                case AutoTuneService.Failure.AiUnavailable:
+                    How[zone.id ?? ""] = "skipped: AI not available";
+                    _warnings.Add($"auto-tune of '{zone.name}' was skipped because the AI (Unity Sentis and the model) is not installed; "
+                        + "it keeps its current settings, so highlights or shadows may be missed. See the manual's AI chapter to install it.");
+                    return;
+                case AutoTuneService.Failure.AnalysisFailed: {
+                        var ex = run.Error;
+                        How[zone.id ?? ""] = "skipped: analysis failed";
+                        _warnings.Add($"auto-tune of '{zone.name}' failed ({ex?.GetType().Name}: {ex?.Message}); it keeps its current settings.");
+                        return;
+                    }
+            }
+            string failure = run.Failure switch {
+                AutoTuneService.Failure.AiError => "AI error: " + run.FailureDetail,
+                AutoTuneService.Failure.Timeout => "timed out waiting for the AI",
+                AutoTuneService.Failure.Cancelled => "cancelled",
+                _ => "the AI returned no region",
             };
-            session.zones.Clear();
-            foreach (var z in _state.zones) if (z != null) session.zones.Add(z.Clone());
-            bool[] excluded = CombinedExclusion(_state.maskState, zone.id, out int mw, out int mh);
-            var ct = _cts.Token;
-            var pixels = _pixels;
-            int w = _w, h = _h;
-            _analysis = Task.Run(() => evidence != null
-                ? ZoneAutoTuner.AnalyzeWithEvidence(pixels, w, h, zoneSnapshot, session, evidence, evW, evH, excluded, mw, mh, ct)
-                : ZoneAutoTuner.Analyze(pixels, w, h, zoneSnapshot, session, excluded, mw, mh, ct), ct);
+            if (run.Failure == AutoTuneService.Failure.Timeout) {
+                _aiTimedOut = true;
+            }
+            How[zone.id ?? ""] = "skipped: " + failure;
+            _warnings.Add($"auto-tune of '{zone.name}' was skipped ({failure}); it keeps its current settings.");
         }
 
-        // UI の BuildCombinedExclusionForZone と同じ: 共通の除外 ∪ そのゾーンの除外。無ければ null。
-        private static bool[] CombinedExclusion(MaskState ms, string zoneId, out int mw, out int mh)
-        {
-            var zones = new Dictionary<string, bool[]>();
-            var includes = new Dictionary<string, bool[]>();
-            if (!MaskStateCodec.Decode(ms, out mw, out mh, out bool[] common, zones, includes)) { mw = mh = 0; return null; }
-            zones.TryGetValue(zoneId ?? "", out var zoneMask);
-            int len = mw * mh;
-            bool commonOk = common != null && common.Length >= len;
-            bool zoneOk = zoneMask != null && zoneMask.Length >= len;
-            if (!commonOk && !zoneOk) return null;
-            var combined = new bool[len];
-            for (int i = 0; i < len; i++)
-                combined[i] = (commonOk && common[i]) || (zoneOk && zoneMask[i]);
-            return combined;
+        // 漏れの確かめで外す範囲を、そのゾーンの「塗らない」へ書き、保存形式へ戻す(続くゾーンの自動調整と、最後の保存・比較が読む)。
+        // 書き方はマスク操作の「ここは塗らない」と同じ(塗った範囲の記録が残り、「消す」で戻せる)。
+        // 線の段で含める範囲(外す部品の中の淡い線)があれば、続けて「ここも塗る」で書く(窓と同じ。外す範囲とは別の記録)。
+        private void ApplyLeakExclusion(ColorZone zone, AutoTuneService.Run run) {
+            if ((!run.HasLeakExclusion && !run.HasLeakInclusion) || _texture == null) {
+                return;
+            }
+            EnsureMaskCanvas();
+            // 含める範囲は外す範囲を書く前のマスクで作る(AutoTuneService.Run.LeakInclusionRegionFor の説明)。
+            var lines = run.LeakInclusionRegionFor(_masks, _texture);
+            var region = run.LeakRegionFor(_masks, _texture);
+            try {
+                bool changed = false;
+                if (region != null && _masks.ApplyRegion(region.Ptr, zone.id, MaskRegionOp.DontPaintHere, null, out var result)
+                    && result.changed > 0) {
+                    LeakExcluded[zone.id ?? ""] = (run.LeakExcludedParts, result.changed);
+                    changed = true;
+                }
+                if (lines != null && _masks.ApplyRegion(lines.Ptr, zone.id, MaskRegionOp.PaintHere, null, out var lineResult)
+                    && lineResult.changed > 0) {
+                    changed = true;
+                }
+                if (!changed) {
+                    return;
+                }
+                _state.maskState ??= new MaskState();
+                _masks.EncodeTo(_state.maskState);
+            } finally {
+                region?.Release();
+                lines?.Release();
+            }
         }
 
-        private ColorZone FindZone(string id)
-        {
-            foreach (var z in _state.zones) if (z != null && z.id == id) return z;
+        // マスクの土台が無ければ、マスク操作と同じ寸法で作る(今あるマスクの寸法は変えない。除外の展開と同じ土台に書く)。
+        private void EnsureMaskCanvas() {
+            EnsureMasksDecoded();
+            if (_masks.Width > 0 && _masks.Height > 0) {
+                return;
+            }
+            AutomationMaskEdits.CanvasSize(_texture, out int w, out int h);
+            _masks.Reset(w, h);
+        }
+
+        // 状態のマスクを展開する(1 回だけ)。
+        private void EnsureMasksDecoded() {
+            if (_masks != null) {
+                return;
+            }
+            _masks = new MaskWorkspace();
+            if (_state.maskState != null) {
+                _masks.DecodeFrom(_state.maskState);
+            }
+        }
+
+        // UI(IrocaWindow.BuildCombinedExclusionForZone)と同じ: 共通の除外 ∪ そのゾーンの除外。無ければ null。
+        private NativeBools CombinedExclusion(string zoneId, out int mw, out int mh) {
+            EnsureMasksDecoded();
+            mw = _masks.Width;
+            mh = _masks.Height;
+            if (mw <= 0 || mh <= 0) {
+                return null;
+            }
+            return _masks.CombinedExclusion(zoneId);
+        }
+
+        private ColorZone FindZone(string id) {
+            foreach (var z in _state.zones) {
+                if (z != null && z.id == id) {
+                    return z;
+                }
+            }
             return null;
+        }
+
+        // 原本と展開したマスク(ヒープの外)を返す。
+        private void Release() {
+            var px = _pixels;
+            _pixels = null;
+            px?.Release();
+            _masks?.Clear();
+            _masks = null;
         }
 
         /// <summary>
@@ -186,138 +268,15 @@ namespace Iroca
         /// サービスが持つ元の画素の写しを手放す。窓は閉じるときに手放す(IrocaWindow.OnDestroy)が、窓を開かずに AI だけで
         /// 使うと、次のスクリプトのリロードまで持ち続けていた。窓があれば、窓がまだ使うので手放さない。
         /// </summary>
-        public void ReleaseAiIfNoWindow()
-        {
-            if (!_aiAvailable) return;
-            if (Resources.FindObjectsOfTypeAll<IrocaWindow>().Length > 0) return;
-            MaskSuggestBridge.Service?.ReleaseGpuResources();
-            _aiAvailable = false;
-        }
-
-        private bool AiAvailable()
-        {
-            if (_aiChecked) return _aiAvailable;
-            _aiChecked = true;
-            var svc = MaskSuggestBridge.Service;
-            _aiAvailable = svc != null && svc.TryEnsureModels();
-            return _aiAvailable;
-        }
-
-        /// <summary>
-        /// スポイト位置の AI 提案を 1 件もらう。窓があれば窓のコントローラ(提案の唯一の受け手)を通し、
-        /// 無ければサービスを直接使う(このとき受け手はこれだけ)。
-        /// </summary>
-        private sealed class Evidence : IDisposable
-        {
-            private readonly Texture2D _texture;
-            private readonly Color32[] _pixels;
-            private readonly int _w, _h;
-            private readonly Vector2 _uv;
-            private readonly double _deadline;
-            private NativePixels _native;
-            private string _key;
-            private MaskSuggestController _channel;
-            private bool _requested;
-            private bool _received;
-            private MaskSuggestProposal _proposal;
-
-            public Evidence(Texture2D texture, Color32[] pixels, int w, int h, Vector2 uv)
-            {
-                _texture = texture;
-                _pixels = pixels;
-                _w = w;
-                _h = h;
-                _uv = uv;
-                _deadline = EditorApplication.timeSinceStartup + EvidenceWaitSeconds;
+        public void ReleaseAiIfNoWindow() {
+            if (!_askedAi) {
+                return;
             }
-
-            /// <summary>終わったら true(proposal か failure のどちらか)。待ちなら false。</summary>
-            public bool Poll(out MaskSuggestProposal proposal, out string failure)
-            {
-                proposal = null;
-                failure = null;
-                var svc = MaskSuggestBridge.Service;
-                if (svc == null) { failure = "AI not available"; return true; }
-                if (svc.Phase == MaskSuggestPhase.Error)
-                {
-                    failure = "AI error: " + svc.ErrorMessage;
-                    return true;
-                }
-                if (_received)
-                {
-                    if (_proposal == null || _proposal.maskBottomUp == null || _proposal.width <= 0 || _proposal.height <= 0)
-                    {
-                        failure = "the AI returned no region";
-                        return true;
-                    }
-                    proposal = _proposal;
-                    return true;
-                }
-                if (EditorApplication.timeSinceStartup > _deadline)
-                {
-                    _channel?.CancelEvidence();
-                    failure = "timed out waiting for the AI";
-                    return true;
-                }
-
-                if (!_requested) Request(svc);
-                else if (_channel == null && svc.Phase == MaskSuggestPhase.ProposalReady && svc.TryTakeProposal(out var p))
-                {
-                    _proposal = p;
-                    _received = true;
-                    return Poll(out proposal, out failure);
-                }
-                return false;
+            if (EditingSessionRegistry.Any) {
+                return;
             }
-
-            private void Request(IMaskSuggestService svc)
-            {
-                if (_native == null)
-                {
-                    _channel = IrocaWindow.EvidenceChannel(_texture, out var shared, out var sharedKey);
-                    if (shared != null)
-                    {
-                        _native = shared;
-                        _key = sharedKey;
-                    }
-                    else
-                    {
-                        _native = NativePixels.CopyOf(_pixels, _w, _h);
-                        _key = CacheKey(_texture, _w, _h);
-                    }
-                }
-
-                if (_channel != null)
-                {
-                    // 窓のコントローラが別のテクスチャの提案を処理中なら、元を切り替えると取り違えるので空くまで待つ。
-                    if (_channel.PendingClicks.Count > 0) return;
-                    var r = _channel.RequestEvidence(_uv.x, _uv.y, _native, _key, p => { _proposal = p; _received = true; });
-                    if (r == MaskSuggestController.EvidenceRequest.Started) _requested = true;
-                    // Busy(準備中)と、窓自身の自動調整が証拠を待っている間の Unavailable は、次の Poll で再要求する。
-                    return;
-                }
-
-                if (!svc.TryEnsureModels()) return;
-                svc.SetSource(_key, _native);
-                if (svc.Phase != MaskSuggestPhase.Idle) return;   // ロード・埋め込み計算中。次の Poll で再要求
-                if (svc.RequestProposal(_uv.x, _uv.y, MaskSuggestGranularity.Auto)) _requested = true;
-            }
-
-            public void Dispose()
-            {
-                _native?.Release();
-                _native = null;
-            }
-        }
-
-        /// <summary>窓のプレビューと同じ形の埋め込みキャッシュのキー(PreviewView.TrueSourceCacheKey)。</summary>
-        internal static string CacheKey(Texture2D texture, int w, int h)
-        {
-            string path = AssetDatabase.GetAssetPath(texture);
-            long ticks = 0;
-            if (!string.IsNullOrEmpty(path) && File.Exists(path))
-                ticks = File.GetLastWriteTimeUtc(path).Ticks;
-            return $"{path}|{ticks}|{w}x{h}";
+            AiSuggestBroker.ReleaseGpuIfUnused();
+            _askedAi = false;
         }
     }
 }

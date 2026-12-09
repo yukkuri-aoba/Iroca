@@ -1,0 +1,31 @@
+{
+    "name": "Iroca.PipelineIntegration",
+    "rootNamespace": "Iroca.PipelineIntegration",
+    "references": [
+        "com.yukkuri-aoba.iroca.Editor.Core",
+        "com.yukkuri-aoba.iroca.Editor.Services",
+        "com.yukkuri-aoba.iroca.Editor",
+        "Unity.Pipeline.Attributes",
+        "Unity.Pipeline",
+        "Unity.Newtonsoft.Json"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "IROCA_PIPELINE_PRESENT"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.pipeline",
+            "expression": "[1.0.1,2.0.0-0)",
+            "define": "IROCA_PIPELINE_PRESENT"
+        }
+    ],
+    "noEngineReferences": false
+}

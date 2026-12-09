@@ -2,11 +2,9 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>AI マスク提案サービスの状態。</summary>
-    internal enum MaskSuggestPhase
-    {
+    internal enum MaskSuggestPhase {
         /// <summary>モデルファイル未配置(UI は導入案内を出す)。</summary>
         NoModel,
         /// <summary>
@@ -28,20 +26,8 @@ namespace Iroca
         Error,
     }
 
-    /// <summary>1 クリック分の提案マスク。</summary>
-    internal sealed class MaskSuggestProposal
-    {
-        /// <summary>下原点(GetPixels32 順) width*height の提案領域。</summary>
-        public bool[] maskBottomUp;
-        public int width;
-        public int height;
-        /// <summary>モデルの予測 IoU スコア(参考表示用)。</summary>
-        public float score;
-        /// <summary>キャンバス面積比。</summary>
-        public float areaFrac;
-        /// <summary>背景に流れた可能性(面積が棄却しきい以上のチャンネルしか無かった)。</summary>
-        public bool floodWarning;
-    }
+    // 1 クリック分の提案(MaskSuggestProposal)と用途(MaskSuggestUse)は、後処理の段(SamProposalSteps)と一緒に
+    // ハーネスが取り込む Ops 配下(Code/MaskSuggest/Ops/SamProposal.cs・MaskSuggestUse.cs)に置いた。
 
     /// <summary>
     /// AI マスク提案サービス。実装は Sentis 統合アセンブリ(Iroca.SentisIntegration)が提供し、
@@ -51,8 +37,7 @@ namespace Iroca
     /// スレッド規約: 全メソッドはメインスレッドから呼ぶ。重い処理は実装側が内部で
     /// 分割実行し、状態変化を StateChanged で通知する(購読側は Repaint に使う)。
     /// </summary>
-    internal interface IMaskSuggestService
-    {
+    internal interface IMaskSuggestService {
         MaskSuggestPhase Phase { get; }
         /// <summary>Encoding/LoadingModel 中の進捗 0..1(不明時は 0)。</summary>
         float Progress { get; }
@@ -95,8 +80,9 @@ namespace Iroca
         /// プレビュー UV(下原点)のクリックに対する提案を要求する。推論中に来たクリックは
         /// FIFO で処理待ちに積まれ、順に処理・反映される(捨てられない)。
         /// 戻り値 = 受理したか(false: モデル未ロード・エラー中・ソース未設定)。
+        /// use = 何に使うか(後処理の段が変わる)。
         /// </summary>
-        bool RequestProposal(float u, float v, MaskSuggestGranularity granularity);
+        bool RequestProposal(float u, float v, MaskSuggestGranularity granularity, MaskSuggestUse use);
 
         /// <summary>処理待ちクリック数(処理中の 1 件を含む)。UI の件数表示用。</summary>
         int PendingClickCount { get; }
@@ -129,16 +115,15 @@ namespace Iroca
     /// 本体アセンブリと Sentis 統合アセンブリの結合点。
     /// 依存方向は SentisIntegration → 本体のみ(逆参照なし)。
     /// </summary>
-    internal static class MaskSuggestBridge
-    {
+    internal static class MaskSuggestBridge {
         /// <summary>登録済みサービス(null = Sentis 不在 = 機能 OFF)。</summary>
         public static IMaskSuggestService Service;
 
         public static bool Available => Service != null;
 
-        /// <summary>配布モデル(MobileSAM)の onnx ファイル名。パスを組む唯一の正。</summary>
-        internal const string EncoderFileName = "mobile_sam_encoder.onnx";
-        internal const string DecoderFileName = "mobile_sam_decoder.onnx";
+        /// <summary>配布モデル(MobileSAM)の onnx ファイル名(正は <see cref="SamModelFiles"/>。ハーネスも同じものを読む)。</summary>
+        internal const string EncoderFileName = SamModelFiles.EncoderFileName;
+        internal const string DecoderFileName = SamModelFiles.DecoderFileName;
 
         /// <summary>
         /// モデル配置ディレクトリ。モデル(ONNX と .sentis 変換キャッシュ)はプロジェクトに
@@ -148,35 +133,30 @@ namespace Iroca
         /// 保存先: Windows は %LOCALAPPDATA%\Iroca\Models、mac/Linux は ~/.local/share 等。
         /// (取得できない特殊環境ではプロジェクト内 UserSettings/Iroca/Models へフォールバック)
         /// </summary>
-        public static string ModelsDirectory
-        {
-            get
-            {
+        public static string ModelsDirectory {
+            get {
                 string root = System.Environment.GetFolderPath(
                     System.Environment.SpecialFolder.LocalApplicationData);
-                if (!string.IsNullOrEmpty(root))
+                if (!string.IsNullOrEmpty(root)) {
                     return System.IO.Path.GetFullPath(
                         System.IO.Path.Combine(root, "Iroca", "Models"));
+                }
                 return LegacyProjectModelsDirectory;
             }
         }
 
         /// <summary>
-        /// 配布モデル(ONNX 2 本)が共有フォルダに揃っているか。Sentis 統合アセンブリの
-        /// ModelsPresent と同じ判定を本体側で行う(Sentis 不在でも「モデルが要る」案内を
-        /// 出せるように)。ロードはしない。
+        /// 配布モデル(ONNX 2 本)が共有フォルダに揃っているか。ロードはしない。Sentis の有無に関係なく使える
+        /// (Sentis 不在でも「モデルが要る」案内を出すため)。Sentis の連携もこれを使う: 以前は同じ判定を別に持っていて、
+        /// そちらはパスの例外を受け止めず、描画まで抜けうる形だった。
         /// </summary>
-        public static bool ModelFilesPresent
-        {
-            get
-            {
-                try
-                {
+        public static bool ModelFilesPresent {
+            get {
+                try {
                     string d = ModelsDirectory;
                     return System.IO.File.Exists(System.IO.Path.Combine(d, EncoderFileName))
                         && System.IO.File.Exists(System.IO.Path.Combine(d, DecoderFileName));
-                }
-                catch { return false; }
+                } catch { return false; }
             }
         }
 
@@ -194,39 +174,83 @@ namespace Iroca
         /// 共有モデルフォルダにモデルが無く、旧プロジェクト内フォルダ(共有化以前の配置先)に
         /// 残っているときだけ、共有フォルダへ onnx を引き継ぐ。共有化(80d1000)後に既存ユーザーが
         /// 「モデル無し」に戻って再ダウンロードを強いられるのを防ぐ。
-        /// 非破壊(旧フォルダは消さない・既存の共有ファイルは上書きしない)かつベストエフォート
-        /// (失敗してもダウンロード導線で復帰できる)。セッション中 1 回だけ実行する。
+        /// 共有フォルダに同じ大きさのモデルが揃ったら(引き継いだ・前からあった)、旧フォルダのモデルと変換キャッシュを消す
+        /// (旧フォルダはもう読まれず、プロジェクトごとに 44MB と変換キャッシュが残っていた)。既存の共有ファイルは上書きしない。
+        /// ベストエフォート(失敗してもダウンロード導線で復帰できる)。セッション中 1 回だけ実行する。
         /// </summary>
-        public static void MigrateLegacyModelsIfNeeded()
-        {
-            if (_legacyMigrationDone) return;
+        public static void MigrateLegacyModelsIfNeeded() {
+            if (_legacyMigrationDone) {
+                return;
+            }
             _legacyMigrationDone = true;
-            try
-            {
+            try {
                 string shared = ModelsDirectory;
                 string legacy = LegacyProjectModelsDirectory;
-                if (string.Equals(shared, legacy, System.StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(shared, legacy, System.StringComparison.OrdinalIgnoreCase)) {
                     return; // 共有先＝旧先の環境(LocalAppData 取得不可)は移行不要
+                }
 
                 string sharedEnc = System.IO.Path.Combine(shared, EncoderFileName);
                 string sharedDec = System.IO.Path.Combine(shared, DecoderFileName);
-                if (System.IO.File.Exists(sharedEnc) && System.IO.File.Exists(sharedDec))
-                    return; // 既に共有先にある(移行済み or ダウンロード済み)
-
                 string legacyEnc = System.IO.Path.Combine(legacy, EncoderFileName);
                 string legacyDec = System.IO.Path.Combine(legacy, DecoderFileName);
-                if (!System.IO.File.Exists(legacyEnc) || !System.IO.File.Exists(legacyDec))
-                    return; // 引き継ぐモデルが無い
+                bool legacyEncExists = System.IO.File.Exists(legacyEnc), legacyDecExists = System.IO.File.Exists(legacyDec);
+                if (!legacyEncExists && !legacyDecExists) {
+                    return; // 旧フォルダにモデルが無い(ふつうはここ)
+                }
 
-                System.IO.Directory.CreateDirectory(shared);
-                if (!System.IO.File.Exists(sharedEnc)) System.IO.File.Copy(legacyEnc, sharedEnc);
-                if (!System.IO.File.Exists(sharedDec)) System.IO.File.Copy(legacyDec, sharedDec);
-                Debug.Log($"[Iroca] 旧フォルダの AI モデルを共有フォルダへ引き継ぎました: {legacy} → {shared}");
-            }
-            catch (System.Exception e)
-            {
+                if (legacyEncExists && legacyDecExists
+                    && !(System.IO.File.Exists(sharedEnc) && System.IO.File.Exists(sharedDec))) {
+                    System.IO.Directory.CreateDirectory(shared);
+                    if (!System.IO.File.Exists(sharedEnc)) {
+                        System.IO.File.Copy(legacyEnc, sharedEnc);
+                    }
+                    if (!System.IO.File.Exists(sharedDec)) {
+                        System.IO.File.Copy(legacyDec, sharedDec);
+                    }
+                    Debug.Log($"[Iroca] 旧フォルダの AI モデルを共有フォルダへ引き継ぎました: {legacy} → {shared}");
+                }
+
+                // 共有先に同じ大きさのものが揃っていれば、旧フォルダの分はもう要らない(読まれない)。
+                if ((!legacyEncExists || SameLength(legacyEnc, sharedEnc)) && (!legacyDecExists || SameLength(legacyDec, sharedDec))) {
+                    DeleteLegacyModels(legacy);
+                }
+            } catch (System.Exception e) {
                 Debug.LogWarning(
                     $"[Iroca] AI モデルの共有フォルダ移行に失敗しました(ダウンロードで復帰できます): {e.Message}");
+            }
+        }
+
+        static bool SameLength(string a, string b)
+            => System.IO.File.Exists(b) && new System.IO.FileInfo(a).Length == new System.IO.FileInfo(b).Length;
+
+        // 旧フォルダのモデル(onnx 2 本)と、そこで作った変換キャッシュ(<モデル名>.*.sentis とその書きかけ)を消し、空になれば
+        // フォルダも消す。ほかのファイルには触らない。
+        static void DeleteLegacyModels(string legacy) {
+            long freed = 0;
+            foreach (string model in new[] { EncoderFileName, DecoderFileName }) {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(model);
+                var files = new System.Collections.Generic.List<string> { System.IO.Path.Combine(legacy, model) };
+                files.AddRange(System.IO.Directory.GetFiles(legacy, stem + ".*.sentis*"));
+                foreach (string f in files) {
+                    try {
+                        var info = new System.IO.FileInfo(f);
+                        if (!info.Exists) {
+                            continue;
+                        }
+                        long length = info.Length;
+                        info.Delete();
+                        freed += length;
+                    } catch (System.Exception) { /* 使用中などは次のセッションで */ }
+                }
+            }
+            try {
+                if (System.IO.Directory.GetFileSystemEntries(legacy).Length == 0) {
+                    System.IO.Directory.Delete(legacy);
+                }
+            } catch (System.Exception) { /* 残っても害は無い */ }
+            if (freed > 0) {
+                Debug.Log($"[Iroca] 共有フォルダへ移した後の古い AI モデルを消しました({freed / (1024 * 1024)} MB): {legacy}");
             }
         }
     }

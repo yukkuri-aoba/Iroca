@@ -4,195 +4,296 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>
-    /// 選択結果(マスクを掛ける直前の strength=「生の選択」・flood fill keep・後段の bbox)をゾーン別にキャッシュする。
+    /// 選択結果(マスクを掛ける直前の strength=「生の選択」と後段の bbox)をゾーン別にキャッシュする。
     /// 「ターゲット色/再着色パラメータだけ変えた」プレビュー再生成では、選択フェーズ
     /// (Match/Highlight/FloodFill/穴埋め/境界/ブラー)の結果は不変なので、再計算せず
     /// キャッシュした strength を復元し、マスクを掛け直して再着色フェーズ以降だけを走らせる(=「1回の変更ごと」の高速化)。
     ///
     /// キーは **選択に影響する入力だけ** から作る(<see cref="PixelProcessor.BuildSelectionKey"/>)。
-    /// ターゲット色・valueBlend・出力彩度・シャドウ脱彩・wash・再着色アンカーは含めない(=これらの
-    /// 変更ではヒットして選択を再利用する)。tolerance・サンプル色・edgeSoftness・各しきいなどが
+    /// 出力彩度・シャドウ脱彩・wash・再着色アンカーは含めない(=これらの変更ではヒットして選択を再利用する)。
+    /// ターゲット色・valueBlend もそのものは含めないが、選択を変える派生の bool(白へ抜ける途中のほぼ白を戻すか)は
+    /// 含めるので、その bool が変わる変更ではミスする。tolerance・サンプル色・edgeSoftness・各しきいなどが
     /// 変われば別キー=ミス=再計算。曖昧なものは安全側で「選択影響」に含める(ミスが増えるだけ)。
     /// マスクの中身はキーに入れない。含めるマスクは保存する strength に効かない(掛けるのは復元の後)。
-    /// 除外マスク(共通・ゾーン)は保存時の配列を持ち、違っていれば呼び出し側の判定
-    /// (<see cref="MaskReuseCheck"/>)で使えるかを決める。共通マスクを 1 筆塗るたびに全ゾーンが外れないようにするため。
+    /// 除外マスク(共通・ゾーン)は保存時の配列を持ち、別の配列なら呼び出し側の判定(<see cref="MaskReuseCheck"/>)で
+    /// 使えるかを決める。判定が通るのは中身が同じとき(Undo で戻した・同じ中身に作り直した)だけ。除外は連結成分の直前にも
+    /// 掛け直す(線の向こうの成分を切る)ので、除外が 1 画素でも変われば、照合が変わらなくても選択は変わりうる。
     ///
     /// strength は作業配列のプールから借りた領域で後段が破壊的に書き換えるため、Store では必ずコピーを取る。
     /// 復元結果が「同一入力でフル計算した strength」と完全一致するので出力はビット不変。
-    /// フル画像経路でのみ使う(詳細プレビューのクロップでは使わない)。テクスチャ/寸法変更時は
-    /// 呼び出し側(PreviewView)が Clear する。
+    /// テクスチャ/寸法変更時は呼び出し側(PreviewPipeline)が Clear する。
     ///
-    /// strength のコピーは Mono のヒープの外(<see cref="NativeFloatBuffer"/>)に置く(1 ゾーン 4K で 64MB・8K で 256MB)。
+    /// strength のコピーは Mono のヒープの外に、行ごとのランレングス(<see cref="NativeRunLengthFloats"/>。可逆でビットまで同じに
+    /// 戻る)で置く。選択の強さは 0 と 1 の長い連なりが大半なので、全画素の float(1 ゾーン 4K で 64MB・8K で 256MB)より
+    /// 小さく畳める。全部ばらばらの値でも、全画素の float に行の表とヘッダを足した大きさで収まる。標本だけを控える作り
+    /// (<see cref="ForSamples"/>)は、標本の並びのまま <see cref="NativeFloatBuffer"/> に置く。
     /// Mono のヒープは縮まないので、ヒープに置くとテクスチャを替えてもウィンドウを閉じても OS へ戻らない。
-    /// 配列は外へ渡さず、中身を写す。写すのは lock の外(64〜256MB を写す間、メインスレッドの Clear・RetainOnly を
-    /// 待たせない)で、写している間はエントリを貸し出し中として数え、外されても最後に返した側が解放する。
+    /// 配列は外へ渡さず、中身を戻して写す。写すのは lock の外(全画素を戻す間、メインスレッドの Clear・RetainOnly を
+    /// 待たせない)で、写している間は写す側が強さの参照を 1 つ持つ(NativeBuffer と同じ参照の数)。辞書から外すときは
+    /// 辞書の分の参照を返すので、写している途中なら、写し終えて返した時点で解放される。
     /// Clear・Dispose の後に、それより前に始まった Store が終わっても保存しない(世代で見分ける)。Clear の後に始まった
     /// Store でも、取り消した計算のもの(Clear の前の画素で作った選択)は保存しない(Store に渡す ct で見分ける)。
     /// ウィンドウを閉じるときは <see cref="Dispose"/> で全部解放し、以後の Store は保存しない。
     /// </summary>
-    internal sealed unsafe class SelectionCache : IDisposable
-    {
+    internal sealed unsafe class SelectionCache : IDisposable {
         /// <summary>
         /// 保存時の除外マスク(共通・ゾーン。null は除外なし)のままでも、今の除外マスクで計算し直したのと同じ選択に
-        /// なるか。true なら保存した選択を使う。
+        /// なるか(中身が同じか)。true なら保存した選択を使う。
         /// </summary>
-        internal delegate bool MaskReuseCheck(ulong[] storedCommon, ulong[] storedZone);
+        internal delegate bool MaskReuseCheck(ulong* storedCommon, ulong* storedZone);
 
         /// <summary>後段(穴埋め・境界回復・ブラー・デコンタミ・統計)が走査する範囲。余白を足した後の値で、Has=false は空。</summary>
-        internal struct PostBox
-        {
+        internal struct PostBox {
             public bool Has;
             public int MinX, MinY, MaxX, MaxY;
         }
 
-        private sealed class Entry
-        {
+        private sealed class Entry {
             public string Key;
-            public NativeFloatBuffer Strength;   // マスクを掛ける直前の strength のコピー(len=w*h)
-            public ulong[] Keep;       // flood fill keep(毎回 new されるので参照保持で安全)。FF OFF は null
-            public ulong[] Forced;     // 閉領域ハイライト復帰の画素ビット(parityCache へ再公開する)。該当なしは null
+            // マスクを掛ける直前の strength のコピー(w×h。通常の作り)。辞書が参照を 1 つ持つ
+            public NativeRunLengthFloats Strength;
+            // 標本だけを控える作り(ForSamples)の、標本の並びの strength(長さは標本の数)。辞書が参照を 1 つ持つ。
+            // Strength と SampleValues は、どちらか一方だけを持つ。
+            public NativeFloatBuffer SampleValues;
             public PostBox Box;
-            // この選択が正しい除外マスク(MaskSnapshot の配列。作り直さず読むだけなので参照で持つ)。
+            // この選択が正しい除外マスク(MaskSnapshot の層。参照を 1 つ持つ。編集側は書く前に写すので中身は変わらない)。
             // 判定を通って使い回したら、そのときのマスクに差し替える(次の判定の差分を小さくする)。
-            public ulong[] Common, ZoneMask;
+            public NativeBitMask Common, ZoneMask;
             public int MaskW, MaskH;   // Common・ZoneMask の寸法(マスクの寸法は選択の鍵に入るので、使い回しても変わらない)
             public int W, H;
-            public int Leases;         // 中身を写している最中の数(_gate の中で増減)
-            public bool Detached;      // 辞書から外した。Leases が 0 になったら解放する
         }
 
         private readonly Dictionary<string, Entry> _byZone = new Dictionary<string, Entry>();
+        // 標本だけを控える作り(ForSamples)のときの、控える画素の添字。null なら全画素を控える通常の作り。
+        private readonly int[] _samples;
+
+        public SelectionCache() { }
+
+        private SelectionCache(int[] samples) {
+            _samples = samples;
+        }
+
+        /// <summary>
+        /// 選択の強さを、画素 <paramref name="indices"/>(作業座標の y*w+x)の値だけ控える作り。全画素の控え(ランレングスで
+        /// 畳んだもの。大きさは選択の形しだいで、最悪は 1 ゾーン 4K で 64MB・8K で 256MB 余り)を持たずに、決まった画素の強さを知りたいときに使う(自動化の調査が、粗い格子と聞かれた場所だけを読む)。
+        /// 控えるのは計算した強さそのものなので、<see cref="TryReadSamples"/> が返す値は、全画素を控えて
+        /// <see cref="TryReadLatest"/> で同じ画素を読んだ値とビットまで同じ。
+        /// この作りでは選択を使い回せない(<see cref="TryCopy"/> はいつも外れ、選択は毎回計算する)。<see cref="TryReadLatest"/> も使えない。
+        /// </summary>
+        public static SelectionCache ForSamples(int[] indices) {
+            if (indices == null) {
+                throw new ArgumentNullException(nameof(indices));
+            }
+            return new SelectionCache(indices);
+        }
+        /// <summary>全画素の選択を控える通常の作りか(<see cref="ForSamples"/> で作ったものは false)。</summary>
+        internal bool KeepsWholeSelection => _samples == null;
+
         // 計算はバックグラウンドスレッドで走り、Clear・RetainOnly・Dispose はメインスレッドから来る。
-        // 辞書・貸し出し数・世代はこの lock の中でだけ触る。
+        // 辞書・世代はこの lock の中でだけ触る。写す側が参照を足すのも lock の中(辞書にある間に足す)。
         private readonly object _gate = new object();
         private int _epoch;            // Clear・Dispose のたびに進める
         private bool _disposed;
         private int _maskReuseCount;
+        // 原本(入力スナップショット)の画素のハッシュ(色の表のキャッシュの鍵。PixelProcessor.Palette.cs)。選択と同じく
+        // 原本が替われば呼び出し側が Clear するので、覚えたハッシュも同じ決まりで捨てる。毎回全画素を読み直さないため
+        // (4K で 21〜29ms・8K で 59〜79ms)。寸法ごとに 1 つ(プレビューは縮小段と確定段で別の選択キャッシュを持つ)。
+        private bool _hasSourceHash;
+        private int _sourceW, _sourceH;
+        private ulong _sourceHash;
 
         /// <summary>除外マスクが保存時と違っていたが、判定を通って使い回した回数(検証用)。</summary>
         internal int MaskReuseCount => Volatile.Read(ref _maskReuseCount);
 
         /// <summary>
-        /// 除外マスクなしで保存したものを引く(<see cref="TryCopy"/> の配列版)。キャッシュにあれば true と keep・forced を返し、
+        /// 除外マスクなしで保存したものを引く(<see cref="TryCopy"/> の配列版)。キャッシュにあれば true を返し、
         /// strengthDst があればそこへ strength を写す(長さ w*h 以上)。strengthDst が null なら有無だけを見る。
+        /// 製品は呼ばない。<see cref="Store"/> と組で、検証(ハーネスの自己検査と、出力の不変を確かめる道具。後者は反射で
+        /// 名前を引く)が、選択キャッシュの入れ替え・残す規則を画素なしで確かめるのに使う口なので、消さない。
         /// </summary>
-        public bool TryGet(string zoneId, string key, int w, int h,
-            out ulong[] keep, out ulong[] forced, float[] strengthDst = null)
-        {
-            if (strengthDst == null) return TryCopy(zoneId, key, w, h, null, null, null, null, out keep, out forced, out _);
-            if (strengthDst.Length < w * h) throw new ArgumentException("strengthDst が w*h より短い", nameof(strengthDst));
-            fixed (float* p = strengthDst) return TryCopy(zoneId, key, w, h, p, null, null, null, out keep, out forced, out _);
+        public bool TryGet(string zoneId, string key, int w, int h, float[] strengthDst = null) {
+            if (strengthDst == null) {
+                return TryCopy(zoneId, key, w, h, null, null, null, null, out _);
+            }
+            if (strengthDst.Length < w * h) {
+                throw new ArgumentException("strengthDst が w*h より短い", nameof(strengthDst));
+            }
+            fixed (float* p = strengthDst) {
+                return TryCopy(zoneId, key, w, h, p, null, null, null, out _);
+            }
         }
 
         /// <summary>
-        /// キャッシュにあれば true と keep・forced・box を返し、strengthDst があればそこへ strength を写す(長さ w*h 以上)。
+        /// キャッシュにあれば true と box を返し、strengthDst があればそこへ strength を写す(長さ w*h 以上)。
         /// strengthDst が null なら有無だけを見る。除外マスク(common・zoneMask)が保存時の配列と違えば、reusable が
         /// true を返したときだけ使う(reusable が null なら使わない)。reusable は lock の外で呼ぶ。
         /// </summary>
         public bool TryCopy(string zoneId, string key, int w, int h, float* strengthDst,
-            ulong[] common, ulong[] zoneMask, MaskReuseCheck reusable,
-            out ulong[] keep, out ulong[] forced, out PostBox box)
-        {
-            keep = null; forced = null; box = default;
-            if (string.IsNullOrEmpty(zoneId)) return false;
+            NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box) {
+            box = default;
+            if (string.IsNullOrEmpty(zoneId) || _samples != null) {
+                return false;   // 標本だけの控えからは選択を復元できない
+            }
             Entry e;
-            ulong[] storedCommon, storedZone;
-            lock (_gate)
-            {
-                if (!_byZone.TryGetValue(zoneId, out e) || e.Key != key || e.W != w || e.H != h) return false;
-                storedCommon = e.Common; storedZone = e.ZoneMask;
-                e.Leases++;
+            NativeBitMask storedCommon, storedZone;
+            lock (_gate) {
+                if (!_byZone.TryGetValue(zoneId, out e) || e.Key != key || e.W != w || e.H != h) {
+                    return false;
+                }
+                // 判定は lock の外なので、その間に辞書から外されても読めるよう参照を足す。
+                storedCommon = e.Common?.AddRef();
+                storedZone = e.ZoneMask?.AddRef();
+                e.Strength.AddRef();
             }
             bool reused = false;
-            try
-            {
-                if (!ReferenceEquals(storedCommon, common) || !ReferenceEquals(storedZone, zoneMask))
-                {
-                    if (reusable == null || !reusable(storedCommon, storedZone)) return false;
+            try {
+                if (!ReferenceEquals(storedCommon, common) || !ReferenceEquals(storedZone, zoneMask)) {
+                    if (reusable == null || !reusable(NativeBitMask.BitsOf(storedCommon), NativeBitMask.BitsOf(storedZone))) {
+                        return false;
+                    }
                     reused = true;
                 }
-                if (strengthDst != null) e.Strength.CopyTo(strengthDst, w * h);
-            }
-            finally
-            {
-                // 中断中は貸し出しを返さない(この領域を最後まで解放しない。後始末はファイナライザ)。
-                if (!IrocaNativeMemory.CurrentThreadAborting)
-                {
-                    lock (_gate)
-                    {
-                        if (reused && !e.Detached) { e.Common = common; e.ZoneMask = zoneMask; }
-                        Return(e);
+                if (strengthDst != null) {
+                    e.Strength.CopyTo(strengthDst, w, h);
+                }
+            } finally {
+                if (reused) {
+                    lock (_gate) {
+                        if (_byZone.TryGetValue(zoneId, out var cur) && ReferenceEquals(cur, e)) {
+                            ReleaseMasks(e);
+                            e.Common = common?.AddRef();
+                            e.ZoneMask = zoneMask?.AddRef();
+                        }
                     }
                 }
+                storedCommon?.Release();
+                storedZone?.Release();
+                // 中断中に最後の参照だった場合は NativeBuffer が解放せずにアンロードまで持つ。
+                e.Strength.Release();
             }
-            if (reused) Interlocked.Increment(ref _maskReuseCount);
-            keep = e.Keep; forced = e.Forced; box = e.Box;   // 作った後は変えない項目
+            if (reused) {
+                Interlocked.Increment(ref _maskReuseCount);
+            }
+            box = e.Box;   // 作った後は変えない項目
             return true;
         }
 
-        /// <summary>除外マスクなし・bbox なしで保存する(<see cref="StoreFrom"/> の配列版)。</summary>
-        public void Store(string zoneId, string key, float[] strength, ulong[] keep, ulong[] forced, int w, int h,
-            CancellationToken ct = default)
-        {
-            if (strength.Length < w * h) throw new ArgumentException("strength が w*h より短い", nameof(strength));
-            fixed (float* p = strength) StoreFrom(zoneId, key, p, keep, forced, default, null, null, 0, 0, w, h, ct);
+        /// <summary>
+        /// 除外マスクなし・bbox なしで保存する(<see cref="StoreFrom"/> の配列版)。製品は呼ばない。
+        /// <see cref="TryGet"/> と組の、検証だけが使う口(消さない理由はそちらに書いた)。
+        /// </summary>
+        public void Store(string zoneId, string key, float[] strength, int w, int h,
+            CancellationToken ct = default) {
+            if (strength.Length < w * h) {
+                throw new ArgumentException("strength が w*h より短い", nameof(strength));
+            }
+            fixed (float* p = strength) {
+                StoreFrom(zoneId, key, p, default, null, null, 0, 0, w, h, ct);
+            }
         }
 
         /// <summary>
         /// strength(長さ w*h 以上)を写して保存する。common・zoneMask は、この選択を計算したときの除外マスク
-        /// (MaskSnapshot の配列。参照で持つ)で、寸法は maskW×maskH。ct が取り消されていたら保存しない: 取り消した計算(テクスチャの
+        /// (MaskSnapshot の層。参照を足して持つ)で、寸法は maskW×maskH。ct が取り消されていたら保存しない: 取り消した計算(テクスチャの
         /// 読み直しの前の画素で作った選択)を、Clear の後に保存させないため。呼び出し側は Clear の前に必ず取り消す。
         /// </summary>
-        public void StoreFrom(string zoneId, string key, float* strength, ulong[] keep, ulong[] forced,
-            in PostBox box, ulong[] common, ulong[] zoneMask, int maskW, int maskH, int w, int h,
-            CancellationToken ct = default)
-        {
-            if (string.IsNullOrEmpty(zoneId)) return;
-            int len = w * h;
+        public void StoreFrom(string zoneId, string key, float* strength,
+            in PostBox box, NativeBitMask common, NativeBitMask zoneMask, int maskW, int maskH, int w, int h,
+            CancellationToken ct = default) {
+            if (string.IsNullOrEmpty(zoneId) || (_samples != null && _samples.Length == 0)) {
+                return;
+            }
+            // 標本だけを控える作りでは、控える長さは標本の数。
+            int len = _samples != null ? _samples.Length : w * h;
+            // 通常の作りは、畳んだ大きさを先に数える(1 回目の走査)。lock の外で、前のエントリを辞書に置いたまま数える
+            // (数えている間も前の選択を読める。前の領域を持ったまま数える山も作らない)。
+            NativeRunLengthFloats.Layout layout = null;
+            if (_samples == null) {
+                if (ct.IsCancellationRequested) {
+                    return;
+                }
+                layout = NativeRunLengthFloats.Measure(strength, w, h);
+            }
             int epoch;
-            NativeFloatBuffer buf = null;
-            lock (_gate)
-            {
-                if (_disposed || ct.IsCancellationRequested) return;
+            NativeFloatBuffer sampleBuf = null;
+            NativeRunLengthFloats runBuf = null;
+            lock (_gate) {
+                if (_disposed || ct.IsCancellationRequested) {
+                    return;
+                }
                 epoch = _epoch;
-                // 同じゾーンの前のエントリを外す。誰も写していなくて寸法が同じなら領域を使い回す。
-                if (_byZone.TryGetValue(zoneId, out var old))
-                {
+                // 同じゾーンの前のエントリを外す。誰も写していなくて(参照が辞書の分だけ)大きさが合えば、辞書の分の
+                // 参照ごと領域を使い回す。そうでなければ先に返す(古いのと新しいのを同時に持つ山を作らない)。
+                // 辞書から外した後は誰も参照を足さない(足すのは辞書にある間だけ)。
+                if (_byZone.TryGetValue(zoneId, out var old)) {
                     _byZone.Remove(zoneId);
-                    if (old.Leases == 0 && old.Strength.Length == len) buf = old.Strength;
-                    else Detach(old);
+                    ReleaseMasks(old);
+                    if (old.SampleValues != null) {
+                        if (_samples != null && old.SampleValues.RefCount == 1 && old.SampleValues.Length == len) {
+                            sampleBuf = old.SampleValues;
+                        } else {
+                            old.SampleValues.Release();
+                        }
+                    }
+                    if (old.Strength != null) {
+                        if (layout != null && old.Strength.RefCount == 1 && FitsForReuse(old.Strength.CapacityWords, layout.TotalWords)) {
+                            runBuf = old.Strength;
+                        } else {
+                            old.Strength.Release();
+                        }
+                    }
                 }
             }
             bool published = false;
-            try
-            {
-                buf ??= new NativeFloatBuffer(len);
-                buf.CopyFrom(strength, len);
-                var entry = new Entry
-                {
-                    Key = key, Strength = buf, Keep = keep, Forced = forced, Box = box,
-                    Common = common, ZoneMask = zoneMask, MaskW = maskW, MaskH = maskH, W = w, H = h,
+            Entry pending = null;
+            try {
+                if (_samples != null) {
+                    sampleBuf ??= new NativeFloatBuffer(len);
+                    sampleBuf.GatherFrom(strength, (long)w * h, _samples);
+                } else {
+                    runBuf ??= new NativeRunLengthFloats(layout.TotalWords);
+                    runBuf.Write(strength, layout);
+                }
+                var entry = new Entry {
+                    Key = key,
+                    Strength = runBuf,
+                    SampleValues = sampleBuf,
+                    Box = box,
+                    Common = common?.AddRef(),
+                    ZoneMask = zoneMask?.AddRef(),
+                    MaskW = maskW,
+                    MaskH = maskH,
+                    W = w,
+                    H = h,
                 };
-                lock (_gate)
-                {
+                pending = entry;
+                lock (_gate) {
                     // 取り消しは lock の外でも起きるが、呼び出し側は「取り消し → Clear」の順なので、Clear の後に
                     // ここへ来た計算は必ず取り消し済みとして見える。
-                    if (_disposed || epoch != _epoch || ct.IsCancellationRequested) return;
+                    if (_disposed || epoch != _epoch || ct.IsCancellationRequested) {
+                        return;
+                    }
                     // 写している間に別の Store が同じゾーンへ入れていたら、そちらを外す(後から来た方を残す)。
                     // 外すのは差し替えた後(差し替えで例外が出ても、解放済みの項目を辞書に残さない)。
                     _byZone.TryGetValue(zoneId, out var other);
                     _byZone[zoneId] = entry;
                     published = true;
-                    if (other != null) Detach(other);
+                    if (other != null) {
+                        Detach(other);
+                    }
                 }
-            }
-            finally
-            {
-                // 中断中は解放しない(並列で写している途中の領域を、ほかのスレッドがまだ書いていることがある)。
-                if (!published && !IrocaNativeMemory.CurrentThreadAborting) buf?.Dispose();
+            } finally {
+                // 載せなかった領域を返す(中断中は NativeBuffer が解放せずにアンロードまで持つ。並列で写している途中の
+                // 領域を、ほかのスレッドがまだ書いていることがある)。
+                if (!published) {
+                    sampleBuf?.Release();
+                    runBuf?.Release();
+                    if (pending != null) {
+                        ReleaseMasks(pending);
+                    }
+                }
             }
         }
 
@@ -205,54 +306,207 @@ namespace Iroca
         /// 保存しているのは除外マスクを掛ける前の選択なので、表示中の選択に合わせて除外の画素は 0 にして返す
         /// (含めるマスクは掛けない。表示では除外の後に掛ける)。
         /// </summary>
-        public bool TryReadLatest(string zoneId, int w, int h, int[] indices, float[] dst)
-        {
-            if (string.IsNullOrEmpty(zoneId) || indices == null || dst == null) return false;
-            lock (_gate)
-            {
-                if (_disposed || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h || e.Strength == null)
+        public bool TryReadLatest(string zoneId, int w, int h, int[] indices, float[] dst) {
+            if (string.IsNullOrEmpty(zoneId) || indices == null || dst == null) {
+                return false;
+            }
+            lock (_gate) {
+                if (_samples != null || _disposed || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h
+                    || e.Strength == null) {
                     return false;
-                e.Strength.ReadAt(indices, dst);
-                if ((e.Common != null || e.ZoneMask != null) && e.MaskW > 0 && e.MaskH > 0)
-                {
-                    // 座標の対応は PixelProcessor.BuildMaskIndexMap と同じ(保存するのは全画像の経路だけなので原点は 0)
-                    for (int k = 0; k < indices.Length; k++)
-                    {
-                        int x = indices[k] % w, y = indices[k] / w;
-                        int mi = Math.Min(Math.Max(y * e.MaskH / h, 0), e.MaskH - 1) * e.MaskW
-                               + Math.Min(Math.Max(x * e.MaskW / w, 0), e.MaskW - 1);
-                        if (MaskSnapshot.GetBit(e.Common, mi) || MaskSnapshot.GetBit(e.ZoneMask, mi)) dst[k] = 0f;
-                    }
                 }
+                e.Strength.ReadAt(indices, dst);
+                ZeroExcluded(e, indices, dst, w, h);
                 return true;
             }
         }
 
-        public void Clear()
-        {
-            lock (_gate)
-            {
+        // 前の領域を使い回すか。足りて、かつ要る大きさの 2 倍以下のときだけ(大きく余らせた領域を持ち続けない。
+        // 選択の形で大きさが毎回変わるので、ぴったりの一致は求めない)。
+        private static bool FitsForReuse(long capacityWords, long neededWords) {
+            return capacityWords >= neededWords && capacityWords <= 2 * neededWords;
+        }
+
+        /// <summary>
+        /// 標本だけを控える作り(<see cref="ForSamples"/>)で、ゾーンの最後に保存した選択の強さを、標本の並びのまま dst へ写す
+        /// (dst の長さは標本の数以上)。<see cref="TryReadLatest"/> と同じく、除外の画素は 0 にして返す(含めるマスクは掛けない)。
+        /// 通常の作り・寸法が w×h でない・まだ保存が無いときは false。
+        /// </summary>
+        public bool TryReadSamples(string zoneId, int w, int h, float[] dst) {
+            if (string.IsNullOrEmpty(zoneId) || dst == null || _samples == null) {
+                return false;
+            }
+            lock (_gate) {
+                if (_disposed || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h || e.SampleValues == null) {
+                    return false;
+                }
+                e.SampleValues.CopyTo(dst, _samples.Length);
+                ZeroExcluded(e, _samples, dst, w, h);
+                return true;
+            }
+        }
+
+        // 保存したときの除外マスク(共通 ∪ ゾーン)の画素を 0 にする。indices[k] が dst[k] の画素。lock の中で呼ぶ。
+        private static void ZeroExcluded(Entry e, int[] indices, float[] dst, int w, int h) {
+            if ((e.Common == null && e.ZoneMask == null) || e.MaskW <= 0 || e.MaskH <= 0) {
+                return;
+            }
+            // 座標の対応は PixelProcessor.BuildMaskIndexMap と同じ
+            for (int k = 0; k < indices.Length; k++) {
+                int x = indices[k] % w, y = indices[k] / w;
+                int mi = Math.Min(Math.Max(y * e.MaskH / h, 0), e.MaskH - 1) * e.MaskW
+                       + Math.Min(Math.Max(x * e.MaskW / w, 0), e.MaskW - 1);
+                if (MaskSnapshot.GetBit(NativeBitMask.BitsOf(e.Common), mi) || MaskSnapshot.GetBit(NativeBitMask.BitsOf(e.ZoneMask), mi)) {
+                    dst[k] = 0f;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 覚えている原本のハッシュ(寸法が w×h のときだけ)。無ければ false で、<paramref name="epoch"/> に今の世代を返す
+        /// (ハッシュを取ってから <see cref="StoreSourceHash"/> へ渡す)。世代を読むのは画素を読む前なので、読んでいる間に
+        /// Clear されたら保存しない。
+        /// </summary>
+        internal bool TryGetSourceHash(int w, int h, out ulong hash, out int epoch) {
+            lock (_gate) {
+                epoch = _epoch;
+                if (!_disposed && _hasSourceHash && _sourceW == w && _sourceH == h) {
+                    hash = _sourceHash;
+                    return true;
+                }
+                hash = 0;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 原本のハッシュを覚える。<paramref name="epoch"/> は <see cref="TryGetSourceHash"/> が返した世代で、その後に Clear・Dispose
+        /// されていたら覚えない。ct が取り消されていても覚えない(<see cref="StoreFrom"/> と同じ。呼び出し側は「取り消し → Clear」の順)。
+        /// </summary>
+        internal void StoreSourceHash(int w, int h, ulong hash, int epoch, CancellationToken ct = default) {
+            lock (_gate) {
+                if (_disposed || epoch != _epoch || ct.IsCancellationRequested) {
+                    return;
+                }
+                _hasSourceHash = true;
+                _sourceW = w;
+                _sourceH = h;
+                _sourceHash = hash;
+            }
+        }
+
+        /// <summary>
+        /// 今の世代(<see cref="Clear"/>・<see cref="Dispose"/> のたびに進む)。<see cref="TryAdopt"/> の expectedEpoch に、引き取る
+        /// 選択を作り始める前に読んだ値を渡す(その後に Clear された = 原本が替わったかもしれないなら引き取らない)。
+        /// </summary>
+        internal int Epoch {
+            get {
+                lock (_gate) {
+                    return _epoch;
+                }
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="from"/> が保存した選択(寸法が w×h のもの)を、写さずに持ち主ごと引き取る(自動調整の漏れの確かめが
+        /// 回した選択を、後の塗りで使う。<see cref="AutoTuneFlow.HandOverSelection"/>)。引き取った項目は from から消え、同じゾーンの
+        /// 項目があれば差し替える。引き取らないとき(false): どちらかが標本だけの作り・引き取る側が破棄済みか世代が
+        /// <paramref name="expectedEpoch"/> と違う(Clear された)・from が破棄済み・どちらかが覚えた原本のハッシュが w×h 以外の
+        /// 寸法のもの・両方がハッシュを覚えていて値が違う・引き取る項目が無い。引き取った項目を使うかは、今までどおり塗る側の鍵と
+        /// 除外の比べ直し(<see cref="TryCopy"/>)が決めるので、項目の中身の正しさは保存したときと同じ契約。
+        /// lock は 1 つずつ取る(両方を同時に持たない)ので、互いに引き取り合ってもデッドロックしない。
+        /// 引き取らなかった項目は from に残り、from の <see cref="Dispose"/> で解放される。
+        /// </summary>
+        internal bool TryAdopt(SelectionCache from, int expectedEpoch, int w, int h) {
+            if (from == null || ReferenceEquals(from, this) || _samples != null || from._samples != null) {
+                return false;
+            }
+            bool hasHash;
+            ulong hash;
+            lock (_gate) {
+                if (_disposed || _epoch != expectedEpoch) {
+                    return false;
+                }
+                if (_hasSourceHash && (_sourceW != w || _sourceH != h)) {
+                    return false;
+                }
+                hasHash = _hasSourceHash;
+                hash = _sourceHash;
+            }
+            List<KeyValuePair<string, Entry>> taken = null;
+            lock (from._gate) {
+                if (from._disposed) {
+                    return false;
+                }
+                if (from._hasSourceHash && (from._sourceW != w || from._sourceH != h)) {
+                    return false;
+                }
+                if (hasHash && from._hasSourceHash && from._sourceHash != hash) {
+                    return false;
+                }
+                foreach (var kv in from._byZone) {
+                    if (kv.Value.W == w && kv.Value.H == h) {
+                        (taken ??= new List<KeyValuePair<string, Entry>>()).Add(kv);
+                    }
+                }
+                if (taken == null) {
+                    return false;
+                }
+                // 辞書から外すだけ(辞書の分の参照は、そのまま引き取る側の辞書の分になる)。
+                foreach (var kv in taken) {
+                    from._byZone.Remove(kv.Key);
+                }
+            }
+            lock (_gate) {
+                // 引き取る間に Clear・Dispose されていたら、引き取った項目を返して何もしない。
+                if (_disposed || _epoch != expectedEpoch) {
+                    foreach (var kv in taken) {
+                        Detach(kv.Value);
+                    }
+                    return false;
+                }
+                foreach (var kv in taken) {
+                    if (_byZone.TryGetValue(kv.Key, out var old)) {
+                        Detach(old);
+                    }
+                    _byZone[kv.Key] = kv.Value;
+                }
+            }
+            return true;
+        }
+
+        public void Clear() {
+            lock (_gate) {
                 _epoch++;
-                foreach (var e in _byZone.Values) Detach(e);
+                _hasSourceHash = false;
+                foreach (var e in _byZone.Values) {
+                    Detach(e);
+                }
                 _byZone.Clear();
             }
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。
-        /// ゾーン削除後もエントリ(4K で 64MB)が恒久残留するのを防ぐ。
+        /// ゾーン削除後もエントリ(畳んだ選択。最悪は 4K で 64MB 余り)が恒久残留するのを防ぐ。
         /// プレビュー生成のたびにセッションの全ゾーン id を渡して呼ぶ。</summary>
-        public void RetainOnly(ICollection<string> liveZoneIds)
-        {
-            if (liveZoneIds == null) return;
-            lock (_gate)
-            {
-                if (_byZone.Count == 0) return;
+        public void RetainOnly(ICollection<string> liveZoneIds) {
+            if (liveZoneIds == null) {
+                return;
+            }
+            lock (_gate) {
+                if (_byZone.Count == 0) {
+                    return;
+                }
                 List<string> stale = null;
-                foreach (var id in _byZone.Keys)
-                    if (!liveZoneIds.Contains(id)) (stale ??= new List<string>()).Add(id);
-                if (stale == null) return;
-                foreach (var id in stale)
-                {
+                foreach (var id in _byZone.Keys) {
+                    if (!liveZoneIds.Contains(id)) {
+                        (stale ??= new List<string>()).Add(id);
+                    }
+                }
+                if (stale == null) {
+                    return;
+                }
+                foreach (var id in stale) {
                     Detach(_byZone[id]);
                     _byZone.Remove(id);
                 }
@@ -260,27 +514,30 @@ namespace Iroca
         }
 
         /// <summary>全部解放し、以後は保存しない(ウィンドウを閉じるとき・リロードの前)。写している最中の分は、写し終えた時点で解放する。</summary>
-        public void Dispose()
-        {
-            lock (_gate)
-            {
+        public void Dispose() {
+            lock (_gate) {
                 _disposed = true;
                 _epoch++;
-                foreach (var e in _byZone.Values) Detach(e);
+                _hasSourceHash = false;
+                foreach (var e in _byZone.Values) {
+                    Detach(e);
+                }
                 _byZone.Clear();
             }
         }
 
-        // 以下 2 つは _gate の中で呼ぶ。
-        private static void Detach(Entry e)
-        {
-            e.Detached = true;
-            if (e.Leases == 0) e.Strength.Dispose();
+        // 辞書から外したエントリの、辞書の分の参照を返す(_gate の中で呼ぶ)。写している途中の読み手がいれば、
+        // その読み手が返した時点で解放される。
+        private static void Detach(Entry e) {
+            ReleaseMasks(e);
+            e.Strength?.Release();
+            e.SampleValues?.Release();
         }
 
-        private static void Return(Entry e)
-        {
-            if (--e.Leases == 0 && e.Detached) e.Strength.Dispose();
+        private static void ReleaseMasks(Entry e) {
+            e.Common?.Release();
+            e.ZoneMask?.Release();
+            e.Common = e.ZoneMask = null;
         }
     }
 }

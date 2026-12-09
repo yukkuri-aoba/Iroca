@@ -6,6 +6,7 @@ manual.css・manual.js、原稿が参照する素材の写し（fonts/・img/・
 
     .venv\\Scripts\\python.exe docs/manual/build_manual.py              # -> docs/manual/dist/（index.html をダブルクリックで確認）
     .venv\\Scripts\\python.exe docs/manual/build_manual.py --out x      # 出力先のフォルダを指定
+    .venv\\Scripts\\python.exe docs/manual/build_manual.py --watch      # プレビュー（保存するたびに組み立て直して読み直す）
 
 標準ライブラリだけで動く（Pages の CI でも手元と同じ出力になるように）。
 同じ原稿からは毎回同じバイト列を出す（作り直しても差分が出ないように）。CSS・JS・素材の URL には
@@ -436,10 +437,177 @@ def write(files: dict[str, bytes], out: Path) -> None:
         p.write_bytes(data)
 
 
+# ── プレビュー（--watch） ─────────────────────────────────────────
+# 組み立てた中身をメモリに持ったまま手元のサーバーで配り、原稿や素材が変わるたびに組み立て直す。
+# ページには配るときだけ小さな JS を足し、組み立て直したら読み直す（スクロールの位置は保つ）。
+# 組み立てに失敗したら前の中身を配ったまま、ページの上に理由を出す。dist/ には書かない。
+
+PREVIEW_MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".js": "text/javascript; charset=utf-8", ".webp": "image/webp", ".png": "image/png",
+                ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".mp4": "video/mp4", ".webm": "video/webm",
+                ".woff2": "font/woff2"}
+
+PREVIEW_SCRIPT = """<script>
+(function () {
+  var KEY = "iroca-preview-scroll", id = null, box = null;
+  var y = sessionStorage.getItem(KEY);
+  if (y !== null) {
+    sessionStorage.removeItem(KEY);
+    addEventListener("load", function () { scrollTo(0, +y); });
+  }
+  function show(err) {
+    if (!err) { if (box) { box.remove(); box = null; } return; }
+    if (!box) {
+      box = document.createElement("pre");
+      box.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;margin:0;padding:12px 16px;"
+        + "background:#5c1010;color:#fff;font:13px/1.5 monospace;white-space:pre-wrap;border-radius:6px;max-height:40vh;overflow:auto";
+      document.body.appendChild(box);
+    }
+    box.textContent = "build failed (showing the last good build)\\n\\n" + err;
+  }
+  function poll() {
+    fetch("/__preview", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) {
+      if (id === null) { id = s.id; }
+      if (s.id !== id) { sessionStorage.setItem(KEY, String(scrollY)); location.reload(); return; }
+      show(s.error);
+      setTimeout(poll, 500);
+    }, function () { setTimeout(poll, 1000); });
+  }
+  poll();
+})();
+</script>
+"""
+
+
+def watched_signature() -> tuple:
+    """組み立てに使うファイル（dist/ と生成物を除く docs/manual の中と package.json）の更新時刻と大きさ。"""
+    items = []
+    for p in [*MANUAL.rglob("*"), ROOT / "package.json"]:
+        if not p.is_file() or p.suffix in (".py", ".pyc"):
+            continue
+        rel = p.relative_to(ROOT).parts
+        if rel[:3] == ("docs", "manual", "dist") or "__pycache__" in rel:
+            continue
+        st = p.stat()
+        items.append((str(p), st.st_mtime_ns, st.st_size))
+    return tuple(sorted(items))
+
+
+def serve_preview(port: int, open_browser: bool) -> int:
+    import threading
+    import time
+    import webbrowser
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import unquote, urlsplit
+
+    state = {"files": {}, "id": 0, "error": None}
+    lock = threading.Lock()
+
+    def rebuild() -> None:
+        started = time.perf_counter()
+        try:
+            files = build()
+        except SystemExit as e:
+            err = str(e.code if e.code is not None else e)
+        except Exception as e:  # 原稿の書き間違いで止めず、理由を出して次の変更を待つ
+            err = f"{type(e).__name__}: {e}"
+        else:
+            page = files["index.html"].decode("utf-8")
+            page = page.replace("</body>", PREVIEW_SCRIPT + "</body>", 1)
+            files["index.html"] = page.encode("utf-8")
+            with lock:
+                state["files"], state["id"], state["error"] = files, state["id"] + 1, None
+            print(f"[{time.strftime('%H:%M:%S')}] 組み立て直しました（{time.perf_counter() - started:.1f} 秒）", flush=True)
+            return
+        with lock:
+            state["error"] = err
+        print(f"[{time.strftime('%H:%M:%S')}] 組み立てに失敗しました（前の中身を配ったまま）:\n{err}", flush=True)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:  # 1 リクエストごとの行は出さない
+            pass
+
+        def do_GET(self) -> None:
+            path = unquote(urlsplit(self.path).path)
+            if path == "/__preview":
+                with lock:
+                    body = json.dumps({"id": state["id"], "error": state["error"]}).encode("utf-8")
+                self.send(200, "application/json", body)
+                return
+            rel = path.lstrip("/") or "index.html"
+            with lock:
+                data = state["files"].get(rel)
+            if data is None:
+                self.send(404, "text/plain; charset=utf-8", f"ありません: {rel}".encode("utf-8"))
+                return
+            ctype = PREVIEW_MIME.get(Path(rel).suffix.lower(), "application/octet-stream")
+            # 動画はブラウザが範囲を指定して読む（応えないとループや移動が効かないことがある）
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+            if m and (m.group(1) or m.group(2)):
+                size = len(data)
+                if m.group(1):
+                    start, end = int(m.group(1)), int(m.group(2) or size - 1)
+                else:
+                    start, end = max(0, size - int(m.group(2))), size - 1
+                end = min(end, size - 1)
+                if start > end:
+                    self.send(416, "text/plain", b"", {"Content-Range": f"bytes */{size}"})
+                    return
+                self.send(206, ctype, data[start:end + 1], {"Content-Range": f"bytes {start}-{end}/{size}"})
+                return
+            self.send(200, ctype, data)
+
+        def send(self, code: int, ctype: str, body: bytes, extra: dict | None = None) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Accept-Ranges", "bytes")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+    rebuild()
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as e:
+        raise SystemExit(f"ポート {port} を使えません（{e}）。--port で別の番号を指定してください")
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"プレビュー: {url}  （原稿を保存すると組み立て直してページを読み直します。Ctrl+C で終わり）", flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    sig = watched_signature()
+    try:
+        while True:
+            time.sleep(0.4)
+            now = watched_signature()
+            if now != sig:
+                time.sleep(0.15)  # エディタが書き終えるのを待つ
+                sig = watched_signature()
+                rebuild()
+    except KeyboardInterrupt:
+        print("プレビューを終えました", flush=True)
+    finally:
+        server.shutdown()
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="出力するフォルダ（中身は作り直す）")
+    ap.add_argument("--watch", action="store_true",
+                    help="プレビュー: 手元のサーバーで配り、原稿や素材を保存するたびに組み立て直してページを読み直す（dist/ には書かない）")
+    ap.add_argument("--port", type=int, default=8765, help="--watch のサーバーのポート（既定 8765）")
+    ap.add_argument("--no-open", action="store_true", help="--watch でブラウザを自動で開かない")
     a = ap.parse_args()
+    if a.watch:
+        return serve_preview(a.port, not a.no_open)
     files = build()
     write(files, a.out)
     total = sum(len(d) for d in files.values()) / 1048576

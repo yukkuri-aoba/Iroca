@@ -21,8 +21,7 @@ import os
 import re
 import struct
 import subprocess
-import tempfile
-import time
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -36,15 +35,14 @@ BUILD_TIMEOUT_S = int(os.environ.get("VACC_HARNESS_BUILD_TIMEOUT", "600"))
 RUN_TIMEOUT_S = int(os.environ.get("VACC_HARNESS_RUN_TIMEOUT", "600"))
 PROBE_TIMEOUT_S = int(os.environ.get("VACC_HARNESS_PROBE_TIMEOUT", "60"))
 
-# ハーネスのビルドはプロセス跨ぎで排他する。pytest の既定（-n 4）では golden の各モジュールと
-# dev_safe の回帰が別ワーカーで同じ csproj を同時にビルドし得て、中間ファイルや出力へコピーする
-# Unity DLL を奪い合うと偽のビルド失敗になる。ロックファイル・待ち上限・「取れなければ進む」規則は
-# dev_safe/Tests/regression/fixtures.py と同じにして、同じロックを共有する。
-_BUILD_LOCK = Path(tempfile.gettempdir()) / "iroca_harness_build.lock"
-_BUILD_LOCK_WAIT_S = 900
-
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+# ハーネスのビルドは tools/harness_build.py に一本化する（dev_safe の fixtures と同じロック・同じ規則。
+# CoreCompile が飛んだ古い DLL を作り直す・ビルド中の編集で作り直す）。pytest の既定（-n 8）では golden の
+# 各モジュールと dev_safe の回帰が別ワーカーで同じ csproj を同時にビルドしうるので、プロセスをまたいで排他する。
+sys.path.insert(0, str(REPO / "tools"))
+import harness_build as HB  # noqa: E402
+
 HARNESS_CSPROJ = REPO / "scripts" / "headless-run" / "Harness.csproj"
 HARNESS_DLL = REPO / "scripts" / "headless-run" / "bin" / "Release" / "IrocaHeadless.dll"
 GOLDEN_FILE = HERE / "golden_hashes.json"
@@ -55,6 +53,14 @@ EXPECTED_DIR = HERE / "expected"
 # 各ケースの入力（PNG, RGBA）と zones JSON。Unity 実機（scripts/editor-tests の RuntimeParityTests）が
 # 同じ入力を製品経路へ通し、expected/ と突き合わせるために使う。
 CASES_DIR = HERE / "cases"
+
+# 仕上がりの版（Code/Infra/RecipeOutputVersion.cs の Current）。golden のハッシュがどの版の仕上がりかを
+# golden_hashes.json の outputVersion に持たせ、scripts/source_checks/test_recipe_output_version.py が Current と
+# 一致することを見る（点検 D-1 の上げ忘れの防止）。作り直し（--force）は前の値を保ち、ハッシュが変わっても
+# 勝手に上げない。上げるのはリリースの手順（docs/RELEASING.md の手順 1。Current と一緒に上げる）。
+OUTPUT_VERSION_KEY = "outputVersion"
+OUTPUT_VERSION_CS = REPO / "Code" / "Infra" / "RecipeOutputVersion.cs"
+_OUTPUT_VERSION_DECL = re.compile(r"\bconst\s+int\s+Current\s*=\s*(\d+)\s*;")
 
 # 別 toolchain での許容差。libm の ulp 差が uint8 への丸めを跨いだ画素だけが ±1 で動く想定。
 # 段の欠落や定数ずれは多数の画素を大きく動かすので、この範囲には収まらない。
@@ -202,33 +208,15 @@ def require_toolchain() -> None:
 
 
 def build_harness() -> tuple[bool, subprocess.CompletedProcess]:
-    """dotnet build をプロセス跨ぎのロック下で行う（並列実行時の同時ビルド回避）。
+    """ハーネスを作業ツリーのソースでビルドする（tools/harness_build.build_worktree。ロックと古い DLL の作り直しはそちら）。
 
-    ロックが取れないまま上限を過ぎたら、取り残しとみなして進む（異常終了したプロセスの
-    ロックでスイート全体が止まる方が害が大きい）。
+    戻り値の CompletedProcess は失敗の出力を見せるためのもの（成功時は空）。
     """
-    deadline = time.time() + _BUILD_LOCK_WAIT_S
-    acquired = False
-    while time.time() < deadline:
-        try:
-            fd = os.open(str(_BUILD_LOCK), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-            acquired = True
-            break
-        except FileExistsError:
-            time.sleep(0.5)
     try:
-        r = subprocess.run(
-            ["dotnet", "build", str(HARNESS_CSPROJ), "-c", "Release", "-nologo", "-v", "quiet"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=BUILD_TIMEOUT_S)
-    finally:
-        if acquired:
-            try:
-                _BUILD_LOCK.unlink()
-            except OSError:
-                pass
-    return (r.returncode == 0 and HARNESS_DLL.exists()), r
+        HB.build_worktree(with_samops=False)
+    except HB.BuildFailed as e:
+        return False, subprocess.CompletedProcess([], 1, stdout=f"{e}\n{e.output}", stderr="")
+    return HARNESS_DLL.exists(), subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
 
 def build_harness_or_fail() -> None:
@@ -413,6 +401,39 @@ def build_cases() -> list[tuple[str, np.ndarray, dict, dict]]:
                   zone(sample=n((200, 190, 180)), target=n((40, 160, 60)), tolerance=0.35,
                        chromaThreshold=0.15), settings()))
 
+    # 境界ぼかし(edgeFeather > 0)。ほかのケースは全部 0 で、ぼかしの段(GaussianBlur と後段の範囲の余白)を
+    # 1 画素も踏んでいなかった。無彩の地の上の部品(ぼかしが部品の外へ広がる)と、デコンタミ OFF の 2 色の境界。
+    cases.append(("feather_chroma_on_white_to_blue",
+                  S.chromatic_on_neutral((210, 50, 50), 235),
+                  zone(sample=n((210, 50, 50)), target=n((40, 70, 200)), tolerance=0.30),
+                  settings(edgeFeather=1.5)))
+    cases.append(("feather_aa_red_green_no_decontam",
+                  S.two_color_aa((210, 50, 50), (50, 180, 70)),
+                  zone(sample=n((210, 50, 50)), target=n((40, 70, 200)), tolerance=0.30),
+                  settings(edgeFeather=2.0, useDecontamination=False)))
+
+    # ─── 実物に近いシナリオ（Unity の Mono とハーネスの .NET の突き合わせ。2026-11-23） ───
+    # 上のケースは色の数が少なくゾーンの値もきりがよいので、Mono（float の式を倍精度のまま次へ渡す）と .NET の丸めの
+    # 違いが出る際に当たらず、RuntimeParityTests が実物での食い違いを見逃していた（dev_safe/docs/runtime-parity-2026-11-23.md）。
+    # 色の立方体を敷き詰めた絵を、自動調整の後のような端数のある値で塗る（有彩のサンプル = 混色帯・基準色の自動補正、
+    # 淡い無彩寄りのサンプル = 無彩パス・成分ごとの地図）。値 1 の段差は出てよい（RuntimeParityTests の許容の中）。
+    cube = S.color_cube_tiles()
+    cases.append(("real_cube_chromatic_tuned", cube,
+                  zone(sample=(0.7137255, 0.3058824, 0.2470588), target=(0.2196078, 0.6431373, 0.5490196),
+                       tolerance=0.2731, valueBlend=0.9123, saturationStrictness=0.4137,
+                       shadowDesaturation=0.2747, shadowForgivenessSatMin=0.0371, holeFillMargin=0.0412,
+                       highlightRecovery=True, autoRecolorAnchor=True), settings()))
+    cases.append(("real_cube_pale_tuned", cube,
+                  zone(sample=(0.8509804, 0.8431373, 0.8352941), target=(0.2392157, 0.4156863, 0.7019608),
+                       tolerance=0.2387, valueBlend=0.8961, saturationStrictness=0.3719,
+                       shadowDesaturation=0.3113, chromaThreshold=0.0613,
+                       highlightRecovery=True, autoRecolorAnchor=True), settings()))
+    # 混色帯の「面の一部か」の判定が、しきい値ちょうど（明るさの差 24）に並ぶ絵（S.mixture_band_tie）。
+    # 背景の面の明るさの丸めが実行系で割れると、素材の外の 1 列を塗るか塗らないかが変わる（2026-11-23 に Mono で
+    # 最大 58 の段差。PixelProcessor.MixtureBand の判定を 1 演算ずつ丸めて揃えた）。
+    cases.append(("mixband_tie_lightness", S.mixture_band_tie(),
+                  zone(sample=n((20, 33, 56)), target=n((230, 150, 40)), tolerance=0.10), settings()))
+
     # ─── 端ケース（α・極端な寸法）。落ちない・黙って変わらないことを固定する ───
     red, blue = n((200, 50, 50)), n((40, 70, 200))
     red_zone = dict(sample=red, target=blue, tolerance=0.35)
@@ -436,6 +457,11 @@ def build_cases() -> list[tuple[str, np.ndarray, dict, dict]]:
     # 無彩だけのテクスチャに有彩スポイト（何も選ばれないのが正）
     cases.append(("edge_gray_texture_red_sample", S.vertical_gradient((235, 235, 235), (40, 40, 40)),
                   zone(**red_zone), settings()))
+    # 同じ空の選択で、基準色の自動補正(既定 ON)を通す。選択が 0 画素だと後段の範囲は空で、色の表が無い経路
+    # (IROCA_NO_PALETTE=1・色の種類が多いテクスチャ)では基準色の推定が長さ 0 の作業配列を借りて例外で止まっていた
+    # (点検 A-1)。test_palette_parity が表なしでも回すので、その経路もここで踏む。
+    cases.append(("edge_gray_texture_red_sample_anchor", S.vertical_gradient((235, 235, 235), (40, 40, 40)),
+                  zone(**red_zone, autoRecolorAnchor=True), settings()))
 
     return cases
 
@@ -445,6 +471,39 @@ def load_golden() -> dict:
     if not GOLDEN_FILE.exists():
         return {}
     return json.loads(GOLDEN_FILE.read_text(encoding="utf-8")).get("cases", {})
+
+
+def csharp_output_version() -> int:
+    """C# の仕上がりの版（RecipeOutputVersion.Current）。"""
+    m = _OUTPUT_VERSION_DECL.search(OUTPUT_VERSION_CS.read_text(encoding="utf-8"))
+    if not m:
+        raise ValueError(f"{OUTPUT_VERSION_CS} に `const int Current = <数>;` が見つからない")
+    return int(m.group(1))
+
+
+def load_output_version(path: Path | None = None) -> int | None:
+    """golden_hashes.json の outputVersion（ファイルか欄が無ければ None）。"""
+    path = path or GOLDEN_FILE
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8")).get(OUTPUT_VERSION_KEY)
+
+
+def golden_doc(out_cases: dict, path: Path | None = None) -> dict:
+    """golden_hashes.json に書く中身。outputVersion は今のファイルの値を保つ（無ければ C# の Current）。"""
+    kept = load_output_version(path)
+    return {
+        "_meta": {
+            "note": "C# 自己ゴールデン（製品 C# の出力ハッシュ）。Python 非依存の回帰検出。"
+                    "意図的変更・toolchain 更新時は `python scripts/golden/golden_lib.py --force` で再生成。"
+                    "outputVersion はこのハッシュの仕上がりの版（Code/Infra/RecipeOutputVersion.cs の Current と同じ数。"
+                    "再生成では保ち、上げるのはリリースの手順。docs/RELEASING.md）。",
+            "unity": "2022.3.22f1",
+            "assembly": "IrocaHeadless",
+        },
+        OUTPUT_VERSION_KEY: kept if kept is not None else csharp_output_version(),
+        "cases": dict(sorted(out_cases.items())),
+    }
 
 
 def regenerate(force: bool = False) -> int:
@@ -497,15 +556,11 @@ def regenerate(force: bool = False) -> int:
     if added:
         print(f"\n新規ケース {len(added)} 件: {', '.join(added)}")
 
-    doc = {
-        "_meta": {
-            "note": "C# 自己ゴールデン（製品 C# の出力ハッシュ）。Python 非依存の回帰検出。"
-                    "意図的変更・toolchain 更新時は `python scripts/golden/golden_lib.py --force` で再生成。",
-            "unity": "2022.3.22f1",
-            "assembly": "IrocaHeadless",
-        },
-        "cases": dict(sorted(out_cases.items())),
-    }
+    doc = golden_doc(out_cases)
+    if changed:
+        print(f"\n仕上がりの版 {OUTPUT_VERSION_KEY} は {doc[OUTPUT_VERSION_KEY]} のまま保ちます。前のリリースのタグから"
+              "この版を上げていなければ、リリースの前に Code/Infra/RecipeOutputVersion.cs の Current と、ここの "
+              f"{OUTPUT_VERSION_KEY} を一緒に 1 つ上げること（docs/RELEASING.md の手順 1）。")
     GOLDEN_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for d in (EXPECTED_DIR, CASES_DIR):
         for old in d.glob("*") if d.exists() else []:

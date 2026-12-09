@@ -3,18 +3,17 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     // PreviewView: プレビュー上の入力処理(ズーム/パン/マスクペイント/FF シード/スポイト)と、
     // 真ソースの参照(スポイトの画素取得・AI 提案と自動調整が共有するキャッシュキー)。
-    internal partial class PreviewView
-    {
+    internal partial class PreviewView {
 
         /// <param name="maxZoom">ズーム(previewZoom)の上限。全体表示の倍率込みで Draw が決めたもの。</param>
-        private void HandlePreviewGlobalInput(Rect previewRect, float maxZoom)
-        {
+        private void HandlePreviewGlobalInput(Rect previewRect, float maxZoom) {
             Event e = Event.current;
-            if (e == null) return;
+            if (e == null) {
+                return;
+            }
 
             bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
@@ -26,28 +25,27 @@ namespace Iroca
             // GetTypeForControl を通さず生の type を見るのは、Passive な controlId では
             // キーイベントが Ignore に落ちるため。e.Use() 後は下の switch が Used を見て
             // 何もしない（control ID の消費順は変えないので IMGUI の整合は保たれる）。
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape
-                && _host.ClearPreviewInteractionModes())
-            {
+            // エディタ全体の受け手（IrocaWindow.InstallGlobalEscape）があれば、同じ Esc はそちらが処理する。ここでも処理すると、
+            // 段に分けた解除（ブラシ → AI の待ち）が 1 回の Esc で 2 段進む。
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape && !_host.HandlesEscapeGlobally
+                && _host.ClearPreviewInteractionModes()) {
                 e.Use();
             }
 
-            switch (e.GetTypeForControl(controlId))
-            {
+            switch (e.GetTypeForControl(controlId)) {
                 case EventType.ScrollWheel:
-                    if (isInRect && e.control && Mathf.Abs(e.delta.y) > ZoomEpsilon)
-                    {
+                    if (isInRect && e.control && Mathf.Abs(e.delta.y) > ZoomEpsilon) {
                         // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
                         // 拡大↔縮小で向きが変わったら貯金をリセットし、逆方向の繰り越しが
                         // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。
-                        if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum))
+                        if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum)) {
                             _zoomScrollAccum = 0f;
+                        }
                         _zoomScrollAccum += e.delta.y;
 
                         // 閾値を超えたぶんのストップ数。端数は次イベントへ繰り越す。
                         int steps = (int)(_zoomScrollAccum / ZoomScrollStepThreshold);
-                        if (steps != 0)
-                        {
+                        if (steps != 0) {
                             _zoomScrollAccum -= steps * ZoomScrollStepThreshold;
 
                             float oldZoom = previewZoom;
@@ -55,11 +53,11 @@ namespace Iroca
                             bool zoomIn = steps < 0;
                             int count = Mathf.Abs(steps);
                             float newZoom = oldZoom;
-                            for (int i = 0; i < count; i++)
+                            for (int i = 0; i < count; i++) {
                                 newZoom = StepZoom(newZoom, zoomIn, maxZoom);
+                            }
 
-                            if (previewTexture != null && Mathf.Abs(newZoom - oldZoom) > 0.0001f)
-                            {
+                            if (previewTexture != null && Mathf.Abs(newZoom - oldZoom) > 0.0001f) {
                                 // 全体表示(100%)以下でも、枠の下限高で止まる低いウィンドウでは
                                 // ビューポートが画像より小さいことがある。画像が収まるときだけ
                                 // スクロールを原点へ戻す(アンカー補正の残差が残ると枠からずれたまま
@@ -70,21 +68,18 @@ namespace Iroca
                                     + (panels - 1) * IrocaConsts.Preview.PanelSpacing;
                                 float dispH = previewTexture.height * newZoom * _fitScale;
                                 bool fitsViewport = newZoom <= 1f + ZoomEpsilon &&
-                                    dispW <= _detailView.lastViewportW + 1f &&
-                                    dispH <= _detailView.lastViewportH + 1f;
-                                if (fitsViewport)
-                                {
+                                    dispW <= DetailView.lastViewportW + 1f &&
+                                    dispH <= DetailView.lastViewportH + 1f;
+                                if (fitsViewport) {
                                     _previewScrollPos = Vector2.zero;
-                                }
-                                else
-                                {
+                                } else {
                                     // カーソルの下の点を動かさない。画像は枠の左右中央に置くので
                                     // (Draw 参照)、枠より狭いあいだは左の余白もズームで変わる。
                                     // その差も足さないと、全体表示から拡大した瞬間に余白の分だけ横へ飛ぶ。
                                     var pad = GUI.skin.scrollView.padding;
                                     float oldOffsetX = previewRect.x - pad.left;
                                     float newOffsetX = Mathf.Max(0f,
-                                        (_detailView.lastViewportW - pad.horizontal - dispW) * 0.5f);
+                                        (DetailView.lastViewportW - pad.horizontal - dispW) * 0.5f);
                                     Vector2 mouseInImage = e.mousePosition - new Vector2(previewRect.x, previewRect.y);
                                     _previewScrollPos += mouseInImage * (newZoom / oldZoom - 1f);
                                     _previewScrollPos.x += newOffsetX - oldOffsetX;
@@ -96,8 +91,9 @@ namespace Iroca
                             previewZoom = newZoom;
                             // 見えている範囲と倍率が変わるので拡大表示を作り直させる。できるまでは前の切り出しを
                             // 新しい倍率で(元の画像の座標の位置に)描き続ける。
-                            _detailView.OnViewMoved();
-                            _host.RequestRepaint();
+                            DetailView.OnViewMoved();
+                            // 倍率の表示もプレビューの見出し行にあるので、プレビューを描いている窓だけを描き直す。
+                            _host.RequestPreviewRepaint();
                         }
 
                         // ストップが動かなくてもイベントは消費し、外側スクロールビューが
@@ -117,49 +113,56 @@ namespace Iroca
         /// 使っている間は false。false でも中ボタンドラッグと Alt+左ドラッグは常にパンになる
         /// （塗っている最中でも表示を動かせるように。2026-09-11 の UX 見直し）。
         /// </param>
-        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect = default)
-        {
+        /// <param name="beforeLeftDragPans">
+        /// 前後比較の変更前の画像で、素の左ドラッグをパンに使ってよいか。スポイトは変更前でも取れるので、その間は false。
+        /// </param>
+        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect = default,
+            bool beforeLeftDragPans = true) {
             Event e = Event.current;
-            if (e == null) return;
+            if (e == null) {
+                return;
+            }
 
             bool isInRect = previewRect.Contains(e.mousePosition);
-            // 前後比較の変更前の画像の上。ブラシ・スポイトなどのツールは変更後の画像にしか効かないので、
-            // こちらは素の左ドラッグも常にパンにする。
+            // 前後比較の変更前の画像の上。ブラシ・シード指定・右クリックは変更後の画像にしか効かないので、
+            // こちらは素の左ドラッグもパンにする(スポイトの間を除く)。
             bool isInBefore = beforeRect.width > 0f && beforeRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
 
-            switch (e.GetTypeForControl(controlId))
-            {
+            switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
-                    if ((isInRect && IsPanButton(e, leftDragPans)) || (isInBefore && IsPanButton(e, true)))
-                    {
+                    if ((isInRect && IsPanButton(e, leftDragPans)) || (isInBefore && IsPanButton(e, beforeLeftDragPans))) {
                         GUIUtility.hotControl = controlId;
                         e.Use();
                     }
                     break;
 
                 case EventType.MouseDrag:
-                    if (GUIUtility.hotControl == controlId)
-                    {
+                    if (GUIUtility.hotControl == controlId) {
                         // 「掴んで動かす」操作なので、ドラッグ量と画像の移動量を 1:1 にする。
                         // _previewScrollPos はコンテンツ座標(=ズーム後の displayW/H 空間)で持ち、
                         // この単位は画面ピクセルと等価。よって e.delta(画面 px)をそのまま引けば、
                         // カーソル下に掴んだ点が常にカーソルへ追従する（ズーム倍率に依らず一定）。
                         // 以前は e.delta に previewZoom を掛けて「1 ストロークで全幅横断」を狙って
                         // いたが、高ズームほど画像がカーソルの何倍も飛んで感度が高すぎたため廃止。
-                        _previewScrollPos -= e.delta;
-                        _previewScrollPos.x = Mathf.Max(0f, _previewScrollPos.x);
-                        _previewScrollPos.y = Mathf.Max(0f, _previewScrollPos.y);
-                        // パンで見えている範囲が変わるので拡大表示を作り直させる。
-                        _detailView.OnViewMoved();
+                        // 端の先へは書かない(書くと次の描画でスクロールビューが端へ戻し、表示が動かないのに
+                        // 端を越えて動かし続ける間ずっと拡大表示を作り直させていた)。
+                        var scroll = _previewScrollPos - e.delta;
+                        scroll.x = Mathf.Clamp(scroll.x, 0f, _previewScrollMax.x);
+                        scroll.y = Mathf.Clamp(scroll.y, 0f, _previewScrollMax.y);
                         e.Use();
-                        _host.RequestRepaint();
+                        if (scroll != _previewScrollPos) {
+                            _previewScrollPos = scroll;
+                            // パンで見えている範囲が変わるので拡大表示を作り直させる。
+                            DetailView.OnViewMoved();
+                            // 動くのはプレビューの中だけ。切り出しているときに本体の窓全体を描き直さない。
+                            _host.RequestPreviewRepaint();
+                        }
                     }
                     break;
 
                 case EventType.MouseUp:
-                    if (GUIUtility.hotControl == controlId)
-                    {
+                    if (GUIUtility.hotControl == controlId) {
                         GUIUtility.hotControl = 0;
                         e.Use();
                     }
@@ -168,10 +171,12 @@ namespace Iroca
                 case EventType.Repaint:
                     // 「掴めるカーソル」を出すのは素の左ドラッグがパンのときだけ。中ボタン・
                     // Alt は補助操作なので、ブラシのカーソル表示を上書きしない。
-                    if (isInRect && leftDragPans)
+                    if (isInRect && leftDragPans) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Pan);
-                    if (beforeRect.width > 0f)
+                    }
+                    if (beforeRect.width > 0f && beforeLeftDragPans) {
                         EditorGUIUtility.AddCursorRect(beforeRect, MouseCursor.Pan);
+                    }
                     break;
             }
         }
@@ -180,65 +185,69 @@ namespace Iroca
         /// このマウス押下をパンの開始として受けるか。
         /// 中ボタンと Alt+左はどのツールとも衝突しないので常に受ける。
         /// </summary>
-        private static bool IsPanButton(Event e, bool leftDragPans)
-        {
-            if (e.button == 2) return true;   // 中ボタンドラッグ
-            if (e.button != 0) return false;
-            if (e.alt) return true;           // Alt+左ドラッグ（Unity 慣習に合わせる）
+        private static bool IsPanButton(Event e, bool leftDragPans) {
+            if (e.button == 2) {
+                return true;   // 中ボタンドラッグ
+            }
+            if (e.button != 0) {
+                return false;
+            }
+            if (e.alt) {
+                return true;           // Alt+左ドラッグ（Unity 慣習に合わせる）
+            }
             return leftDragPans;
         }
 
-        private void HandlePreviewPaintInput(Rect previewRect)
-        {
+        private void HandlePreviewPaintInput(Rect previewRect) {
             Event e = Event.current;
-            if (e == null) return;
+            if (e == null) {
+                return;
+            }
 
             bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
             var maskView = _host._maskView;
 
-            switch (e.GetTypeForControl(controlId))
-            {
+            switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
                     // Alt+左ドラッグはパンに譲る（塗っている最中でも表示を動かせるように）。
                     // 譲らないと、後段のパン処理へイベントが届く前にここで塗ってしまう。
-                    if (e.button == 0 && isInRect && !e.alt)
-                    {
+                    if (e.button == 0 && isInRect && !e.alt) {
+                        // マウスを離したイベントを受け取れなかった前のストロークが残っていれば、混ぜずに閉じる。
+                        maskView.FinishStroke();
                         GUIUtility.hotControl = controlId;
                         maskView.isPainting = true;
                         maskView._maskStrokeStarted = false;
-                        maskView.lastPaintUV = -Vector2.one;
+                        maskView.lastPaintUV = MaskPaintView.NoLastPaintUV;
                         PaintAtScreenPos(e.mousePosition, previewRect);
                         e.Use();
+                        // 塗った所を GPU へ上げるのは次の Repaint(TickMaskOverlay)なので、描き直しを頼む。
+                        _host.RequestPreviewRepaint();
                     }
                     break;
 
                 case EventType.MouseDrag:
-                    if (maskView.isPainting && GUIUtility.hotControl == controlId)
-                    {
+                    if (maskView.isPainting && GUIUtility.hotControl == controlId) {
                         PaintAtScreenPos(e.mousePosition, previewRect);
                         e.Use();
-                        _host.RequestRepaint();
+                        // 塗っている間に変わる表示はプレビューの中だけ(本体とマスク編集の窓は、離したときに描き直す)。
+                        _host.RequestPreviewRepaint();
                     }
                     break;
 
                 case EventType.MouseUp:
-                    if (e.button == 0 && GUIUtility.hotControl == controlId)
-                    {
+                    if (e.button == 0 && GUIUtility.hotControl == controlId) {
                         GUIUtility.hotControl = 0;
-                        maskView.isPainting = false;
-                        // ストローク終了: bool[] バッファを _session.maskState に書き戻す。
-                        maskView.EndStroke();
-                        maskView.lastPaintUV = -Vector2.one;
-                        previewDirty = true;
+                        maskView.FinishStroke();
                         e.Use();
                         _host.RequestRepaint();
                     }
                     break;
 
                 case EventType.Repaint:
-                    if (maskView.isPainting && isInRect)
-                    {
+                    // 押す前(マウスを乗せただけ)も出す。塗り始める前に、どこまで塗るかを確かめられるように。
+                    // マウスに付いて動くのは HandleHoverRepaint が描き直しを頼むから。
+                    if (isInRect) {
                         // 実際に塗られる円の直径は、全体表示で (2*brushSize+1) 格子セル。拡大するとその倍率だけ
                         // 小さく塗る(MaskPaintView.BrushRadiusPx)ので、画面上の大きさは拡大率に関係なく一定:
                         // 1 セルの画面上のサイズ(EffectiveZoom)÷ 拡大率(previewZoom)。
@@ -253,13 +262,36 @@ namespace Iroca
                             : (maskView.editIncludeLayer
                                 ? IrocaColors.BrushCursorInclude
                                 : IrocaColors.BrushCursorExclude);
-                        float r = brushPixels * 0.5f;
-                        EditorGUI.DrawRect(
-                            new Rect(e.mousePosition.x - r, e.mousePosition.y - r, r * 2f, r * 2f),
-                            cursorColor);
+                        DrawBrushCursor(e.mousePosition, brushPixels * 0.5f, cursorColor);
                     }
                     break;
             }
+        }
+
+        // ブラシのカーソルの円周の点(使い回し。始点を終点にも入れて閉じる)。
+        private const int BrushCursorSegments = 48;
+        private static readonly Vector3[] s_brushCursorPoints = new Vector3[BrushCursorSegments + 1];
+        // 小さいブラシでも輪が潰れて見えなくならない最小の半径(画面 px)。
+        private const float BrushCursorMinRadius = 3f;
+
+        /// <summary>
+        /// ブラシのカーソルを、実際に塗る円と同じ形の輪で描く。以前は半透明の四角の塗りで、円で塗るのに形が違い、
+        /// カーソルの下の画素も隠れて、どこを塗るのか確かめにくかった。どんな生地の上でも見えるよう、暗い縁を下に敷く
+        /// (UV の島の輪郭と同じやり方。IrocaColors.MeshIslandLineShadow)。
+        /// </summary>
+        private static void DrawBrushCursor(Vector2 center, float radius, Color color) {
+            radius = Mathf.Max(BrushCursorMinRadius, radius);
+            for (int i = 0; i <= BrushCursorSegments; i++) {
+                float a = i * (Mathf.PI * 2f / BrushCursorSegments);
+                s_brushCursorPoints[i] = new Vector3(center.x + Mathf.Cos(a) * radius, center.y + Mathf.Sin(a) * radius, 0f);
+            }
+            var prev = Handles.color;
+            Handles.color = IrocaColors.MeshIslandLineShadow;
+            Handles.DrawAAPolyLine(4f, s_brushCursorPoints);
+            color.a = 1f;
+            Handles.color = color;
+            Handles.DrawAAPolyLine(2f, s_brushCursorPoints);
+            Handles.color = prev;
         }
 
         /// <param name="armed">
@@ -268,10 +300,11 @@ namespace Iroca
         /// false のときは従来どおり Shift+クリックで、対象は「マスク編集対象のゾーン、
         /// 無ければ先頭の該当ゾーン」という暗黙の選び方になる。
         /// </param>
-        private void HandleFloodFillSeedInput(Rect previewRect, bool armed)
-        {
+        private void HandleFloodFillSeedInput(Rect previewRect, bool armed) {
             Event e = Event.current;
-            if (e == null) return;
+            if (e == null) {
+                return;
+            }
 
             bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
@@ -279,30 +312,27 @@ namespace Iroca
             var zones = _host.Session.zones;
             ColorZone targetZone = null;
 
-            if (armed)
-            {
+            if (armed) {
                 // 武装したゾーンへ確実に入れる（enabled は問わない。ユーザーがそのゾーンを
                 // 名指ししているので、無効でも値は記録しておき、有効化した時点で効く）。
                 var z = _host.FindZoneById(_host.SeedPickZoneId);
-                if (z != null && z.mode == SelectionMode.ColorPick && z.useFloodFill)
+                if (ZoneEdits.AcceptsFloodFillSeed(z)) {
                     targetZone = z;
-            }
-            else if (zones != null)
-            {
-                int activeZoneIndex = _host._maskView.activeMaskTarget;
-                if (activeZoneIndex >= 0 && activeZoneIndex < zones.Count)
-                {
-                    var activeZone = zones[activeZoneIndex];
-                    if (activeZone.enabled && activeZone.mode == SelectionMode.ColorPick && activeZone.useFloodFill)
-                        targetZone = activeZone;
                 }
-                if (targetZone == null)
-                {
-                    for (int i = 0; i < zones.Count; i++)
-                    {
+            } else if (zones != null) {
+                int activeZoneIndex = _host._maskView.activeMaskTarget;
+                if (activeZoneIndex >= 0 && activeZoneIndex < zones.Count) {
+                    var activeZone = zones[activeZoneIndex];
+                    if (activeZone.enabled && ZoneEdits.AcceptsFloodFillSeed(activeZone)) {
+                        targetZone = activeZone;
+                    }
+                }
+                if (targetZone == null) {
+                    for (int i = 0; i < zones.Count; i++) {
                         var zone = zones[i];
-                        if (zone == null || !zone.enabled
-                            || zone.mode != SelectionMode.ColorPick || !zone.useFloodFill) continue;
+                        if (zone == null || !zone.enabled || !ZoneEdits.AcceptsFloodFillSeed(zone)) {
+                            continue;
+                        }
                         targetZone = zone;
                         break;
                     }
@@ -311,25 +341,17 @@ namespace Iroca
 
             bool hasFloodFill = targetZone != null;
 
-            switch (e.GetTypeForControl(controlId))
-            {
+            switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
                     // 武装中は素のクリック。武装していないときは、自動アンカリングが既定なので
                     // 通常クリックをパン/検分に温存し、Shift+クリックでのみシードを置く。
                     bool accept = hasFloodFill && e.button == 0 && isInRect && !e.control && !e.alt
                                   && (armed ? !e.shift : e.shift);
-                    if (accept)
-                    {
-                        // 更新の直前に Undo を登録する（記録されるのは更新前の seedUV）。
+                    if (accept) {
+                        // 変わるときだけ、書く前に Undo へ記録する（EditingSession.SetFloodFillSeed）。
                         var newSeed = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
-                        if (targetZone.seedUV != newSeed)
-                        {
-                            Undo.RecordObject(_host, "Set Flood Fill Seed");
-                            targetZone.seedUV = newSeed;
-                            previewDirty = true;
-                        }
-                        if (armed)
-                        {
+                        _host.Editing.SetFloodFillSeed(targetZone, newSeed);
+                        if (armed) {
                             // 一発で武装解除（同じ位置を選び直したときも解除する）。
                             // ★ここで hotControl を取ってはいけない★ — 武装が解けた次のイベントでは
                             // このハンドラが呼ばれないことがあり（AI 提案が武装していると呼ばれない）、
@@ -337,9 +359,7 @@ namespace Iroca
                             // すべて Ignore に落とすため、ウィンドウが固まったように見える。
                             // クリック 1 回で完結する操作なのでマウスを掴み続ける必要もない。
                             _host.SeedPickZoneId = null;
-                        }
-                        else
-                        {
+                        } else {
                             // Shift+クリック経路は武装が続く＝次のイベントでも必ずここへ来るので、
                             // 従来どおり掴んで MouseUp で解放する。
                             GUIUtility.hotControl = controlId;
@@ -352,77 +372,53 @@ namespace Iroca
                     break;
 
                 case EventType.MouseUp:
-                    if (GUIUtility.hotControl == controlId)
-                    {
+                    if (GUIUtility.hotControl == controlId) {
                         GUIUtility.hotControl = 0;
                         e.Use();
                     }
                     break;
 
                 case EventType.Repaint:
-                    if (hasFloodFill && isInRect && (armed || e.shift))
+                    if (hasFloodFill && isInRect && (armed || e.shift)) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
+                    }
                     break;
             }
         }
 
-        /// <summary>
-        /// スポイトで取った色と位置をゾーンへ書く。色か位置のどちらかが変わるなら、書く前に
-        /// Undo へ記録する（sampleUV もシリアライズ対象なので、Undo/Redo で色と位置が対で戻る）。
-        /// 同じ色を別の場所で拾い直したときも位置は更新する（別の島をクリックしたかもしれない。
-        /// 位置は自動調整が AI 提案の証拠を取るアンカー）。
-        /// 戻り値 true = プレビューの再生成が要る。色が変わったとき、または位置だけが変わって、その位置が
-        /// 選択に効く状態のとき（ColorZone.SelectionUsesSampleUV: 位置を含む連結成分は包絡ゲートで落とさない）。
-        /// </summary>
-        internal static bool ApplyEyedropperSample(UnityEngine.Object undoHost, ColorZone zone, Color picked, Vector2 uv)
-        {
-            bool colorChanged = zone.sampleColor != picked || !zone.sampleColorSet;
-            if (!colorChanged && zone.sampleUV == uv) return false;
-            Undo.RecordObject(undoHost, "Sample Color");
-            if (colorChanged)
-            {
-                zone.sampleColor = picked;
-                zone.sampleColorSet = true;
-                // 主サンプル変更で陳腐化する内部サンプルを破棄（ColorField と同じ挙動）。
-                if (zone.extraSamples != null && zone.extraSamples.Count > 0)
-                    zone.extraSamples.Clear();
-            }
-            zone.sampleUV = uv;
-            return colorChanged || zone.SelectionUsesSampleUV;
-        }
-
         // プレビュー上のクリックで、武装中ゾーンのサンプルカラーを実テクスチャ画素から取得する。
         // 一発取得したら自動で武装解除する（one-shot）。マスクペイント中は呼ばれない。
-        private void HandleEyedropperInput(Rect previewRect, int srcW, int srcH)
-        {
+        // 前後比較のときは変更前(左。beforeRect)の画像でも取れる。取るのは元のテクスチャの色なので、変更前の上で選ぶ方が自然。
+        private void HandleEyedropperInput(Rect previewRect, int srcW, int srcH, Rect beforeRect = default) {
             Event e = Event.current;
-            if (e == null) return;
+            if (e == null) {
+                return;
+            }
 
+            if (beforeRect.width > 0f && !previewRect.Contains(e.mousePosition) && beforeRect.Contains(e.mousePosition)) {
+                previewRect = beforeRect;
+            }
             bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
 
-            switch (e.GetTypeForControl(controlId))
-            {
+            switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
                     // 素のクリックのみ受ける（修飾キー付きは別操作なので拾わない）。
-                    if (e.button == 0 && isInRect && !e.shift && !e.control && !e.alt)
-                    {
+                    if (e.button == 0 && isInRect && !e.shift && !e.control && !e.alt) {
                         var uv = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
-                        if (SampleTrueSourceColor(uv.x, uv.y, srcW, srcH, out Color picked))
-                        {
-                            if (_host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId)
-                            {
+                        if (SampleTrueSourceColor(uv.x, uv.y, srcW, srcH, out Color picked)) {
+                            if (_host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId) {
                                 // ゾーンがまだ無いときの開始操作: ゾーンを作ってこの色を入れる。
-                                // ゾーンリストの変更は次の Layout イベントで適用する（遅延ミューテーション）。
+                                // ゾーンリストの変更はこのイベントの後で適用する（遅延ミューテーション。本体が裏のタブでも作る）。
+                                // 編集の合図はそのときに出る(EditingSession.AddZoneFromSample)。
                                 _host.RequestNewZoneFromSample(picked, uv);
-                                previewDirty = true;
-                            }
-                            else
-                            {
+                            } else {
                                 // 武装ゾーンは id で解決する（並べ替え・削除で index がずれても正しいゾーンに入る）。
+                                // 手で調整していないゾーンなら、設定に従って自動調整し直す(IrocaWindow.ApplyEyedropperSample)。
                                 var zone = _host.FindZoneById(_host.EyedropperZoneId);
-                                if (zone != null && ApplyEyedropperSample(_host, zone, picked, uv))
-                                    previewDirty = true;
+                                if (zone != null) {
+                                    _host.ApplyEyedropperSample(zone, picked, uv);
+                                }
                             }
                             // one-shot: 取得したら武装解除。
                             // ★hotControl は取らない★ — 武装解除後は次のイベントでこのハンドラが
@@ -439,83 +435,184 @@ namespace Iroca
                     break;
 
                 case EventType.MouseUp:
-                    if (GUIUtility.hotControl == controlId)
-                    {
+                    if (GUIUtility.hotControl == controlId) {
                         GUIUtility.hotControl = 0;
                         e.Use();
                     }
                     break;
 
                 case EventType.Repaint:
-                    if (isInRect)
+                    if (isInRect) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
+                        // クリックしたら取れる色の見本。スポイトは 1 画素だけを取るので、縁のなじませた画素や
+                        // 線の上を踏むと狙いと違う色になる。押す前に確かめられるようにする。
+                        var hoverUv = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
+                        if (SampleTrueSourceColor(hoverUv.x, hoverUv.y, srcW, srcH, out Color hover)) {
+                            DrawEyedropperSwatch(e.mousePosition, hover);
+                        }
+                    }
                     break;
             }
         }
 
+        // スポイトの見本の大きさと、カーソルからの離れ(画面 px)。
+        private const float EyedropperSwatchSize = 28f;
+        private const float EyedropperSwatchOffset = 16f;
+
+        // 見本に添える文字(「テクスチャの色」)の書式(暗い下地に白い小さな文字)。
+        private static GUIStyle s_eyedropperLabelStyle;
+        private const float EyedropperLabelGap = 4f;
+
+        /// <summary>
+        /// スポイトのカーソルの右下に、クリックしたら取れる色の見本を描く。枠の右・下の端からはみ出すときは
+        /// カーソルの反対側へ置く(拡大中は画像が枠より大きく、枠の外は見えない)。どの色の上でも見えるよう
+        /// 黒と白の二重の縁を付ける。見本の横(カーソルと反対の側)に「テクスチャの色」と添える: 見本は元のテクスチャの画素の色で、
+        /// プレビューは色替えの結果や「アバターの色」で描くので、カーソルの下と違って見えることがある(点検の D-20)。
+        /// </summary>
+        private void DrawEyedropperSwatch(Vector2 mouse, Color color) {
+            float s = EyedropperSwatchSize, off = EyedropperSwatchOffset;
+            var r = new Rect(mouse.x + off, mouse.y + off, s, s);
+            if (_previewFrameScreenRect.width > 0f) {
+                Vector2 screenMax = GUIUtility.GUIToScreenPoint(new Vector2(r.xMax, r.yMax));
+                if (screenMax.x > _previewFrameScreenRect.xMax) {
+                    r.x = mouse.x - off - s;
+                }
+                if (screenMax.y > _previewFrameScreenRect.yMax) {
+                    r.y = mouse.y - off - s;
+                }
+            }
+            EditorGUI.DrawRect(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), Color.black);
+            EditorGUI.DrawRect(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), Color.white);
+            color.a = 1f;
+            EditorGUI.DrawRect(r, color);
+            DrawEyedropperSwatchLabel(mouse, r);
+        }
+
+        private void DrawEyedropperSwatchLabel(Vector2 mouse, Rect swatch) {
+            if (s_eyedropperLabelStyle == null) {
+                s_eyedropperLabelStyle = new GUIStyle(EditorStyles.miniLabel) {
+                    padding = new RectOffset(3, 3, 1, 1),
+                    alignment = TextAnchor.MiddleCenter,
+                };
+                s_eyedropperLabelStyle.normal.textColor = Color.white;
+            }
+            var content = TempContent.Of(Localization.EyedropperSwatchLabel, Localization.EyedropperSwatchTooltip);
+            Vector2 size = s_eyedropperLabelStyle.CalcSize(content);
+            bool swatchRight = swatch.x > mouse.x;
+            float y = swatch.center.y - size.y * 0.5f;
+            var label = swatchRight
+                ? new Rect(swatch.xMax + EyedropperLabelGap, y, size.x, size.y)
+                : new Rect(swatch.x - EyedropperLabelGap - size.x, y, size.x, size.y);
+            // 枠の横からはみ出すなら、見本の下(見本がカーソルの上にあれば上)へ、カーソルの側へ伸ばして置く(見本は枠の中にあるので、
+            // 見本の外側の端にそろえれば枠の中に収まる)。
+            if (_previewFrameScreenRect.width > 0f) {
+                Vector2 min = GUIUtility.GUIToScreenPoint(label.position);
+                if (min.x < _previewFrameScreenRect.xMin || min.x + size.x > _previewFrameScreenRect.xMax) {
+                    bool swatchBelow = swatch.y > mouse.y;
+                    label = new Rect(swatchRight ? swatch.xMax + 2f - size.x : swatch.x - 2f,
+                        swatchBelow ? swatch.yMax + EyedropperLabelGap : swatch.y - EyedropperLabelGap - size.y,
+                        size.x, size.y);
+                }
+            }
+            EditorGUI.DrawRect(label, new Color(0f, 0f, 0f, 0.75f));
+            GUI.Label(label, content, s_eyedropperLabelStyle);
+        }
+
+        // カーソルが前の描画でプレビューの上にあったか(出たときに 1 回だけ描き直して、見本・カーソルを消す)。
+        [System.NonSerialized] private bool _hoverInside;
+
+        /// <summary>
+        /// スポイトの見本とブラシのカーソルを、ボタンを押していないときもマウスに付いて動かす。
+        /// エディタの窓はマウスの移動だけでは描き直さないので、プレビューの上で動いたときと出たときに描き直しを頼む。
+        /// 移動のイベントを受け取る設定は、このモードの間だけ窓が立てる(IrocaWindow.TrackDeferredPreview)。
+        /// </summary>
+        private void HandleHoverRepaint(Rect previewRect) {
+            var e = Event.current;
+            if (e == null) {
+                return;
+            }
+            if (e.type == EventType.MouseMove) {
+                bool inside = previewRect.Contains(e.mousePosition);
+                if (inside || _hoverInside) {
+                    _host.RequestPreviewRepaint();
+                }
+                _hoverInside = inside;
+            } else if (e.type == EventType.MouseLeaveWindow && _hoverInside) {
+                _hoverInside = false;
+                _host.RequestPreviewRepaint();
+            }
+        }
+
         // u,v(0-1, v は下端=0)を実フル解像度ソース画素にマップして色を返す。
-        // _trueSource は GetPixels32 と同じ並びで行 0 = 画像下端。取得不能なら false。
-        private bool SampleTrueSourceColor(float u, float v, int srcW, int srcH, out Color color)
-        {
+        // TrueSource は GetPixels32 と同じ並びで行 0 = 画像下端。取得不能なら false。
+        private bool SampleTrueSourceColor(float u, float v, int srcW, int srcH, out Color color) {
             color = Color.white;
-            var px = _trueSource;
-            if (px == null || srcW <= 0 || srcH <= 0 || px.Length < srcW * srcH) return false;
-            PreviewCoords.UvToPixel(u, v, srcW, srcH, out int x, out int y);
-            Color32 c = px.Get(y * srcW + x);
-            // サンプルカラーはマッチング基準(HSV)に使い α は無関係。スウォッチを不透明にするため a=1。
-            color = new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
+            var px = TrueSource;
+            if (px == null || srcW <= 0 || srcH <= 0 || px.Length < srcW * srcH) {
+                return false;
+            }
+            // サンプルカラーはマッチング基準(HSV)に使い α は無関係。スウォッチを不透明にするため a=1(規則は Core の ZoneEdits)。
+            color = ZoneEdits.SampleColorAt(px, srcW, srcH, u, v);
             return true;
         }
 
-        // 埋め込みキャッシュのキー。テクスチャの中身が変わったら別キーになるよう
-        // アセットパス + ファイル更新時刻 + 実寸で構成する。
+        // 埋め込みキャッシュのキー(PreviewPipeline.SourceCacheKey)。
         // internal: 自動調整の証拠要求(IrocaWindow.AutoTune)が AI 提案と同じキーで
         // SetSource するために使う(別キーだとソース切替扱いになり埋め込みを捨てる)。
-        internal string TrueSourceCacheKey()
-        {
-            string path = _trueSourceFor != null ? AssetDatabase.GetAssetPath(_trueSourceFor) : null;
-            long ticks = 0;
-            if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
-                ticks = System.IO.File.GetLastWriteTimeUtc(path).Ticks;
-            return $"{path}|{ticks}|{_trueSourceW}x{_trueSourceH}";
-        }
+        internal string TrueSourceCacheKey() => _pipeline?.SourceCacheKey();
 
-        private void PaintAtScreenPos(Vector2 screenPos, Rect previewRect)
-        {
+        private void PaintAtScreenPos(Vector2 screenPos, Rect previewRect) {
             var maskView = _host._maskView;
             // ストローク開始時に1度だけ Unity Undo を登録する。
             maskView.BeginStroke();
 
-            var currentUV = PreviewCoords.ScreenToUv(screenPos, previewRect);
+            var currentUV = ScreenToUvForBrush(screenPos, previewRect);
 
             // ブラシの半径(マスクの画素単位)。ブラシサイズは全体表示のプレビュー格子セル単位で、拡大すると
             // その倍率だけ小さく塗る(画面上の大きさは変わらない。MaskPaintView.BrushRadiusPx)。
             maskView.EnsureMasks();
             int gridW = previewTexture != null ? previewTexture.width : maskView.maskWidth;
             float radiusPx = maskView.BrushRadiusPx(gridW, previewZoom);
+            // 中心が画像からこれより離れたスタンプは、円が画像にかからない(塗る画素が無い)ので飛ばす(UV の単位)。
+            float reachU = (radiusPx + 1f) / Mathf.Max(1, maskView.maskWidth);
+            float reachV = (radiusPx + 1f) / Mathf.Max(1, maskView.maskHeight);
 
-            if (maskView.lastPaintUV.x >= 0f)
-            {
+            if (!float.IsNaN(maskView.lastPaintUV.x)) {
                 // 補間ステップは半径の半分(最小 0.5 画素)。UV 距離は正規化空間なので、長辺の画素数で割る
                 // (短辺基準だと縦長/横長テクスチャで長辺方向のスタンプ間隔が空いて点線になる)。
                 float dist = Vector2.Distance(maskView.lastPaintUV, currentUV);
                 int maskLong = Mathf.Max(1, Mathf.Max(maskView.maskWidth, maskView.maskHeight));
                 float step = Mathf.Max(0.5f, radiusPx * 0.5f) / maskLong;
-                if (dist > step)
-                {
+                if (dist > step) {
                     int steps = Mathf.CeilToInt(dist / step);
-                    for (int i = 1; i < steps; i++)
-                    {
+                    for (int i = 1; i < steps; i++) {
                         Vector2 lerped = Vector2.Lerp(maskView.lastPaintUV, currentUV, (float)i / steps);
-                        maskView.PaintMask(lerped, radiusPx);
+                        if (StampReachesImage(lerped, reachU, reachV)) {
+                            maskView.PaintMask(lerped, radiusPx);
+                        }
                     }
                 }
             }
 
-            maskView.PaintMask(currentUV, radiusPx);
+            if (StampReachesImage(currentUV, reachU, reachV)) {
+                maskView.PaintMask(currentUV, radiusPx);
+            }
             maskView.lastPaintUV = currentUV;
-            // 直接書き込みしたオーバーレイセルを、イベント 1 回分まとめて GPU へ反映。
-            maskView.FlushOverlayDirect();
+            // 直接書き込みしたオーバーレイを GPU へ上げるのは、描く直前に 1 フレーム 1 回(TickMaskOverlay)。
         }
+
+        private static bool StampReachesImage(Vector2 uv, float reachU, float reachV) =>
+            uv.x > -reachU && uv.x < 1f + reachU && uv.y > -reachV && uv.y < 1f + reachV;
+
+        /// <summary>
+        /// ブラシで塗るときのスクリーン座標 → UV(下原点)。<see cref="PreviewCoords.ScreenToUv"/> と同じ換算で、0〜1 に丸めない。
+        /// 丸めると、塗りながら画像の外へ出たブラシの中心が縁へ寄せられ、縁に沿って帯状に塗れていた。円は塗る側
+        /// (<see cref="MaskRegionEdit.StampDisk"/>・オーバーレイへの直接書き込み)が画像の中で切るので、中心が外なら重なった所だけ塗る。
+        /// PreviewCoords は Core(ハーネスがコンパイルし、視覚レビューの対象になる)なので、丸めない版はここに置く。
+        /// 換算を変えるときは PreviewCoords.ScreenToUv と揃える。
+        /// </summary>
+        private static Vector2 ScreenToUvForBrush(Vector2 screenPos, Rect previewRect) => new Vector2(
+            (screenPos.x - previewRect.x) / previewRect.width,
+            1f - (screenPos.y - previewRect.y) / previewRect.height);
     }
 }

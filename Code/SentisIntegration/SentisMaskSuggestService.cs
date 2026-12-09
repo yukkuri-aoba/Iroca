@@ -3,6 +3,7 @@
 #if IROCA_SENTIS_PRESENT
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
 #if IROCA_INFERENCE_ENGINE
 using Unity.InferenceEngine;
 #else
@@ -11,36 +12,75 @@ using Unity.Sentis;
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca.SentisIntegration
-{
+namespace Iroca.SentisIntegration {
     /// <summary>
     /// IMaskSuggestService の Sentis 実装。
     ///
     /// 実行モデル(メインスレッド規約は IMaskSuggestService 参照):
     ///   - 前処理(リサイズ/正規化)と後処理(拡大/二値化)は PreviewJob で BG スレッド実行
     ///   - エンコーダ推論は Worker.ScheduleIterable を EditorApplication.update から
-    ///     時間予算で pump(GPU ディスパッチはメインスレッド必須のため)
-    ///   - デコーダ推論は数十 ms なのでメインスレッド同期実行
-    ///   - 埋め込み(4.2MB float[])はテクスチャキー単位で LRU キャッシュ
+    ///     時間予算で pump(GPU ディスパッチはメインスレッド必須のため)。GPU ではドメインで最初の 1 回だけ、その前に
+    ///     推論カーネルを 1 つずつコンパイルさせる(SentisKernelPrewarm。プロジェクトで初めてのとき 1 回の更新が十数秒止まっていた)
+    ///   - デコーダ推論はメインスレッドで投げ、出力の読み出しを EditorReadbackPoller で待つ
+    ///     (同期の読み出しは GPU の実行が終わるまで 14〜50ms 止まっていた)
+    ///   - 埋め込み(4.2MB。ヒープの外の float の並び)はテクスチャキー単位で LRU キャッシュ
     ///   - GPUCompute で失敗したら CPU バックエンドへ自動フォールバック(1 回)
     /// </summary>
-    internal sealed class SentisMaskSuggestService : IMaskSuggestService
-    {
+    internal sealed class SentisMaskSuggestService : IMaskSuggestService {
         const int EmbeddingCacheCapacity = 2;
         // クロップ埋め込み(ズームイン再推論用)。1 件 4.2MB × 4 = 約 17MB。
         // 近接クリックは SamZoomOps の矩形グリッドスナップで同一キーに揃う。
         const int CropEmbeddingCacheCapacity = 4;
-        const int EmbeddingLength = 1 * 256 * 64 * 64;
+        const int EmbeddingLength = SamProposalFlow.EmbeddingFloatCount;
 
         Model _encoderModel, _decoderModel;
         Worker _encoder, _decoder;
         BackendType _backend;
         bool _modelsLoaded;
-        bool _triedCpuFallback;
+        // GPU での失敗の数(スクリプトを読み直すまで)。GPU 固有の失敗(ドライバ・シェーダ)は、その場で CPU に切り替えてやり直す
+        // (ワーカーを作れない・エンコードの失敗・クリックのデコードの失敗)。1 回目の失敗の後は、ワーカーを手放した後
+        // (いろかの窓を閉じて開き直したとき)にもう一度だけ GPU を試し、MaxGpuFailures 回失敗したら以後は CPU だけを使う。
+        // 以前は 1 回失敗するとスクリプトの読み直しまでずっと CPU で、一時的な失敗でも遅いままだった。
+        int _gpuFailures;
+        const int MaxGpuFailures = 2;
+
+        BackendType PreferredBackend
+            => SystemInfo.supportsComputeShaders && _gpuFailures < MaxGpuFailures ? BackendType.GPUCompute : BackendType.CPU;
+
+        // 読み出しを待つ上限(CPU では計算そのものをここで待つので長い。EditorReadbackPoller)。
+        double ReadbackTimeoutMs
+            => _backend == BackendType.CPU ? EditorReadbackPoller.CpuTimeoutMs : EditorReadbackPoller.GpuTimeoutMs;
+
+        // テスト専用: GPU のときに、次の n 回を失敗させる(CPU への切り替えを、GPU が壊れていない環境で確かめる)。
+        internal static int FailNextGpuWorkerCreationsForTests, FailNextGpuEncodesForTests, FailNextGpuDecodesForTests;
+        // テスト専用: ズームの第 2 段で、次の n 回の切り出しのエンコード(埋め込みを受け取った所)・切り出しのデコードを失敗させる
+        // (バックエンドに依らない。第 1 段へ戻す経路を確かめる)。
+        internal static int FailNextZoomEncodesForTests, FailNextZoomDecodesForTests;
+
+        void ThrowIfInducedGpuFailure(ref int remaining, string what) {
+            if (_backend == BackendType.GPUCompute && remaining > 0) {
+                remaining--;
+                throw new InvalidOperationException($"induced GPU {what} failure (test)");
+            }
+        }
+
+        // GPU で失敗した(what は警告に出す、失敗した処理の名前)。数えて CPU に切り替え、ワーカーを作り直す。作れなければ false。
+        bool FallBackToCpu(string what, string message, out string error) {
+            _gpuFailures++;
+            Debug.LogWarning($"[Iroca] GPUCompute での{what}に失敗したため CPU で再試行します: {message}");
+            _backend = BackendType.CPU;
+            return CreateWorkers(out error);
+        }
         // デコーダの初回実行は推論カーネル(Burst / コンピュートシェーダ)のコンパイルを伴い、
         // Unity 起動後の 1 回だけ数秒〜数十秒かかる。クリック後に踏むと「押しても返ってこない」
         // 時間になるので、埋め込み計算の直後に 1 回だけ捨て推論して温めておく。
         bool _decoderWarmed;
+        // このドメインで GPU の推論カーネルを準備したか(StartKernelPrewarm)。コンパイルの結果は Unity が持つので、
+        // ワーカーを作り直しても(窓を閉じて開き直しても)やり直さない。ドメインの再読み込みの後は 1 回だけ回る(速い)。
+        bool _gpuKernelsPrepared;
+        // カーネルの準備に時間がかかったとき、進みの棒のうち準備に充てる割合(残りがエンコーダ)。プロジェクトで初めての
+        // ときは準備が 8〜15 秒・エンコーダが 1 秒弱なので、準備を大きく取る(見た目の配分だけで、処理は変わらない)。
+        const float PrewarmProgressShare = 0.9f;
 
         MaskSuggestPhase _phase = MaskSuggestPhase.NoModel;
         float _progress;
@@ -52,14 +92,23 @@ namespace Iroca.SentisIntegration
         // ソース画素(参照を 1 つ持つ。次のソース・CancelAll で返す)。ジョブは読む間の参照を自分で足す。
         NativePixels _sourcePixels;
         int _texW, _texH;
-        float[] _embedding;                         // 現テクスチャの埋め込み(null=未計算)
-        readonly Dictionary<string, float[]> _embeddingCache = new Dictionary<string, float[]>();
-        readonly List<string> _lruOrder = new List<string>();
+        // 現テクスチャの埋め込み(null=未計算)。埋め込みとエンコーダの入力はヒープの外の float の並び(NativeBuffer)で、
+        // ここと各キャッシュがそれぞれ参照を 1 つ持つ(0.4.0 の計画の B4)。推論に渡すときだけ NativeArray に見せる。
+        NativeBuffer _embedding;
+        readonly EmbeddingLru _embeddingCache = new EmbeddingLru(EmbeddingCacheCapacity);
 
         readonly EditorIteratorPump _pump = new EditorIteratorPump();
         readonly EditorReadbackPoller _readback = new EditorReadbackPoller();
-        PreviewJob<float[]> _prepJob;
-        PreviewJob<PostOutcome> _postJob;
+        // デコーダの出力の読み出し(エンコーダの読み出しとは重ならないが、取り消しで止める所を分けておく)。
+        readonly EditorReadbackPoller _decodeReadback = new EditorReadbackPoller();
+        // デコーダの入力の点とラベル。読み出しが済むまで持つ(CPU では、走っているジョブが読む入力を捨てると
+        // そのジョブの終わりを待ってしまう)。
+        Tensor<float> _decPoints, _decLabels;
+        // デコーダの出力を受ける並び(使い回す。1MB をクリックごとに Mono のヒープに作っていた)。読むのは後処理の
+        // ジョブで、次のデコードは後処理が済んでから始まる(取り消したジョブの結果は使わない)。
+        float[] _logits, _scores;
+        PreviewJob<NativeBuffer> _prepJob;
+        PreviewJob<SamPostOutcome> _postJob;
         Tensor<float> _encInput;                    // pump 中だけ保持
         MaskSuggestProposal _proposal;
         // 推論中に来たクリックは FIFO で貯めて順に処理する。1 クリック = 1 Undo ストローク
@@ -69,16 +118,16 @@ namespace Iroca.SentisIntegration
         bool _clickInFlight;    // デコード開始〜提案確定/破棄まで true(暖機は含まない)
         bool _discardInFlight;  // Undo 割り込み: 進行中クリックは完走させ提案だけ捨てる
 
-        readonly struct PendingClick
-        {
+        readonly struct PendingClick {
             public readonly float u, v;
             public readonly MaskSuggestGranularity granularity;
+            public readonly MaskSuggestUse use;
             public readonly long requestedAt; // キュー待ち時間の計測用
-            public PendingClick(float u, float v, MaskSuggestGranularity granularity)
-            {
+            public PendingClick(float u, float v, MaskSuggestGranularity granularity, MaskSuggestUse use) {
                 this.u = u;
                 this.v = v;
                 this.granularity = granularity;
+                this.use = use;
                 requestedAt = MaskSuggestPerf.Now;
             }
         }
@@ -95,29 +144,120 @@ namespace Iroca.SentisIntegration
         double _encodePrepMs;        // BuildEncoderInput(BG スレッド)
         long _pumpStartedAt;         // pump 開始
 
-        readonly Dictionary<string, float[]> _cropEmbeddingCache = new Dictionary<string, float[]>();
-        readonly List<string> _cropLruOrder = new List<string>();
+        readonly EmbeddingLru _cropEmbeddingCache = new EmbeddingLru(CropEmbeddingCacheCapacity);
 
-        /// <summary>後処理ジョブの結果。第 1 段では提案ペイロード+ズーム計画、
-        /// ズーム後処理では提案ペイロードのみ(hasCrop=false)。</summary>
-        sealed class PostOutcome
-        {
-            public bool[] mask;
-            public float score;
-            public float areaFrac;
-            public bool floodWarning;
-            // ズーム計画(hasCrop=true のときのみ有効。下原点矩形)。
-            // hasCrop=true の mask は粗マスクのまま(精密化はズーム不発時のみ行う)。
-            // ズーム失敗で第 1 段へ退避するときは FallbackToStage1 が配信前に精密化する。
-            public bool hasCrop;
-            public int cropX0, cropY0, cropSide;
-            public Color32[] cropPixels;
-            public double postMs;
-            public double refineMs; // 精密化 4 段(走ったときのみ非 0)
+        // デコーダに渡す埋め込みのテンソル(全体用と切り出し用に 1 つずつ。GPU では VRAM に 4MB ずつ)。
+        // ズームが走るクリックは全体 → 切り出しの順に使うので、1 つだけだと毎回上げ直しになる。
+        readonly EmbeddingTensorSlot _fullEmbTensor = new EmbeddingTensorSlot();
+        readonly EmbeddingTensorSlot _cropEmbTensor = new EmbeddingTensorSlot();
+
+        /// <summary>
+        /// 埋め込みの控え(鍵 → 埋め込み。使った順に並べ、容量を超えたら古いものから手放す)。全体用と切り出し用に 1 つずつ持つ。
+        /// 控えが自分の参照を足して持ち、押し出したもの・消すものの参照は返す。メインスレッドだけで使う。
+        /// </summary>
+        sealed class EmbeddingLru {
+            readonly Dictionary<string, NativeBuffer> _items = new Dictionary<string, NativeBuffer>();
+            readonly List<string> _order = new List<string>();
+            readonly int _capacity;
+
+            public EmbeddingLru(int capacity) => _capacity = capacity;
+
+            /// <summary>あれば返し、使った順の最後へ回す。参照は足さない(持ち続けるなら、呼んだ側が足す)。</summary>
+            public bool TryGet(string key, out NativeBuffer embedding) {
+                if (!_items.TryGetValue(key, out embedding)) {
+                    return false;
+                }
+                _order.Remove(key);
+                _order.Add(key);
+                return true;
+            }
+
+            public void Put(string key, NativeBuffer embedding) {
+                if (string.IsNullOrEmpty(key) || embedding == null) {
+                    return;
+                }
+                if (_items.TryGetValue(key, out var old)) {
+                    old.Release();
+                }
+                _items[key] = embedding.AddRef();
+                _order.Remove(key);
+                _order.Add(key);
+                while (_order.Count > _capacity) {
+                    string evict = _order[0];
+                    _order.RemoveAt(0);
+                    if (_items.TryGetValue(evict, out var e)) {
+                        _items.Remove(evict);
+                        e.Release();
+                    }
+                }
+            }
+
+            public void Clear() {
+                foreach (var e in _items.Values) {
+                    e.Release();
+                }
+                _items.Clear();
+                _order.Clear();
+            }
         }
 
-        public SentisMaskSuggestService()
-        {
+        /// <summary>
+        /// デコーダに渡す埋め込みのテンソル。同じ埋め込み(同じ <see cref="NativeBuffer"/>)の間は作り直さずに使い回す。
+        /// GPU では最初の推論で Sentis が入力の中身をその場で GPU のデータに替えるので、2 回目からは上げ直さない
+        /// (以前はクリックのたびに 4MB を写して GPU へ上げ直していた。ズームが走ると 1 クリックで 2 回)。
+        /// 中身は埋め込みの写しで、推論は入力を書き換えないので、使い回しても推論の入力は同じ値。
+        /// 埋め込みは書き換えない約束なので、同じものかは参照で見る(写した後は元の参照を持たない)。
+        /// </summary>
+        sealed class EmbeddingTensorSlot {
+            NativeBuffer _source;
+            Tensor<float> _tensor;
+
+            public Tensor<float> For(NativeBuffer embedding) {
+                if (_tensor != null && ReferenceEquals(_source, embedding)) {
+                    return _tensor;
+                }
+                Dispose();
+                using var view = SamNativeOps.FloatView(embedding, EmbeddingLength);
+                _tensor = new Tensor<float>(new TensorShape(1, 256, 64, 64), view.Array);
+                _source = embedding;
+                return _tensor;
+            }
+
+            public void Dispose() {
+                _tensor?.Dispose();
+                _tensor = null;
+                _source = null;
+            }
+        }
+
+        void DisposeEmbeddingTensors() {
+            _fullEmbTensor.Dispose();
+            _cropEmbTensor.Dispose();
+        }
+
+        // 後処理ジョブの結果は SamPostOutcome(Ops。第 1 段では提案ペイロード+ズーム計画、ズーム後処理では提案ペイロードのみ)。
+        // 後処理の中身(第 1 段・ズーム・第 1 段への退避)は SamProposalSteps、1 クリックの分かれ目(第 1 段の後にズームするか・
+        // 切り出しの失敗で第 1 段へ戻すか・戻すときに精密化するか)は SamProposalFlow にある。ここは推論・待ち・背景への投げ・
+        // 取り消し・状態(_phase・_discardInFlight)を持ち、ジョブは段を呼ぶだけ。
+
+        // 処理中のクリックの段取り(元の画素の参照と、ズームの第 2 段の間の第 1 段の結果(粗マスクと切り出し)を持つ)。
+        // 結果を配信するか、取り消したときに返す。
+        SamProposalFlow _flow;
+
+        void ReleaseFlow() {
+            var f = _flow;
+            _flow = null;
+            f?.Dispose();
+        }
+
+        // 確定した提案を差し替える(受け取られなかった前の提案は返す)。
+        void SetProposal(MaskSuggestProposal proposal) {
+            var old = _proposal;
+            _proposal = proposal;
+            old?.Release();
+        }
+
+        public SentisMaskSuggestService() {
             AssemblyReloadEvents.beforeAssemblyReload += DisposeAll;
             EditorApplication.quitting += DisposeAll;
         }
@@ -134,13 +274,11 @@ namespace Iroca.SentisIntegration
         // 実際に CPU で走るときだけが、Burst 失敗を警告してよい状況。
         public bool UsesCpuBackend => _modelsLoaded && _backend == BackendType.CPU;
 
-        void SetPhase(MaskSuggestPhase phase, float progress = 0f, string error = null, bool modelFile = false)
-        {
+        void SetPhase(MaskSuggestPhase phase, float progress = 0f, string error = null, bool modelFile = false) {
             // Error は手動復帰(右クリックメニューからの選び直し。MaskSuggestController.RequestProposal が
             // CancelAll する)まで続き、処理待ちクリックが実行される
             // ことはない。残すと復帰後に古いクリックが突然走ったように見えるため破棄する。
-            if (phase == MaskSuggestPhase.Error)
-            {
+            if (phase == MaskSuggestPhase.Error) {
                 _clickQueue.Clear();
                 _clickInFlight = false;
                 _discardInFlight = false;
@@ -152,35 +290,38 @@ namespace Iroca.SentisIntegration
             StateChanged?.Invoke();
         }
 
-        public bool TryEnsureModels()
-        {
-            if (_modelsLoaded)
-            {
+        public bool TryEnsureModels() {
+            if (_modelsLoaded) {
                 // ウィンドウを閉じてワーカーを手放した後(ReleaseGpuResources)。モデルは読み込み済みなので、
                 // ワーカーを作り直すだけ(進捗バーは出さない)。
-                if (_encoder != null && _decoder != null) return true;
-                if (TryCreateWorkers(out string recreateErr)) return true;
+                if (_encoder != null && _decoder != null) {
+                    return true;
+                }
+                if (TryCreateWorkers(out string recreateErr)) {
+                    return true;
+                }
                 SetPhase(MaskSuggestPhase.Error, error: recreateErr);
                 return false;
             }
             // 共有フォルダ化(80d1000)以前に旧プロジェクト内へ置いたモデルを、初回だけ共有先へ引き継ぐ。
             MaskSuggestBridge.MigrateLegacyModelsIfNeeded();
-            if (!SentisModelRepository.ModelsPresent())
-            {
-                if (_phase != MaskSuggestPhase.NoModel) SetPhase(MaskSuggestPhase.NoModel);
+            if (!MaskSuggestBridge.ModelFilesPresent) {
+                if (_phase != MaskSuggestPhase.NoModel) {
+                    SetPhase(MaskSuggestPhase.NoModel);
+                }
                 return false;
             }
+            // モデルのライセンス表示が置き場に無ければ、同梱の写しを置く(前の版で入れたモデル・手で置いたモデル)。
+            MaskSuggestModelDownload.PlaceBundledNoticesIfMissing();
             // 初回は ONNX→.sentis 変換込みで数秒かかる(2 回目以降はキャッシュで高速)。
             // ここは同期処理でエディタが止まるため、無反応に見えないよう進捗バーを出す。
             SetPhase(MaskSuggestPhase.LoadingModel);
-            try
-            {
+            try {
                 EditorUtility.DisplayProgressBar(
                     Localization.AiSuggest, Localization.AiSuggestLoadingModel, 0.1f);
                 _encoderModel = SentisModelRepository.LoadOrConvert(
                     SentisModelRepository.EncoderOnnxPath, out string encErr);
-                if (_encoderModel == null)
-                {
+                if (_encoderModel == null) {
                     SetPhase(MaskSuggestPhase.Error, error: encErr, modelFile: true);
                     return false;
                 }
@@ -188,22 +329,18 @@ namespace Iroca.SentisIntegration
                     Localization.AiSuggest, Localization.AiSuggestLoadingModel, 0.6f);
                 _decoderModel = SentisModelRepository.LoadOrConvert(
                     SentisModelRepository.DecoderOnnxPath, out string decErr);
-                if (_decoderModel == null)
-                {
+                if (_decoderModel == null) {
                     SetPhase(MaskSuggestPhase.Error, error: decErr, modelFile: true);
                     return false;
                 }
                 EditorUtility.DisplayProgressBar(
                     Localization.AiSuggest, Localization.AiSuggestLoadingModel, 0.9f);
-                _backend = SystemInfo.supportsComputeShaders ? BackendType.GPUCompute : BackendType.CPU;
-                if (!TryCreateWorkers(out string werr))
-                {
+                _backend = PreferredBackend;
+                if (!TryCreateWorkers(out string werr)) {
                     SetPhase(MaskSuggestPhase.Error, error: werr);
                     return false;
                 }
-            }
-            finally
-            {
+            } finally {
                 EditorUtility.ClearProgressBar();
             }
             _modelsLoaded = true;
@@ -211,40 +348,57 @@ namespace Iroca.SentisIntegration
             return true;
         }
 
-        public void RefreshModelFiles()
-        {
+        public void RefreshModelFiles() {
             // 読み込み済みなら状態は推論の側が持つ。読み込みは同期で止まるので、ここでは決してしない
             // (ウィンドウが見えているだけで、コンパイルや Play の開始のたびに読み込み直していた)。
-            if (_modelsLoaded) return;
+            if (_modelsLoaded) {
+                return;
+            }
             MaskSuggestBridge.MigrateLegacyModelsIfNeeded();
-            var next = SentisModelRepository.ModelsPresent() ? MaskSuggestPhase.NotLoaded : MaskSuggestPhase.NoModel;
-            if (_phase != next) SetPhase(next);
+            bool present = MaskSuggestBridge.ModelFilesPresent;
+            if (present) {
+                MaskSuggestModelDownload.PlaceBundledNoticesIfMissing();
+                // 読み込み(TryEnsureModels。同期)で一番重い中身の印(SHA-256)を、使う前に背景で計算しておく。
+                // ドメインごとに、窓が最初に描かれたときとダウンロードが済んだときに来る。
+                SentisModelRepository.PrefetchContentTags();
+            }
+            var next = present ? MaskSuggestPhase.NotLoaded : MaskSuggestPhase.NoModel;
+            if (_phase != next) {
+                SetPhase(next);
+            }
         }
 
-        bool TryCreateWorkers(out string error)
-        {
+        // ワーカーを作る。GPU で作れなければ CPU で作り直す(以前は、GPU で作れないとそのままエラーだった)。
+        bool TryCreateWorkers(out string error) {
+            if (CreateWorkers(out error)) {
+                return true;
+            }
+            return _backend == BackendType.GPUCompute && FallBackToCpu("ワーカーの作成", error, out error);
+        }
+
+        bool CreateWorkers(out string error) {
             error = null;
-            try
-            {
+            try {
                 DisposeWorkers();
+                ThrowIfInducedGpuFailure(ref FailNextGpuWorkerCreationsForTests, "worker creation");
                 _encoder = new Worker(_encoderModel, _backend);
                 _decoder = new Worker(_decoderModel, _backend);
                 _decoderWarmed = false; // バックエンドが変わればカーネルも作り直しになる
                 return true;
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 error = string.Format(Localization.AiErrWorkerCreateFormat, _backend, e.Message);
                 return false;
             }
         }
 
-        public void SetSource(string cacheKey, NativePixels pixelsBottomUp)
-        {
-            if (!_modelsLoaded) return;
-            if (cacheKey == _sourceKey &&
-                (_embedding != null || _phase == MaskSuggestPhase.Encoding))
+        public void SetSource(string cacheKey, NativePixels pixelsBottomUp) {
+            if (!_modelsLoaded) {
                 return;
+            }
+            if (cacheKey == _sourceKey &&
+                (_embedding != null || _phase == MaskSuggestPhase.Encoding)) {
+                return;
+            }
 
             CancelOps();
             _sourceKey = cacheKey;
@@ -253,12 +407,10 @@ namespace Iroca.SentisIntegration
             old?.Release();
             _texW = pixelsBottomUp?.Width ?? 0;
             _texH = pixelsBottomUp?.Height ?? 0;
-            _embedding = null;
+            SetEmbedding(null);
 
-            if (_embeddingCache.TryGetValue(cacheKey, out var cached))
-            {
-                _embedding = cached;
-                TouchLru(cacheKey);
+            if (_embeddingCache.TryGet(cacheKey, out var cached)) {
+                SetEmbedding(cached.AddRef());
                 MaskSuggestPerf.Log("エンコード(全体): 埋め込みキャッシュ命中");
                 SetPhase(MaskSuggestPhase.Idle);
                 return;
@@ -266,16 +418,40 @@ namespace Iroca.SentisIntegration
             StartEncode();
         }
 
-        void StartEncode()
-        {
+        void StartEncode() {
+            // ウィンドウを閉じてワーカーを手放した後は、TryEnsureModels を通らずに元だけが渡されることがある
+            // (右クリックのメニューを開いたときの先行)。無いまま進むと、null 参照を GPU の失敗と取り違えて CPU へ落ちる。
+            if ((_encoder == null || _decoder == null) && !TryCreateWorkers(out string workerErr)) {
+                SetPhase(MaskSuggestPhase.Error, error: workerErr);
+                return;
+            }
             SetPhase(MaskSuggestPhase.Encoding);
+            StartEncodeJob(_sourcePixels, MaskSuggestPhase.Encoding,
+                onProgress: p => { _progress = p; StateChanged?.Invoke(); },
+                onEmbedding: CompleteEncode,
+                onPrepError: e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrPreprocessFormat, e.Message)),
+                onEncodeError: OnEncoderError);
+        }
+
+        /// <summary>
+        /// 画素(元の画像の全体か、ズームの切り出し)をエンコードして埋め込みを作る。入力の並びを背景で作り、エンコーダを
+        /// エディタの更新で少しずつ進め、出力を待たずに読み出す(<see cref="ReadEncoderOutput"/>)。全体のエンコードと
+        /// ズームのエンコードが、同じ手順を別々に持っていた。
+        /// </summary>
+        /// <param name="whilePhase">入力ができた時点でこの状態でなければ、エンコードを始めない(取り消された・元が替わった)。</param>
+        /// <param name="onProgress">進みの知らせ(要らなければ null)。</param>
+        /// <param name="onEmbedding">できた埋め込み(参照を引き取る)・エンコーダを進めた時間(ms)・読み出しを始めた時刻。</param>
+        /// <param name="onPrepError">入力の並びを作れなかった。</param>
+        /// <param name="onEncodeError">エンコーダか読み出しが失敗した(入力のテンソルは捨ててある)。</param>
+        void StartEncodeJob(NativePixels pixels, MaskSuggestPhase whilePhase, Action<float> onProgress,
+                            Action<NativeBuffer, double, long> onEmbedding,
+                            Action<Exception> onPrepError, Action<Exception> onEncodeError) {
             _encodeStartedAt = MaskSuggestPerf.Now;
-            var px = _sourcePixels.AddRef();   // 読む間の参照(後始末で返す)
+            var px = pixels.AddRef();   // 読む間の参照(後始末で返す)
             double prepMs = 0; // work(BG)で書き apply(メイン)で読む。Post キュー経由で順序保証あり
-            _prepJob ??= new PreviewJob<float[]>();
+            _prepJob ??= new PreviewJob<NativeBuffer>();
             _prepJob.Schedule(
-                ct =>
-                {
+                ct => {
                     long t0 = MaskSuggestPerf.Now;
                     // ct を貫通させ、キャンセル済みジョブが全コア−2 を占有し続けないようにする
                     // (完走時の出力には影響しない)。
@@ -283,100 +459,153 @@ namespace Iroca.SentisIntegration
                     prepMs = MaskSuggestPerf.MsSince(t0);
                     return chw;
                 },
-                chw =>
-                {
+                chw => {
                     _encodePrepMs = prepMs;
-                    StartEncoderPump(chw);
+                    StartEncoderPump(chw, whilePhase, onProgress, onEmbedding, onEncodeError);
                 },
-                e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrPreprocessFormat, e.Message)),
-                cleanup: () => px.Release());
+                onPrepError,
+                cleanup: () => px.Release(),
+                // 作ったが使わなかった入力(取り消し・新しいソース)も返す。
+                discard: chw => chw?.Release());
         }
 
-        void StartEncoderPump(float[] chw)
-        {
-            if (_phase != MaskSuggestPhase.Encoding) return;
-            try
-            {
-                _encInput = new Tensor<float>(
-                    new TensorShape(1, 3, SamImageOps.InputSize, SamImageOps.InputSize), chw);
+        // エンコーダの入力のテンソルを作る(入力の並びは写し終えたら返す)。
+        static Tensor<float> EncoderInputTensor(NativeBuffer chw) {
+            try {
+                using var view = SamNativeOps.FloatView(chw, SamImageOps.EncoderInputLength);
+                return new Tensor<float>(
+                    new TensorShape(1, 3, SamImageOps.InputSize, SamImageOps.InputSize), view.Array);
+            } finally { chw.Release(); }
+        }
+
+        void StartEncoderPump(NativeBuffer chw, MaskSuggestPhase whilePhase, Action<float> onProgress,
+                              Action<NativeBuffer, double, long> onEmbedding, Action<Exception> onError) {
+            if (_phase != whilePhase) {
+                chw.Release();
+                return;
+            }
+            // ここから先の失敗は、入力のテンソルを捨ててから知らせる。
+            void Fail(Exception e) {
+                DisposeEncInput();
+                onError(e);
+            }
+            try {
+                _encInput = EncoderInputTensor(chw);
+                if (_backend == BackendType.GPUCompute && !_gpuKernelsPrepared) {
+                    StartKernelPrewarm(whilePhase, onProgress, onEmbedding, Fail);
+                    return;
+                }
+                ScheduleEncoder(onProgress, onEmbedding, Fail);
+            } catch (Exception e) {
+                Fail(e);
+            }
+        }
+
+        // エンコーダを投げて、エディタの更新で少しずつ進める(入力のテンソル _encInput は作ってある)。
+        void ScheduleEncoder(Action<float> onProgress, Action<NativeBuffer, double, long> onEmbedding, Action<Exception> fail) {
+            try {
+                ThrowIfInducedGpuFailure(ref FailNextGpuEncodesForTests, "encode");
                 var it = _encoder.ScheduleIterable(_encInput);
                 int total = _encoderModel.layers != null ? _encoderModel.layers.Count : 0;
                 _pumpStartedAt = MaskSuggestPerf.Now;
                 _pump.Start(it, total,
-                    onDone: FinishEncode,
-                    onError: OnEncoderError,
-                    onProgress: p => { _progress = p; StateChanged?.Invoke(); });
-            }
-            catch (Exception e)
-            {
-                OnEncoderError(e);
+                    onDone: () => ReadEncoderOutput(onEmbedding, fail),
+                    onError: fail,
+                    onProgress: onProgress);
+            } catch (Exception e) {
+                fail(e);
             }
         }
 
-        void FinishEncode()
-        {
-            try
-            {
+        /// <summary>
+        /// GPU の推論カーネルを 1 つずつコンパイルさせてから(<see cref="SentisKernelPrewarm"/>)、エンコーダを投げる。
+        /// このドメインで GPU のエンコードを初めて始めるときだけ通る。コンパイル済みなら更新 1 回で終わるが、プロジェクトで
+        /// 初めて GPU の推論を使うときは数秒〜十数秒かかる(以前はその全部がエンコーダの最初の 1 段の中で、エディタの更新
+        /// 1 回を止めていた)。その間は、進みの棒をシェーダの数で進める(エンコーダの分は残りの幅で)。
+        /// 失敗しても止めずにエンコーダへ進む(推論で同じ失敗が出れば、普段どおり CPU への切り替えなどで扱う)。
+        /// 取り消し(CancelOps)は pump を止めるので、どちらの通知も来ず、入力のテンソルは CancelOps が捨てる。
+        /// </summary>
+        void StartKernelPrewarm(MaskSuggestPhase whilePhase, Action<float> onProgress,
+                                Action<NativeBuffer, double, long> onEmbedding, Action<Exception> fail) {
+            long t0 = MaskSuggestPerf.Now;
+            var prewarm = new SentisKernelPrewarm(onProgress == null ? null : f => onProgress(f * PrewarmProgressShare));
+            void Continue() {
+                _gpuKernelsPrepared = true;
+                // 更新 1 回で済んだ(コンパイル済みだった)ときは、進みの棒を分けない。
+                bool slow = _pump.Ticks > 1;
+                MaskSuggestPerf.Log(
+                    $"GPU カーネルの準備: {MaskSuggestPerf.MsSince(t0):F0}ms ({prewarm.Kernels} kernels / {_pump.Ticks} ticks)");
+                if (_phase != whilePhase || _encInput == null) {
+                    DisposeEncInput();
+                    return;
+                }
+                Action<float> encoderProgress = onProgress != null && slow
+                    ? p => onProgress(PrewarmProgressShare + (1f - PrewarmProgressShare) * p)
+                    : onProgress;
+                ScheduleEncoder(encoderProgress, onEmbedding, fail);
+            }
+            _pump.Start(prewarm, 0,
+                onDone: Continue,
+                onError: e => {
+                    Debug.LogWarning($"[Iroca] GPU の推論カーネルの準備に失敗しました(推論はそのまま続けます): {e.Message}");
+                    Continue();
+                },
+                onProgress: null);
+        }
+
+        void ReadEncoderOutput(Action<NativeBuffer, double, long> onEmbedding, Action<Exception> fail) {
+            try {
                 double pumpMs = MaskSuggestPerf.MsSince(_pumpStartedAt);
                 long tRead = MaskSuggestPerf.Now;
                 // pump 完了 = ディスパッチ完了であって GPU 実行完了ではない。同期
                 // ReadbackAndClone は実行完了まで(数百 ms 級)メインスレッドを止めるため、
                 // 非同期リクエスト + ポーリングで待つ(待機中もエディタは応答する)。
-                // 待機中も Phase は Encoding のままなのでクリックはキューに積まれ、
+                // 待機中も Phase は変わらないのでクリックはキューに積まれ、
                 // 同一 Worker への新規 Schedule は起きない(フェーズの単一実行)。
+                // ズームは毎クリック走り得るため、同期読出のメイン停止(実測 129-194ms)が
+                // そのまま操作の引っ掛かりになっていた。
                 var output = _encoder.PeekOutput() as Tensor<float>;
-                _readback.Start(output,
-                    data => CompleteEncode(data, pumpMs, tRead),
-                    OnEncoderError);
-            }
-            catch (Exception e)
-            {
-                OnEncoderError(e);
+                _readback.Start(output, data => onEmbedding(data, pumpMs, tRead), fail, ReadbackTimeoutMs);
+            } catch (Exception e) {
+                fail(e);
             }
         }
 
-        void CompleteEncode(float[] data, double pumpMs, long readStartedAt)
-        {
-            try
-            {
-                _embedding = data;
-                if (MaskSuggestPerf.Enabled)
+        void CompleteEncode(NativeBuffer data, double pumpMs, long readStartedAt) {
+            try {
+                SetEmbedding(data);
+                if (MaskSuggestPerf.Enabled) {
                     MaskSuggestPerf.Log(
                         $"エンコード(全体 {_texW}x{_texH}): 前処理 {_encodePrepMs:F0}ms" +
                         $" / pump {pumpMs:F0}ms ({_pump.Steps} steps / {_pump.Ticks} ticks)" +
                         $" / 読出 {MaskSuggestPerf.MsSince(readStartedAt):F0}ms(非同期)" +
                         $" / 合計 {MaskSuggestPerf.MsSince(_encodeStartedAt):F0}ms ({_backend})");
+                }
                 DisposeEncInput();
-                if (_embedding == null || _embedding.Length != EmbeddingLength)
+                if (SamNativeOps.FloatCount(_embedding) != EmbeddingLength) {
                     throw new InvalidOperationException(
-                        string.Format(Localization.AiErrEmbeddingSizeFormat, _embedding?.Length ?? 0));
+                        string.Format(Localization.AiErrEmbeddingSizeFormat, SamNativeOps.FloatCount(_embedding)));
+                }
                 // 形は正しいのに中身が定数/NaN = 推論カーネルが実行されていない。下流では
                 // 「提案は返るのにマスクへ 1 画素も足されない」という分かりにくい失敗になるため、
                 // ここで異常として扱いフォールバック/報告へ回す。
-                if (IsDegenerate(_embedding))
-                {
+                if (IsDegenerate(_embedding)) {
                     throw new InvalidOperationException(
                         Localization.AiErrEmptyResult);
                 }
-                CacheEmbedding(_sourceKey, _embedding);
-                _triedCpuFallback = false;
+                _embeddingCache.Put(_sourceKey, _embedding);
                 // 健全な埋め込みが得られた = 実際に使うバックエンドで推論カーネルが動いた証拠。
                 // ログ文字列からの Burst 失敗推定より強い根拠なので、再起動を促す案内を取り下げる
                 // (CPU へフォールバックしたうえで成功した場合もここを通る)。
                 SessionState.SetBool(MaskSuggestBurstWatch.BurstFailedKey, false);
                 SessionState.SetBool(MaskSuggestInstall.RestartRecommendedKey, false);
-                if (_clickQueue.Count > 0)
-                {
+                if (_clickQueue.Count > 0) {
                     StartNextClick();
-                }
-                else if (!TryStartDecoderWarmup())
-                {
+                } else if (!TryStartDecoderWarmup()) {
                     // 暖機を始めた場合は Decoding 表示のまま次の tick に渡す(完了時に Idle へ戻る)
                     SetPhase(MaskSuggestPhase.Idle);
                 }
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 OnEncoderError(e);
             }
         }
@@ -386,16 +615,20 @@ namespace Iroca.SentisIntegration
         /// Burst のコールドスタート失敗などでカーネルが実行されないと、例外が出ないまま
         /// 出力が定数になることがある。定数出力は全域で定数なので、全走査せず間引いて見る。
         /// </summary>
-        static bool IsDegenerate(float[] embedding)
-        {
+        static bool IsDegenerate(NativeBuffer buffer) {
+            using var view = SamNativeOps.FloatView(buffer, SamNativeOps.FloatCount(buffer));
+            var embedding = view.Array;
             float first = embedding[0];
             bool allSame = true;
             int step = Mathf.Max(1, embedding.Length / 4096);
-            for (int i = 0; i < embedding.Length; i += step)
-            {
+            for (int i = 0; i < embedding.Length; i += step) {
                 float v = embedding[i];
-                if (float.IsNaN(v) || float.IsInfinity(v)) return true;
-                if (v != first) allSame = false;
+                if (float.IsNaN(v) || float.IsInfinity(v)) {
+                    return true;
+                }
+                if (v != first) {
+                    allSame = false;
+                }
             }
             return allSame;
         }
@@ -409,9 +642,10 @@ namespace Iroca.SentisIntegration
         /// (完了時に <see cref="RunDecoderWarmup"/> が拾う)。
         /// </summary>
         /// <returns>暖機を開始したか(false = 済み・不要で、呼び出し側が Idle へ戻す)。</returns>
-        bool TryStartDecoderWarmup()
-        {
-            if (_decoderWarmed || _embedding == null) return false;
+        bool TryStartDecoderWarmup() {
+            if (_decoderWarmed || _embedding == null) {
+                return false;
+            }
             _decoderWarmed = true;
             SetPhase(MaskSuggestPhase.Decoding);
             RunOnNextTick(RunDecoderWarmup);
@@ -423,33 +657,41 @@ namespace Iroca.SentisIntegration
         /// (update は回る)、AI に MCP から頼んだ自動調整が待ちの上限まで止まっていた。
         /// 呼ばれた側は最初に <see cref="CancelNextTick"/> で外す。
         /// </summary>
-        static void RunOnNextTick(EditorApplication.CallbackFunction f)
-        {
+        static void RunOnNextTick(EditorApplication.CallbackFunction f) {
             EditorApplication.update -= f;
             EditorApplication.update += f;
         }
 
         static void CancelNextTick(EditorApplication.CallbackFunction f) => EditorApplication.update -= f;
 
-        void RunDecoderWarmup()
-        {
+        void RunDecoderWarmup() {
             CancelNextTick(RunDecoderWarmup);
-            try
-            {
-                if (_phase != MaskSuggestPhase.Decoding || _embedding == null) return;
+            try {
+                if (_phase != MaskSuggestPhase.Decoding || _embedding == null) {
+                    return;
+                }
                 long t0 = MaskSuggestPerf.Now;
-                TryRunDecoderCore(0.5f, 0.5f, cropRect: null, out _, out _, out _);
-                MaskSuggestPerf.Log($"デコーダ暖機: {MaskSuggestPerf.MsSince(t0):F0}ms");
-                if (_phase != MaskSuggestPhase.Decoding) return;
-                if (_clickQueue.Count > 0)
-                {
+                // 結果は使わず、失敗も無視する。読み出しを待つ間も Decoding のままなので、来たクリックは積まれる。
+                StartDecoder(0.5f, 0.5f, cropRect: null,
+                    (_, __) => FinishDecoderWarmup(t0),
+                    _ => FinishDecoderWarmup(t0));
+            } catch (Exception e) {
+                FailFromEditorCallback(e, Localization.AiErrDecodeFormat);
+            }
+        }
+
+        void FinishDecoderWarmup(long startedAt) {
+            try {
+                MaskSuggestPerf.Log($"デコーダ暖機: {MaskSuggestPerf.MsSince(startedAt):F0}ms");
+                if (_phase != MaskSuggestPhase.Decoding) {
+                    return;
+                }
+                if (_clickQueue.Count > 0) {
                     StartNextClick();
                     return;
                 }
                 SetPhase(MaskSuggestPhase.Idle);
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 FailFromEditorCallback(e, Localization.AiErrDecodeFormat);
             }
         }
@@ -459,24 +701,18 @@ namespace Iroca.SentisIntegration
         /// 購読者を順に呼ぶだけで例外を止めないので、漏らすと同じフレームに並んだ他ツールの処理が飛ばされる。
         /// ログに出して、処理中のまま止まらないよう Error に落とす(右クリックから選び直せば再試行になる)。
         /// </summary>
-        void FailFromEditorCallback(Exception e, string format)
-        {
+        void FailFromEditorCallback(Exception e, string format) {
             Debug.LogException(e);
-            try { SetPhase(MaskSuggestPhase.Error, error: string.Format(format, e.Message)); }
-            catch (Exception inner) { Debug.LogException(inner); }
+            try { SetPhase(MaskSuggestPhase.Error, error: string.Format(format, e.Message)); } catch (Exception inner) { Debug.LogException(inner); }
         }
 
-        void OnEncoderError(Exception e)
-        {
+        void OnEncoderError(Exception e) {
             DisposeEncInput();
-            // GPU 固有の失敗(ドライバ/シェーダ)に備えて CPU で 1 回だけ再試行する
-            if (_backend == BackendType.GPUCompute && !_triedCpuFallback)
-            {
-                Debug.LogWarning($"[Iroca] GPUCompute でのエンコードに失敗したため CPU で再試行します: {e.Message}");
-                _triedCpuFallback = true;
-                _backend = BackendType.CPU;
-                if (TryCreateWorkers(out string werr))
-                {
+            // GPU 固有の失敗(ドライバ/シェーダ・読み出しの時間切れ)に備えて CPU で 1 回だけ再試行する(切り替えた後は CPU なので、
+            // ここへもう一度来ても再試行しない)。ワーカーは作り直すので、時間切れで前の計算が残っていても、同じワーカーへ次を
+            // 投げることにはならない。
+            if (_backend == BackendType.GPUCompute) {
+                if (FallBackToCpu("エンコード", e.Message, out string werr)) {
                     StartEncode();
                     return;
                 }
@@ -488,20 +724,22 @@ namespace Iroca.SentisIntegration
 
         public int PendingClickCount => _clickQueue.Count + (_clickInFlight ? 1 : 0);
 
-        public bool RequestProposal(float u, float v, MaskSuggestGranularity granularity)
-        {
-            if (!_modelsLoaded) return false;
-            switch (_phase)
-            {
+        public bool RequestProposal(float u, float v, MaskSuggestGranularity granularity, MaskSuggestUse use) {
+            if (!_modelsLoaded) {
+                return false;
+            }
+            switch (_phase) {
                 case MaskSuggestPhase.Encoding:
                 case MaskSuggestPhase.Decoding:
-                    _clickQueue.Enqueue(new PendingClick(u, v, granularity));
+                    _clickQueue.Enqueue(new PendingClick(u, v, granularity, use));
                     StateChanged?.Invoke();
                     return true;
                 case MaskSuggestPhase.Idle:
                 case MaskSuggestPhase.ProposalReady:
-                    if (_embedding == null) return false;
-                    _clickQueue.Enqueue(new PendingClick(u, v, granularity));
+                    if (_embedding == null) {
+                        return false;
+                    }
+                    _clickQueue.Enqueue(new PendingClick(u, v, granularity, use));
                     StartNextClick();
                     return true;
                 default:
@@ -509,180 +747,222 @@ namespace Iroca.SentisIntegration
             }
         }
 
-        public void FlushPendingClicks()
-        {
-            if (_clickQueue.Count == 0 && !_clickInFlight) return;
+        public void FlushPendingClicks() {
+            if (_clickQueue.Count == 0 && !_clickInFlight) {
+                return;
+            }
             _clickQueue.Clear();
             // 進行中の 1 件は途中で殺さず完走させ、提案だけ捨てる(GPU/ジョブの中断より単純で安全)。
-            if (_clickInFlight) _discardInFlight = true;
+            if (_clickInFlight) {
+                _discardInFlight = true;
+            }
             StateChanged?.Invoke();
         }
 
         /// <summary>キュー先頭のクリックを取り出してデコードを開始する。</summary>
-        void StartNextClick()
-        {
+        void StartNextClick() {
             var c = _clickQueue.Dequeue();
             _clickInFlight = true;
-            RunDecode(c.u, c.v, c.granularity, MaskSuggestPerf.MsSince(c.requestedAt));
+            RunDecode(c.u, c.v, c.granularity, c.use, MaskSuggestPerf.MsSince(c.requestedAt));
         }
 
         /// <summary>
         /// クリック 1 件の完了後、待ちがあれば次を予約し、なければ Idle へ戻す。
         /// 次のデコードは次の tick へ逃がす: 取り出した提案のマスク反映・再描画を
-        /// 先に済ませ、StateChanged ハンドラ内からの深い再入(同期デコード数十 ms)も避ける。
+        /// 先に済ませ、StateChanged ハンドラ内からの深い再入(デコーダを投げる処理)も避ける。
         /// </summary>
-        void ScheduleNextClickOrIdle()
-        {
-            if (_clickQueue.Count > 0)
-            {
+        void ScheduleNextClickOrIdle() {
+            if (_clickQueue.Count > 0) {
                 SetPhase(MaskSuggestPhase.Decoding);
                 RunOnNextTick(ProcessNextQueuedClick);
-            }
-            else
-            {
+            } else {
                 SetPhase(MaskSuggestPhase.Idle);
             }
         }
 
-        void ProcessNextQueuedClick()
-        {
+        void ProcessNextQueuedClick() {
             CancelNextTick(ProcessNextQueuedClick);
-            try
-            {
-                if (_phase != MaskSuggestPhase.Decoding) return;
-                if (_clickQueue.Count == 0) // 予約後に FlushPendingClicks が挟まった
-                {
+            try {
+                if (_phase != MaskSuggestPhase.Decoding) {
+                    return;
+                }
+                if (_clickQueue.Count == 0) { // 予約後に FlushPendingClicks が挟まった
                     SetPhase(MaskSuggestPhase.Idle);
                     return;
                 }
                 StartNextClick();
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 FailFromEditorCallback(e, Localization.AiErrDecodeFormat);
             }
         }
 
-        void RunDecode(float u, float v, MaskSuggestGranularity granularity, double queueWaitMs)
-        {
+        void RunDecode(float u, float v, MaskSuggestGranularity granularity, MaskSuggestUse use, double queueWaitMs) {
             SetPhase(MaskSuggestPhase.Decoding);
             _clickStartedAt = MaskSuggestPerf.Now;
             _clickQueueWaitMs = queueWaitMs;
             _clickDecodeMs = _clickPostMs = _clickRefineMs = _clickZoomDecodeMs = _clickZoomPostMs = 0;
             _clickZoomRan = false;
+            // このクリックの段取り(SamProposalFlow)。前の段取りが残っていれば返す(GPU から CPU へ切り替えてこのクリックを
+            // やり直すときは作り直す。エラーで止まったクリックの段取りは、ここか取り消しで返す)。
+            ReleaseFlow();
+            var flow = _flow = new SamProposalFlow(_sourcePixels, _texW, _texH, u, v, granularity, use);
+            flow.Start();   // → 全体のデコード
             long tDec = MaskSuggestPerf.Now;
-            if (!TryRunDecoderCore(u, v, cropRect: null, out float[] logits, out float[] scores,
-                                   out Exception decErr))
-            {
-                SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrDecodeFormat, decErr.Message));
-                return;
-            }
-            _clickDecodeMs = MaskSuggestPerf.MsSince(tDec);
-
-            int w = _texW, h = _texH;
-            var px = _sourcePixels?.AddRef();   // 読む間の参照(後始末で返す)
-            _postJob ??= new PreviewJob<PostOutcome>();
-            _postJob.Schedule(
-                ct =>
-                {
-                    long t0 = MaskSuggestPerf.Now;
-                    // まず精密化なしの粗マスクだけ作り、ズームイン再推論の要否を判定する。
-                    // ズーム発火時は第 1 段マスクが最終出力に使われない(RunZoomDecode が
-                    // 空配列へ PasteCrop した結果で置き換える)ため、発火時に精密化すると
-                    // その分(4K 実測 0.8-1.4s)が丸ごと捨てられる。不発時のみ従来と同一
-                    // 順序・同一入力で精密化する(= SelectAndUpscale(px) と厳密同値)。
-                    var s1 = SamMaskPostprocess.SelectAndUpscale(
-                        logits, scores, w, h, pixelsBottomUp: null, granularity: granularity,
-                        token: ct);
-                    var o = new PostOutcome
-                    {
-                        mask = s1.maskBottomUp,
-                        score = s1.score,
-                        areaFrac = s1.areaFrac,
-                        floodWarning = s1.floodWarning,
-                    };
-                    // ズームイン再推論の判定: クリック成分が小さい(=256²ロジットで形状表現
-                    // できない)場合のみ、クリック周辺クロップの再推論計画を積む。粗マスクの
-                    // bbox は精密化後と数 px しか違わず、クロップ矩形は 2 冪スナップで吸収される
-                    // (実 SAM fixture で crop 決定の一致を確認済み)。
-                    int cx = Mathf.Clamp((int)(u * w), 0, w - 1);
-                    int cy = Mathf.Clamp((int)(v * h), 0, h - 1); // v は下原点 → 下原点行と一致
-                    int bb = SamZoomOps.ClickComponentBBoxLong(s1.maskBottomUp, w, h, cx, cy);
-                    bool hasCrop = SamZoomOps.TryDeriveCropRect(bb, cx, cy, w, h,
-                                                                out int x0, out int y0, out int side);
-                    if (hasCrop)
-                    {
-                        o.hasCrop = true;
-                        o.cropX0 = x0;
-                        o.cropY0 = y0;
-                        o.cropSide = side;
-                        o.cropPixels = SamNativeOps.ExtractCrop(px, x0, y0, side);
+            StartDecoder(u, v, cropRect: null,
+                (logits, scores) => {
+                    try {
+                        if (_phase != MaskSuggestPhase.Decoding) {
+                            return;
+                        }
+                        _clickDecodeMs = MaskSuggestPerf.MsSince(tDec);
+                        StartStage1Post(flow, logits, scores);
+                    } catch (Exception e) {
+                        FailFromEditorCallback(e, Localization.AiErrProposalFormat);
                     }
-                    o.postMs = MaskSuggestPerf.MsSince(t0);
-                    if (!hasCrop)
-                    {
-                        long tr = MaskSuggestPerf.Now;
-                        SamNativeOps.RefineInPlace(s1.maskBottomUp, px, ct);
+                },
+                e => {
+                    // GPU 固有の失敗なら、CPU に切り替えてこのクリックをやり直す(埋め込みは CPU 側に持っているので、そのまま使える)。
+                    // 以前は、デコードの失敗はそのままエラーだった。切り替えた後は CPU なので、もう一度失敗したらエラーにする。
+                    if (_backend == BackendType.GPUCompute && _phase == MaskSuggestPhase.Decoding) {
+                        if (FallBackToCpu("デコード", e.Message, out string werr)) {
+                            RunDecode(u, v, granularity, use, queueWaitMs);
+                            return;
+                        }
+                        SetPhase(MaskSuggestPhase.Error, error: werr);
+                        return;
+                    }
+                    SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrDecodeFormat, e.Message));
+                });
+        }
+
+        // 第 1 段(全体)の後処理: 粗マスク → ズームの判定 → (ズームしなければ)精密化。
+        void StartStage1Post(SamProposalFlow flow, float[] logits, float[] scores) {
+            flow.OnDecoded(logits, scores);     // → 第 1 段の計算
+            var work = flow.TakeWork();         // 元の画素の参照を持つ(後始末で返す)
+            _postJob ??= new PreviewJob<SamPostOutcome>();
+            _postJob.Schedule(
+                ct => {
+                    // 中身は SamProposalSteps.Stage1(粗マスク → ズームの判定 →(ズームしなければ)精密化)。
+                    // ここは時間を測るだけ(粗マスクとズームの判定まで / 精密化)。
+                    long t0 = MaskSuggestPerf.Now;
+                    long tr = 0;
+                    double postMs = 0;
+                    var o = work.Run(ct, coarseDone: () => {
+                        postMs = MaskSuggestPerf.MsSince(t0);
+                        tr = MaskSuggestPerf.Now;
+                    });
+                    o.postMs = postMs;
+                    if (!o.hasCrop) {
                         o.refineMs = MaskSuggestPerf.MsSince(tr);
                     }
                     return o;
                 },
-                o =>
-                {
-                    if (_phase != MaskSuggestPhase.Decoding) return;
+                o => {
+                    if (_phase != MaskSuggestPhase.Decoding) {
+                        o.Release();
+                        return;
+                    }
                     _clickPostMs = o.postMs;
                     _clickRefineMs = o.refineMs;
-                    if (o.hasCrop) StartZoomStage(o, u, v, granularity);
-                    else DeliverProposal(o);
+                    // ズームを計画したら、第 2 段の間はフローが第 1 段の結果を持つ(配信・退避・取り消しで返す)。
+                    if (flow.Complete(o) == SamStep.EncodeCrop) {
+                        StartZoomStage(flow);
+                    } else {
+                        DeliverFlowResult(flow);
+                    }
                 },
                 e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrProposalFormat, e.Message)),
-                cleanup: () => px?.Release());
+                cleanup: work.Dispose,
+                discard: o => o.Release());
         }
 
-        /// <summary>デコーダ同期実行(数十 ms)。cropRect が null なら全体埋め込み+全体座標系、
-        /// 指定ありなら渡されたクロップ埋め込み+クロップ座標系で推論する。</summary>
-        bool TryRunDecoderCore(float u, float v, (int x0, int y0, int side, float[] emb)? cropRect,
-                               out float[] logits, out float[] scores, out Exception error)
-        {
-            logits = scores = null;
-            error = null;
-            try
-            {
+        /// <summary>
+        /// デコーダを投げ、出力の読み出しを待って onDone(logits, scores) をメインスレッドで呼ぶ(待つ間はエディタを
+        /// 止めない)。cropRect が null なら全体埋め込み+全体座標系、指定ありなら渡されたクロップ埋め込み+クロップ座標系で
+        /// 推論する。失敗は onError(投げる前の失敗は、この中で同期に呼ぶ)。
+        /// 読み出しを待つ間もフェーズは Decoding のままなので、クリックは待ち行列に積まれ、同じワーカーへ次の推論は
+        /// 入らない(読み出し中に Schedule すると出力のテンソルが無効になる)。取り消し(CancelOps)は読み出しを止め、
+        /// どちらの通知も呼ばない。
+        /// logits・scores は使い回す並びで、次のデコードで上書きされる。
+        /// </summary>
+        void StartDecoder(float u, float v, (int x0, int y0, int side, NativeBuffer emb)? cropRect,
+                          Action<float[], float[]> onDone, Action<Exception> onError) {
+            Tensor<float> lo, sc;
+            try {
                 float x, y;
-                float[] embedding;
-                if (cropRect.HasValue)
-                {
+                NativeBuffer embedding;
+                if (cropRect.HasValue) {
                     var c = cropRect.Value;
                     SamCoordMapper.UvToCrop1024(u, v, _texW, _texH, c.x0, c.y0, c.side, out x, out y);
                     embedding = c.emb;
-                }
-                else
-                {
+                } else {
                     SamCoordMapper.UvTo1024(u, v, _texW, _texH, out x, out y);
                     embedding = _embedding;
                 }
-                using var emb = new Tensor<float>(new TensorShape(1, 256, 64, 64), embedding);
-                using var pts = new Tensor<float>(new TensorShape(1, 2, 2), new[] { x, y, 0f, 0f });
-                using var lbl = new Tensor<float>(new TensorShape(1, 2), new[] { 1f, -1f });
-                _decoder.Schedule(emb, pts, lbl);
-                using var lo = (_decoder.PeekOutput("low_res_logits") as Tensor<float>).ReadbackAndClone();
-                using var sc = (_decoder.PeekOutput("iou_predictions") as Tensor<float>).ReadbackAndClone();
-                logits = lo.DownloadToArray();
-                scores = sc.DownloadToArray();
-                return true;
+                if (embedding == null) {
+                    throw new InvalidOperationException(Localization.AiErrEmptyResult);
+                }
+                ThrowIfInducedGpuFailure(ref FailNextGpuDecodesForTests, "decode");
+                if (cropRect.HasValue && FailNextZoomDecodesForTests > 0) {
+                    FailNextZoomDecodesForTests--;
+                    throw new InvalidOperationException("induced zoom decode failure (test)");
+                }
+                // 埋め込みのテンソルは同じ埋め込みの間は使い回す(EmbeddingTensorSlot。写した後は元を手放してよい)。
+                var emb = (cropRect.HasValue ? _cropEmbTensor : _fullEmbTensor).For(embedding);
+                DisposeDecoderPrompt();
+                _decPoints = new Tensor<float>(new TensorShape(1, 2, 2), new[] { x, y, 0f, 0f });
+                _decLabels = new Tensor<float>(new TensorShape(1, 2), new[] { 1f, -1f });
+                _decoder.Schedule(emb, _decPoints, _decLabels);
+                lo = _decoder.PeekOutput("low_res_logits") as Tensor<float>;
+                sc = _decoder.PeekOutput("iou_predictions") as Tensor<float>;
+                if (lo == null || sc == null) {
+                    throw new InvalidOperationException(Localization.AiErrEmptyResult);
+                }
+            } catch (Exception e) {
+                DisposeDecoderPrompt();
+                onError(e);
+                return;
             }
-            catch (Exception e)
-            {
-                error = e;
-                return false;
+            _decodeReadback.Start(new[] { lo, sc },
+                read => {
+                    _logits = CopyInto(read[0], _logits);
+                    _scores = CopyInto(read[1], _scores);
+                    DisposeDecoderPrompt();
+                    var logits = _logits;
+                    var scores = _scores;
+                    return () => onDone(logits, scores);
+                },
+                e => {
+                    DisposeDecoderPrompt();
+                    onError(e);
+                },
+                ReadbackTimeoutMs);
+        }
+
+        /// <summary>
+        /// CPU へ写し終えたテンソル(<see cref="EditorReadbackPoller"/> が渡す)の中身を dst へ写す(要素数が違えば作り直す)。
+        /// 値は以前の DownloadToArray と同じ(どちらも形の要素数だけを先頭から読む)。
+        /// </summary>
+        static float[] CopyInto(Tensor<float> read, float[] dst) {
+            var src = read.DownloadToNativeArray();
+            if (dst == null || dst.Length != src.Length) {
+                dst = new float[src.Length];
             }
+            NativeArray<float>.Copy(src, dst, src.Length);
+            return dst;
+        }
+
+        void DisposeDecoderPrompt() {
+            _decPoints?.Dispose();
+            _decPoints = null;
+            _decLabels?.Dispose();
+            _decLabels = null;
         }
 
         /// <summary>提案を確定する(Undo 割り込み済みなら捨てて次の待ちクリックへ)。</summary>
-        void DeliverProposal(PostOutcome o)
-        {
+        void DeliverProposal(SamPostOutcome o) {
             _clickInFlight = false;
-            if (MaskSuggestPerf.Enabled)
+            if (MaskSuggestPerf.Enabled) {
                 MaskSuggestPerf.Log(
                     $"クリック: 待ち {_clickQueueWaitMs:F0}ms / デコード {_clickDecodeMs:F0}ms" +
                     $" / 後処理(粗) {_clickPostMs:F0}ms" +
@@ -693,22 +973,25 @@ namespace Iroca.SentisIntegration
                         : "") +
                     $" / 合計 {MaskSuggestPerf.MsSince(_clickStartedAt):F0}ms" +
                     (_discardInFlight ? " (Undo 割り込みのため破棄)" : ""));
-            if (_discardInFlight)
-            {
+            }
+            if (_discardInFlight) {
                 _discardInFlight = false;
-                _proposal = null;
+                o.Release();
+                SetProposal(null);
                 ScheduleNextClickOrIdle();
                 return;
             }
-            _proposal = new MaskSuggestProposal
-            {
-                maskBottomUp = o.mask,
+            // 範囲は提案へ渡す(切り出しはもう使わないので返す)。
+            SetProposal(new MaskSuggestProposal {
+                mask = o.mask,
                 width = _texW,
                 height = _texH,
                 score = o.score,
                 areaFrac = o.areaFrac,
                 floodWarning = o.floodWarning,
-            };
+            });
+            o.mask = null;
+            o.Release();
             SetPhase(MaskSuggestPhase.ProposalReady);
         }
 
@@ -716,292 +999,239 @@ namespace Iroca.SentisIntegration
         // (計測: dev_safe/ml/zoom_infer_spike2.py。バンダナ三角 IoU 0.04-0.10 → 0.94-0.97)。
         // 失敗時は第 1 段の提案へグレースフルに退避し、エラー状態にはしない。
 
-        void StartZoomStage(PostOutcome plan, float u, float v, MaskSuggestGranularity granularity)
-        {
+        void StartZoomStage(SamProposalFlow flow) {
             _clickZoomRan = true;
-            string key = $"{_sourceKey}|{plan.cropX0},{plan.cropY0},{plan.cropSide}";
-            if (_cropEmbeddingCache.TryGetValue(key, out var cached))
-            {
-                TouchCropLru(key);
+            string key = flow.CropEmbeddingKey(_sourceKey);
+            if (_cropEmbeddingCache.TryGet(key, out var cached)) {
                 MaskSuggestPerf.Log("エンコード(ズーム): クロップ埋め込みキャッシュ命中");
-                RunZoomDecode(cached, plan, u, v, granularity);
+                RunZoomDecode(cached, flow);
                 return;
             }
-            _encodeStartedAt = MaskSuggestPerf.Now;
-            var cropPx = plan.cropPixels;
-            int side = plan.cropSide;
-            double prepMs = 0; // work(BG)で書き apply(メイン)で読む
-            _prepJob ??= new PreviewJob<float[]>();
-            _prepJob.Schedule(
-                ct =>
-                {
-                    long t0 = MaskSuggestPerf.Now;
-                    var chw = SamImageOps.BuildEncoderInput(cropPx, side, side, ct);
-                    prepMs = MaskSuggestPerf.MsSince(t0);
-                    return chw;
-                },
-                chw =>
-                {
-                    _encodePrepMs = prepMs;
-                    StartZoomEncoderPump(chw, key, plan, u, v, granularity);
-                },
-                e => FallbackToStage1(plan, e));
+            // 進みは受け取らない: 進みの棒が出るのは全体のエンコードの間だけで、ここ(クリックの処理中)は出ない。
+            // 知らせると、見た目が何も変わらないのに、開いている窓を描き直すだけになる。
+            // 失敗したら第 1 段の提案を返す(エラーにしない)。
+            StartEncodeJob(flow.CropPixels, MaskSuggestPhase.Decoding,
+                onProgress: null,
+                onEmbedding: (emb, pumpMs, tRead) => CompleteZoomEncode(emb, key, flow, pumpMs, tRead),
+                onPrepError: e => FallbackToStage1(flow, e),
+                onEncodeError: e => FallbackToStage1(flow, e));
         }
 
-        void StartZoomEncoderPump(float[] chw, string key, PostOutcome plan,
-                                  float u, float v, MaskSuggestGranularity granularity)
-        {
-            if (_phase != MaskSuggestPhase.Decoding) return;
-            try
-            {
-                _encInput = new Tensor<float>(
-                    new TensorShape(1, 3, SamImageOps.InputSize, SamImageOps.InputSize), chw);
-                var it = _encoder.ScheduleIterable(_encInput);
-                int total = _encoderModel.layers != null ? _encoderModel.layers.Count : 0;
-                _pumpStartedAt = MaskSuggestPerf.Now;
-                _pump.Start(it, total,
-                    onDone: () => FinishZoomEncode(key, plan, u, v, granularity),
-                    onError: e => { DisposeEncInput(); FallbackToStage1(plan, e); },
-                    onProgress: p => { _progress = p; StateChanged?.Invoke(); });
-            }
-            catch (Exception e)
-            {
-                DisposeEncInput();
-                FallbackToStage1(plan, e);
-            }
-        }
-
-        void FinishZoomEncode(string key, PostOutcome plan,
-                              float u, float v, MaskSuggestGranularity granularity)
-        {
-            try
-            {
-                double pumpMs = MaskSuggestPerf.MsSince(_pumpStartedAt);
-                long tRead = MaskSuggestPerf.Now;
-                // 全体エンコードと同じく非同期リクエスト + ポーリング(FinishEncode 参照)。
-                // ズームは毎クリック走り得るため、同期読出のメイン停止(実測 129-194ms)が
-                // そのまま操作の引っ掛かりになっていた。
-                var output = _encoder.PeekOutput() as Tensor<float>;
-                _readback.Start(output,
-                    data => CompleteZoomEncode(data, key, plan, u, v, granularity, pumpMs, tRead),
-                    e => { DisposeEncInput(); FallbackToStage1(plan, e); });
-            }
-            catch (Exception e)
-            {
-                DisposeEncInput();
-                FallbackToStage1(plan, e);
-            }
-        }
-
-        void CompleteZoomEncode(float[] emb, string key, PostOutcome plan,
-                                float u, float v, MaskSuggestGranularity granularity,
-                                double pumpMs, long readStartedAt)
-        {
-            try
-            {
-                if (MaskSuggestPerf.Enabled)
+        // emb の参照はここが引き取る(キャッシュへ入れたら、手元の分は返す)。
+        void CompleteZoomEncode(NativeBuffer emb, string key, SamProposalFlow flow,
+                                double pumpMs, long readStartedAt) {
+            try {
+                if (MaskSuggestPerf.Enabled) {
                     MaskSuggestPerf.Log(
-                        $"エンコード(ズーム crop {plan.cropSide}px): 前処理 {_encodePrepMs:F0}ms" +
+                        $"エンコード(ズーム crop {flow.CropSide}px): 前処理 {_encodePrepMs:F0}ms" +
                         $" / pump {pumpMs:F0}ms ({_pump.Steps} steps / {_pump.Ticks} ticks)" +
                         $" / 読出 {MaskSuggestPerf.MsSince(readStartedAt):F0}ms(非同期)" +
                         $" / 合計 {MaskSuggestPerf.MsSince(_encodeStartedAt):F0}ms ({_backend})");
+                }
                 DisposeEncInput();
-                if (emb == null || emb.Length != EmbeddingLength)
+                if (FailNextZoomEncodesForTests > 0) {
+                    FailNextZoomEncodesForTests--;
+                    throw new InvalidOperationException("induced zoom encode failure (test)");
+                }
+                if (SamNativeOps.FloatCount(emb) != EmbeddingLength) {
                     throw new InvalidOperationException(
-                        string.Format(Localization.AiErrCropEmbeddingSizeFormat, emb?.Length ?? 0));
-            }
-            catch (Exception e)
-            {
+                        string.Format(Localization.AiErrCropEmbeddingSizeFormat, SamNativeOps.FloatCount(emb)));
+                }
+            } catch (Exception e) {
+                emb?.Release();
                 DisposeEncInput();
-                FallbackToStage1(plan, e);
+                FallbackToStage1(flow, e);
                 return;
             }
-            CacheCropEmbedding(key, emb);
-            RunZoomDecode(emb, plan, u, v, granularity);
+            try {
+                _cropEmbeddingCache.Put(key, emb);
+                RunZoomDecode(emb, flow);
+            } finally { emb.Release(); }
         }
 
-        void RunZoomDecode(float[] cropEmbedding, PostOutcome plan,
-                           float u, float v, MaskSuggestGranularity granularity)
-        {
-            if (_phase != MaskSuggestPhase.Decoding) return;
+        void RunZoomDecode(NativeBuffer cropEmbedding, SamProposalFlow flow) {
+            if (_phase != MaskSuggestPhase.Decoding) {
+                return;
+            }
+            flow.OnCropEmbedding();   // → 切り出しのデコード
             long tDec = MaskSuggestPerf.Now;
-            if (!TryRunDecoderCore(u, v, (plan.cropX0, plan.cropY0, plan.cropSide, cropEmbedding),
-                                   out float[] logits, out float[] scores, out Exception decErr))
-            {
-                FallbackToStage1(plan, decErr);
-                return;
-            }
-            _clickZoomDecodeMs = MaskSuggestPerf.MsSince(tDec);
-            int w = _texW, h = _texH;
-            int x0 = plan.cropX0, y0 = plan.cropY0, side = plan.cropSide;
-            var cropPx = plan.cropPixels;
-            _postJob.Schedule(
-                ct =>
-                {
-                    long t0 = MaskSuggestPerf.Now;
-                    var res = SamMaskPostprocess.SelectAndUpscale(
-                        logits, scores, side, side, pixelsBottomUp: cropPx, granularity: granularity,
-                        token: ct);
-                    var full = SamZoomOps.PasteCrop(res.maskBottomUp, side, w, h, x0, y0,
-                                                    out int trueCount);
-                    return new PostOutcome
-                    {
-                        mask = full,
-                        score = res.score,
-                        areaFrac = trueCount / (float)(w * h),
-                        floodWarning = res.floodWarning,
-                        postMs = MaskSuggestPerf.MsSince(t0),
-                    };
+            // 切り出しの埋め込みはテンソルへ写すまでだけ使う(写すのは投げる前。呼び出し側はこの後で返してよい)。
+            StartDecoder(flow.U, flow.V, (flow.CropX0, flow.CropY0, flow.CropSide, cropEmbedding),
+                (logits, scores) => {
+                    try {
+                        if (_phase != MaskSuggestPhase.Decoding) {
+                            return;
+                        }
+                        _clickZoomDecodeMs = MaskSuggestPerf.MsSince(tDec);
+                        StartZoomPost(flow, logits, scores);
+                    } catch (Exception e) {
+                        FailFromEditorCallback(e, Localization.AiErrProposalFormat);
+                    }
                 },
-                o =>
-                {
-                    if (_phase != MaskSuggestPhase.Decoding) return;
-                    _clickZoomPostMs = o.postMs;
-                    DeliverProposal(o);
-                },
-                e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrProposalFormat, e.Message)));
+                e => FallbackToStage1(flow, e));
         }
 
-        void FallbackToStage1(PostOutcome plan, Exception e)
-        {
-            if (_phase != MaskSuggestPhase.Decoding) return;
-            if (e != null)
-                Debug.LogWarning($"[Iroca] ズームイン再推論に失敗したため全体推論の提案を表示します: {e.Message}");
-            // ズーム計画の第 1 段マスクは粗マスクのまま(発火時は精密化を省く)。そのまま
-            // 配信すると品質後退なので、破棄予定でなければここで精密化してから配信する
-            // (稀な経路。所要時間は従来の第 1 段精密化と同等)。
-            if (!plan.hasCrop || _discardInFlight || _sourcePixels == null)
-            {
-                DeliverProposal(plan);
+        // ズームの第 2 段の後処理: 切り出しの提案 → 全体へ貼り戻す。
+        void StartZoomPost(SamProposalFlow flow, float[] logits, float[] scores) {
+            flow.OnDecoded(logits, scores);     // → ズームの後処理の計算
+            var work = flow.TakeWork();         // 切り出しの画素の参照を持つ(後始末で返す)
+            _postJob.Schedule(
+                ct => {
+                    // 中身は SamProposalSteps.ZoomPost。ここは時間を測るだけ。
+                    long t0 = MaskSuggestPerf.Now;
+                    var o = work.Run(ct);
+                    o.postMs = MaskSuggestPerf.MsSince(t0);
+                    return o;
+                },
+                o => {
+                    if (_phase != MaskSuggestPhase.Decoding) {
+                        o.Release();
+                        return;
+                    }
+                    _clickZoomPostMs = o.postMs;
+                    // 第 1 段の結果はもう使わない(フローが返す)。
+                    flow.Complete(o);
+                    DeliverFlowResult(flow);
+                },
+                e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrProposalFormat, e.Message)),
+                cleanup: work.Dispose,
+                discard: o => o.Release());
+        }
+
+        void FallbackToStage1(SamProposalFlow flow, Exception e) {
+            if (_phase != MaskSuggestPhase.Decoding) {
                 return;
             }
-            var px = _sourcePixels.AddRef();   // 読む間の参照(後始末で返す)
+            if (e != null) {
+                Debug.LogWarning($"[Iroca] ズームイン再推論に失敗したため全体推論の提案を表示します: {e.Message}");
+            }
+            // ズーム計画の第 1 段マスクは粗マスクのまま(発火時は精密化を省く)。そのまま配信すると品質後退なので、
+            // 精密化してから配信する(稀な経路。所要時間は従来の第 1 段精密化と同等)。精密化するかはフローが決める
+            // (計画に切り出しが無い・元の画素が無いなら粗いまま)。Undo 割り込みで捨てる予定のクリック(_discardInFlight)は
+            // 精密化しても捨てるので、粗いまま配信へ回す(配信が捨てる)。
+            if (flow.OnCropFailed(skipRefine: _discardInFlight) == SamStep.Done) {
+                // 第 1 段の結果は配信が引き取る。
+                DeliverFlowResult(flow);
+                return;
+            }
+            var work = flow.TakeWork();   // 元の画素と第 1 段の範囲の参照を持つ(後始末で返す)
             _postJob.Schedule(
-                ct =>
-                {
+                ct => {
+                    // 中身は SamProposalSteps.RefineStage1(ズームしなかった第 1 段と同じ精密化)。ここは時間を測るだけ。
                     long t0 = MaskSuggestPerf.Now;
-                    SamNativeOps.RefineInPlace(plan.mask, px, ct);
+                    var plan = work.Run(ct);
                     plan.refineMs = MaskSuggestPerf.MsSince(t0);
                     return plan;
                 },
-                o =>
-                {
-                    if (_phase != MaskSuggestPhase.Decoding) return;
+                o => {
+                    if (_phase != MaskSuggestPhase.Decoding) {
+                        return;   // 第 1 段の結果はフローが持ったまま(取り消しで返す)
+                    }
                     _clickRefineMs = o.refineMs;
-                    DeliverProposal(o);
+                    flow.Complete(o);
+                    DeliverFlowResult(flow);
                 },
                 err => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrProposalFormat, err.Message)),
-                cleanup: () => px.Release());
+                cleanup: work.Dispose);
         }
 
-        void CacheCropEmbedding(string key, float[] embedding)
-        {
-            if (string.IsNullOrEmpty(key)) return;
-            _cropEmbeddingCache[key] = embedding;
-            TouchCropLru(key);
-            while (_cropLruOrder.Count > CropEmbeddingCacheCapacity)
-            {
-                string evict = _cropLruOrder[0];
-                _cropLruOrder.RemoveAt(0);
-                _cropEmbeddingCache.Remove(evict);
+        // 段取りが終わったクリックの結果を配信する(段取りは返す。結果の範囲は配信が引き取る)。
+        void DeliverFlowResult(SamProposalFlow flow) {
+            if (ReferenceEquals(_flow, flow)) {
+                _flow = null;
             }
+            var o = flow.TakeResult();
+            flow.Dispose();
+            DeliverProposal(o);
         }
 
-        void TouchCropLru(string key)
-        {
-            _cropLruOrder.Remove(key);
-            _cropLruOrder.Add(key);
+        // 今の埋め込みを差し替える(前のものの参照を返す。渡したものの参照は引き取る)。
+        void SetEmbedding(NativeBuffer embedding) {
+            var old = _embedding;
+            _embedding = embedding;
+            // 元が替わったら、前の元のテンソル(全体・切り出し)はもう使わないので VRAM を返す。
+            if (!ReferenceEquals(old, embedding)) {
+                DisposeEmbeddingTensors();
+            }
+            old?.Release();
         }
 
-        public bool TryTakeProposal(out MaskSuggestProposal proposal)
-        {
+        /// <summary>確定した提案を受け取る(範囲の参照ごと渡す。受け取った側が <see cref="MaskSuggestProposal.Release"/> する)。</summary>
+        public bool TryTakeProposal(out MaskSuggestProposal proposal) {
             proposal = _proposal;
-            if (_phase != MaskSuggestPhase.ProposalReady || proposal == null) return false;
+            if (_phase != MaskSuggestPhase.ProposalReady || proposal == null) {
+                return false;
+            }
             _proposal = null;
             ScheduleNextClickOrIdle();
             return true;
         }
 
-        public void CancelAll()
-        {
+        public void CancelAll() {
             CancelOps();
             _sourceKey = null;
             var px = _sourcePixels;
             _sourcePixels = null;
             px?.Release();
-            _embedding = null;
+            SetEmbedding(null);
             // Error を持ち越すと以降のクリックが全部無視されるので、モデルが載っているなら
             // Idle に戻す(UI からはテクスチャ切替・右クリックメニューからの選び直しが再試行導線になる)。
-            if (_modelsLoaded)
+            if (_modelsLoaded) {
                 SetPhase(MaskSuggestPhase.Idle);
+            }
         }
 
-        public void ReleaseGpuResources()
-        {
+        public void ReleaseGpuResources() {
             CancelAll();
             DisposeWorkers();
+            // 次に作り直すときは、もう一度 GPU から試す(失敗が MaxGpuFailures 回に届いていなければ)。
+            _backend = PreferredBackend;
         }
 
-        void CancelOps()
-        {
+        void CancelOps() {
             CancelNextTick(RunDecoderWarmup);
             CancelNextTick(ProcessNextQueuedClick);
             _pump.Stop();
             _readback.Stop();
+            _decodeReadback.Stop();
+            DisposeDecoderPrompt();
             _prepJob?.Cancel();
             _postJob?.Cancel();
             DisposeEncInput();
-            _proposal = null;
+            ReleaseFlow();
+            SetProposal(null);
             _clickQueue.Clear();
             _clickInFlight = false;
             _discardInFlight = false;
         }
 
-        void CacheEmbedding(string key, float[] embedding)
-        {
-            if (string.IsNullOrEmpty(key)) return;
-            _embeddingCache[key] = embedding;
-            TouchLru(key);
-            while (_lruOrder.Count > EmbeddingCacheCapacity)
-            {
-                string evict = _lruOrder[0];
-                _lruOrder.RemoveAt(0);
-                _embeddingCache.Remove(evict);
-            }
-        }
-
-        void TouchLru(string key)
-        {
-            _lruOrder.Remove(key);
-            _lruOrder.Add(key);
-        }
-
-        void DisposeEncInput()
-        {
+        void DisposeEncInput() {
             _encInput?.Dispose();
             _encInput = null;
         }
 
-        void DisposeWorkers()
-        {
+        void DisposeWorkers() {
             _encoder?.Dispose(); _encoder = null;
             _decoder?.Dispose(); _decoder = null;
+            // 埋め込みのテンソルは前のバックエンドのデータ(GPU なら VRAM)なので一緒に返す(作り直しは次の推論で)。
+            DisposeEmbeddingTensors();
         }
 
         // スクリプトのリロード前と Unity の終了時に呼ばれる。ここから例外が漏れると、同じタイミングの他ツールの
         // 後始末が飛ばされる(Unity は購読者を順に呼ぶだけで例外を止めない。MCP for Unity はリロード前に
         // 接続を畳むので、飛ばされるとリロード後に自動でつながらない)。1 段の失敗で残りの後始末も飛ばさないよう、
         // 段ごとに止める。
-        void DisposeAll()
-        {
-            try { CancelOps(); }
-            catch (Exception e) { Debug.LogException(e); }
-            try { _prepJob?.Dispose(); _prepJob = null; }
-            catch (Exception e) { Debug.LogException(e); }
-            try { _postJob?.Dispose(); _postJob = null; }
-            catch (Exception e) { Debug.LogException(e); }
-            try { DisposeWorkers(); }
-            catch (Exception e) { Debug.LogException(e); }
+        void DisposeAll() {
+            try { CancelOps(); } catch (Exception e) { Debug.LogException(e); }
+            try { _prepJob?.Dispose(); _prepJob = null; } catch (Exception e) { Debug.LogException(e); }
+            try { _postJob?.Dispose(); _postJob = null; } catch (Exception e) { Debug.LogException(e); }
+            try { DisposeWorkers(); } catch (Exception e) { Debug.LogException(e); }
+            // 埋め込み(ヒープの外)も手放す。
+            try {
+                SetEmbedding(null);
+                _embeddingCache.Clear();
+                _cropEmbeddingCache.Clear();
+            } catch (Exception e) { Debug.LogException(e); }
         }
     }
 }

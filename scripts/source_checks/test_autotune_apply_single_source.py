@@ -5,15 +5,17 @@
 二重実装** になっていた。UI はハーネスのコンパイル対象外なので、片方に項目を足し忘れても
 どのゲートにも掛からず、「テストが測る自動調整」と「ユーザーが得る自動調整」が黙って別物になる。
 
-対策として写像を Core の `ZoneAutoTuner.TuneResult.ApplyTo(ColorZone, IrocaSessionState)` に
+対策として写像を Core の `ZoneAutoTuner.TuneResult.ApplyTo(ColorZone)` に
 一本化した(ハーネスのコンパイル対象 = 出荷ゲート対象)。本テストは C# ソースを直接読み、
 
-  1. UI とハーネスの両方が ApplyTo を呼び、TuneResult のフィールドをゾーンへ直接代入していない
+  1. 製品の自動調整の流れ(Code/Application/AutoTuneService.cs。0.4.0 の 4-3 でウィンドウと自動化の 2 本を
+     1 本にした)とハーネスの両方が ApplyTo を呼び、ウィンドウ・自動化を含めて TuneResult のフィールドを
+     ゾーンへ直接代入していない
   2. ApplyTo 本体が TuneResult の「ゾーンへ写すべきフィールド」を全部代入している
      (TuneResult に per-zone フィールドを足して ApplyTo に書き忘れたら落ちる)
   3. ApplyTo のほかにゾーン単位の項目(tolerance … chromaCeiling)を手書きで並べている 8 か所
-     (既定値・解析結果の初期化子、上書き確認のラベル、既定判定、閉ループ検証の模擬ゾーン、
-     UI の手調整判定、ハーネスの AUTOTUNE 出力、詳細設定のリセット)が全項目を並べている
+     (既定値・解析結果の初期化子、上書き確認のラベル、閉ループ検証の模擬ゾーン、
+     手調整の判定、自動調整が入れた値の印、ハーネスの AUTOTUNE 出力、詳細設定のリセット)が全項目を並べている
      (並べないのが意図の項目は理由つきの許可リストで明示し、許可リストの陳腐化も検出する)
 
 を固定する。ハーネス不要・常時実行。
@@ -29,21 +31,22 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TUNER_CS = REPO_ROOT / "Code" / "Core" / "ZoneAutoTuner.cs"
 VERIFY_CS = REPO_ROOT / "Code" / "Core" / "ZoneAutoTuner.Verify.cs"
 COLORZONE_CS = REPO_ROOT / "Code" / "Core" / "ColorZone.cs"
+SERVICE_CS = REPO_ROOT / "Code" / "Application" / "AutoTuneService.cs"
 UI_CS = REPO_ROOT / "Code" / "UI" / "IrocaWindow.AutoTune.cs"
+AUTOMATION_CS = REPO_ROOT / "Code" / "Automation" / "AutomationAutoTune.cs"
 HARNESS_CS = REPO_ROOT / "scripts" / "headless-run" / "Harness.cs"
 
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"", re.DOTALL)
 
-# TuneResult のフィールドのうち、ゾーン/セッションへ写す先が名前どおりでないもの、または
+# TuneResult のフィールドのうち、ゾーンへ写す先が名前どおりでないもの、または
 # 写さないもの(診断・UI 表示用)。ここに無いフィールドは `zone.<名前> = <名前>;` で写す契約。
+# 全体設定(antiAliasCleanup・useDecontamination)は 2026-11-10 の点検 自-2 案 A で TuneResult から外した
+# (自動調整はゾーンの項目だけを導く)。
 FIELD_MAP = {
     "normalizedSample": "sampleColor",        # hasNormalizedSample が真のときだけ
     "hasNormalizedSample": None,              # 適用条件(値ではない)
     "autoSamples": "extraSamples",
-    "applyGlobals": None,                     # globals の適用条件
-    "antiAliasCleanup": "session.antiAliasCleanup",
-    "useDecontamination": "session.useDecontamination",
-    "overwrittenLabels": None,                # UI の確認ダイアログ用
+    "overwrittenSettings": None,              # UI の確認ダイアログ用(上書きされる項目)
     "evidenceDiag": None,                     # 診断文字列
 }
 
@@ -88,10 +91,7 @@ def test_apply_to_covers_every_tune_result_field(tuner_src):
         if target is None:
             continue
         # 右辺は「そのフィールドで始まる式」を許す(例: autoSamples ?? new List<Color>())。
-        if target.startswith("session."):
-            pat = rf"{re.escape(target)}\s*=\s*{re.escape(f)}\b"
-        else:
-            pat = rf"zone\.{re.escape(target)}\s*=\s*{re.escape(f)}\b"
+        pat = rf"zone\.{re.escape(target)}\s*=\s*{re.escape(f)}\b"
         if not re.search(pat, apply_body):
             missing.append(f"{f} → {target}")
     assert not missing, (
@@ -101,11 +101,11 @@ def test_apply_to_covers_every_tune_result_field(tuner_src):
 
 _DIRECT_ASSIGN = re.compile(
     r"\.(?:tolerance|saturationStrictness|saturationGuard|chromaThreshold|highlightRecovery"
-    r"|valueBlend|edgeSoftness|shadowDesaturation|shadowForgivenessSatMin|shadowValueFloor|partSatCeiling|partHueBand|chromaCeiling|holeFillMargin|extraSamples"
-    r"|sampleColor|antiAliasCleanup|useDecontamination)\s*=\s*(?:result|tune|r)\.")
+    r"|valueBlend|edgeSoftness|shadowDesaturation|shadowForgivenessSatMin|shadowValueFloor|partSatCeiling|partHueBand|chromaCeiling|holeFillMargin|matchCutoff|extraSamples"
+    r"|sampleColor)\s*=\s*(?:result|tune|r)\.")
 
 
-@pytest.mark.parametrize("path", [UI_CS, HARNESS_CS], ids=["ui", "harness"])
+@pytest.mark.parametrize("path", [SERVICE_CS, HARNESS_CS], ids=["service", "harness"])
 def test_callers_use_apply_to_only(path: Path):
     src = _strip(path.read_text(encoding="utf-8"))
     assert re.search(r"\.ApplyTo\s*\(", src), f"{path.name} が TuneResult.ApplyTo を呼んでいない"
@@ -114,9 +114,18 @@ def test_callers_use_apply_to_only(path: Path):
         f"{path.name} に導出結果の直接代入が残っている(ApplyTo に一本化すること): {direct}")
 
 
+@pytest.mark.parametrize("path", [UI_CS, AUTOMATION_CS], ids=["ui", "automation"])
+def test_window_and_automation_do_not_map_results_themselves(path: Path):
+    # ウィンドウと自動化は AutoTuneService の Run.ApplyTo を通す(写像を自前で書かない)。
+    src = _strip(path.read_text(encoding="utf-8"))
+    direct = [m.group(0) for m in _DIRECT_ASSIGN.finditer(src)]
+    assert not direct, (
+        f"{path.name} に導出結果の直接代入がある(AutoTuneService を通すこと): {direct}")
+
+
 # ─────────────────── ゾーン単位の項目の列挙箇所 ───────────────────
 # ゾーン単位の項目は ApplyTo のほかにも 8 か所で 1 つずつ手書きされている。項目を足して
-# 1 か所でも書き忘れると、上書き確認に出ない・グローバル提案の判定が壊れる・ハーネスの
+# 1 か所でも書き忘れると、上書き確認に出ない・手調整の判定が壊れる・ハーネスの
 # JSON に出ず回帰で測れない、といった漏れがどのゲートにも掛からずに入る。
 
 
@@ -147,23 +156,26 @@ _SITES = [
     ("merge-analyzed", "ZoneAutoTuner.MergeAnalyzed の return new TuneResult",
      lambda: _nested_block(TUNER_CS, r"TuneResult\s+MergeAnalyzed\s*\(", r"return\s+new\s+TuneResult\b"),
      (r"\b{f}\s*=(?!=)",), {}),
-    ("overwritten-labels", "ZoneAutoTuner.AddZoneOverwrittenLabels",
-     lambda: _nested_block(TUNER_CS, r"void\s+AddZoneOverwrittenLabels\s*\("),
-     (r"\bzone\.{f}\b",), {}),
-    ("basics-at-default", "ZoneAutoTuner.IsZoneBasicsAtDefault",
-     lambda: _nested_block(TUNER_CS, r"bool\s+IsZoneBasicsAtDefault\s*\("),
-     (r"\bz\.{f}\b",), {}),
+    ("overwritten-settings", "ZoneAutoTuner.AddZoneOverwrittenSettings",
+     lambda: _nested_block(TUNER_CS, r"void\s+AddZoneOverwrittenSettings\s*\("),
+     (r"\bzone\.{f}\b",),
+     {"matchCutoff": "画面に出さない項目で、ウィンドウの操作で入るのは自動調整の適用だけ(許容範囲を手で動かすと外れる)。"
+                     "手調整を守る確認に並べても判断の材料にならない"}),
     ("sim-zone", "ZoneAutoTuner.Verify.cs の BuildSimZone",
      lambda: _nested_block(VERIFY_CS, r"ColorZone\s+BuildSimZone\s*\("),
      (r"\bsim\.{f}\s*=(?!=)",),
      {"valueBlend": "再着色の段だけで使い、閉ループ検証が測る選択には効かない",
       "shadowDesaturation": "再着色の段だけで使い、閉ループ検証が測る選択には効かない"}),
-    ("ui-values-intact", "IrocaWindow.AutoTune.cs の AutoTuneValuesIntact",
-     lambda: _nested_block(UI_CS, r"bool\s+AutoTuneValuesIntact\s*\("),
+    ("values-intact", "AutoTuneService.cs の ValuesIntact(手調整の判定)",
+     lambda: _nested_block(SERVICE_CS, r"bool\s+ValuesIntact\s*\("),
      (r"\bzone\.{f}\b", r"\br\.{f}\b"), {}),
     ("harness-json", "Harness.cs の AUTOTUNE 出力(JSON)",
      _harness_autotune_block,
      (r"\b{f}\s*=\s*z\.{f}\b",), {}),
+    ("auto-tuned-stamp", "ZoneAutoTuner.AutoTunedStampOf(自動調整が入れた値の印)",
+     lambda: _nested_block(TUNER_CS, r"string\s+AutoTunedStampOf\s*\("),
+     (r"\bzone\.{f}\b",),
+     {"valueBlend": "塗り先を変えると導き直すので印に入れず、ColorZone.ValueBlendIsDerived で見る"}),
     ("reset-tuning", "ColorZone.ResetTuningToDefault",
      lambda: _nested_block(COLORZONE_CS, r"void\s+ResetTuningToDefault\s*\("),
      (r"\b{f}\s*=\s*d\.{f}\b",),

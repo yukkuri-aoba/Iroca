@@ -1,6 +1,6 @@
 # golden — C# 自己ゴールデン回帰テスト
 
-製品の唯一の正である **C# 実装（`Code/Core/PixelProcessor.cs` ほか）の出力が、黙って変化していないか**
+製品の唯一の正である **C# 実装（`Code/Core/Pipeline/PixelProcessor.cs` ほか）の出力が、黙って変化していないか**
 を検出する回帰テスト。かつてアルゴリズム試作に使っていた Python 参照実装（`dev_safe/vacc_python`、
 使い捨てのスキャフォールド）は削除済みで、本テストも Python には依存しない。
 
@@ -21,17 +21,23 @@ Python 再実装はもう存在せず、**C# が唯一の正**である（当時
 |---------|------|
 | `synth_textures.py` | 決定論的な合成入力（ベタ/グラデ/AA/ハイライト/無彩背景）。画像バイナリは置かず再現生成 |
 | `golden_lib.py` | C# Harness 実行・raw I/O・正準パラメータ・ケース定義・ハッシュ化・ゴールデン再生成 |
-| `golden_hashes.json` | コミット済みゴールデン（各ケースの出力 SHA-256 と shape） |
+| `golden_hashes.json` | コミット済みゴールデン（各ケースの出力 SHA-256 と shape）と、そのハッシュの仕上がりの版 `outputVersion`（`Code/Infra/RecipeOutputVersion.cs` の `Current` と同じ数。`scripts/source_checks/test_recipe_output_version.py` が見る） |
 | `expected/*.png` | 各ケースの期待出力そのもの。別 toolchain（CI の Linux）での画素比較に使う |
 | `cases/*.png` / `*.zones.json` | 各ケースの入力と zones JSON。Unity 実機のテスト（`scripts/editor-tests/RuntimeParityTests`）が製品経路へ通して `expected/` と比べる |
 | `test_golden_csharp.py` | pytest ゲート（C# を走らせ golden と照合） |
 | `test_selection_key_audit.py` | 選択キャッシュキーの網羅性監査。Harness の `--selkey-audit` で `ColorZone` の public フィールドを 1 つずつ摂動し、`BuildSelectionKey` への反映漏れ（選択キャッシュの誤ヒット）を分類台帳 `SELECTION_IRRELEVANT` と突き合わせる |
 | `test_palette_parity.py` | 色の表あり・なしのパリティ。色の表（`PixelProcessor.Palette.cs`）がある経路と画素ごとの経路は同じ式の別実装なので、全ケースと、ハイライト帯の成長が効く合成 2 ケースを、通常の実行と `IROCA_NO_PALETTE=1`（表を作らない）で回してビット単位で比べる。片側だけを変えた変異 5 種（照合・帯成長の候補判定・無彩の領域 L・再着色アンカー・再着色の色ごとの表）をすべて検出することを確かめてある |
+| `test_leak_check.py` | 自動調整の後の漏れの確かめ（`Code/Core/ZoneAutoTuner.Leak.cs`）と選択だけを回す入口（`PixelProcessor.SimulateSelection`）を、Harness の `--leak-probe` / `--leak-judge` で合成の小さな画像に当てる。選択だけの入口の選んだ画素 = 平塗りの画像で色替えが変えた画素・塊の取り出し（証拠の周り 8 画素・8 近傍・面積の下限・最大 6 個）と問い合わせ点・判定（同じ部品・一部だけ塗られた部品・細かい提案・見える縁・提案が無い / 背景まで広がった）・塗る選択（`--painted`）が下限（400 画素）まで入らない外す部品は「塗らない」を書かない |
+| `test_leak_lines.py` | 漏れの確かめの線の段（`Code/Core/ZoneAutoTuner.LeakLines.cs`・`LeakLinesGrow.cs` と `AutoTuneFlow` の段取り）を、Harness の `--autotune-script`（製品の流れを AI の代わりに台本の提案で回す）で合成の画像に当てる。線の候補 → 線の点で細かい提案 1 回 → 通る（含める範囲は線を含み、外した部品の中と通った提案のうち線のインクの所だけ。提案が部品の外へはみ出た線の続きは含め、隣の別の色の帯は含めない・外す範囲から除かれる）・関門で落ちる 3 例（候補が過半でない・ぼかしの面・部品そのもの）・線の段の途中の AI のエラーは線の段だけ飛ばす・空の提案はその候補だけ落とす・候補や外す部品が無ければ線の段に入らない・外す部品に塗る選択がほとんど入らなければ「塗らない」を書かない（由来の `unwritten`）・書く部品の由来には `unwritten` を足さない |
 | `test_harness_selfchecks.py` | Harness の自己検査モードを回す。`--previewselftest`（RecolorPreview の既知の不変量）、`--samops-aainclude-crop`（クロップ実行が全画像の `--samops-aainclude` とビット同一）、`--samops-refineall`（精密化 4 段を外接矩形＋余白で回しても全画像とビット同一）、`--selcache-mask`（マスクだけを変えた再生成が選択キャッシュを持ち越してもフル再計算と同じ。右クリックの宛先が読む値も、除外の画素は 0）ほか |
 
 合成入力は C# の主要経路（基底再着色 / 無彩ターゲット / グレーモード / OkLab L リマップ /
 ハイライト復元・wash / AA 境界デコンタミ / 彩度整合ゲート / 暗部脱彩 / 出力彩度 / アンカー正規化 /
 彩度ガード）を個別に踏ませるよう選んである。
+
+実物に近いシナリオ（`real_cube_*`・`mixband_tie_lightness`。2026-11-23）は、Unity の Mono とハーネスの .NET の
+丸めの違いが出る際（色の数の多い絵と端数のあるゾーンの値・混色帯の判定がしきい値ちょうどに並ぶ絵）を `RuntimeParityTests` に
+踏ませるためのもの。
 
 加えて端ケース（`edge_*`: 1×1・1 行・1 列・奇数寸法、全透明・列ごとの半透明・透明黒背景、
 無彩だけのテクスチャ）を持つ。ハッシュ固定のほかに、全ケースで次の性質を検査する:
@@ -63,7 +69,7 @@ pytest scripts/golden/test_golden_csharp.py -q
 python scripts/golden/golden_lib.py --force
 ```
 
-`golden_hashes.json` が上書きされる。**再生成前に、その出力変化が意図通りかを必ず確認すること**
+`golden_hashes.json` が上書きされる（`outputVersion` は前の値を保つ。上げるのはリリースの手順で、`Current` と一緒に上げる。`docs/RELEASING.md` の手順 1）。**再生成前に、その出力変化が意図通りかを必ず確認すること**
 （このテストの存在意義は「意図しない変化を止める」ことなので、安易な再生成は無意味化させる）。
 
 ## 注意

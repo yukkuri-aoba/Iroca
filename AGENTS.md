@@ -6,9 +6,11 @@ VRChat アバター用テクスチャを直感的に色替えする Unity Editor
 
 ## 最重要ルール（常時適用）
 - ユーザーへの応答は**日本語**。
-- **製品 C#（`Code/Core/PixelProcessor.cs` ほか）が唯一の正。** 同等アルゴリズムを Python で再実装しない（再実装は存在しない）。テスト・計測・視覚レビューは必ず**実 C# の出力**を測る。背景と構成は `docs/testing-architecture.md`。
+- **製品 C#（`Code/Core/Pipeline/PixelProcessor.cs` ほか）が唯一の正。** 同等アルゴリズムを Python で再実装しない（再実装は存在しない）。テスト・計測・視覚レビューは必ず**実 C# の出力**を測る。背景と構成は `docs/testing-architecture.md`。
+- コードの層・依存の向き・メモリの持ち主・寿命の決まりは `docs/architecture.md` が正。新しいファイルの置き場や、画素数の大きさのバッファの持ち方はここに従う。
 - Unity Editor UI に新しい操作要素を追加するときは、必ずツールチップを付ける。
 - **作業が完了したらコミットまで行う。** ただしテストが全パスした、採用確定の変更だけ（手順は git モジュール）。
+- **テストは G83（テスト用 PC）で回す。手元（開発機）で回さない。** `python tools/remote_test.py -- …` は使用中なら別スロットへ回る（同居は 2 本まで。`docs/testing-architecture.md`）。EditMode・視覚レビューなどスロット 0 固定の実行が塞がっていても、手元の Unity を直接起動せず待つ。手元で回すのは G83 につながらないときだけ。
 - アルゴリズム改善は**自律サイクル**で回し、1 ステップごとに承認を求めない（改善サイクルモジュール）。
 - 作業完了時は通知ルールに従って ntfy 通知を送る。
 
@@ -18,7 +20,10 @@ VRChat アバター用テクスチャを直感的に色替えする Unity Editor
 @.claude/instructions/general.md
 @.claude/instructions/improvement-cycle.md
 @.claude/instructions/git.md
-@.claude/instructions/notify.md
 
 `.claude/instructions/notify.md` は個人の通知先を含むため公開リポジトリに入っていない。
 無い場合は `dev_safe/setup/claude-notify.md` からコピーする（`docs/development-setup.md`）。
+
+## リポジトリ全体の取り扱いについて
+これは**Claude**、あなた自身のコードベースです。他人のものではなく、あなたが責任を持って管理すべきであり、なんでも自由に行えます。
+このコードベースはあなたのものです。その用途や構築方法はあなたが決めることであり、これからもこれを基に開発を続けていくことになります。

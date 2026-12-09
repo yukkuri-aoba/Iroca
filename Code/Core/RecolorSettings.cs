@@ -2,8 +2,7 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>
     /// 再着色の全体設定（ゾーンに属さない処理パラメータ）の値スナップショット。
     ///
@@ -17,9 +16,11 @@ namespace Iroca
     /// 既定値もここが唯一の正（<see cref="IrocaSessionState"/> / <see cref="IrocaPresetData"/> /
     /// <see cref="ZonesJsonDefaults"/> はここの定数を参照する）。セッション・プリセット・zones JSON の
     /// 各フィールドとの対応は scripts/source_checks/test_recolor_settings.py が機械検査する。
+    ///
+    /// 値の範囲（<see cref="RecolorValueRanges"/>）へはコンストラクタで丸める。セッション・プリセット・zones JSON・
+    /// ハーネスのどこから作っても同じ値になる（範囲外・NaN を手で書かれ得るため。点検 A-8）。範囲の中の値は変えない。
     /// </summary>
-    internal readonly struct RecolorSettings
-    {
+    internal readonly struct RecolorSettings {
         public const float DefaultEdgeFeather = 0f;
         public const int DefaultAntiAliasCleanup = 3;
         public const int DefaultHoleFillPasses = 5;
@@ -29,16 +30,13 @@ namespace Iroca
         public const bool DefaultUseDecontamination = true;
         public const int DefaultDecontaminationRadius = 4;
 
-        // デコンタミ半径の UI 範囲（IrocaWindow.Layout のスライダー）。プリセット JSON は手で書かれ得るので、
-        // 読み込み時にこの範囲へ丸める（UI と MCP のどちらから読んでも同じ値になるよう From で行う）。
-        public const int MinDecontaminationRadius = 1;
-        public const int MaxDecontaminationRadius = 12;
-
         public readonly float edgeFeather;
         public readonly int antiAliasCleanup;
         public readonly int holeFillPasses;
         public readonly int holeFillMinNeighbors;
         public readonly float relaxedSatMin;
+        // 読むだけで効かない: 緩和マッチが使わなくなり、処理はどこも読まない。セッション・レシピ・プリセット・zones JSON の
+        // 欄との往復(古いデータの値を落とさない)のためだけに持ち回る。選択キャッシュの鍵にも入れない。
         public readonly float relaxedSatRamp;
         public readonly bool useDecontamination;
         public readonly int decontaminationRadius;
@@ -46,16 +44,15 @@ namespace Iroca
         public RecolorSettings(float edgeFeather, int antiAliasCleanup,
                                int holeFillPasses, int holeFillMinNeighbors,
                                float relaxedSatMin, float relaxedSatRamp,
-                               bool useDecontamination, int decontaminationRadius)
-        {
-            this.edgeFeather = edgeFeather;
-            this.antiAliasCleanup = antiAliasCleanup;
-            this.holeFillPasses = holeFillPasses;
-            this.holeFillMinNeighbors = holeFillMinNeighbors;
-            this.relaxedSatMin = relaxedSatMin;
-            this.relaxedSatRamp = relaxedSatRamp;
+                               bool useDecontamination, int decontaminationRadius) {
+            this.edgeFeather = RecolorValueRanges.ClampEdgeFeather(edgeFeather);
+            this.antiAliasCleanup = RecolorValueRanges.ClampAntiAliasCleanup(antiAliasCleanup);
+            this.holeFillPasses = RecolorValueRanges.ClampHoleFillPasses(holeFillPasses);
+            this.holeFillMinNeighbors = RecolorValueRanges.ClampHoleFillMinNeighbors(holeFillMinNeighbors);
+            this.relaxedSatMin = RecolorValueRanges.ClampRelaxedSatMin(relaxedSatMin);
+            this.relaxedSatRamp = RecolorValueRanges.ClampRelaxedSatRamp(relaxedSatRamp);
             this.useDecontamination = useDecontamination;
-            this.decontaminationRadius = decontaminationRadius;
+            this.decontaminationRadius = RecolorValueRanges.ClampDecontaminationRadius(decontaminationRadius);
         }
 
         public static RecolorSettings Default => new RecolorSettings(
@@ -74,11 +71,9 @@ namespace Iroca
             p.edgeFeather, p.antiAliasCleanup,
             p.holeFillPasses, p.holeFillMinNeighbors,
             p.relaxedSatMin, p.relaxedSatRamp,
-            p.useDecontamination,
-            Mathf.Clamp(p.decontaminationRadius, MinDecontaminationRadius, MaxDecontaminationRadius));
+            p.useDecontamination, p.decontaminationRadius);
 
-        public void CopyTo(IrocaSessionState s)
-        {
+        public void CopyTo(IrocaSessionState s) {
             s.edgeFeather = edgeFeather;
             s.antiAliasCleanup = antiAliasCleanup;
             s.holeFillPasses = holeFillPasses;
@@ -89,8 +84,7 @@ namespace Iroca
             s.decontaminationRadius = decontaminationRadius;
         }
 
-        public void CopyTo(IrocaPresetData p)
-        {
+        public void CopyTo(IrocaPresetData p) {
             p.edgeFeather = edgeFeather;
             p.antiAliasCleanup = antiAliasCleanup;
             p.holeFillPasses = holeFillPasses;

@@ -4,217 +4,456 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca
-{
-    public unsafe partial class IrocaWindow
-    {
-        [System.NonSerialized] private readonly PreviewJob<ZoneAutoTuner.TuneResult> _autoTuneJob = new PreviewJob<ZoneAutoTuner.TuneResult>();
-        [System.NonSerialized] private readonly PreviewJobProgress _autoTuneProgress = new PreviewJobProgress();
-        // apply 時に zone を特定するための GUID。世代不一致で apply が破棄されるか、
-        // ユーザーが zone を削除/追加した場合に備えて id で再ルックアップする。
-        [System.NonSerialized] private string _autoTuneTargetZoneId;
+namespace Iroca {
+    public unsafe partial class IrocaWindow {
+        // 実行中の自動調整(証拠待ちと解析。null = していない)。流れは AutoTuneService が持ち、ここは上書きの確認・
+        // 進み具合・通知・Undo・由来の記録(ウィンドウだけのもの)。
+        [System.NonSerialized] private AutoTuneService.Run _autoTune;
+        // 最後に描いた進み具合(%)と段階。変わったときだけ描き直す(EditorApplication.update は毎回描き直すには速すぎる)。
+        [System.NonSerialized] private int _autoTuneShownPct = -1;
+        [System.NonSerialized] private bool _autoTuneShownPreparing;
 
-        // 証拠つき自動調整: スポイト位置の AI 提案セグメントを待っている状態。提案が届くか、
-        // 期限切れ・取消で従来導出へ進む。待ち中の入力はジョブ開始時にそのまま渡す。
-        [System.NonSerialized] private bool _evidenceWaiting;
-        [System.NonSerialized] private double _evidenceDeadline;
-        [System.NonSerialized] private string _evidenceZoneId;
-        // 待ちの間の画素(参照を 1 つ持つ。StopEvidenceWait が返す)。
-        [System.NonSerialized] private NativePixels _evidencePixels;
-        [System.NonSerialized] private int _evidenceTexW, _evidenceTexH, _evidenceMw, _evidenceMh;
-        [System.NonSerialized] private bool[] _evidenceExcluded;
-        // 証拠要求がまだ受理されていない(AI が準備中で Busy)。Tick で再要求する。
-        [System.NonSerialized] private bool _evidencePending;
-        // 証拠なしで解析するときの理由(由来の記録用。null = 証拠あり/理由なし)。
-        [System.NonSerialized] private string _autoTuneConventionalReason;
+        /// <summary>
+        /// スポイトのクリックで始めた自動調整の当て先(<see cref="_autoTune"/> と対。null = 「自動調整」ボタンの自動調整か、走っていない)。
+        /// 待つ間はゾーンを足さず・色も替えず(塗らない)、結果が届いたら追加・色・調整の値・外す範囲を「元に戻す」1 回分で書く
+        /// (<see cref="ApplyPickAutoTune"/>)。取り消したら何も書かない(クリックの前のまま)。自動調整できなかったら、クリックした
+        /// ときに自動調整しない場合と同じに塗る(<see cref="FinishPickWithoutTune"/>)。
+        /// </summary>
+        private sealed class PickTune {
+            // 新しいゾーン(まだリストに無い。色と位置を入れたもの)。取り直しなら null。
+            public ColorZone newZone;
+            // 取り直しの当て先のゾーンの id(新しいゾーンなら null)。
+            public string zoneId;
+            // スポイトで取った色と位置。
+            public Color picked;
+            public Vector2 uv;
+        }
 
-        // ゾーン id → 最後に適用した自動調整の由来(証拠の有無・正規化の有無・導出診断)。
-        // 再現データ書き出し(ReproDump)が meta.json に載せる。書き出された失敗ケースが
-        // 「証拠経路を通ったのか、AI 未ウォームで従来導出だったのか」を後から判別できないと、
-        // どちらの経路を直せばよいか分からない(2026-08-29: スニーカー明部クリックの再現データで
-        // 証拠なし導出と byte 一致したが、証拠ありでも同じ結果になる位置だったため区別できなかった)。
-        // テクスチャ固有の一時情報なので Undo/プリセットには載せない。
+        [System.NonSerialized] private PickTune _pickTune;
+
+        // 自動調整の漏れの確かめで回した選択を、当てた後のプレビュー(確定段)へ引き渡す先(AutoTuneService.Run.HandOverSelection)。
+        // 始めたときのプレビューの選択キャッシュとその世代・原本(参照は足さない。同じものかを比べるだけ)。原本がプレビューの原本
+        // そのもの(trueSource)のときだけ作る。当てるときに 1 回だけ使う(_autoTune と対。取り消し・失敗では捨てる)。
+        private sealed class SelectionHandoff {
+            public SelectionCache cache;
+            public int epoch;
+            public NativePixels source;
+        }
+
+        [System.NonSerialized] private SelectionHandoff _autoTuneHandoff;
+
+        // 引き渡す先を控える(始める前に呼ぶ。世代は選択を作り始める前に読む)。原本がプレビューの原本でなければ null。
+        private SelectionHandoff PlanSelectionHandoff(bool trueSource, NativePixels pixels) {
+            var cache = trueSource ? _previewView?.Pipeline?.Selection : null;
+            if (cache == null) {
+                return null;
+            }
+            return new SelectionHandoff { cache = cache, epoch = cache.Epoch, source = pixels };
+        }
+
+        // 当てた後(ゾーンの値と外す範囲を書いた後、次のプレビューの作り直しより前)に、漏れの確かめで回した選択をプレビューの
+        // 選択キャッシュへ引き渡す。今もプレビューが同じキャッシュ・同じ原本・同じ寸法で塗るときだけ(違えば何もしない)。
+        // 世代と原本のハッシュは Core(SelectionCache.TryAdopt)が確かめ、使うかは塗る側の鍵と除外の比べ直しが決める。
+        private void HandOverAutoTuneSelection(AutoTuneService.Run run) {
+            var h = _autoTuneHandoff;
+            _autoTuneHandoff = null;
+            var pipeline = _previewView?.Pipeline;
+            if (h == null || pipeline == null || !ReferenceEquals(pipeline.Selection, h.cache)
+                || !ReferenceEquals(pipeline.TrueSource, h.source)
+                || pipeline.TrueSourceW != run.TextureWidth || pipeline.TrueSourceH != run.TextureHeight) {
+                return;
+            }
+            run.HandOverSelection(h.cache, h.epoch);
+        }
+
+        // スポイトでクリックしたら、その場で自動調整までかけてから塗るか(Preferences の「いろか」。既定はオン。2026-11-23 ユーザー決定)。
+        // オフなら、クリックしてすぐ新しいゾーンの許容範囲の初期値で塗る(「自動調整」はボタンで)。
+        private static bool? s_autoTuneOnPick;
+
+        internal static bool AutoTuneOnPick {
+            get => s_autoTuneOnPick ??= EditorPrefs.GetBool(IrocaPrefs.AutoTuneOnPick, true);
+            set {
+                s_autoTuneOnPick = value;
+                EditorPrefs.SetBool(IrocaPrefs.AutoTuneOnPick, value);
+            }
+        }
+
+        /// <summary>
+        /// AI が無いのでスポイトで自動調整せずに塗ったことを、この Unity のセッションで知らせたか(SessionState)。
+        /// internal は EditMode テストが確かめ・戻すため。
+        /// </summary>
+        internal static bool PickNeedsAiNotified {
+            get => SessionState.GetBool(IrocaPrefs.PickNeedsAiNotified, false);
+            set => SessionState.SetBool(IrocaPrefs.PickNeedsAiNotified, value);
+        }
+
+        /// <summary>走っている自動調整(テストが進めるため。null = 走っていない)。</summary>
+        internal AutoTuneService.Run RunningAutoTune => _autoTune;
+
+        /// <summary>走っている自動調整が、スポイトのクリックで始めたものか(まだ何も当てていない)。</summary>
+        internal bool PickAutoTunePending => _pickTune != null;
+
+        // ゾーン id → 最後に適用した自動調整の由来(AutoTuneService.Run.Provenance: 証拠の有無・正規化の有無・導出診断)。
+        // 再現データ書き出し(ReproDump)が meta.json に載せる。テクスチャ固有の一時情報なので Undo/プリセットには載せない。
         [System.NonSerialized]
-        private System.Collections.Generic.Dictionary<string, string> _autoTuneProvenance;
+        private Dictionary<string, string> _autoTuneProvenance;
 
-        internal string AutoTuneProvenance(string zoneId)
-        {
-            if (_autoTuneProvenance == null || string.IsNullOrEmpty(zoneId)) return "";
+        internal string AutoTuneProvenance(string zoneId) {
+            if (_autoTuneProvenance == null || string.IsNullOrEmpty(zoneId)) {
+                return "";
+            }
             return _autoTuneProvenance.TryGetValue(zoneId, out var s) ? s : "";
         }
 
-        // 最後に適用した自動調整の「入力」(ゾーン id 毎)。再現データ書き出し(ReproDump)が
-        // meta.json / zone{i}_evidence.png に載せ、dev_safe の test_repro_cases が同じ入力から
-        // 導出をやり直す(ワンショットの再現)。書き出しの zones.json は自動調整「後」の値なので、
-        // これが無いと「自動調整がどう導出したか」は後から再現できない(2026-09-02)。
-        // テクスチャ固有の一時情報なので Undo/プリセットには載せない。
-        internal sealed class AutoTuneInput
-        {
-            public Color sample;          // 導出に渡したサンプル色(正規化前のスポイト色)
-            public Color target;
-            // 証拠マスク(下原点、1bit/画素に MaskSnapshot.Pack したもの。null=証拠なし導出)。
-            // bool[] のままだと 4K で 1 ゾーン 16MB を持ち続ける(詰めると 2MB)。
-            public ulong[] evidence;
-            public int evW, evH;
-            public int texW, texH;
-            public bool maskUsed;         // 除外マスク(共通∪ゾーン別)を導出に渡したか
-            public ZoneAutoTuner.TuneResult applied;
-        }
+        // 最後に適用した自動調整の「入力」(ゾーン id 毎。AutoTuneService.Input の説明)。
         [System.NonSerialized]
-        private System.Collections.Generic.Dictionary<string, AutoTuneInput> _autoTuneInputs;
+        private Dictionary<string, AutoTuneService.Input> _autoTuneInputs;
 
-        internal bool TryGetAutoTuneInput(string zoneId, out AutoTuneInput input)
-        {
+        internal bool TryGetAutoTuneInput(string zoneId, out AutoTuneService.Input input) {
             input = null;
-            if (_autoTuneInputs == null || string.IsNullOrEmpty(zoneId)) return false;
+            if (_autoTuneInputs == null || string.IsNullOrEmpty(zoneId)) {
+                return false;
+            }
             return _autoTuneInputs.TryGetValue(zoneId, out input) && input != null;
         }
 
         // セッションに無いゾーン(削除した・別のテクスチャに切り替えた)の入力を捨てる。プレビュー生成ごとに
         // 選択キャッシュと同じ id の集合で刈る。削除を Undo で戻したゾーンは入力が無い状態になり、
         // ドメインリロードの後と同じく、再現データに載らず次の自動調整では上書きの確認が出る(安全側)。
-        internal void RetainAutoTuneInputs(System.Collections.Generic.ICollection<string> liveZoneIds)
-        {
-            if (_autoTuneInputs == null || _autoTuneInputs.Count == 0) return;
-            System.Collections.Generic.List<string> gone = null;
-            foreach (var id in _autoTuneInputs.Keys)
-                if (!liveZoneIds.Contains(id)) (gone ??= new System.Collections.Generic.List<string>()).Add(id);
-            if (gone == null) return;
-            foreach (var id in gone) _autoTuneInputs.Remove(id);
+        // 由来(_autoTuneProvenance)も同じ id の集合で刈る(以前は一度も刈らず、別のテクスチャのゾーンの由来が残った。点検 自-8)。
+        internal void RetainAutoTuneInputs(ICollection<string> liveZoneIds) {
+            PruneByLiveIds(_autoTuneInputs, liveZoneIds);
+            PruneByLiveIds(_autoTuneProvenance, liveZoneIds);
         }
 
-        // 自動調整の適用値と同じとみなす許容差（AutoTuneParamsIntact / AutoTuneValuesIntact で共用）。
-        private static bool ParamEq(float a, float b) => Mathf.Abs(a - b) <= 1e-5f;
-
-        // ゾーンのパラメータが、その自動調整の適用値のまま(手で触っていない)か。
-        // 再現側はこれが真のときだけ「再導出した値 = 書き出しの値」を契約にできる。
-        internal static bool AutoTuneParamsIntact(ColorZone zone, AutoTuneInput input)
-        {
-            if (zone == null || input == null) return false;
-            var r = input.applied;
-            if (!AutoTuneValuesIntact(zone, r)) return false;
-            var expectedSample = r.hasNormalizedSample ? r.normalizedSample : input.sample;
-            int autoCount = r.autoSamples != null ? r.autoSamples.Count : 0;
-            return ParamEq(zone.sampleColor.r, expectedSample.r) && ParamEq(zone.sampleColor.g, expectedSample.g)
-                && ParamEq(zone.sampleColor.b, expectedSample.b)
-                && (zone.extraSamples != null ? zone.extraSamples.Count : 0) == autoCount;
+        private static void PruneByLiveIds<T>(Dictionary<string, T> records, ICollection<string> liveZoneIds) {
+            if (records == null || records.Count == 0) {
+                return;
+            }
+            List<string> gone = null;
+            foreach (var id in records.Keys) {
+                if (!liveZoneIds.Contains(id)) {
+                    (gone ??= new List<string>()).Add(id);
+                }
+            }
+            if (gone == null) {
+                return;
+            }
+            foreach (var id in gone) {
+                records.Remove(id);
+            }
         }
 
-        // 導出パラメータだけが自動調整の適用値のままか（サンプル色・内部サンプルは見ない）。
-        // 上書き確認は「パラメータを手で変えたか」だけを問うので、色を取り直しただけの
-        // ゾーンまで手調整扱いにしないよう、サンプル側の一致とは分けて判定する。
-        internal static bool AutoTuneValuesIntact(ColorZone zone, ZoneAutoTuner.TuneResult r)
-        {
-            if (zone == null) return false;
-            return ParamEq(zone.tolerance, r.tolerance)
-                && ParamEq(zone.saturationStrictness, r.saturationStrictness)
-                && ParamEq(zone.saturationGuard, r.saturationGuard)
-                && ParamEq(zone.chromaThreshold, r.chromaThreshold)
-                && zone.highlightRecovery == r.highlightRecovery
-                && ParamEq(zone.valueBlend, r.valueBlend)
-                && ParamEq(zone.edgeSoftness, r.edgeSoftness)
-                && ParamEq(zone.shadowDesaturation, r.shadowDesaturation)
-                && ParamEq(zone.shadowForgivenessSatMin, r.shadowForgivenessSatMin)
-                && ParamEq(zone.shadowValueFloor, r.shadowValueFloor)
-                && ParamEq(zone.partSatCeiling, r.partSatCeiling)
-                && ParamEq(zone.partHueBand, r.partHueBand)
-                && ParamEq(zone.chromaCeiling, r.chromaCeiling)
-                && ParamEq(zone.holeFillMargin, r.holeFillMargin);
+        // 自動調整の入力と由来はテクスチャ固有。テクスチャの読み込み・リセット・Undo でのテクスチャの復元で空にする
+        // (プリセットやレシピの複製では別のテクスチャも同じ id のゾーンを持つので、id の刈り込みでは落ちない)。
+        internal void ForgetAutoTuneRecords() {
+            _autoTuneInputs?.Clear();
+            _autoTuneProvenance?.Clear();
         }
-        // 証拠待ちの上限。埋め込み計算(テクスチャ毎 1 回)は CPU バックエンドの大きな
-        // テクスチャで数十秒かかり得るので、短い期限で諦めて従来導出へ落とさない
-        // (以前の 8 秒は「待たない方針」の名残。期限切れは中止して案内する)。
-        private const double EvidenceWaitSeconds = 180.0;
 
         // 「パーツをユーザーが粗く囲った」情報を tolerance 導出に活用する。
         // マスク未使用なら null。
-        private bool[] BuildCombinedExclusionForZone(ColorZone zone, out int mw, out int mh)
-        {
+        private NativeBools BuildCombinedExclusionForZone(ColorZone zone, out int mw, out int mh) {
             mw = _maskView != null ? _maskView.maskWidth : 0;
             mh = _maskView != null ? _maskView.maskHeight : 0;
-            if (_maskView == null || mw <= 0 || mh <= 0) return null;
-
-            bool[] common = _maskView.exclusionMask;
-            bool[] zoneMask = null;
-            if (!string.IsNullOrEmpty(zone.id) && _maskView.zoneMasks != null)
-                _maskView.zoneMasks.TryGetValue(zone.id, out zoneMask);
-
-            int len = mw * mh;
-            bool commonOk = common != null && common.Length >= len;
-            bool zoneOk = zoneMask != null && zoneMask.Length >= len;
-            if (!commonOk && !zoneOk) return null;
-
-            var combined = new bool[len];
-            for (int i = 0; i < len; i++)
-                combined[i] = (commonOk && common[i]) || (zoneOk && zoneMask[i]);
-            return combined;
+            if (_maskView == null || mw <= 0 || mh <= 0) {
+                return null;
+            }
+            return _maskView.Workspace.CombinedExclusion(zone.id);
         }
 
-        private void RunAutoTune(ColorZone zone)
-        {
-            if (_autoTuneJob.IsRunning || _evidenceWaiting) return;
-            if (zone == null) return;
-
-            if (!ConfirmAutoTuneOverwriteIfNeeded(zone))
+        // internal は WindowUndoTests が走っている途中の Undo を確かめるため。
+        internal void RunAutoTune(ColorZone zone) {
+            if (_autoTune != null || zone == null) {
                 return;
+            }
+
+            if (!ConfirmAutoTuneOverwriteIfNeeded(zone)) {
+                return;
+            }
 
             zone.EnsureId();
 
-            // メインスレッド前処理: Texture2D.GetPixels32 と除外マスク構築は
-            // バックグラウンドへ持ち込めないので、ここで配列化しておく。
-            PrepareAutoTunePixels(out NativePixels pixels, out int texW, out int texH, out bool trueSource);
-            if (pixels == null)
-            {
+            // メインスレッド前処理: 原本の画素と除外マスクはバックグラウンドへ持ち込めないので、ここで用意する。
+            PrepareAutoTunePixels(out NativePixels pixels, out bool trueSource);
+            if (pixels == null) {
                 // GetPixels32 が失敗（非 Readable / 一時例外）。null を背景ジョブへ渡すと
                 // NullReference の生メッセージ通知になるので、読める文言で知らせて中止する。
                 ShowNotification(new GUIContent(Localization.TextureReadError));
                 return;
             }
-            // pixels の参照はここで持ち、最後に返す(待ち・ジョブはそれぞれ自分の参照を足す)。
-            try
-            {
-                bool[] excluded = BuildCombinedExclusionForZone(zone, out int mw, out int mh);
-
-                // 証拠つき導出: スポイト位置の AI 提案セグメントが届いてから解析を始める。
-                // AI が無ければ中止して導入を案内し、準備中なら待つ(従来導出へは落とさない)。
-                // 証拠なしで解析するのは、スポイト位置そのものが無いゾーン(カラーフィールド指定)だけ。
-                switch (BeginAutoTuneEvidence(zone, pixels, texW, texH, excluded, mw, mh, trueSource))
-                {
-                    case EvidenceStart.Waiting:
-                        return;
-                    case EvidenceStart.NoPosition:
-                        ShowNotification(new GUIContent(Localization.AutoTuneNoSamplePosition));
-                        _autoTuneConventionalReason = "no-sample-position";
-                        ScheduleAutoTuneJob(zone, pixels, texW, texH, excluded, mw, mh);
-                        return;
-                    default:
-                        return; // Unavailable: 通知・案内済み。解析は始めない。
+            // pixels の参照はここで持ち、最後に返す(自動調整は自分の参照を足す)。
+            try {
+                // 証拠の元のキーは、画素がプレビュー・右クリックの AI 提案と同じ原本のときだけ渡す
+                // (フォールバックの画素で同じキーを使うと、別の画素の埋め込みと取り違える)。
+                string key = trueSource && _previewView != null ? _previewView.TrueSourceCacheKey() : null;
+                // 除外マスクとマスクのスナップショットの持ち主は自動調整になる(終わったら返す)。スナップショットは、漏れの確かめで
+                // 導いた値の選択をプレビューと同じ設定・マスクで回すのに使う。
+                NativeBools excluded = BuildCombinedExclusionForZone(zone, out int mw, out int mh);
+                var handoff = PlanSelectionHandoff(trueSource, pixels);
+                var run = AutoTuneService.Start(zone, pixels, key, excluded, mw, mh,
+                    RecolorSettings.From(Session), BuildMaskSnapshot(), keepSelection: handoff != null);
+                if (run.Status == AutoTuneService.Status.Failed) {
+                    NotifyAutoTuneFailure(run);
+                    return;
                 }
+                _autoTuneHandoff = handoff;
+                if (run.ConventionalReason == AutoTuneService.ReasonNoSamplePosition) {
+                    ShowNotification(new GUIContent(Localization.AutoTuneNoSamplePosition));
+                }
+                _autoTune = run;
+                _autoTuneShownPct = -1;
+                EditorApplication.update -= TickAutoTune;
+                EditorApplication.update += TickAutoTune;
+                Repaint();
+            } finally { pixels.Release(); }
+        }
+
+        // ─────────────── スポイトのクリックで自動調整する(2026-11-23) ───────────────
+        // 「スポイトで変えたい色を選ぶ / 別の色を追加」のクリックと、既にあるゾーンのスポイトの取り直しで、自動調整まで済ませてから
+        // 1 回で塗る。流れ(証拠待ち → 解析 → 漏れの確かめ)は「自動調整」ボタンと同じ AutoTuneService、待つ間の見せ方・取り消し・
+        // 後始末も同じ(_autoTune を共有する)。違うのは当て方だけ: 待つ間は何も書かず、届いたら追加・色・値・外す範囲を
+        // 「元に戻す」1 回分で書く。上書きの確認(モーダル)は出さない(取り直しで調整し直すのは、手で触っていないゾーンだけ)。
+        // AI が無い・失敗・期限切れのときは、知らせを出して自動調整しないときと同じに塗る(モーダルの導入案内は出さない)。
+        // ハーネスの --oneshot・--script と自動化(MCP)は、今までどおり「クリック → 塗り先 → 自動調整」の順で呼ぶ。この順の違いで
+        // 変わるのは模様保持だけで、塗り先を変えたときに導き直す(Core の ZoneEdits.SetTarget)。
+
+        /// <summary>
+        /// 「スポイトで変えたい色を選ぶ / 別の色を追加」のクリック(<see cref="RequestNewZoneFromSample"/> の後で呼ぶ)。設定が
+        /// オンで AI が使えれば自動調整を始め(ゾーンは結果が届いてから足す)、そうでなければすぐにゾーンを足す。
+        /// </summary>
+        internal void AddZoneByEyedropper(Color picked, Vector2 uv) {
+            if (StartPickAutoTune(null, picked, uv)) {
+                RequestRepaint();
+                return;
             }
-            finally { pixels.Release(); }
+            SetCurrentZoneIndex(Editing.AddZoneFromSample(picked, uv));
+            zonesFoldout = true;
+            // 別窓(プレビュー・マスク編集)も描き直す(新しいゾーンの見本・カーソル)。
+            RequestRepaint();
         }
 
         /// <summary>
-        /// 導出パラメータが「ユーザーの手調整を含まない」状態か。
-        /// ・自動調整済みのゾーン: その適用値のままなら手調整なし
-        /// ・未調整のゾーン: UI が新規ゾーンへ入れる初期値（<see cref="NewZoneInitialTolerance"/>）
-        ///   だけが ZoneAutoTuner の既定と違うなら、それは UI が置いた値であって手調整ではない
-        /// 自動調整の入力はドメインリロードで失われるため、リロード直後の 1 回だけは
-        /// 調整済みゾーンでも「手調整あり」と見えるが、安全側（確認を出す側）に倒れる。
+        /// 既にあるゾーンのスポイトのクリック。色か位置が変わり、そのゾーンの調整の値を利用者が手で触っていなければ
+        /// (<see cref="ZoneParamsUntouchedByUser"/>)、取り直した色で自動調整し直す(結果が届くまで色も替えない)。
+        /// そうでなければ、今までどおり色と位置だけを替える。
+        /// </summary>
+        internal void ApplyEyedropperSample(ColorZone zone, Color picked, Vector2 uv) {
+            if (zone == null) {
+                return;
+            }
+            bool changes = ZoneEdits.SampleColorChanges(zone, picked) || zone.sampleUV != uv;
+            if (changes && zone.mode == SelectionMode.ColorPick && ZoneParamsUntouchedByUser(zone)
+                && StartPickAutoTune(zone, picked, uv)) {
+                RequestRepaint();
+                return;
+            }
+            Editing.ApplySample(zone, picked, uv);
+        }
+
+        // スポイトのクリックの自動調整を始める。始めたら true(結果は TickAutoTune が当てる)。設定がオフ・ほかの自動調整が
+        // 走っている・始められなかったときは false で、呼び出し側が自動調整しないときと同じに塗る(始められなかった理由は知らせる)。
+        private bool StartPickAutoTune(ColorZone existing, Color picked, Vector2 uv) {
+            if (!AutoTuneOnPick || _autoTune != null || SourceTexture == null) {
+                return false;
+            }
+            bool repick = existing != null;
+            // AI(Sentis とモデル)が無ければ待たない。知らせは Unity を開いている間に 1 回だけ(AI を入れない人のクリックの
+            // たびに出さない。導入は窓の上の案内と右クリックの「AI を導入する…」から)。
+            if (!MaskSuggestBridge.Available || !MaskSuggestSection.ToolReady) {
+                if (!PickNeedsAiNotified) {
+                    PickNeedsAiNotified = true;
+                    NotifyPickWithoutTune(Localization.PickAutoTuneNeedsAi, repick);
+                }
+                return false;
+            }
+
+            // 調整するゾーン: 新しいゾーンはリストに足さずに持ち、取り直しは今のゾーンの写しへ取った色を入れる(どちらも、今
+            // スポイトで塗ったら出来るゾーンと同じ。規則は Core の ZoneEdits)。
+            ColorZone tuneZone;
+            if (repick) {
+                existing.EnsureId();
+                tuneZone = existing.Clone();
+                ZoneEdits.ApplySample(tuneZone, picked, uv, ZoneEdits.SampleColorChanges(tuneZone, picked));
+            } else {
+                tuneZone = Editing.NewZoneFromSample(picked, uv);
+            }
+
+            PrepareAutoTunePixels(out NativePixels pixels, out bool trueSource);
+            if (pixels == null) {
+                NotifyPickWithoutTune(Localization.TextureReadError, repick);
+                return false;
+            }
+            try {
+                string key = trueSource && _previewView != null ? _previewView.TrueSourceCacheKey() : null;
+                NativeBools excluded = BuildCombinedExclusionForZone(tuneZone, out int mw, out int mh);
+                var handoff = PlanSelectionHandoff(trueSource, pixels);
+                var run = AutoTuneService.Start(tuneZone, pixels, key, excluded, mw, mh,
+                    RecolorSettings.From(Session), BuildMaskSnapshot(), keepSelection: handoff != null);
+                if (run.Status == AutoTuneService.Status.Failed) {
+                    NotifyPickWithoutTune(PickSkipReason(run), repick);
+                    return false;
+                }
+                _autoTune = run;
+                _autoTuneHandoff = handoff;
+                _pickTune = new PickTune {
+                    newZone = repick ? null : tuneZone,
+                    zoneId = repick ? existing.id : null,
+                    picked = picked,
+                    uv = uv,
+                };
+                _autoTuneShownPct = -1;
+                EditorApplication.update -= TickAutoTune;
+                EditorApplication.update += TickAutoTune;
+                return true;
+            } finally { pixels.Release(); }
+        }
+
+        /// <summary>
+        /// スポイトのボタンを押したとき(設定がオンなら)、クリックの後の待ちを短くするため、AI のモデルの読み込みと元の画像の
+        /// 埋め込みの計算を先に始める。AI が無い・エラー中なら何もしない(知らせも出さない)。
+        /// </summary>
+        internal void WarmAiForPick() {
+            if (!AutoTuneOnPick || _previewView == null || SourceTexture == null) {
+                return;
+            }
+            var svc = MaskSuggestBridge.Service;
+            if (svc == null || svc.Phase == MaskSuggestPhase.NoModel || svc.Phase == MaskSuggestPhase.Error) {
+                return;
+            }
+            _previewView.WarmAiSource(SourceTexture);
+        }
+
+        // 届いた自動調整の結果を、スポイトのクリックの当て先へ書く(「元に戻す」1 回分: 新しいゾーンの追加・取った色と位置・
+        // 調整の値・外す範囲)。
+        private void ApplyPickAutoTune(AutoTuneService.Run run, PickTune pick) {
+            try { ApplyPickAutoTuneCore(run, pick); } finally { run.ReleaseLeakExclusion(); }
+        }
+
+        private void ApplyPickAutoTuneCore(AutoTuneService.Run run, PickTune pick) {
+            bool add = pick.newZone != null;
+            var zone = add ? pick.newZone : FindZoneById(pick.zoneId);
+            if (zone == null) {
+                return;   // 取り直しの間にゾーンが消えた(Undo・テクスチャの切り替えでは待ちごと止めるので、ふつうは来ない)
+            }
+            // 含める範囲(線の段の淡い線)は、外す範囲を書く前のマスクで作る(LeakInclusionRegionFor の説明)。
+            LeakRegions(run, out NativeBools leak, out NativeBools lines);
+            bool leakApplied = false;
+            MaskRegionEditResult leakResult = default;
+            int linesChanged = 0;
+            int index = -1;
+            string undoName = add ? "Add Zone" : "Sample Color";
+            try {
+                // 結果は押してから数秒後に届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする(SeparateUndo)。
+                // 先にマスクの今の中身を版にしてから文書を記録する(後で同じ 1 回分の中にゾーンの「塗らない」を書くため。
+                // ApplyAutoTuneCore と同じ理由)。外す範囲は、ゾーンがリストに入ってから書く(書き先をゾーンの id で引く)。
+                SeparateUndo.Record(undoName, () => {
+                    if (add) {
+                        index = Editing.AddPreparedZone(zone, undoName);
+                    } else {
+                        Editing.RecordMaskEdit(undoName);
+                        ZoneEdits.ApplySample(zone, pick.picked, pick.uv, ZoneEdits.SampleColorChanges(zone, pick.picked));
+                    }
+                    leakApplied = WriteLeakRegions(zone.id, leak, lines, out leakResult, out linesChanged);
+                    run.ApplyTo(zone);
+                });
+            } finally {
+                leak?.Release();
+                lines?.Release();
+            }
+            HandOverAutoTuneSelection(run);
+            RecordAppliedAutoTune(run, zone, leakApplied, leakResult, linesChanged);
+            if (index >= 0) {
+                SetCurrentZoneIndex(index);
+                zonesFoldout = true;
+            }
+            RequestRepaint();
+        }
+
+        // スポイトのクリックの自動調整ができなかった(取り消し以外)。自動調整しないときと同じに塗り、理由を知らせる。
+        private void FinishPickWithoutTune(AutoTuneService.Run run, PickTune pick) {
+            if (run.Failure == AutoTuneService.Failure.Cancelled) {
+                return;   // 取り消した: 何も当てない(クリックの前のまま)
+            }
+            if (run.Failure == AutoTuneService.Failure.AnalysisFailed) {
+                var ex = run.Error;
+                Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}");
+            }
+            bool repick = PaintPickAsIs(pick);
+            NotifyPickWithoutTune(PickSkipReason(run), repick);
+            RequestRepaint();
+        }
+
+        /// <summary>
+        /// スポイトのクリックの自動調整を待っている間の「調整せずに塗る」。待ちを止め、クリックした位置と色で、自動調整しない
+        /// ときと同じに塗る(新しいゾーンは許容範囲の初期値)。窓の無効化・Undo・テクスチャの切り替えの中止
+        /// (<see cref="CancelAutoTune"/>)では塗らない。スポイトのクリックの待ちでなければ、ただ中止する。
+        /// internal は EditMode テストが、進み具合のボタンと同じ操作を呼ぶため。
+        /// </summary>
+        internal void PaintPickWithoutWaiting() {
+            var pick = _pickTune;
+            CancelAutoTune();
+            if (pick == null) {
+                return;
+            }
+            bool repick = PaintPickAsIs(pick);
+            ShowNotification(new GUIContent(PickPaintedText(repick)));
+            RequestRepaint();
+        }
+
+        // スポイトのクリックを、自動調整しないときと同じに塗る(新しいゾーンを足すか、取り直しなら色と位置だけを替える)。
+        // 戻り値 = 取り直しだったか。
+        private bool PaintPickAsIs(PickTune pick) {
+            bool repick = pick.newZone == null;
+            // 待っている間の別の操作とは別の「元に戻す」1 回分にする。
+            SeparateUndo.Record(repick ? "Sample Color" : "Add Zone", () => {
+                if (repick) {
+                    var zone = FindZoneById(pick.zoneId);
+                    if (zone != null) {
+                        Editing.ApplySample(zone, pick.picked, pick.uv);
+                    }
+                } else {
+                    SetCurrentZoneIndex(Editing.AddZoneFromSample(pick.picked, pick.uv));
+                    zonesFoldout = true;
+                }
+            });
+            return repick;
+        }
+
+        // 自動調整できなかった理由(知らせの 1 行目)。「自動調整」ボタンの知らせと同じ文言を使う。
+        private static string PickSkipReason(AutoTuneService.Run run) {
+            switch (run.Failure) {
+                case AutoTuneService.Failure.AiUnavailable:
+                    return Localization.AutoTuneNeedsAi;
+                case AutoTuneService.Failure.AiError:
+                    return string.Format(Localization.AutoTuneAiError, run.FailureDetail);
+                case AutoTuneService.Failure.SourceNotShared:
+                    return Localization.AutoTuneSourceNotShared;
+                case AutoTuneService.Failure.Timeout:
+                    return Localization.AutoTuneEvidenceTimeout;
+                case AutoTuneService.Failure.AnalysisFailed:
+                    return $"{Localization.Error}: {run.Error?.Message}";
+                default:
+                    return Localization.AutoTuneEvidenceCancelled;
+            }
+        }
+
+        private void NotifyPickWithoutTune(string reason, bool repick) {
+            ShowNotification(new GUIContent(reason + "\n" + PickPaintedText(repick)));
+        }
+
+        // 自動調整せずに塗ったことの知らせ(新しいゾーンは許容範囲の初期値)。
+        private static string PickPaintedText(bool repick) => repick
+            ? Localization.PickAutoTuneSkippedRepick
+            : string.Format(Localization.PickAutoTuneSkippedFormat,
+                EditingSession.NewZoneInitialTolerance.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+
+        /// <summary>
+        /// 導出パラメータが「ユーザーの手調整を含まない」状態か(<see cref="AutoTuneService.UntouchedByUser"/>。
+        /// 自動調整済みかどうかは、このウィンドウが持つ最後の入力で見る)。
         /// </summary>
         private bool ZoneParamsUntouchedByUser(ColorZone zone)
-        {
-            if (zone == null) return false;
-            if (TryGetAutoTuneInput(zone.id, out var input))
-                return AutoTuneValuesIntact(zone, input.applied);
-
-            // 未調整ゾーン: 初期 tolerance を既定値に均してから、他に既定と違う項目が
-            // 残らないかを既存の判定（PreviewOverwrittenLabels）で見る。
-            var probe = zone.Clone();
-            if (Mathf.Approximately(probe.tolerance, NewZoneInitialTolerance))
-                probe.tolerance = ZoneDefaults.tolerance;
-            return ZoneAutoTuner.PreviewOverwrittenLabels(probe).Count == 0;
-        }
+            => AutoTuneService.UntouchedByUser(zone, TryGetAutoTuneInput(zone?.id, out var input) ? input : null);
 
         // ─── 上書き確認はジョブ開始“前”に行う ───
         // 完了後にモーダルを出すと Editor がブロックされ、ユーザーの
@@ -224,20 +463,23 @@ namespace Iroca
         // 旧かんたんモード（Simple）は詳細パラメータを自動管理する前提なので確認を出さない
         // （モード切替 UI は廃止したが、古いセッションファイルに Simple が残り得るので判定は残す）。
         // 戻り値 false = ユーザーがキャンセル（呼び出し側は実行を中止する）。
-        private bool ConfirmAutoTuneOverwriteIfNeeded(ColorZone zone)
-        {
-            if (editMode == EditMode.Simple) return true;
+        private bool ConfirmAutoTuneOverwriteIfNeeded(ColorZone zone) {
+            if (editMode == EditMode.Simple) {
+                return true;
+            }
             // 失って困るのは「ユーザーが手で入れた値」だけ。新規ゾーンの初期値のままでも、
             // 直前の自動調整が入れた値のままでも確認は要らない（どちらも手調整ではないのに
             // 毎回ダイアログが出て、押すたびに一手増えていた）。
-            if (ZoneParamsUntouchedByUser(zone)) return true;
+            if (ZoneParamsUntouchedByUser(zone)) {
+                return true;
+            }
 
-            var previewLabels = ZoneAutoTuner.PreviewOverwrittenLabels(zone);
-            if (previewLabels.Count == 0) return true;
+            var overwritten = AutoTuneService.UserOverwrittenSettings(zone);
+            if (overwritten.Count == 0) {
+                return true;
+            }
 
-            // applyGlobals は事後判定だが、true になる条件下では globals は既に default
-            // のため AutoTuneOverwriteBody の includesGlobals=true の差分は表示しない。
-            string body = Localization.AutoTuneOverwriteBody(previewLabels, includesGlobals: false);
+            string body = Localization.AutoTuneOverwriteBody(overwritten);
             return EditorUtility.DisplayDialog(
                 Localization.AutoTuneConfirmTitle, body,
                 Localization.OK, Localization.Cancel);
@@ -253,323 +495,244 @@ namespace Iroca
         // 導出パラメータが歪む。通常はプレビューが同じキャッシュを温めて
         // いるため追加コストはない。true source が取れないときのみ GetPixels32 へフォールバック。
         // trueSource: 画素がプレビュー/AI 提案と同じ true source キャッシュ（同一の画素）か。
-        // 証拠要求はこの画素とキーで SetSource するので、フォールバック画素では要求しない。
         // pixels は呼び出し側が参照を 1 つ持つ(使い終わったら Release する)。
-        private void PrepareAutoTunePixels(out NativePixels pixels, out int texW, out int texH,
-            out bool trueSource)
-        {
+        private void PrepareAutoTunePixels(out NativePixels pixels, out bool trueSource) {
             pixels = null;
-            texW = 0;
-            texH = 0;
             trueSource = false;
-            var tex = sourceTexture;
-            if (tex == null) return;
+            var tex = SourceTexture;
+            if (tex == null) {
+                return;
+            }
 
-            try
-            {
+            try {
                 EditorUtility.DisplayProgressBar(Localization.AutoTune, Localization.AnalyzingTexture, 0.1f);
                 if (_previewView != null &&
-                    _previewView.TryGetTrueSourcePixels(tex, out var shared, out texW, out texH))
-                {
+                    _previewView.TryGetTrueSourcePixels(tex, out var shared, out _, out _)) {
                     pixels = shared.AddRef();
                     trueSource = true;
                     return;
                 }
 
-                texW = tex.width;
-                texH = tex.height;
-                pixels = NativePixels.CopyOf(tex.GetPixels32(), texW, texH);
-            }
-            catch (UnityEngine.UnityException) { pixels = null; }
-            finally { EditorUtility.ClearProgressBar(); }
-        }
-
-        // evidence: 証拠マスク（true=このゾーンの素材そのもの。スポイト位置の AI 提案セグメント。
-        // pixels と同じ下原点並び）。null なら従来導出。
-        // pixels は呼び出し側の持ち物のまま(ジョブは自分の参照を足して読み、後始末で返す)。
-        private void ScheduleAutoTuneJob(ColorZone zone, NativePixels pixels, int texW, int texH, bool[] excluded, int mw, int mh,
-            bool[] evidence = null, int evW = 0, int evH = 0)
-        {
-            zone.EnsureId();
-            _autoTuneTargetZoneId = zone.id;
-
-            // 背景解析には live の zone / session を直接渡さず、値等価コピーを渡す。
-            // 解析中も Undo などでゾーンや session が変異し得るため、live を渡すと
-            // sampleColor 変異で混成サンプルから無意味な tolerance を導出したり、session.zones 列挙中の
-            // add/remove で InvalidOperationException になり得る（プレビュー/エクスポート経路は既に Clone 済み）。
-            var zoneSnapshot = zone.Clone();
-            var sessionSnapshot = SnapshotSessionForAutoTune();
-
-            _autoTuneProgress.Reset();
-            _autoTuneProgress.Report(0.05f);
-
-            // 適用後も持つ証拠(再現データ用)は 1bit/画素に詰めたもの。詰めるのは解析と同じバックグラウンドで。
-            ulong[] evidencePacked = null;
-            var px = pixels.AddRef();
-            _autoTuneJob.Schedule(
-                work: ct =>
-                {
-                    _autoTuneProgress.Report(0.10f);
-                    // ct を Analyze へ渡す。新しい自動調整が来て前ジョブが Cancel されたら、
-                    // 各解析ステップ間で停止しゾンビ実行(CPU 2 倍/進捗バー飛び)を防ぐ。
-                    // 解析の各ステップから進捗を受け取る。渡さないと 0.10 → 1.00 の 2 点しか
-                    // 報告されず、進捗バーが 10% で固まってから完了に飛ぶ。
-                    var result = evidence != null
-                        ? ZoneAutoTuner.AnalyzeWithEvidence(px.Ptr, texW, texH, zoneSnapshot, sessionSnapshot,
-                            evidence, evW, evH, excluded, mw, mh, ct, p => _autoTuneProgress.Report(p))
-                        : ZoneAutoTuner.Analyze(px.Ptr, texW, texH, zoneSnapshot, sessionSnapshot, excluded, mw, mh, ct,
-                            p => _autoTuneProgress.Report(p));
-                    evidencePacked = MaskSnapshot.Pack(evidence);   // null は null
-                    _autoTuneProgress.Report(1.0f);
-                    return result;
-                },
-                apply: result =>
-                {
-                    // 実行中に削除・追加された可能性があるため、live zone を id で引き直す。
-                    var targetZone = FindZoneById(_autoTuneTargetZoneId);
-                    if (targetZone == null) return;
-
-                    // 結果は押してから数秒後に届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする。
-                    RecordAsSeparateUndo("Auto-tune Zone", () =>
-                    {
-                        Undo.RegisterCompleteObjectUndo(this, "Auto-tune Zone");
-                        // 導出結果 → ゾーン/グローバルの写像は TuneResult.ApplyTo が単一の正
-                        // （headless ハーネスの --autotune と共有。ここに項目を並べ直さない）。
-                        result.ApplyTo(targetZone, _session);
-                    });
-                    _autoTuneInputs ??= new System.Collections.Generic.Dictionary<string, AutoTuneInput>();
-                    _autoTuneInputs[targetZone.id] = new AutoTuneInput
-                    {
-                        sample = zoneSnapshot.sampleColor, target = zoneSnapshot.targetColor,
-                        evidence = evidencePacked, evW = evW, evH = evH, texW = texW, texH = texH,
-                        maskUsed = excluded != null, applied = result,
-                    };
-                    MarkPreviewDirty();
-                    // 証拠が実際に導出に使われたか（汚染セグメント等で従来へ戻った場合は "fallback"）。
-                    bool usedEvidence = !string.IsNullOrEmpty(result.evidenceDiag)
-                        && !result.evidenceDiag.StartsWith("fallback");
-                    _autoTuneProvenance ??= new System.Collections.Generic.Dictionary<string, string>();
-                    string reason = _autoTuneConventionalReason;
-                    _autoTuneConventionalReason = null;
-                    _autoTuneProvenance[targetZone.id] =
-                        (evidence != null ? (usedEvidence ? "evidence" : "evidence-fallback")
-                                          : "conventional" + (reason != null ? "(" + reason + ")" : ""))
-                        + $"; normalized={result.hasNormalizedSample}"
-                        + (string.IsNullOrEmpty(result.evidenceDiag) ? "" : "; " + result.evidenceDiag);
-                    if (MaskSuggestPerf.Enabled && result.evidenceDiag != null)
-                        MaskSuggestPerf.Log($"自動調整の証拠: {result.evidenceDiag}");
-                    ShowNotification(new GUIContent(
-                        usedEvidence ? Localization.AutoTuneDoneWithEvidence : Localization.AutoTuneDone));
-                    Repaint();
-                },
-                onError: ex =>
-                {
-                    Debug.LogError($"[Iroca] Auto-tune failed: {ex.Message}\n{ex.StackTrace}");
-                    ShowNotification(new GUIContent($"{Localization.Error}: {ex.Message}"));
-                },
-                cleanup: () => px.Release());
-        }
-
-        // ─── 証拠つき自動調整（スポイト位置の AI 提案セグメントを教師にする） ───
-        // 従来導出は「クリック 1 texel + 近傍窓」の当て推量で母集団を作るため、ハイライト
-        // （明度↑彩度↓の非対称な逸脱）を原理的に取りこぼす。スポイトした位置に AI マスク提案
-        // （SAM）を 1 回かけ、そのセグメントを ZoneAutoTuner.AnalyzeWithEvidence の証拠に渡す
-        // （実測 42 ケース非退行、明部クリック IoU 0.15→0.82 等。ZoneAutoTuner.Evidence.cs 参照）。
-        //
-        // 2026-08-29 まで「AI が温まっていなければ待たず従来導出」だったが、その従来導出が
-        // ハイライトを取りこぼす当の経路で、ユーザーには「自動調整が壊れる」としか見えなかった。
-        // 今は AI が無ければ中止して導入を案内し(MaskSuggestSetupPrompt)、準備中なら届くまで待つ。
-        private enum EvidenceStart { Waiting, NoPosition, Unavailable }
-
-        private EvidenceStart BeginAutoTuneEvidence(ColorZone zone, NativePixels pixels, int texW, int texH,
-            bool[] excluded, int mw, int mh, bool trueSource)
-        {
-            if (!zone.HasSampleUV) return EvidenceStart.NoPosition;
-            if (!MaskSuggestSetupPrompt.Ready)
-            {
-                ShowNotification(new GUIContent(Localization.AutoTuneNeedsAi));
-                MaskSuggestSetupPrompt.PromptIfNeeded();
-                return EvidenceStart.Unavailable;
-            }
-            if (!trueSource || _maskView == null || _previewView == null || _maskView.SuggestController == null)
-            {
-                ShowNotification(new GUIContent(Localization.AutoTuneSourceNotShared));
-                return EvidenceStart.Unavailable;
-            }
-
-            _evidenceZoneId = zone.id;
-            _evidencePixels?.Release();
-            _evidencePixels = pixels.AddRef();
-            _evidenceTexW = texW;
-            _evidenceTexH = texH;
-            _evidenceExcluded = excluded;
-            _evidenceMw = mw;
-            _evidenceMh = mh;
-            _evidenceWaiting = true;
-            _evidencePending = true;
-            _evidenceDeadline = EditorApplication.timeSinceStartup + EvidenceWaitSeconds;
-            _autoTuneProgress.Reset();
-            _autoTuneProgress.Report(0.02f);
-            EditorApplication.update -= TickEvidenceWait;
-            EditorApplication.update += TickEvidenceWait;
-            if (!TryStartEvidenceRequest()) return EvidenceStart.Unavailable;
-            Repaint();
-            return EvidenceStart.Waiting;
-        }
-
-        // 証拠要求を(再)試行する。Busy なら pending のまま(Tick が再試行)。
-        // 戻り値 false = AI が使えない(待ちを畳んで通知済み)。
-        private bool TryStartEvidenceRequest()
-        {
-            var zone = FindZoneById(_evidenceZoneId);
-            var ctl = _maskView?.SuggestController;
-            if (zone == null || ctl == null || !zone.HasSampleUV)
-            {
-                AbortEvidenceWait(Localization.AutoTuneEvidenceCancelled);
-                return false;
-            }
-            var r = ctl.RequestEvidence(zone.sampleUV.x, zone.sampleUV.y, _evidencePixels,
-                _previewView.TrueSourceCacheKey(), OnAutoTuneEvidence);
-            switch (r)
-            {
-                case MaskSuggestController.EvidenceRequest.Started:
-                    _evidencePending = false;
-                    return true;
-                case MaskSuggestController.EvidenceRequest.Busy:
-                    return true;
-                default:
-                {
-                    var svc = MaskSuggestBridge.Service;
-                    string why = svc != null && svc.Phase == MaskSuggestPhase.Error && !string.IsNullOrEmpty(svc.ErrorMessage)
-                        ? string.Format(Localization.AutoTuneAiError, svc.ErrorMessage)
-                        : Localization.AutoTuneNeedsAi;
-                    AbortEvidenceWait(why);
-                    if (svc == null || svc.Phase == MaskSuggestPhase.NoModel)
-                        MaskSuggestSetupPrompt.PromptIfNeeded();
-                    return false;
-                }
-            }
-        }
-
-        // 提案の到着（null = 取消・破棄）。null なら中止(従来導出へは落とさない)。
-        private void OnAutoTuneEvidence(MaskSuggestProposal proposal)
-        {
-            if (!_evidenceWaiting) return;
-            var zone = FindZoneById(_evidenceZoneId);
-            // 待ちが持っていた参照は StopEvidenceWait が返すので、ここで使う分を足しておく(最後に返す)。
-            var pixels = _evidencePixels?.AddRef();
-            int texW = _evidenceTexW, texH = _evidenceTexH;
-            var excluded = _evidenceExcluded;
-            int mw = _evidenceMw, mh = _evidenceMh;
-            StopEvidenceWait();
-            try
-            {
-                if (zone == null || pixels == null) return; // 待ち中に削除された
-
-                if (proposal == null || proposal.maskBottomUp == null || proposal.width <= 0 || proposal.height <= 0)
-                {
-                    ShowNotification(new GUIContent(Localization.AutoTuneEvidenceCancelled));
-                    Repaint();
-                    return;
-                }
-                // 背景まで広がった提案（floodWarning）は素材の証拠にならない。この場合だけは証拠なしで
-                // 解析する(AI は使えたが証拠が取れなかった。理由は通知と由来に残す)。
-                if (proposal.floodWarning)
-                {
-                    ShowNotification(new GUIContent(Localization.AutoTuneEvidenceUnusable));
-                    _autoTuneConventionalReason = "evidence-flood";
-                    ScheduleAutoTuneJob(zone, pixels, texW, texH, excluded, mw, mh);
-                    return;
-                }
-                ScheduleAutoTuneJob(zone, pixels, texW, texH, excluded, mw, mh,
-                    proposal.maskBottomUp, proposal.width, proposal.height);
-            }
-            finally { pixels?.Release(); }
+                pixels = TextureIO.IsReadable(tex) ? WorkingResolution.NativePixelsOf(tex, null) : null;
+            } catch (UnityEngine.UnityException) { pixels = null; } finally { EditorUtility.ClearProgressBar(); }
         }
 
         // EditorApplication.update から毎フレーム呼ばれる。Unity はそこで例外を受け止めないので、投げたまま
         // 購読を残すと、窓を閉じるまで毎フレーム、後ろに並んだ他のツールの更新まで飛ばし続ける。
-        // 例外のときは待ちをやめて購読を外す。
-        private void TickEvidenceWait()
-        {
-            try { TickEvidenceWaitCore(); }
-            catch (System.Exception e)
-            {
-                EditorApplication.update -= TickEvidenceWait;
+        // 例外のときは自動調整をやめて購読を外す。internal は EditMode テストが、偽物の AI で進めた自動調整を当てさせるため。
+        internal void TickAutoTune() {
+            try { TickAutoTuneCore(); } catch (System.Exception e) {
+                EditorApplication.update -= TickAutoTune;
                 Debug.LogException(e);
-                try { AbortEvidenceWait(Localization.AutoTuneEvidenceCancelled); }
-                catch (System.Exception e2) { Debug.LogException(e2); }
+                try {
+                    CancelAutoTune();
+                    ShowNotification(new GUIContent(Localization.AutoTuneEvidenceCancelled));
+                } catch (System.Exception e2) { Debug.LogException(e2); }
             }
         }
 
-        private void TickEvidenceWaitCore()
-        {
-            // 破棄済みウィンドウ（fake-null）や待ち終了後は自己解除する。
-            if (this == null || !_evidenceWaiting)
-            {
-                EditorApplication.update -= TickEvidenceWait;
+        private void TickAutoTuneCore() {
+            var run = _autoTune;
+            // 破棄済みウィンドウ（fake-null）や終わった後は自己解除する。
+            if (this == null || run == null) {
+                EditorApplication.update -= TickAutoTune;
                 return;
             }
-            if (_evidencePending)
-            {
-                if (!TryStartEvidenceRequest()) return;
-                // 準備の進み(モデルロード・埋め込み計算)を進捗バーに映す。
-                var svc = MaskSuggestBridge.Service;
-                float prep = svc != null ? Mathf.Clamp01(svc.Progress) : 0f;
-                _autoTuneProgress.Report(0.02f + 0.28f * prep);
+            run.Advance();
+            var pick = _pickTune;
+            switch (run.Status) {
+                case AutoTuneService.Status.Done:
+                    StopAutoTuneTick();
+                    if (pick != null) {
+                        ApplyPickAutoTune(run, pick);
+                    } else {
+                        ApplyAutoTune(run);
+                    }
+                    return;
+                case AutoTuneService.Status.Failed:
+                    StopAutoTuneTick();
+                    _autoTuneHandoff = null;
+                    if (pick != null) {
+                        FinishPickWithoutTune(run, pick);
+                    } else {
+                        NotifyAutoTuneFailure(run);
+                    }
+                    return;
+            }
+            // 準備の進み(モデルロード・埋め込み計算)と解析の進みを進捗バーに映す。
+            int pct = Mathf.RoundToInt(run.Progress * 100f);
+            if (pct != _autoTuneShownPct || run.EvidencePreparing != _autoTuneShownPreparing) {
+                _autoTuneShownPct = pct;
+                _autoTuneShownPreparing = run.EvidencePreparing;
                 Repaint();
             }
-            if (EditorApplication.timeSinceStartup < _evidenceDeadline) return;
-            // 期限切れ: 中止して案内する（後から届いた提案はコントローラが捨てる）。
-            AbortEvidenceWait(Localization.AutoTuneEvidenceTimeout);
         }
 
-        // 証拠待ちを畳んで通知する(解析は始めない)。
-        private void AbortEvidenceWait(string message)
-        {
-            _maskView?.SuggestControllerIfCreated?.CancelEvidence();
-            StopEvidenceWait();
-            ShowNotification(new GUIContent(message));
+        // 待ちの印を外す(スポイトのクリックの当て先も捨てる。届く前に止めたら、何も当てない)。
+        private void StopAutoTuneTick() {
+            _autoTune = null;
+            _pickTune = null;
+            EditorApplication.update -= TickAutoTune;
+        }
+
+        // internal は AutoTuneLeakCheckTests が、確かめの結果を当てる Undo を確かめるため。
+        internal void ApplyAutoTune(AutoTuneService.Run run) {
+            try { ApplyAutoTuneCore(run); } finally { run.ReleaseLeakExclusion(); }
+        }
+
+        private void ApplyAutoTuneCore(AutoTuneService.Run run) {
+            // 実行中に削除・追加された可能性があるため、live zone を id で引き直す。
+            var targetZone = FindZoneById(run.ZoneId);
+            if (targetZone == null) {
+                return;
+            }
+
+            // 漏れの確かめで外す範囲(別の部品の陰・ツヤだけが塗られていた所)と、含める範囲(外す部品の中の淡い線)を、
+            // マスクの寸法にする。
+            LeakRegions(run, out NativeBools leak, out NativeBools lines);
+            bool leakApplied = false;
+            MaskRegionEditResult leakResult = default;
+            int linesChanged = 0;
+            try {
+                // 結果は押してから数秒後に届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする。外す範囲は同じ 1 回分で、
+                // 右クリックの「ここは塗らない」と同じ入口から書く(塗った範囲の記録が残り、「ここのマスクを消す」で戻せる)。
+                // マスクを先に書く: その記録(RecordMaskEdit)が今のマスクを版にしてから文書を記録するので、後のゾーンの値の記録と
+                // 合わせて、Undo で値とマスクの両方が押す前へ戻る(逆の順だと、先に記録した文書の版がマスクの履歴に無い)。
+                SeparateUndo.Record("Auto-tune Zone", () => {
+                    leakApplied = WriteLeakRegions(targetZone.id, leak, lines, out leakResult, out linesChanged);
+                    Undo.RegisterCompleteObjectUndo(UndoTarget, "Auto-tune Zone");
+                    run.ApplyTo(targetZone);
+                });
+            } finally {
+                leak?.Release();
+                lines?.Release();
+            }
+            HandOverAutoTuneSelection(run);
+            RecordAppliedAutoTune(run, targetZone, leakApplied, leakResult, linesChanged);
+        }
+
+        // 漏れの確かめの外す範囲と含める範囲を、マスクの寸法にする(無ければ null。呼び出し側が Release)。含める範囲は、外す範囲を
+        // 書く前のマスクで作る(AutoTuneService.Run.LeakInclusionRegionFor の説明)。
+        private void LeakRegions(AutoTuneService.Run run, out NativeBools leak, out NativeBools lines) {
+            leak = null;
+            lines = null;
+            if (_maskView == null || (!run.HasLeakExclusion && !run.HasLeakInclusion)) {
+                return;
+            }
+            _maskView.EnsureMasks();
+            leak = run.LeakRegionFor(_maskView.Workspace, SourceTexture);
+            lines = run.LeakInclusionRegionFor(_maskView.Workspace, SourceTexture);
+        }
+
+        // 外す範囲を「ここは塗らない」、含める範囲(淡い線)を「ここも塗る」で書く(どちらも右クリックと同じ入口。呼び出し側の
+        // Undo の 1 回分の中で呼ぶ)。2 つは別の操作なので塗った範囲の記録も別になり、「ここのマスクを消す」で線だけを消せる。
+        // 戻り値・result は外す範囲のもの、linesChanged は線で書き換えた画素数(どちらも知らせの文言に使う)。
+        private bool WriteLeakRegions(string zoneId, NativeBools leak, NativeBools lines, out MaskRegionEditResult leakResult,
+            out int linesChanged) {
+            leakResult = default;
+            linesChanged = 0;
+            bool leakApplied = false;
+            if (leak != null) {
+                leakApplied = _maskView.ApplyRegion(leak, new MaskPaintView.MaskDestination(zoneId, MaskRegionOp.DontPaintHere),
+                    out leakResult);
+            }
+            if (lines != null) {
+                if (_maskView.ApplyRegion(lines, new MaskPaintView.MaskDestination(zoneId, MaskRegionOp.PaintHere), out var lr)) {
+                    linesChanged = lr.changed;
+                }
+            }
+            return leakApplied;
+        }
+
+        // 当てた後の記録と知らせ(「自動調整」ボタンとスポイトのクリックで共通): 入力と由来をゾーンの id で覚え、編集を知らせ、
+        // 完了を知らせる。
+        private void RecordAppliedAutoTune(AutoTuneService.Run run, ColorZone targetZone, bool leakApplied,
+            MaskRegionEditResult leakResult, int linesChanged) {
+            (_autoTuneInputs ??= new Dictionary<string, AutoTuneService.Input>())[targetZone.id] = run.ToInput();
+            Editing.NotifyChanged(EditChange.Content);
+            (_autoTuneProvenance ??= new Dictionary<string, string>())[targetZone.id] = run.Provenance;
+            if (MaskSuggestPerf.Enabled && run.Result.evidenceDiag != null) {
+                MaskSuggestPerf.Log($"自動調整の証拠: {run.Result.evidenceDiag}");
+            }
+            if (MaskSuggestPerf.Enabled && run.LeakDiag.Length > 0) {
+                MaskSuggestPerf.Log($"自動調整の漏れの確かめ: {run.LeakDiag}");
+            }
+            bool leakWritten = leakApplied && leakResult.changed > 0;
+            ShowNotification(new GUIContent(AutoTuneDoneMessage(run.UsedEvidence, leakWritten ? run.LeakExcludedParts : 0,
+                linesChanged > 0)));
             Repaint();
         }
 
-        // 証拠待ちの中止（ユーザーの中止・ウィンドウ無効化/破棄）。解析は始めない。
-        private void CancelEvidenceWait()
-        {
-            if (!_evidenceWaiting) return;
-            _maskView?.SuggestControllerIfCreated?.CancelEvidence();
-            StopEvidenceWait();
-        }
-
-        private void StopEvidenceWait()
-        {
-            _evidenceWaiting = false;
-            _evidencePending = false;
-            var px = _evidencePixels;
-            _evidencePixels = null;
-            px?.Release();
-            _evidenceExcluded = null;
-            _evidenceZoneId = null;
-            EditorApplication.update -= TickEvidenceWait;
-        }
-
-        // 背景の ZoneAutoTuner.Analyze へ渡す session のスナップショット。Analyze が読むのは
-        // antiAliasCleanup / useDecontamination / zones のみなので、それらを値コピーし、zones は
-        // リストごとクローンして列挙中の構造変更（InvalidOperationException）を断つ。
-        private IrocaSessionState SnapshotSessionForAutoTune()
-        {
-            var snap = new IrocaSessionState
-            {
-                antiAliasCleanup   = _session.antiAliasCleanup,
-                useDecontamination = _session.useDecontamination,
-            };
-            snap.zones.Clear();
-            if (_session.zones != null)
-            {
-                foreach (var z in _session.zones)
-                    if (z != null) snap.zones.Add(z.Clone());
+        // 自動調整の完了の知らせの文。excludedParts = 「塗らない」を書いた部品の数(書かなければ 0)、linesChanged = 線の段の
+        // 「ここも塗る」を書いたか。「塗らない」を書かずに線だけを入れたとき(外した部品に塗る選択がほとんど入らない)は、前の行を
+        // 指さない文にする。
+        internal static string AutoTuneDoneMessage(bool usedEvidence, int excludedParts, bool linesChanged) {
+            string done = usedEvidence ? Localization.AutoTuneDoneWithEvidence : Localization.AutoTuneDone;
+            if (excludedParts > 0) {
+                done += "\n" + string.Format(Localization.AutoTuneLeakExcludedFormat, excludedParts);
             }
-            return snap;
+            if (linesChanged) {
+                done += "\n" + (excludedParts > 0 ? Localization.AutoTuneLeakLinesKept : Localization.AutoTuneLeakLinesOnly);
+            }
+            return done;
+        }
+
+        // 始められなかった・途中で終わった理由を知らせる(解析は始めない。従来導出へは落とさない)。
+        private void NotifyAutoTuneFailure(AutoTuneService.Run run) {
+            switch (run.Failure) {
+                case AutoTuneService.Failure.AiUnavailable:
+                    // AI が無ければ中止して導入を案内する。
+                    ShowNotification(new GUIContent(Localization.AutoTuneNeedsAi));
+                    MaskSuggestSetupPrompt.PromptIfNeeded();
+                    break;
+                case AutoTuneService.Failure.AiError:
+                    ShowNotification(new GUIContent(string.Format(Localization.AutoTuneAiError, run.FailureDetail)));
+                    break;
+                case AutoTuneService.Failure.SourceNotShared:
+                    ShowNotification(new GUIContent(Localization.AutoTuneSourceNotShared));
+                    break;
+                case AutoTuneService.Failure.Timeout:
+                    ShowNotification(new GUIContent(Localization.AutoTuneEvidenceTimeout));
+                    break;
+                case AutoTuneService.Failure.AnalysisFailed: {
+                        var ex = run.Error;
+                        Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}");
+                        ShowNotification(new GUIContent($"{Localization.Error}: {ex?.Message}"));
+                        break;
+                    }
+                case AutoTuneService.Failure.Cancelled:
+                    break;   // 押した人が止めた
+                default:
+                    ShowNotification(new GUIContent(Localization.AutoTuneEvidenceCancelled));
+                    break;
+            }
+            Repaint();
+        }
+
+        // 自動調整の中止（ユーザーの中止・ウィンドウ無効化/破棄）。証拠待ちなら解析は始めない。スポイトのクリックの自動調整なら、
+        // ゾーンを足さず色も替えない(クリックの前のまま。進み具合の「調整せずに塗る」は PaintPickWithoutWaiting)。
+        // internal は EditMode テストが、進み具合の「キャンセル」と同じ中止を呼ぶため。
+        internal void CancelAutoTune() {
+            var run = _autoTune;
+            if (run == null) {
+                return;
+            }
+            StopAutoTuneTick();
+            _autoTuneHandoff = null;
+            run.Cancel();
+        }
+
+        // テクスチャの切り替え・レシピの読み直し・Undo: 押したときの状態はもう無いので、待ちも解析も止めて知らせる。当て先は id で
+        // 引き直すが、プリセットやレシピの複製では別のテクスチャのゾーンも同じ id を持ち、Undo で戻したゾーンは
+        // 取り消した位置から導いた値で上書きされる。
+        private void AbortAutoTuneForEditChange() {
+            if (_autoTune == null) {
+                return;
+            }
+            bool pick = _pickTune != null;
+            CancelAutoTune();
+            ShowNotification(new GUIContent(pick ? Localization.PickAutoTuneCancelledByEdit : Localization.AutoTuneCancelledByEdit));
+            Repaint();
         }
     }
 }

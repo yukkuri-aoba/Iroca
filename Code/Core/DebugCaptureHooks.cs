@@ -2,19 +2,19 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>
     /// パイプライン透明化機能の静的接続点。実装が同梱されていなくても
     /// 本体は型としてこのクラスだけを参照する。
     ///
     /// Code/Debug/ の asmdef が存在し、かつ <c>[InitializeOnLoadMethod]</c> で
-    /// <see cref="Factory"/> と UI 側 partial（Code/UI/DebugCaptureHooks.Foldout.cs）の
-    /// OnDrawFoldout を登録したときだけデバッグ機能が有効化される。フォルダごと削除すれば本クラスは
+    /// <see cref="Factory"/> と UI 側の <c>DebugWindowHooks.OnDrawFoldout</c>（Code/UI/DebugWindowHooks.cs）を
+    /// 登録したときだけデバッグ機能が有効化される。フォルダごと削除すれば本クラスは
     /// 単なる「null 入れ物」として静かに無効化される。
+    /// ウィンドウの型を使う部分は UI の DebugWindowHooks に分けた(0.4.0 の計画の 3-2。partial のままだと、
+    /// Core と UI を別の asmdef にしたときに 1 つの型にできない)。
     /// </summary>
-    internal static partial class DebugCaptureHooks
-    {
+    internal static class DebugCaptureHooks {
         /// <summary>
         /// プレビュー / エクスポートのジョブが <see cref="PixelProcessor"/> に渡す
         /// <see cref="IDebugCapture"/> を取得するためのファクトリ。
@@ -31,8 +31,7 @@ namespace Iroca
         // このスレッドで最後に出たレポート(TakeThreadPerfReport で取り出す)。
         [ThreadStatic] private static PerfReport t_lastPerfReport;
 
-        internal static void RaisePerfReport(PerfReport report)
-        {
+        internal static void RaisePerfReport(PerfReport report) {
             t_lastPerfReport = report;
             OnPerfReport?.Invoke(report);
         }
@@ -42,8 +41,7 @@ namespace Iroca
         /// 呼び出したスレッドでレポートを出すので、呼んだ直後に取ればその呼び出しのものになる
         /// (エクスポートなど別のスレッドの処理と重なっても取り違えない)。
         /// </summary>
-        internal static PerfReport TakeThreadPerfReport()
-        {
+        internal static PerfReport TakeThreadPerfReport() {
             var report = t_lastPerfReport;
             t_lastPerfReport = null;
             return report;
@@ -56,17 +54,20 @@ namespace Iroca
         /// </summary>
         internal static event Action<IDebugCapture> OnCaptureComplete;
 
-        internal static void RaiseCaptureComplete(IDebugCapture capture)
-        {
+        internal static void RaiseCaptureComplete(IDebugCapture capture) {
             OnCaptureComplete?.Invoke(capture);
         }
 
         /// <summary>
         /// Parallel.For の MaxDegreeOfParallelism を手動設定する。
-        /// 0 以下のとき自動設定 (PixelProcessor.DefaultParallelism) を使用する。
+        /// 0 以下のとき自動設定 (CoreParallelism.Default) を使用する。
         /// Debug モジュールの PerfView が EditorPrefs に永続化して管理する。
+        /// 値は Foundation の <see cref="CoreParallelism.Override"/> が持つ(ここは転送役。0.4.0 の計画の 3-4)。
         /// </summary>
-        internal static int ParallelismOverride;
+        internal static int ParallelismOverride {
+            get => CoreParallelism.Override;
+            set => CoreParallelism.Override = value;
+        }
 
         /// <summary>
         /// true のとき色の表(PixelProcessor.Palette.cs)を作らず、全部の段を画素ごとの計算で回す。

@@ -10,13 +10,18 @@
   - 台帳にあってソースに無い（消した・改名した）→ 台帳から消す。
   - 名前の無い小数のリテラルの数が、ファイルごとの記録と違う → 増えたなら名前を付けて台帳へ、
     減ったなら台帳の数を下げる（増やさないための歯止め）。
+  - 名前の無い小数のリテラルの値が、ファイルごとの記録（unnamed_float_literals.json の値の多重集合）と違う
+    → 数が同じでも値を変えた・入れ替えたなら落とす（2026-11-10〜。数だけでは値を変えても通った）。
 
 C# ソースを直接読むだけなのでハーネス不要・常時実行。
+記録の JSON を作り直すとき（差分を確かめた後）: python scripts/source_checks/test_algorithm_constants.py --write-unnamed
 """
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -24,23 +29,60 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER = REPO_ROOT / "docs" / "algorithm-constants.md"
+# 名前の無い小数の値の記録。台帳の md とは別のファイルにする（md は人が根拠を書き足す所で、値の並びまで
+# 入れると読みにくく、並行して編集するとぶつかる）。
+UNNAMED_VALUES = Path(__file__).resolve().parent / "unnamed_float_literals.json"
 
-# 台帳の対象。出力（選択・再着色・自動調整・AI 提案のマスク）に効くファイルだけ。UI の寸法・メモリ管理・
-# 保存形式・利用者が変える設定の既定値（RecolorSettings / ZonesJsonDefaults / ColorZone のフィールド）は外す。
-SCOPE_GLOBS = [
-    "Code/Core/ColorZone*.cs",
-    "Code/Core/PixelProcessor*.cs",
-    "Code/Core/ZoneAutoTuner*.cs",
-    "Code/Core/HighlightSampleCorrector.cs",
-    "Code/Core/UvChartMap.cs",
-    "Code/MaskSuggest/Ops/*.cs",
-]
+# 台帳の対象。出力（選択・再着色・自動調整・AI 提案のマスク）に効くファイルだけ。
+# 0.4.0 の作り替えでファイルをサブフォルダへ移したり名前を変えたりしても台帳から黙って外れないよう、
+# 下のフォルダの中（サブフォルダを含む）を既定で対象にし、出力に効かないファイルだけを理由つきで外す（2026-10-27）。
+# 外したファイルを移したり消したりしたら、ここも直す（ここに書いたファイルが無いと落ちる）。
+SCOPE_ROOTS = ["Code/Core", "Code/MaskSuggest/Ops"]
+SCOPE_EXCLUDE = {
+    # 診断（計測・記録だけで出力を変えない）
+    "Code/Core/AssemblyInfo.cs": "アセンブリの属性",
+    "Code/Core/DebugCaptureHooks.cs": "診断",
+    "Code/Core/IDebugCapture.cs": "診断",
+    "Code/Core/PerfReport.cs": "診断",
+    # メモリ管理とキャッシュ（出力を変えない）
+    "Code/Core/IrocaNativeMemory.cs": "メモリ管理",
+    "Code/Core/NativeFloatBuffer.cs": "メモリ管理",
+    "Code/Core/NativeRunLengthFloats.cs": "メモリ管理（可逆の入れ物。戻す値はどの定数でも同じ）",
+    "Code/Core/NativeBuffer.cs": "メモリ管理",
+    "Code/Core/NativeBitMask.cs": "メモリ管理",
+    "Code/Core/NativeBools.cs": "メモリ管理",
+    "Code/Core/NativePixels.cs": "メモリ管理",
+    "Code/Core/NativeWorkPool.cs": "メモリ管理",
+    "Code/Core/SelectionCache.cs": "キャッシュ",
+    # 保存形式と、利用者が変える設定の既定値
+    "Code/Core/IrocaPresetData.cs": "保存形式",
+    "Code/Core/IrocaSessionState.cs": "保存形式",
+    "Code/Core/MaskState.cs": "保存形式",
+    "Code/Core/MaskStateCodec.cs": "保存形式",
+    "Code/Core/MaskRle.cs": "保存形式",
+    "Code/Core/MaskSnapshot.cs": "マスクの詰め方（中身は変えない）",
+    # マスクの編集(利用者の操作の規則。Application から移しただけで、台帳の対象外のまま。2026-11-21)
+    "Code/Core/Masks/MaskWorkspace.cs": "マスクの編集",
+    "Code/Core/Masks/MaskPatch.cs": "マスクの編集(塗った範囲の記録)",
+    "Code/Core/Masks/MaskRegionEdit.cs": "マスクの編集",
+    "Code/Core/Masks/MaskRegionEdit.ClearAt.cs": "マスクの編集",
+    "Code/Core/Masks/MaskRegionEdit.Brush.cs": "マスクの編集",
+    "Code/Core/RecolorSettings.cs": "設定の既定値",
+    "Code/Core/RecolorValueRanges.cs": "設定の範囲（UI のスライダーと同じ。範囲の中の値は丸めで変わらない）",
+    "Code/Core/ZonesJsonDefaults.cs": "設定の既定値",
+    # UI・座標・入口
+    "Code/Core/IrocaConsts.cs": "プレビューの表示の上限",
+    "Code/Core/PreviewCoords.cs": "座標の変換（定義どおりの式）",
+    "Code/Core/SessionRecolor.cs": "非破壊の入口（設定を写すだけ）",
+    "Code/Core/RecolorInput.cs": "色替えの入力の組み立て（設定を写すだけ）",
+    "Code/Core/RecolorPreview.cs": "自動化の比較パネルと指標（出力そのものではない）",
+}
 
 KINDS = {"定義", "量子化", "計算", "近似", "設計", "実測", "不明"}
 # 選択の段（dev_safe の切除計測で 1 つずつ外して測った単位）。台帳の「段」の欄に使う記号。
 STAGES = {
     "BF", "SF", "MS", "DG", "CG", "QS", "CC", "EN", "HP", "HB", "EH", "FF", "CR", "SG", "PS", "PH", "DT",
-    "FH", "BE", "RN", "SA", "EV", "NM", "AS", "FC", "HE", "EG", "XS", "TB", "CV", "—",
+    "FH", "BE", "RN", "SA", "EV", "NM", "AS", "FC", "HE", "EG", "XS", "TB", "CV", "TC", "LK", "—",
 }
 
 _NUM_TYPES = r"(?:float|int|double|long|byte|uint|ulong|short)"
@@ -64,9 +106,17 @@ def strip_comments(src: str) -> str:
 
 def scope_files() -> list[Path]:
     out: set[Path] = set()
-    for g in SCOPE_GLOBS:
-        out.update(REPO_ROOT.glob(g))
+    for root in SCOPE_ROOTS:
+        out.update(p for p in (REPO_ROOT / root).rglob("*.cs")
+                   if p.relative_to(REPO_ROOT).as_posix() not in SCOPE_EXCLUDE)
     return sorted(out)
+
+
+def test_scope_exclusions_exist():
+    """外したファイルが今もある（移した・消したのに外す一覧が古いままだと、移した先が黙って対象に入るか、
+    一覧が嘘になる）。"""
+    missing = sorted(f for f in SCOPE_EXCLUDE if not (REPO_ROOT / f).is_file())
+    assert not missing, f"SCOPE_EXCLUDE に書いたファイルがありません（移したなら一覧を直す）: {missing}"
 
 
 def _rel(p: Path) -> str:
@@ -271,3 +321,58 @@ def test_unnamed_float_literals_do_not_grow(ledger):
     stale = sorted(set(counts) - {_rel(p) for p in scope_files()})
     diffs += [f"{f}: 台帳の「名前の無い小数」の表にあるが対象のファイルではありません" for f in stale]
     assert not diffs, "名前の無い小数のリテラルの数が台帳と違います:\n  " + "\n  ".join(diffs)
+
+
+def _literal_sort_key(tok: str) -> tuple[float, str]:
+    return float(tok.rstrip("fFdDmM")), tok
+
+
+def current_unnamed_values() -> dict[str, list[str]]:
+    """{ファイル: 名前の無い小数の字句（書いたとおり。f などの接尾辞も含む）を値の順に並べたもの}。0 個のファイルは載せない。"""
+    out = {}
+    for p in scope_files():
+        toks = sorted((t for _, t in inline_literals(p)), key=_literal_sort_key)
+        if toks:
+            out[_rel(p)] = toks
+    return out
+
+
+def test_unnamed_float_literal_values_match_record():
+    """名前の無い小数の値をファイルごとの多重集合で記録と比べる（数が同じでも、値を変えた・入れ替えたら落ちる）。"""
+    assert UNNAMED_VALUES.exists(), f"記録がありません: {UNNAMED_VALUES}"
+    recorded = json.loads(UNNAMED_VALUES.read_text(encoding="utf-8"))["files"]
+    now = current_unnamed_values()
+    assert sum(len(v) for v in now.values()) > 50, "名前の無い小数の抽出が少なすぎます（パーサの退行?）"
+    diffs = []
+    for f in sorted(set(recorded) | set(now)):
+        rec, cur = Counter(recorded.get(f, [])), Counter(now.get(f, []))
+        if rec == cur:
+            continue
+        added = sorted((cur - rec).elements(), key=_literal_sort_key)
+        removed = sorted((rec - cur).elements(), key=_literal_sort_key)
+        where = [f"{ln} 行 {t}" for ln, t in inline_literals(REPO_ROOT / f)
+                 if t in set(added)] if (REPO_ROOT / f).is_file() else []
+        diffs.append(f"{f}: 増えた {added or '-'} / 消えた {removed or '-'}"
+                     + (f"（{', '.join(where[:5])}）" if where else ""))
+    assert not diffs, (
+        f"名前の無い小数の値が {UNNAMED_VALUES.name} の記録と違います:\n  " + "\n  ".join(diffs) + "\n"
+        "→ 調整した値なら名前を付けて台帳（docs/algorithm-constants.md）へ載せてください。式の都合の値を変えた・\n"
+        f"  消しただけなら、{UNNAMED_VALUES.name} の値を直してください（数が変わったなら台帳の数の表も）。")
+
+
+def write_unnamed_values() -> None:
+    doc = {
+        "_note": ("名前の無い小数のリテラル(自明なものを除く)の、ファイルごとの値の多重集合。"
+                  "test_algorithm_constants.py の test_unnamed_float_literal_values_match_record が"
+                  "今のソースと比べる。数は台帳(docs/algorithm-constants.md)の表と同じ。"),
+        "files": current_unnamed_values(),
+    }
+    UNNAMED_VALUES.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if "--write-unnamed" in sys.argv[1:]:
+        write_unnamed_values()
+        print(f"書きました: {UNNAMED_VALUES}")
+    else:
+        print("使い方: python scripts/source_checks/test_algorithm_constants.py --write-unnamed")

@@ -32,6 +32,21 @@
     <EnableSourceLink>false</EnableSourceLink>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
+    <!-- ビルドしたディレクトリにも DLL のバイト列を左右させない(2026-11-10)。PE には PDB の絶対パス(RSDS)が
+         入り、PDB はソースの絶対パスを持つので、別のディレクトリ(worktree・一時ディレクトリへ書き出した
+         index の中身)で同じソースをビルドすると DLL も実行キャッシュの鍵も変わっていた。リポジトリの
+         ルートを固定の名前へ写す。同じ中身なら、どこでビルドしても同じ DLL になる。
+         git の中かどうかでも変えない: SDK は git の中だと git に無いファイル(obj に生成した属性の .cs)を
+         PDB に埋め込むので、git の外(一時ディレクトリ)でのビルドと DLL が違っていた(実測)。git には問い合わせない。 -->
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))=/_/</PathMap>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+    <!-- デバッグ情報(PDB)を作らない(2026-11-15、T8)。PDB は文書ごとのチェックサムを持ち、DLL はその PDB の id を
+         持つので、コメント・空行・空白・改行の種類だけの違いでも DLL のバイト列が変わり、DLL を鍵にする実行キャッシュが
+         全部外れていた。PDB が無ければ DLL は IL とメタデータだけで決まる(コンパイル結果が同じなら同じ DLL)。
+         代わりに、ハーネスが落ちたときのスタックトレースに行番号が出ない(メソッド名は出る)。 -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -39,49 +54,40 @@
     <UnityManaged Condition="'$(UnityManaged)' == ''">C:\Program Files\Unity\Hub\Editor\$(UnityVersion)\Editor\Data\Managed</UnityManaged>
   </PropertyGroup>
 
+  <!-- 取り込む製品ソース(Code/Core 全部と AI 提案の純計算層)の一覧は HarnessSources.props の 1 か所に置く
+       (dev_safe の局所プローブも同じものを Import する。0.4.0 の計画の 3-13)。 -->
+  <Import Project="HarnessSources.props" />
+
   <ItemGroup>
-    <!-- PixelProcessor の実行に必要な Core ファイルだけを取り込む(UI/Editor 依存を避ける)。
-         PixelProcessor は partial 分割されているため glob で本体+全 partial を取り込む。 -->
-    <Compile Include="..\..\Code\Core\PixelProcessor*.cs" />
-    <Compile Include="..\..\Code\Core\MaskSnapshot.cs" />
-    <Compile Include="..\..\Code\Core\PreviewParityCache.cs" />
-    <Compile Include="..\..\Code\Core\SelectionCache.cs" />
-    <!-- 選択キャッシュの中身を Mono のヒープの外(Marshal.AllocHGlobal)に置く部品。 -->
-    <Compile Include="..\..\Code\Core\IrocaNativeMemory.cs" />
-    <Compile Include="..\..\Code\Core\NativeWorkPool.cs" />
-    <Compile Include="..\..\Code\Core\DebugCaptureHooks.cs" />
-    <Compile Include="..\..\Code\Core\IDebugCapture.cs" />
-    <Compile Include="..\..\Code\Core\PerfReport.cs" />
-    <Compile Include="..\..\Code\Core\HighlightSampleCorrector.cs" />
-    <Compile Include="..\..\Code\Core\ColorZone*.cs" />
-    <Compile Include="..\..\Code\Core\IrocaConsts.cs" />
-    <!-- プレビュー座標変換(スポイト/シード/ペイント/AI 提案クリックの単一の正)。
-         UI が壊れても処理系テストにかからないため previewcoords モードで直接検証する。 -->
-    <Compile Include="..\..\Code\Core\PreviewCoords.cs" />
-    <!-- zones JSON スキーマ既定値の唯一の正。製品側 DTO(IrocaAutomation)と共有し、
-         ハーネスだけ既定値がずれる事故(useFloodFill 製品 true / ハーネス false)を防ぐ。 -->
-    <Compile Include="..\..\Code\Core\ZonesJsonDefaults.cs" />
-    <!-- 再着色の全体設定(ProcessPixelsArray の唯一の入口)。プリセットとの相互変換を持つので
-         IrocaPresetData(純データ)も取り込む。 -->
-    <Compile Include="..\..\Code\Core\RecolorSettings.cs" />
-    <Compile Include="..\..\Code\Core\IrocaPresetData.cs" />
-    <!-- 自動化(MCP)の目視検証パネル/メトリクス生成。UnityEditor 非依存なので headless で実 C# 検証できる。 -->
-    <Compile Include="..\..\Code\Core\RecolorPreview.cs" />
-    <!-- 自動調整(ZoneAutoTuner)を no-mask で実行して GT と突き合わせるための取り込み。
-         Localization は UnityEditor.EditorPrefs に依存するので Harness.cs 内のスタブで代替する。 -->
-    <Compile Include="..\..\Code\Core\ZoneAutoTuner*.cs" />
-    <Compile Include="..\..\Code\Core\IrocaSessionState.cs" />
-    <Compile Include="..\..\Code\Core\MaskState.cs" />
-    <!-- AI マスク提案の純計算層(前処理/座標変換/後処理)+ RLE コーデック。
-         samops 検証モードで pytest の NumPy リファレンスと突き合わせる。 -->
-    <Compile Include="..\..\Code\MaskSuggest\Ops\*.cs" />
-    <Compile Include="..\..\Code\Core\MaskRle.cs" />
-    <Compile Include="..\..\Code\Core\UvChartMap.cs" />
-    <!-- 保存済みマスク → 処理用スナップショット、保存済み編集状態 → 再着色(非破壊ビルドの入口)。
-         viastate モードで raw マスク経路とのバイト一致を検証する。 -->
-    <Compile Include="..\..\Code\Core\MaskStateCodec.cs" />
-    <Compile Include="..\..\Code\Core\SessionRecolor.cs" />
     <Compile Include="Harness.cs" />
+    <!-- AI 提案の純計算(Code/MaskSuggest/Ops)の配列を受ける口。製品は呼ばないので、配布物に入れずここで partial として足す。 -->
+    <Compile Include="SamOps.Arrays.cs" />
+    <!-- AI 提案の推論(sam-propose のモード)。製品は Sentis で走らせるモデルを、ハーネスは onnxruntime(CPU)で走らせる。 -->
+    <Compile Include="OrtSamInference.cs" />
+    <Compile Include="SamPropose.cs" />
+    <Compile Include="Harness.Oneshot.cs" />
+    <Compile Include="Harness.Explain.cs" />
+    <Compile Include="Harness.MaskOrigin.cs" />
+    <Compile Include="Harness.AutoTuneTrace.cs" />
+  </ItemGroup>
+
+  <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。版は dev_safe の Python の onnxruntime と同じにそろえる
+       (同じ入力で Python の写しと推論の結果を突き合わせるため。変えるときは両方を同時に)。
+       managed の DLL だけを依存として取り込み、ネイティブの onnxruntime は出力の直下へ写す: 依存の一覧(deps.json)に
+       runtimes/ の下のネイティブを載せると、出力の直下のファイルだけを写す所(tools/harness_build.py の snapshot)で
+       ハーネスが起動しなくなるため。ネイティブはこの OS の分だけ(Windows・Linux の x64)。 -->
+  <PropertyGroup>
+    <OnnxRuntimeVersion>1.29.0</OnnxRuntimeVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="$(OnnxRuntimeVersion)" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="$(OnnxRuntimeVersion)" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <None Include="$(PkgMicrosoft_ML_OnnxRuntime)\runtimes\win-x64\native\onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <None Include="$(PkgMicrosoft_ML_OnnxRuntime)\runtimes\linux-x64\native\libonnxruntime.so" Link="libonnxruntime.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -5,17 +5,20 @@ using System;
 using System.Collections;
 using System.Diagnostics;
 using UnityEditor;
+using UnityEditorInternal;
 
-namespace Iroca.SentisIntegration
-{
+namespace Iroca.SentisIntegration {
     /// <summary>
     /// IEnumerator(Worker.ScheduleIterable 等)を EditorApplication.update から
     /// 時間予算内で小刻みに進める。GPU ディスパッチはメインスレッド必須のため、
     /// Task.Run でなくこの方式でエディタの応答性を保つ。
     /// </summary>
-    internal sealed class EditorIteratorPump
-    {
+    internal sealed class EditorIteratorPump {
         const int BudgetMs = 8;
+        // Unity が前面に無いとき。背面では update の回る間隔が延びるので、前面と同じ予算では埋め込みの計算が
+        // 何倍も遅れる(MCP から頼んだ自動調整など、利用者が別のアプリにいる間に走る)。背面では誰もエディタを
+        // 操作していないので、1 回に長く進める。推論の中身・順は同じで、1 回にいくつ進めるかだけが変わる。
+        const int BackgroundBudgetMs = 50;
 
         IEnumerator _iterator;
         Action _onDone;
@@ -24,9 +27,9 @@ namespace Iroca.SentisIntegration
         int _totalSteps;
         int _steps;
         int _ticks;
+        // 最後に知らせた進みの百分率(-1 = まだ知らせていない)。
+        int _reportedPercent;
         bool _running;
-
-        public bool IsRunning => _running;
 
         // ─── 計測用(直近の実行分。Stop では消さないので onDone 内から読める) ───
         /// <summary>消化したイテレータステップ数。</summary>
@@ -37,8 +40,7 @@ namespace Iroca.SentisIntegration
 
         /// <summary>実行開始。totalSteps は進捗計算用(0 = 不定)。</summary>
         public void Start(IEnumerator iterator, int totalSteps,
-                          Action onDone, Action<Exception> onError, Action<float> onProgress)
-        {
+                          Action onDone, Action<Exception> onError, Action<float> onProgress) {
             Stop();
             _iterator = iterator;
             _totalSteps = totalSteps;
@@ -47,13 +49,15 @@ namespace Iroca.SentisIntegration
             _onProgress = onProgress;
             _steps = 0;
             _ticks = 0;
+            _reportedPercent = -1;
             _running = true;
             EditorApplication.update += Tick;
         }
 
-        public void Stop()
-        {
-            if (!_running) return;
+        public void Stop() {
+            if (!_running) {
+                return;
+            }
             _running = false;
             EditorApplication.update -= Tick;
             _iterator = null;
@@ -64,28 +68,24 @@ namespace Iroca.SentisIntegration
             _onProgress = null;
         }
 
-        void Tick()
-        {
+        void Tick() {
             _ticks++;
             var sw = Stopwatch.StartNew();
+            int budgetMs = InternalEditorUtility.isApplicationActive ? BudgetMs : BackgroundBudgetMs;
             Action done = null;
-            try
-            {
-                while (sw.ElapsedMilliseconds < BudgetMs)
-                {
-                    if (!_iterator.MoveNext())
-                    {
+            try {
+                while (sw.ElapsedMilliseconds < budgetMs) {
+                    if (!_iterator.MoveNext()) {
                         done = _onDone ?? (() => { });
                         Stop();
                         break;
                     }
                     _steps++;
                 }
-                if (done == null && _totalSteps > 0)
+                if (done == null && _totalSteps > 0 && PercentChanged(_steps, _totalSteps, ref _reportedPercent)) {
                     _onProgress?.Invoke(_steps / (float)_totalSteps);
-            }
-            catch (Exception e)
-            {
+                }
+            } catch (Exception e) {
                 var onError = _onError;
                 Stop();
                 CallGuarded(() => onError?.Invoke(e));
@@ -93,15 +93,29 @@ namespace Iroca.SentisIntegration
             }
             // 完了の通知は推論の外で呼ぶ(中で投げたものを推論の失敗と取り違えない。以前は Stop が
             // onError を外した後だったので、黙って捨てられていた)。
-            if (done != null) CallGuarded(done);
+            if (done != null) {
+                CallGuarded(done);
+            }
+        }
+
+        /// <summary>
+        /// 進みを知らせるか。整数の百分率が、前に知らせたときから変わったときだけ true(lastPercent を進める)。
+        /// 受け取る側は状態が変わったとして窓の描き直しを頼むので、更新のたびに知らせると、計算の間ずっと(CPU だと数十秒)
+        /// 開いている窓を全面で描き直し続ける。進みの棒は 1% より細かく動いても見分けられない。
+        /// </summary>
+        internal static bool PercentChanged(int steps, int totalSteps, ref int lastPercent) {
+            int percent = (int)(steps * 100L / totalSteps);
+            if (percent == lastPercent) {
+                return false;
+            }
+            lastPercent = percent;
+            return true;
         }
 
         // update から呼ばれる入口なので、通知先の例外はここで止める。漏らすと、同じフレームに並んだ
         // 他ツールの update が飛ばされる(Unity は購読者を順に呼ぶだけで例外を止めない)。
-        static void CallGuarded(Action a)
-        {
-            try { a(); }
-            catch (Exception e) { UnityEngine.Debug.LogException(e); }
+        static void CallGuarded(Action a) {
+            try { a(); } catch (Exception e) { UnityEngine.Debug.LogException(e); }
         }
     }
 }

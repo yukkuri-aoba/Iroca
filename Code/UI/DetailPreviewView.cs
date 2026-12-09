@@ -1,36 +1,46 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.Threading;
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca
-{
+namespace Iroca {
     /// <summary>
-    /// 詳細プレビュー（フル解像度クロップ）の生成と表示用テクスチャ管理。
+    /// 詳細プレビュー（拡大表示）の生成と表示用テクスチャ管理。
     /// PreviewView の補助として動作し、単独のトップレベル状態管理は持たない。
+    /// 拡大表示はタイル(<see cref="DetailTileGrid"/>)で作る(0.4.0 の計画の 3.5 の案 A)。見えている範囲を覆うタイルを
+    /// 並べた 1 枚をテクスチャにし、差分・「元を表示」・見た目・マスクの重ね表示は、今までの 1 枚の切り出しと同じく
+    /// その範囲と寸法で作る。縮めるタイルは控え(<see cref="DetailTileCache"/>。ヒープの外)に覚え、パンでは新しく
+    /// 見えたタイルだけを作る。タイルの並びが変わらないパンでは作り直さない(上げ直しもしない)。
     /// </summary>
-    internal unsafe class DetailPreviewView
-    {
+    internal unsafe class DetailPreviewView {
         // マスクの重ね表示はここでは持たない: 詳細と同じ範囲・寸法の等倍の重ね表示は
         // MaskPaintView(RebuildDetailOverlay)が作り、PreviewView.Draw が詳細の上に描く。
         // ブラシは両方の重ね表示へ直接書くので、詳細の再生成を待たずに塗った所が見える。
         [System.NonSerialized] public Texture2D detailPreviewTexture;
-        [System.NonSerialized] public Texture2D detailDiffTexture;
-        // 「元を表示」を押している間だけ持つ、変更前の切り出し(detailPreviewTexture と同じ範囲・寸法)。
-        // 離したら手放す(EnsureDetailRaw / ReleaseDetailRaw)ので、拡大中の VRAM が増えるのは押している間だけ。
+        // 「元を表示」を押している間と差分表示の間だけ持つ、変更前の切り出し(detailPreviewTexture と同じ範囲・寸法)。
+        // 差分は変更後の切り出しとこれから GPU で描く(PreviewDiffDrawer)。どちらも終わったら手放す
+        // (EnsureDetailRaw / ReleaseDetailRaw)ので、拡大中の VRAM が増えるのはその間だけ。
         [System.NonSerialized] public Texture2D detailRawTexture;
-        // detailRawTexture を作ったときの切り出し(範囲・寸法が変わったら作り直す)。
-        [System.NonSerialized] private int _rawOriginX = -1, _rawOriginY = -1, _rawCropW, _rawCropH, _rawTexW, _rawTexH;
         // detailRawTexture を作り直すたびに進める番号(テクスチャは使い回すので、見た目の作り直しの判定に使う)。
         [System.NonSerialized] public int detailRawVersion;
 
+        // 表示中の変更後・変更前の切り出しを作った要求(同じ要求なら作り直さない)。
+        [System.NonSerialized] private DetailTileRange _shown, _rawShown;
+        [System.NonSerialized] private bool _hasShown, _hasRawShown;
+
         [System.NonSerialized] public readonly PreviewJob<DetailPreviewResult> detailJob = new PreviewJob<DetailPreviewResult>();
-        [System.NonSerialized] private Color32[] _pendingDetailProcessed;
-        [System.NonSerialized] private Color32[] _pendingDetailDiff;
-        [System.NonSerialized] private int _pendingDetailTexW, _pendingDetailTexH;
-        [System.NonSerialized] private int _pendingDetailCropW, _pendingDetailCropH;
-        [System.NonSerialized] private int _pendingDetailOriginX, _pendingDetailOriginY;
-        [System.NonSerialized] private float _pendingDetailPxPerSrc;
+        // 見えている範囲の周り 1 枚分のタイルを、切り出しを出した後に作っておく(次のパンで作らずに済む)。
+        // 次の切り出しを始めるときに取り消す(切り出しの計算を待たせない)。
+        [System.NonSerialized] private readonly PreviewJob<int> _prefetchJob = new PreviewJob<int>();
+        // 縮めたタイルの控え(変更後・変更前)。
+        [System.NonSerialized] private readonly DetailTileCache _afterTiles = new DetailTileCache();
+        [System.NonSerialized] private readonly DetailTileCache _beforeTiles = new DetailTileCache();
+        internal DetailTileCache AfterTiles => _afterTiles;
+        // 先読みが走っているか(テストが、控えの枚数を数える前に終わりを待つ)。
+        internal bool IsPrefetching => _prefetchJob.IsRunning;
+
+        [System.NonSerialized] private DetailPreviewResult _pending;
         [System.NonSerialized] private PreviewLatencyCycle _pendingDetailLatency;
         [System.NonSerialized] public double lastDetailDirtyTime;
         // 体感速度の計測: 確定表示(フル)の直後に始まる再生成を、その操作を起点に測るための引き渡し。
@@ -48,12 +58,11 @@ namespace Iroca
         // 画像全幅ではなく「実際に見えている範囲」だけに絞るために使う。
         [System.NonSerialized] public float lastViewportW, lastViewportH;
 
-        // スクロール・ズームのあとは待たずに作り直す。作り直しは確定(フル段)の出力の切り出しだけで軽い
-        // (数〜数十 ms)。走っている間に表示範囲が動いたら、終わってすぐ最新の範囲で作り直す(取り消さない。
-        // 取り消すと連続したスクロールの間に一度も出ない)。作り直すまでは前の切り出しを元の画像の座標の
-        // 位置に描き続ける(ComputeDetailScreenRect)ので、スクロールに付いて動き、新しく見えた端だけが
-        // 縮小表示の引き伸ばしになる。以前は手を止めて 0.1 秒待ち、その間は切り出しを消していたため、
-        // ホイールを 1 段ずつ回すと段の合間で拡大表示が出入りしてちらついていた。
+        // スクロール・ズームのあとは待たずに作り直す。作り直しは確定(フル段)の出力のタイルを並べるだけで軽い
+        // (新しく見えたタイルだけを作る)。走っている間に表示範囲が動いたら、終わってすぐ最新の範囲で作り直す
+        // (取り消さない。取り消すと連続したスクロールの間に一度も出ない)。作り直すまでは前の切り出しを元の画像の
+        // 座標の位置に描き続ける(ComputeDetailScreenRect)ので、スクロールに付いて動き、新しく見えた端だけが
+        // 縮小表示の引き伸ばしになる。
         // 詳細モード: 表示倍率(PreviewView.EffectiveZoom＝プレビューテクスチャ 1 画素が何 pt か。
         // 全体表示の倍率込み)がこの値を超えたら、低解像度プレビューの引き伸ばしをやめて
         // ソース解像度から作り直したクロップへ切り替える。
@@ -61,34 +70,56 @@ namespace Iroca
         // 大きいほど閾値が previewZoom の上限(4x)を超えてしまい、2K超のテクスチャで
         // 詳細プレビューが一切起動しなくなっていた。
         // なお表示倍率 > 1 は「ソース画素より大きく表示されている」ことを意味しない
-        // (画面倍率は scale * 表示倍率で、4K なら 125% でも 1/8.5 の縮小)。クロップは
-        // 表示ピクセル数へ面平均してからアップロードする(GenerateDetailPreviewAsync 参照)。
+        // (画面倍率は scale * 表示倍率で、4K なら 125% でも 1/8.5 の縮小)。タイルは
+        // 表示ピクセル数へ面平均してから並べる(DetailTileGrid)。
         // 1.0 ちょうどでなく少し上にするのは、全体表示の倍率が 1 をわずかに超えるだけのウィンドウで
         // (見た目が変わらないのに)確定のたびに全面のクロップを作り直さないため。ズームのストップは
         // 1 の次が 1.25 なので、全体表示が 1 のときの切り替わりは以前と同じ。
         public const float DetailMinZoom = 1.1f;
+
+        // 見えている範囲の外に足す余白(画面の pt)。ホイールの 1 段や小さなドラッグのパンで新しく見える幅を覆う程度。
+        // 範囲はこれを覆うタイルの並びまで広がる。
+        private const float CropMarginPoints = 96f;
 
         // 永続的な詳細クロップ原点（詳細プレビュー適用時に設定、レンダラーで読み取られます）
         [System.NonSerialized] public int detailOriginX, detailOriginY;
         // クロップが覆うソース画素数。表示矩形の計算はこちらを使う（テクスチャ解像度は
         // 縮小表示のとき表示ピクセル数まで落とすので、両者は一致しない）。
         [System.NonSerialized] public int detailCropW, detailCropH;
-        // クロップを表示解像度へ落としたときの倍率(BoxDownsampleRegion に渡した dst/src 比)。変更前の切り出しを
-        // 同じ画素の並びで作るのに使う。
-        [System.NonSerialized] private float _detailPxPerSrc;
 
         [System.NonSerialized] private IrocaWindow _host;
 
-        public void Initialize(IrocaWindow host)
-        {
+        public void Initialize(IrocaWindow host) {
             _host = host;
         }
 
-        public bool HasPendingResult => _pendingDetailProcessed != null;
+        private PreviewPipeline Pipeline => _host?.Preview?.Pipeline;
+
+        public bool HasPendingResult => _pending.Processed != null;
+
+        /// <summary>
+        /// 表示中の切り出しが、今の土台(確定段の出力)より古い版で作ったものか。拡大している間は作り直しが届くまで
+        /// 前の切り出しを描き続けてよいが、拡大していない間に古くなったものは、次に拡大した瞬間に前の色で重なる。
+        /// </summary>
+        internal bool ShownStale {
+            get {
+                var p = Pipeline;
+                return _hasShown && detailPreviewTexture != null && p != null && _shown.Version != p.DetailOutputVersion;
+            }
+        }
+
+        /// <summary>
+        /// 届いているがまだ貼っていない切り出しを捨てる(確定・ドラッグの結果で土台が新しくなり、古い色になったとき)。
+        /// 表示中の切り出しはそのまま。
+        /// </summary>
+        internal void DiscardPending() {
+            _pending.Release();
+            _pending = default;
+            _pendingDetailLatency = null;
+        }
 
         /// <summary>確定表示が lastDetailDirtyTime を打った直後に呼ぶ(体感速度の計測)。</summary>
-        internal void AttachLatency(PreviewLatencyCycle cycle)
-        {
+        internal void AttachLatency(PreviewLatencyCycle cycle) {
             _latencyCycle = cycle;
             _latencyDirtyTime = lastDetailDirtyTime;
         }
@@ -97,8 +128,7 @@ namespace Iroca
         /// スクロール・ズームで表示範囲(位置・倍率)が変わったときに呼ぶ。拡大表示を作り直させ
         /// (走っている作り直しが無ければ次の描画で、あればその後すぐ)、体感速度の起点としてこの時刻を控える。
         /// </summary>
-        internal void MarkViewChanged()
-        {
+        internal void MarkViewChanged() {
             lastDetailDirtyTime = EditorApplication.timeSinceStartup;
             _viewDirtyTime = lastDetailDirtyTime;
             _viewInput = PreviewLatencyCycle.Now;
@@ -117,90 +147,94 @@ namespace Iroca
         /// スクロール・ズームの打ったものならその操作を起点にした拡大表示だけの計測(新しく作る)。
         /// それ以外の契機(差分表示の切り替えなど)なら null。引き渡しは 1 回きり。
         /// </summary>
-        internal PreviewLatencyCycle TakeLatencyFor(double dirtyTime, int srcW, int srcH)
-        {
+        internal PreviewLatencyCycle TakeLatencyFor(double dirtyTime, int srcW, int srcH) {
             var c = _latencyCycle;
             long viewInput = _viewInput;
             _latencyCycle = null;
             _viewInput = 0;
-            if (c != null && dirtyTime == _latencyDirtyTime) return c;
-            if (viewInput != 0 && dirtyTime == _viewDirtyTime)
+            if (c != null && dirtyTime == _latencyDirtyTime) {
+                return c;
+            }
+            if (viewInput != 0 && dirtyTime == _viewDirtyTime) {
                 return new PreviewLatencyCycle { ViewChange = true, Input = viewInput, SourceW = srcW, SourceH = srcH };
+            }
             return null;
         }
 
-        public struct DetailPreviewResult
-        {
-            // 変更前後の差分ハイライト(Processed と同じ範囲・寸法)。差分表示中に作り始めたときだけ(それ以外は null)。
-            // 切り出しと同じジョブで作り、同じフレームに反映する(別ジョブにすると、切り出しだけ先に新しい範囲になり、
-            // 古い範囲の差分が新しい範囲に引き伸ばされて見えた)。
-            public Color32[] Diff;
-            public Color32[] Processed;
-            // テクスチャ解像度（＝表示ピクセル数。拡大表示ではクロップ寸法と同じ）
-            public int TexW;
-            public int TexH;
-            // クロップが覆うソース画素数（表示矩形の計算用）
-            public int CropW;
-            public int CropH;
-            public int OriginX;
-            public int OriginY;
+        public struct DetailPreviewResult {
+            // タイルを並べた変更後(Mono のヒープの外。結果が参照を 1 つ持つ)と、その要求。
+            public NativePixels Processed;
+            public DetailTileRange Range;
+            // 変更前の切り出し(Processed と同じ範囲・寸法)。差分表示中に作り始めたときだけ(それ以外は null)。
+            // 切り出しと同じジョブで作り、同じフレームに反映する(差分はこの 2 枚から描くので、範囲が食い違わない)。
+            public NativePixels Raw;
+            public DetailTileRange RawRange;
+
+            public void Release() {
+                Processed?.Release();
+                Raw?.Release();
+                Processed = Raw = null;
+            }
         }
 
         /// <summary>
         /// スクロールされたプレビューの対応するリージョンと正確に整列する詳細クロップをレンダリングする
-        /// スクリーン空間矩形を返します。displayZoom は画面上の表示倍率(PreviewView.EffectiveZoom)。
+        /// スクリーン空間矩形を返します。
         /// </summary>
-        public Rect ComputeDetailScreenRect(Rect activePreviewRect, float scale, float displayZoom, Vector2 previewScrollPos, int srcW, int srcH)
-        {
-            if (detailPreviewTexture == null) return activePreviewRect;
+        public Rect ComputeDetailScreenRect(Rect activePreviewRect, int srcW, int srcH) {
+            if (detailPreviewTexture == null) {
+                return activePreviewRect;
+            }
 
-            // ソースピクセルあたりのディスプレイピクセル
-            float pxPerSrc = scale * displayZoom;
+            // ソースピクセルあたりのディスプレイピクセル。画像の矩形と土台の寸法から縦横それぞれに求める。取り込みで
+            // 縦横比が変わる(2 のべき乗へ丸める。1500×1000 → 1024×1024)と縦と横で違い、丸めだけでも少し違う。
+            // 1 つの倍率にすると、拡大表示が画像の矩形からはみ出してブラシ・スポイトの位置とずれる。
+            float pxPerSrcX = activePreviewRect.width / srcW;
+            float pxPerSrcY = activePreviewRect.height / srcH;
 
             // activePreviewRect は ScrollView 内のレイアウト座標（＝コンテンツ座標）で渡される。
             // この空間ではスクロール量はグループ変換側で吸収済みのため、ここで previewScrollPos を
             // 引いてはいけない（マスクペイントやズーム中心合わせも scrollPos を使っていない）。
             // 詳細クロップは元画像のピクセル detailOriginX から始まるので、画像左上
             // (activePreviewRect.x) からの相対位置をそのまま足す。
-            float left   = activePreviewRect.x + detailOriginX * pxPerSrc;
-            float width  = detailCropW * pxPerSrc;
-            float height = detailCropH * pxPerSrc;
+            float left = activePreviewRect.x + detailOriginX * pxPerSrcX;
+            float width = detailCropW * pxPerSrcX;
+            float height = detailCropH * pxPerSrcY;
 
             // Y はメモリ行(上向き)と画面 y(下向き)が反転している。detailOriginY はクロップ
             // 下端のメモリ行なので、クロップ上端のメモリ行(detailOriginY + 行数)を画面 y の
-            // 上端へ変換する: 画面上からの距離 = (srcH - 上端メモリ行) * pxPerSrc。
+            // 上端へ変換する: 画面上からの距離 = (srcH - 上端メモリ行) * pxPerSrcY。
             float top = activePreviewRect.y
-                + (srcH - (detailOriginY + detailCropH)) * pxPerSrc;
+                + (srcH - (detailOriginY + detailCropH)) * pxPerSrcY;
 
             return new Rect(left, top, width, height);
         }
 
         /// <summary>
-        /// 現在のスクロール位置、ズーム、プレビュースケールからソーステクスチャ座標で見える
-        /// クロップリージョンを計算し、フル段の出力(processedFull)からその範囲を切り出す
-        /// バックグラウンドタスクを開始します。
-        /// 以前はクロップだけを ProcessPixelsArray で計算し直し、フル画像で解いた選択・統計を転写して
-        /// 合わせていたが、転写していない段(グレーモードの中性ツヤ復帰、帯成長)やクロップ端の近傍処理で
-        /// 書き出しと食い違っていた(dev_safe/docs/zoom_roi_study_2026-10-03.md §3)。フル段は書き出しと
-        /// 同じ入力・同じ関数でフル解像度を計算しているので、その出力の切り出しは書き出しと一致する。
-        /// processedFull が無い(まだ確定していない・元画素が変わった)ときは何もしない。
+        /// 現在のスクロール位置、ズーム、プレビュースケールからソーステクスチャ座標で見える範囲を求め、それを覆う
+        /// タイルを並べる(<see cref="ScheduleRange"/>)。土台はフル段の出力(書き出しと同じ計算結果)で、切り出しを
+        /// 計算し直さない(以前はクロップだけを計算し直して書き出しと食い違っていた。
+        /// dev_safe/docs/zoom_roi_study_2026-10-03.md §3)。
+        /// フル段の出力が無い(まだ確定していない・元画素が変わった)ときは何もしない。
         /// displayZoom は画面上の表示倍率(PreviewView.EffectiveZoom。全体表示の倍率込み)。
         /// </summary>
-        public void GenerateDetailPreviewAsync(int srcW, int srcH, NativePixels srcPixels, NativePixels processedFull,
-            float scale, float displayZoom, Vector2 previewScrollPos, float viewportW, float viewportH,
-            Rect afterRect, Rect beforeRect, PreviewLatencyCycle latency = null)
-        {
+        public void GenerateDetailPreviewAsync(float scale, float displayZoom, Vector2 previewScrollPos,
+            float viewportW, float viewportH, Rect afterRect, Rect beforeRect, PreviewLatencyCycle latency = null) {
             long prepStart = PreviewLatencyCycle.Now;
-            // 画素は呼び出し元（メインプレビュー）が確保した true source をそのまま受け取るので、
-            // ここで Read/Write を要求しない（要求すると PNG/JPG でも詳細プレビューが出ない）。
-            var sourceTexture = _host.SourceTexture;
-            if (sourceTexture == null) return;
-            if (scale >= 1f) return;
-
-            if (displayZoom <= DetailMinZoom) return;
-            if (viewportW <= 0f || viewportH <= 0f) return;
-            if (processedFull == null || srcPixels == null ||
-                processedFull.Length != srcW * srcH || srcPixels.Length != srcW * srcH) return;
+            var p = Pipeline;
+            if (_host.SourceTexture == null || p == null) {
+                return;
+            }
+            if (scale >= 1f) {
+                return;
+            }
+            if (displayZoom <= DetailMinZoom) {
+                return;
+            }
+            if (viewportW <= 0f || viewportH <= 0f) {
+                return;
+            }
+            int srcW = p.DetailW, srcH = p.DetailH;
 
             // クロップは「画面に見えている範囲」だけに限定する。以前は画像全幅(previewRect.width
             // ＝displayW)を使っていたため x1 が常に srcW までクランプされ、ズーム時に
@@ -209,116 +243,172 @@ namespace Iroca
             // 前後比較では変更前・変更後の 2 枚が並ぶので、それぞれの見えている範囲を合わせた範囲を切り出す
             // (同じ切り出しを両方に重ねる。変更前は EnsureDetailRaw が同じ範囲で作る)。
             int x0 = srcW, y0 = srcH, x1 = 0, y1 = 0;
-            float pxPerSrcView = displayZoom * scale;
+            // 元の 1 画素の画面の大きさは、縦と横で違うことがある(ComputeDetailScreenRect)。
+            float pxPerSrcX = afterRect.width / srcW, pxPerSrcY = afterRect.height / srcH;
             var viewRect = ClampedViewRect(previewScrollPos, viewportW, viewportH, afterRect, beforeRect);
-            AddVisibleRange(afterRect, viewRect, pxPerSrcView, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
-            if (beforeRect.width > 0f)
-                AddVisibleRange(beforeRect, viewRect, pxPerSrcView, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
-
-            int cropW = x1 - x0;
-            int cropH = y1 - y0;
-            if (cropW <= 0 || cropH <= 0) return;
-
-            // クロップをアップロードする解像度。ソース 1 画素が占めるディスプレイ画素数
-            // (pxPerSrc = scale * displayZoom) が 1 未満なら、画面上は縮小表示されている。
-            // その状態でフル解像度のままテクスチャ化すると、GPU の Point サンプリングが
-            // 数画素に 1 つを拾う最近傍間引きになり、細かい模様がモアレ＝ブロック状の
-            // ノイズとして出る(4K テクスチャの 125% は 8.5:1 の間引き)。表示ピクセル数まで
-            // 面平均(BoxDownsample)してから渡せば、メインプレビューと同じ縮小品質になる。
-            // 拡大表示(pxPerSrc>=1)ではソース画素をそのまま見せたいので縮小しない。
-            float pxPerSrc = scale * displayZoom;
-            int outW = cropW, outH = cropH;
-            if (pxPerSrc < 1f)
-            {
-                outW = Mathf.Clamp(Mathf.RoundToInt(cropW * pxPerSrc), 1, cropW);
-                outH = Mathf.Clamp(Mathf.RoundToInt(cropH * pxPerSrc), 1, cropH);
+            AddVisibleRange(afterRect, viewRect, pxPerSrcX, pxPerSrcY, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
+            if (beforeRect.width > 0f) {
+                AddVisibleRange(beforeRect, viewRect, pxPerSrcX, pxPerSrcY, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
             }
 
-            int capX0 = x0, capY0 = y0, capSrcW = srcW;
-            // ここで作る変更前のクロップは差分表示の diff にしか使わない。差分表示を ON にしたときは
-            // PreviewView が詳細を作り直させる。「元を表示」の変更前は、押したときに EnsureDetailRaw が作る。
-            bool needRaw = _host.Preview.diffMode;
-            // 切り出しが終わるまで、このフル段の出力と原本の参照を持つ(使い回しにも渡されない)。後始末で返す。
-            var processedForTask = processedFull.AddRef();
-            var srcPixelsForTask = needRaw ? srcPixels.AddRef() : null;
+            if (x1 <= x0 || y1 <= y0) {
+                return;
+            }
+            // 上下左右に少し余白を足す(小さなパンなら、作り直しが届くまでの間も新しく見えた端が粗くならない)。
+            // 余白は画面の大きさで決めるので、切り出しの手間は倍率に依らず見えている範囲の数割増しで済む。
+            int marginX = Mathf.CeilToInt(CropMarginPoints / pxPerSrcX);
+            int marginY = Mathf.CeilToInt(CropMarginPoints / pxPerSrcY);
+            // タイルは細かく映る方の倍率で縮める(粗い方に合わせると、細かい方の軸がぼける)。
+            ScheduleRange(Mathf.Max(0, x0 - marginX), Mathf.Max(0, y0 - marginY),
+                Mathf.Min(srcW, x1 + marginX), Mathf.Min(srcH, y1 + marginY), Mathf.Max(pxPerSrcX, pxPerSrcY), latency, prepStart);
+        }
+
+        /// <summary>
+        /// 拡大表示の土台のうち [x0, x1) × [y0, y1)(行 0 = 画像の下端)を覆うタイルを、元の 1 画素が画面の pxPerSrc pt に
+        /// なる倍率で並べるジョブを予約する。表示中と同じタイルの並び・同じ土台なら何もしない(false)。
+        /// 範囲は <see cref="GenerateDetailPreviewAsync"/> が見えている範囲から決める(テストは直接呼ぶ)。
+        /// </summary>
+        internal bool ScheduleRange(int x0, int y0, int x1, int y1, float pxPerSrc,
+            PreviewLatencyCycle latency = null, long prepStart = 0) {
+            var p = Pipeline;
+            var output = p?.DetailOutput;
+            var source = p?.DetailSource;
+            int w = p?.DetailW ?? 0, h = p?.DetailH ?? 0;
+            if (output == null || source == null || w <= 0 || h <= 0
+                || output.Length != w * h || source.Length != w * h) {
+                return false;
+            }
+            if (x1 <= x0 || y1 <= y0) {
+                return false;
+            }
+
+            var grid = DetailTileGrid.For(w, h, pxPerSrc);
+            var range = DetailTileRange.Covering(grid, x0, y0, x1, y1, p.DetailOutputVersion);
+            var rawRange = range.WithVersion(p.DetailSourceVersion);
+            // 差分表示と前後比較の間は、変更前の切り出しも一緒に作る(差分は変更後の切り出しとこれから描き、前後比較は
+            // 左に並べる)。以前は差分表示だけで、前後比較では、拡大してパンするたびに変更前を描画の途中(メインスレッド)で
+            // 組み立てていた。切り替えた直後の切り出しと「元を表示」の変更前は、描くときに EnsureDetailRaw が同じ範囲で作る。
+            bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode;
+            if (_hasShown && _shown.Equals(range) && detailPreviewTexture != null
+                && (!needRaw || (_hasRawShown && _rawShown.Equals(rawRange) && detailRawTexture != null))) {
+                return false;
+            }
+
+            // 前の要求の先読みは止める(今の切り出しの計算を待たせない)。控えは今の要求に合わせる(前の要求のジョブが
+            // 後から作ったタイルは控えに入らない)。
+            _prefetchJob.Cancel();
+            _afterTiles.Retarget(grid, range.Version);
+            if (needRaw) {
+                _beforeTiles.Retarget(grid, rawRange.Version);
+            }
+            // 範囲と先読みの 1 周(SchedulePrefetch)を控えられるように。
+            int tilesWanted = (range.C1 - range.C0 + 2) * (range.R1 - range.R0 + 2);
+            _afterTiles.EnsureCapacity(tilesWanted);
+            _beforeTiles.EnsureCapacity(tilesWanted);
+            // 並べ終わるまで、土台の参照を持つ(使い回しにも渡されない)。後始末で返す。
+            var outputForTask = output.AddRef();
+            var sourceForTask = needRaw ? source.AddRef() : null;
+            var afterTiles = _afterTiles;
+            var beforeTiles = _beforeTiles;
 
             // 体感速度の計測(確定表示から引き渡されたときだけ)。値・分岐は変えない。
             var marks = latency?.Detail;
-            if (marks != null)
-            {
+            if (marks != null) {
                 marks.PrepStart = prepStart;
                 marks.Scheduled = PreviewLatencyCycle.Now;
             }
 
             detailJob.Schedule(
-                work: token =>
-                {
-                    if (marks != null) marks.WorkStart = PreviewLatencyCycle.Now;
-                    Color32[] outProcessed, outRaw = null, outDiff = null;
-                    // どちらもジョブの間ほかから書き換えられない(参照を持っている間は使い回されない)。
-                    if (outW != cropW || outH != cropH)
-                    {
-                        // 縮小表示のときは、フル解像度の画素から見えている範囲を直接表示解像度へ落とす
-                        // (クロップの複製を作らない。切り出してから縮小したのとビット単位で同じ)。
-                        // BoxDownsample の scale は dst/src 比なので pxPerSrc をそのまま渡す。
-                        outProcessed = PixelProcessor.BoxDownsampleRegion(processedForTask.Ptr, processedForTask.Length,
-                            capSrcW, capX0, capY0, cropW, cropH, outW, outH, pxPerSrc);
-                        if (needRaw)
-                            outRaw = PixelProcessor.BoxDownsampleRegion(srcPixelsForTask.Ptr, srcPixelsForTask.Length,
-                                capSrcW, capX0, capY0, cropW, cropH, outW, outH, pxPerSrc);
+                work: token => {
+                    if (marks != null) {
+                        marks.WorkStart = PreviewLatencyCycle.Now;
                     }
-                    else
-                    {
-                        // 等倍以上ではクロップがそのままテクスチャになる(見えている画素数ぶんなので小さい)。
-                        // 各行が連続領域なので行単位で写す。
-                        outProcessed = new Color32[cropW * cropH];
-                        if (needRaw) outRaw = new Color32[cropW * cropH];
-                        long rowBytes = (long)cropW * sizeof(Color32);
-                        fixed (Color32* dstP = outProcessed)
-                        fixed (Color32* dstR = outRaw)
-                            for (int cy = 0; cy < cropH; cy++)
-                            {
-                                long srcRow = (long)(capY0 + cy) * capSrcW + capX0;
-                                System.Buffer.MemoryCopy(processedForTask.Ptr + srcRow, dstP + (long)cy * cropW, rowBytes, rowBytes);
-                                if (needRaw)
-                                    System.Buffer.MemoryCopy(srcPixelsForTask.Ptr + srcRow, dstR + (long)cy * cropW, rowBytes, rowBytes);
-                            }
+                    var result = new DetailPreviewResult { Range = range, RawRange = rawRange };
+                    try {
+                        result.Processed = DetailTileCache.Assemble(range, outputForTask, afterTiles, token);
+                        if (sourceForTask != null) {
+                            result.Raw = DetailTileCache.Assemble(rawRange, sourceForTask, beforeTiles, token);
+                        }
+                        token.ThrowIfCancellationRequested();
+                    } catch {
+                        result.Release();
+                        throw;
                     }
-                    token.ThrowIfCancellationRequested();
-                    if (needRaw) outDiff = PreviewView.BuildDiffPixels(outRaw, outProcessed, outW, outH, token);
+                    if (marks != null) {
+                        marks.WorkEnd = PreviewLatencyCycle.Now;
+                    }
+                    return result;
+                },
+                apply: result => {
+                    if (marks != null) {
+                        marks.Applied = PreviewLatencyCycle.Now;
+                    }
+                    _pending.Release();
+                    _pending = result;
+                    _pendingDetailLatency = latency;
+                    _host.RequestPreviewRepaint();
+                    SchedulePrefetch(range, result.Raw != null);
+                },
+                cleanup: () => {
+                    outputForTask.Release();
+                    sourceForTask?.Release();
+                },
+                discard: result => result.Release());
+            return true;
+        }
 
-                    if (marks != null) marks.WorkEnd = PreviewLatencyCycle.Now;
-                    return new DetailPreviewResult
-                    {
-                        Diff = outDiff,
-                        Processed = outProcessed,
-                        TexW = outW,
-                        TexH = outH,
-                        CropW = cropW,
-                        CropH = cropH,
-                        OriginX = capX0,
-                        OriginY = capY0,
-                    };
+        /// <summary>
+        /// 並べたタイルの周り 1 枚分(縮めるタイルだけ)を控えへ作っておく。土台がもう替わっていたら作らない。
+        /// </summary>
+        private void SchedulePrefetch(DetailTileRange range, bool withRaw) {
+            var grid = range.Grid;
+            if (!grid.Shrinks) {
+                return;
+            }
+            var p = Pipeline;
+            if (p == null || p.DetailOutputVersion != range.Version || p.DetailW != grid.W || p.DetailH != grid.H) {
+                return;
+            }
+            var output = p.DetailOutput;
+            var source = withRaw ? p.DetailSource : null;
+            if (output == null) {
+                return;
+            }
+            int sourceVersion = p.DetailSourceVersion;
+            int c0 = Mathf.Max(0, range.C0 - 1), c1 = Mathf.Min(grid.Columns, range.C1 + 1);
+            int r0 = Mathf.Max(0, range.R0 - 1), r1 = Mathf.Min(grid.Rows, range.R1 + 1);
+            if (c0 == range.C0 && c1 == range.C1 && r0 == range.R0 && r1 == range.R1) {
+                return;
+            }
+
+            var outputForTask = output.AddRef();
+            var sourceForTask = source?.AddRef();
+            var afterTiles = _afterTiles;
+            var beforeTiles = _beforeTiles;
+            _prefetchJob.Schedule(
+                work: token => {
+                    int made = 0;
+                    for (int r = r0; r < r1; r++) {
+                        for (int c = c0; c < c1; c++) {
+                            if (c >= range.C0 && c < range.C1 && r >= range.R0 && r < range.R1) {
+                                continue;
+                            }
+                            token.ThrowIfCancellationRequested();
+                            if (afterTiles.Prefetch(grid, range.Version, c, r, outputForTask)) {
+                                made++;
+                            }
+                            if (sourceForTask != null) {
+                                token.ThrowIfCancellationRequested();
+                                beforeTiles.Prefetch(grid, sourceVersion, c, r, sourceForTask);
+                            }
+                        }
+                    }
+                    return made;
                 },
-                apply: result =>
-                {
-                    if (marks != null) marks.Applied = PreviewLatencyCycle.Now;
-                    _pendingDetailLatency   = latency;
-                    _pendingDetailDiff      = result.Diff;
-                    _pendingDetailProcessed = result.Processed;
-                    _pendingDetailTexW      = result.TexW;
-                    _pendingDetailTexH      = result.TexH;
-                    _pendingDetailCropW     = result.CropW;
-                    _pendingDetailCropH     = result.CropH;
-                    _pendingDetailOriginX   = result.OriginX;
-                    _pendingDetailOriginY   = result.OriginY;
-                    _pendingDetailPxPerSrc  = pxPerSrc;
-                    _host.RequestRepaint();
-                },
-                cleanup: () =>
-                {
-                    processedForTask.Release();
-                    srcPixelsForTask?.Release();
+                apply: _ => { },
+                cleanup: () => {
+                    outputForTask.Release();
+                    sourceForTask?.Release();
                 });
         }
 
@@ -326,22 +416,27 @@ namespace Iroca
         /// 画像の矩形 panel(スクロールビューの内容座標)のうち view(同じ座標の見えている範囲)に入る部分を、
         /// ソースの画素範囲([x0,x1)×[y0,y1)。y はメモリ行＝行 0 が画像下端)として足し合わせる。
         /// </summary>
-        private static void AddVisibleRange(Rect panel, Rect view, float pxPerSrc, int srcW, int srcH,
-            ref int x0, ref int y0, ref int x1, ref int y1)
-        {
-            if (pxPerSrc <= 0f) return;
+        private static void AddVisibleRange(Rect panel, Rect view, float pxPerSrcX, float pxPerSrcY, int srcW, int srcH,
+            ref int x0, ref int y0, ref int x1, ref int y1) {
+            if (pxPerSrcX <= 0f || pxPerSrcY <= 0f) {
+                return;
+            }
             float cx0 = Mathf.Max(view.xMin, panel.xMin), cx1 = Mathf.Min(view.xMax, panel.xMax);
             float cy0 = Mathf.Max(view.yMin, panel.yMin), cy1 = Mathf.Min(view.yMax, panel.yMax);
-            if (cx1 <= cx0 || cy1 <= cy0) return;
-            float inv = 1f / pxPerSrc;
-            int px0 = Mathf.Clamp(Mathf.FloorToInt((cx0 - panel.x) * inv), 0, srcW);
-            int px1 = Mathf.Clamp(Mathf.CeilToInt((cx1 - panel.x) * inv), 0, srcW);
+            if (cx1 <= cx0 || cy1 <= cy0) {
+                return;
+            }
+            float invX = 1f / pxPerSrcX, invY = 1f / pxPerSrcY;
+            int px0 = Mathf.Clamp(Mathf.FloorToInt((cx0 - panel.x) * invX), 0, srcW);
+            int px1 = Mathf.Clamp(Mathf.CeilToInt((cx1 - panel.x) * invX), 0, srcW);
             // Y はソースのメモリ行(GetPixels32 は行0=画像下端の上向き)と、画面(下向き、上端=0)で上下が
             // 反転している。テクスチャは正立描画されるため、画面の上からの距離をメモリ行へ変換してから切り出す。
             // これをしないと、ビュー上端に画像下端のクロップが出る＝表示中の領域とズレる。
-            int py0 = Mathf.Clamp(Mathf.FloorToInt(srcH - (cy1 - panel.y) * inv), 0, srcH);
-            int py1 = Mathf.Clamp(Mathf.CeilToInt(srcH - (cy0 - panel.y) * inv), 0, srcH);
-            if (px1 <= px0 || py1 <= py0) return;
+            int py0 = Mathf.Clamp(Mathf.FloorToInt(srcH - (cy1 - panel.y) * invY), 0, srcH);
+            int py1 = Mathf.Clamp(Mathf.CeilToInt(srcH - (cy0 - panel.y) * invY), 0, srcH);
+            if (px1 <= px0 || py1 <= py0) {
+                return;
+            }
             x0 = Mathf.Min(x0, px0);
             y0 = Mathf.Min(y0, py0);
             x1 = Mathf.Max(x1, px1);
@@ -355,11 +450,9 @@ namespace Iroca
         /// 内容の端(画像の矩形＋余白)に収まるよう丸める。スクロールバーの分だけ実際の可視範囲は狭いので、
         /// その分は広めに取って、実際に見えている範囲を必ず含むようにする。
         /// </summary>
-        private static Rect ClampedViewRect(Vector2 scroll, float viewportW, float viewportH, Rect afterRect, Rect beforeRect)
-        {
+        private static Rect ClampedViewRect(Vector2 scroll, float viewportW, float viewportH, Rect afterRect, Rect beforeRect) {
             float right = afterRect.xMax, bottom = afterRect.yMax;
-            if (beforeRect.width > 0f)
-            {
+            if (beforeRect.width > 0f) {
                 right = Mathf.Max(right, beforeRect.xMax);
                 bottom = Mathf.Max(bottom, beforeRect.yMax);
             }
@@ -371,61 +464,50 @@ namespace Iroca
             return new Rect(sx, sy, viewportW + slack, viewportH + slack);
         }
 
-        public void ApplyPendingResult()
-        {
-            var processed = _pendingDetailProcessed;
-            var diff      = _pendingDetailDiff;
-            int w  = _pendingDetailTexW;
-            int h  = _pendingDetailTexH;
-            int cw = _pendingDetailCropW;
-            int ch = _pendingDetailCropH;
-            int ox = _pendingDetailOriginX;
-            int oy = _pendingDetailOriginY;
+        public void ApplyPendingResult() {
+            var result = _pending;
             var latency = _pendingDetailLatency;
-            _pendingDetailProcessed = null;
-            _pendingDetailDiff      = null;
-            _pendingDetailLatency   = null;
+            _pending = default;
+            _pendingDetailLatency = null;
 
-            if (processed == null) return;
-            if (latency != null) latency.Detail.UploadStart = PreviewLatencyCycle.Now;
+            if (result.Processed == null) {
+                return;
+            }
+            if (latency != null) {
+                latency.Detail.UploadStart = PreviewLatencyCycle.Now;
+            }
 
-            detailOriginX = ox;
-            detailOriginY = oy;
-            detailCropW   = cw;
-            detailCropH   = ch;
-            _detailPxPerSrc = _pendingDetailPxPerSrc;
+            var range = result.Range;
+            detailOriginX = range.OriginX;
+            detailOriginY = range.OriginY;
+            detailCropW = range.SourceW;
+            detailCropH = range.SourceH;
+            _shown = range;
+            _hasShown = true;
 
             // filterMode は Resize では決めない(再利用時に既存設定が維持され、縮小あり/なしを
             // 行き来したときに前回のモードが残るため)。確保後に毎回明示する。
-            TextureSlot.Resize(ref detailPreviewTexture, w, h);
-            detailPreviewTexture.filterMode = DetailFilterMode(w, cw);
-            detailPreviewTexture.SetPixels32(processed);
-            detailPreviewTexture.Apply();
+            PreviewRenderer.UploadPixels(ref detailPreviewTexture, result.Processed);
+            detailPreviewTexture.filterMode = DetailFilterMode(detailPreviewTexture.width, detailCropW);
 
-            // diff は diff モード表示中のみ生成する(クロップは 4K ズーム閾値直上で数十 MB 級。
-            // OFF 中の生成+アップロードは描画されず捨てられるだけだった)。ON へ切り替えた
-            // ときは PreviewView 側が詳細を dirty にして再生成する。
-            // diff は切り出しと同じジョブで作ってあり、ここで同時に差し替える。差分を持たない結果のときは
-            // 古い diff を手放す(別の範囲の diff が残って、新しい切り出しの上に重なるのを防ぐ)。
-            // 切り出し中に ON へ切り替わったときは diff を持たない結果が届くので作り直させる。
-            if (diff != null)
-            {
-                TextureSlot.Resize(ref detailDiffTexture, w, h);
-                detailDiffTexture.filterMode = DetailFilterMode(w, cw);
-                detailDiffTexture.SetPixels32(diff);
-                detailDiffTexture.Apply();
+            // 差分表示中に作り始めた切り出しは、同じ範囲の変更前の切り出しも持ってくる(切り出しと同じジョブで作って
+            // あり、ここで同時に差し替える)。「元を表示」と同じテクスチャに置き、EnsureDetailRaw は同じ範囲なら作り直さない。
+            // 持っていない結果のときは何もしない(範囲が変われば、要るときに EnsureDetailRaw が作り直す)。
+            if (result.Raw != null) {
+                PreviewRenderer.UploadPixels(ref detailRawTexture, result.Raw);
+                detailRawTexture.filterMode = DetailFilterMode(detailRawTexture.width, detailCropW);
+                _rawShown = result.RawRange;
+                _hasRawShown = true;
+                detailRawVersion++;
             }
-            else
-            {
-                TextureSlot.Release(ref detailDiffTexture);
-                if (_host.Preview.diffMode) lastDetailDirtyTime = EditorApplication.timeSinceStartup;
-            }
+            result.Release();
 
             // 体感速度: 拡大表示まで含めたレポートで、確定表示時点のものを差し替える。
-            if (latency != null)
-            {
+            if (latency != null) {
                 latency.Detail.UploadEnd = PreviewLatencyCycle.Now;
-                if (PreviewLatency.Publish(latency)) _host.RequestRepaint();
+                if (PreviewLatency.Publish(latency)) {
+                    _host.RequestRepaint();
+                }
             }
         }
 
@@ -440,71 +522,63 @@ namespace Iroca
             => texW < cropW || PreviewView.SmoothMagnify ? FilterMode.Bilinear : FilterMode.Point;
 
         /// <summary>
-        /// 「元を表示」用の変更前の切り出しを、今の切り出し(detailPreviewTexture)と同じ範囲・寸法・縮小で
-        /// 原本(srcPixels。変更後の切り出しの元になったフル段と同じ作業解像度の画素)から作る。
-        /// 同じ切り出しのものがあれば作り直さない。切り出しが無い・原本の寸法が合わないときは false。
-        /// 見えている範囲だけなので、押した最初のフレームにメインスレッドで作る(数〜数十 ms)。
+        /// 「元を表示」・差分表示用の変更前の切り出しを、今の切り出し(detailPreviewTexture)と同じタイルの並びで
+        /// 拡大表示の変更前の土台(PreviewPipeline.DetailSource)から作る。同じ並び・同じ土台のものがあれば作り直さない。
+        /// 切り出しが無い・土台の寸法が合わないときは false。見えている範囲だけなので、押した最初のフレームに
+        /// メインスレッドで作る(縮めたタイルは控えを使う)。
         /// </summary>
-        public bool EnsureDetailRaw(NativePixels srcPixels, int srcW, int srcH)
-        {
-            var dt = detailPreviewTexture;
-            if (dt == null || detailCropW <= 0 || detailCropH <= 0) return false;
-            if (srcPixels == null || srcPixels.Length != srcW * srcH) return false;
-            if (detailOriginX < 0 || detailOriginY < 0
-                || detailOriginX + detailCropW > srcW || detailOriginY + detailCropH > srcH) return false;
-            int w = dt.width, h = dt.height;
-            if (detailRawTexture != null && _rawOriginX == detailOriginX && _rawOriginY == detailOriginY
-                && _rawCropW == detailCropW && _rawCropH == detailCropH && _rawTexW == w && _rawTexH == h)
+        public bool EnsureDetailRaw() {
+            if (detailPreviewTexture == null || !_hasShown) {
+                return false;
+            }
+            var p = Pipeline;
+            var source = p?.DetailSource;
+            var grid = _shown.Grid;
+            if (source == null || p.DetailW != grid.W || p.DetailH != grid.H || source.Length != grid.W * grid.H) {
+                return false;
+            }
+            var rawRange = _shown.WithVersion(p.DetailSourceVersion);
+            if (detailRawTexture != null && _hasRawShown && _rawShown.Equals(rawRange)) {
                 return true;
+            }
 
-            Color32[] pixels;
-            if (w != detailCropW || h != detailCropH)
-            {
-                // 変更後と同じく、見えている範囲を表示解像度へ面平均で落とす(同じ倍率なので画素の並びがそろう)。
-                pixels = PixelProcessor.BoxDownsampleRegion(srcPixels.Ptr, srcPixels.Length,
-                    srcW, detailOriginX, detailOriginY, detailCropW, detailCropH, w, h, _detailPxPerSrc);
-            }
-            else
-            {
-                pixels = new Color32[detailCropW * detailCropH];
-                long rowBytes = (long)detailCropW * sizeof(Color32);
-                fixed (Color32* dst = pixels)
-                    for (int cy = 0; cy < detailCropH; cy++)
-                    {
-                        long srcRow = (long)(detailOriginY + cy) * srcW + detailOriginX;
-                        System.Buffer.MemoryCopy(srcPixels.Ptr + srcRow, dst + (long)cy * detailCropW, rowBytes, rowBytes);
-                    }
-            }
-            TextureSlot.Resize(ref detailRawTexture, w, h);
-            detailRawTexture.filterMode = DetailFilterMode(w, detailCropW);
-            detailRawTexture.SetPixels32(pixels);
-            detailRawTexture.Apply();
-            _rawOriginX = detailOriginX;
-            _rawOriginY = detailOriginY;
-            _rawCropW = detailCropW;
-            _rawCropH = detailCropH;
-            _rawTexW = w;
-            _rawTexH = h;
+            _beforeTiles.Retarget(grid, rawRange.Version);
+            var pixels = DetailTileCache.Assemble(rawRange, source, _beforeTiles, CancellationToken.None);
+            try {
+                PreviewRenderer.UploadPixels(ref detailRawTexture, pixels);
+            } finally { pixels.Release(); }
+            detailRawTexture.filterMode = DetailFilterMode(detailRawTexture.width, detailCropW);
+            _rawShown = rawRange;
+            _hasRawShown = true;
             detailRawVersion++;
             return true;
         }
 
         /// <summary>「元を表示」用の変更前の切り出しを手放す(離したとき・切り出しを捨てたとき)。</summary>
-        public void ReleaseDetailRaw()
-        {
-            if (detailRawTexture == null) return;
+        public void ReleaseDetailRaw() {
+            _hasRawShown = false;
+            if (detailRawTexture == null) {
+                return;
+            }
             TextureSlot.Release(ref detailRawTexture);
-            _rawOriginX = _rawOriginY = -1;
         }
 
-        public void Dispose()
-        {
+        /// <summary>
+        /// 縮めたタイルの控えを手放す(拡大表示をやめた・切り出しを捨てた)。表示中の切り出しはそのまま。
+        /// </summary>
+        internal void ReleaseTiles() {
+            _prefetchJob.Cancel();
+            _afterTiles.Clear();
+            _beforeTiles.Clear();
+        }
+
+        public void Dispose() {
             Suspend();
             detailJob.Dispose();
+            _prefetchJob.Dispose();
         }
 
-        public void Suspend()
-        {
+        public void Suspend() {
             // 表示の破棄(InvalidateDisplay)に加えて、作り直し待ちの打刻も消す。
             InvalidateDisplay();
             lastDetailDirtyTime = 0;
@@ -515,15 +589,14 @@ namespace Iroca
         /// 表示範囲が動いただけなら捨てない(<see cref="OnViewMoved"/>)。
         /// lastDetailDirtyTime は呼び出し側が再設定するので維持する。
         /// </summary>
-        public void InvalidateDisplay()
-        {
+        public void InvalidateDisplay() {
             detailJob.Cancel();
-            _pendingDetailProcessed = null;
-            _pendingDetailDiff = null;
+            DiscardPending();
+            _hasShown = false;
             detailCropW = detailCropH = 0;
             TextureSlot.Release(ref detailPreviewTexture);
-            TextureSlot.Release(ref detailDiffTexture);
             ReleaseDetailRaw();
+            ReleaseTiles();
         }
     }
 }

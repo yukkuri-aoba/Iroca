@@ -55,9 +55,10 @@ git switch develop
 **どれも飛ばすと「壊れる」のではなく「静かに検査されなくなる」。** 順に実行する。
 
 ```powershell
-# (1) pre-commit フック（視覚レビューの出荷ゲート）を有効化
-#     未設定だと test_hooks_path_is_configured が fail する（唯一 fail で気づける項目）
+# (1) pre-commit フック（視覚レビューの出荷ゲート）を有効化。dev_safe（別のリポジトリ）にもある（2026-11-10〜）
+#     未設定だと test_hooks_configured.py が fail する（唯一 fail で気づける項目）
 git config core.hooksPath scripts/hooks
+git -C dev_safe config core.hooksPath hooks
 
 # (2) Python 環境
 py -m venv .venv
@@ -91,6 +92,9 @@ skip したのは `test_autotune_evidence`（ワンショット）・`test_assis
 （追加操作後）・`test_oneshot_vs_preset`（プリセット比較）、つまり**主経路の品質ゲート全部**。
 `freeze_sam_fixtures.py` 実行後は同じ 2 ファイルが `57 passed, 12 xfailed`（skip 0）になる。
 **「緑に見えるのにゲートが走っていない」状態を避けるため、(5) は必須**。
+2026-11-21 から、ワンショット・追加操作後（窓で行き着く状態の入口 `dev_safe/scripts/oneshot.py`）はハーネスがその場で
+埋め込みを作るので、埋め込みが無くても skip しない（上の数字はそれより前の測り方のもの）。凍結した埋め込みを読む
+テスト（細い描き込みの提案など）と `holdout_eval.py` のために、(5) は今も要る。
 
 なお再生成しても追跡済みの凍結ロジット（`*_logits.bin` / `*_scores.bin`）はバイト一致する。
 `index.json` だけ生成時刻と行順が変わる（コミットしない）。
@@ -101,10 +105,14 @@ skip したのは `test_autotune_evidence`（ワンショット）・`test_assis
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-正常時に残る skip は次の 2 件だけ（どちらも仕様どおりの未計測）:
+正常時に残る skip は、仕様どおりの未計測だけ（例は次のとおり。`-ra` で理由を見て、モデル・埋め込み・ハーネスが無いという
+環境不備の skip が無いことを確かめる）:
 
-- `test_csharp_quality_gate` … 既定は bandana のみ。全被写体は `IROCA_CSHARP_GATE_FULL=1`
-- `test_repro_cases` … 調査中で expected 未凍結のケース 1 件
+- `test_csharp_quality_gate` … 単発と共通経路の突き合わせは既定で 1 被写体のみ。全被写体は `IROCA_GATE_FULL=1`（この系統だけなら `IROCA_CSHARP_GATE_FULL=1`）
+- `test_repro_cases` … 調査中で expected 未凍結のケース
+
+終わりに出る `[iroca] 回帰テストの役目ごとの結果` で、役目（契約・お手本・物差し・変化の検知・基盤・到達目標）ごとの件数を見られる
+（`docs/testing-architecture.md` の「テストの役目と台帳」）。
 
 ## 5. Unity 側（UI 実機確認・撮影・Sentis）
 
@@ -131,11 +139,74 @@ dotnet build scripts\build-check\IrocaSentisCheck.csproj
 Unity 6 の確認用に、VRChat SDK も NDMF も入れない検証ホストを `Avatar_Projects/` に 2 つ置いている
 （リポジトリは無く、手元で作る）: `Iroca_U6`（6000.0.67f1・`com.unity.ai.inference` 2.4.1・test-framework 1.4.6）と
 `Iroca_U2022`（2022.3.22f1・`com.unity.sentis` 2.1.3・test-framework 1.1.33）。どちらも
-`Link-HostPackage.ps1 -WithEditorTests` で繋ぎ、`Run-EditorTests.ps1 -HostProject <ホスト> -UnityExe <その版の Unity.exe>`
-で EditMode テストを回す。
+`Link-HostPackage.ps1 -WithEditorTests` で繋ぎ、`Run-EditorTests.ps1 -HostProject <ホスト>` で EditMode テストを回す
+（Unity は、ホストの `ProjectSettings/ProjectVersion.txt` の版が Unity Hub の既定の場所に入っていればそれで開く。
+別の版で開くときだけ `-UnityExe <Unity.exe>`）。6.5 以降で必要になる修正の一覧と、最新の Unity の DLL でコンパイルを確かめる手順は
+`docs/unity-version-migration.md`。
+`Iroca_U2022` は本物の AI 推論（Sentis）のテストのホストも兼ね、テスト用 PC にも同じ名前で置いてある（2026-11-22〜）。
+`python tools/remote_test.py --remote -- tools/editor_tests.py --host Iroca_U2022 -Graphics` で、テスト用 PC の GPU で推論して回る。
+`Iroca_U6` もテスト用 PC に同じ名前で置いてある（2026-11-27〜。Unity 6000.0.67f1 も入れた）。
+`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload` で、Unity 6 の台本がテスト用 PC で回る。
+作り直すときは、開発機のこのホストから Library と UserSettings を除いて写し、相手で `Link-HostPackage.ps1 -WithEditorTests` で繋ぐ
+（`docs/testing-architecture.md` の「EditMode もテスト用 PC で回せる」）。
+
+UI を作り込むなど、コードを直しては Unity で見るのを繰り返すときは、軽いホスト `Iroca_Lite` を使う
+（2026-11-12〜。リポジトリは無く、手元で作る）。待ち時間の大半は、コンパイルの後のドメインリロードで、他のパッケージの
+`InitializeOnLoad` にかかっている。Iroca_Dev ではリロードが約 5 秒かかり、そのうち約 3 秒はこの処理だった。
+Iroca_Lite ではリロードが 1.4〜1.8 秒になる（8 回の中央値は約 1.5 秒。MCP for Unity を入れない場合は約 1.0 秒。
+2022.3.22f1・GUI での実測。MCP を足した直後の起動では、はじめの数回が 2.5 秒ほどかかった）。いろかを外しても約 1.5 秒で、
+いろか自身の分は約 50 ms とばらつきの範囲だった。
+作り方: `Iroca_U2022` の `manifest.json` から test-framework を抜き、MCP for Unity を Iroca_Dev と同じコミットで足す
+（いろか・`com.unity.sentis` 2.1.3・MCP だけにする）。ProjectSettings を写して色空間を Linear にし、
+`Link-HostPackage.ps1`（テストは繋がない）で繋ぐ。VRChat SDK・NDMF・lilToon が要る確認は Iroca_Dev で行う。
+Iroca_Dev と同時に開くと、MCP のサーバーに Unity が 2 台つながる。サーバーは操作先をセッションごとに覚えていて、
+勝手には切り替えない。まだ選んでいないセッションのツールだけがエラーになるので、`set_active_instance` で選ぶ。
+AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
+Unity 6 で窓の見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
+（2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
+NDMF が有るときの表示（「④ アバターに反映」）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
+`Iroca_LiteVRC_U2022` を使う（SDK 3.11.0-beta.1 の Unity 6 は、初めて開くと「Input Settings Updated」のダイアログで止まる）。
+2022.3 と並べて撮るには `dev_safe/scripts/ui_capture` の `run --instance <ホスト>`。結果は dev_safe の `docs/unity6_imgui_check_2026-11-28/`。
 
 詳細（Unity 未インストール環境での DLL シム、batchmode でのコンパイル確認、
 `manifest.json` に本体ルートを書いてはいけない理由）は `docs/testing-architecture.md`。
+
+## 6. クラウドのセッション（Linux。2026-10-26〜）
+
+claude.ai のクラウドのセッション（Ubuntu のコンテナ）でも、Unity を起動しない範囲の検証は回せる:
+ハーネスと build-check のコンパイル、golden・ソース構造検査・unit-run、dev_safe の回帰テスト、abcheck、
+EditMode テストのコンパイル（`dotnet build scripts/build-check/IrocaEditorTests.csproj`。2026-10-27〜）。
+Unity 本体が要るもの（EditMode テストの実行・`RuntimeParityTests`・MemoryBench・PerfBench・実機の確認）は手元で行う。
+
+- 環境の設定で、リポジトリに `Iroca` と `Iroca_dev_safe` の両方を選ぶ。
+- 環境の設定の「セットアップスクリプト」に `bash Iroca/scripts/cloud/setup.sh` を書く（リポジトリの 1 つ上で始まる）。
+  - .NET SDK・Unity 2022.3.22f1 の DLL（Unity の配布元から約 3.2GB を取って `Editor/Data/Managed` だけ展開）・
+    AI のモデル・Unity Test Framework と Unity の NUnit のパッケージ（EditMode テストのコンパイル用）を
+    `/opt/iroca-env` に入れる。
+  - dev_safe を本体の直下へ移し、元の場所にリンクを残す。dev_safe のスクリプトは自分の実体の場所から本体を探すので、
+    本体の直下にリンクを張るだけでは動かない。
+  - `.venv` を作り、フックを有効にし、SAM の埋め込みを作る。
+  - 全部で 10 分ほどかかる。何度回してもよい（入っているものは飛ばす）。
+- コマンドごとにシェルが新しくなるので、使う前に毎回 `. scripts/cloud/env.sh` を読み込む:
+  ```bash
+  . scripts/cloud/env.sh && .venv/bin/python -m pytest scripts/golden scripts/source_checks scripts/unit-run -q
+  ```
+- golden はハッシュで厳密に比べる。2026-10-26 にこの環境で 53 件すべてが Windows で固定したハッシュと一致した
+  （CI は別の Linux イメージなので画素比較のまま）。ハーネスの出力は Windows と同じと見てよい。
+- ディスクは約 30GB しか無い。回帰を回すと、作り直せる作業ディレクトリが数 GB ずつ増える。
+  - 増えるもの: `dev_safe/_sam_e2e_work`（約 4GB）・`_sam_freeze_work`・`_iou_csharp_work`・`_csharp_gate_work`。
+  - 回し終えたら消してよい（`cache_gc.py` が消してよいとしているもの）。
+  - ハーネスの実行キャッシュは `env.sh` が上限を 8GB にしている。
+- 2026-10-26 にこのセッションで確かめたこと:
+  - abcheck は Linux でも回る。ただし `dev_safe/scripts/refactor_abcheck/abcheck.py` の `CRASH_RC`（.NET の未処理例外の
+    終了コード）が Windows の値（0xE0434352）に固定されていて、自己検査 2 件が落ちる。Linux では SIGABRT（-6）になる。
+    `os.name` で分けると自己検査が通り、作業ツリーとの比較（4 グループ 317 単位）も一致した。
+  - dev_safe の回帰は 998 件が通り、78 件が落ちた。落ちたのは、0.3.0 の色の変更（3f074c4・c5c036e）の後の出力と
+    比べる基準（画素数の完全一致・品質ゲート・グラデの継ぎ目・repro の期待値など）。その直前の C# に戻すと、
+    グラデの継ぎ目と品質ゲートは通った。GitHub の dev_safe に、0.3.0 の作業でした基準の作り直しが入っていない
+    ためと見ている（作業は dev-0.3.0 の worktree の dev_safe 複製で行われた）。
+  - `freeze_sam_fixtures.py` は、追跡している凍結ロジット（`*_logits.bin` / `*_scores.bin`）も作り直す。Linux の
+    onnxruntime では最下位ビットが Windows と違うので、`setup.sh` は作り直した後に追跡している版へ戻す。
 
 ## どのリポジトリにも入らないもの
 

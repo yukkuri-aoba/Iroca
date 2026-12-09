@@ -51,10 +51,10 @@
     <DefineConstants Condition="Exists('$(NdmfHostProject)\Packages\com.vrchat.avatars') and Exists('$(NdmfHostProject)\Packages\com.vrchat.base\Runtime\VRCSDK\Plugins\VRCSDKBase-Editor.dll')">$(DefineConstants);IROCA_VRCSDK_AVATARS</DefineConstants>
   </PropertyGroup>
 
-  <!-- Debug / McpIntegration / SentisIntegration は IrocaEditor.csproj と同じ理由で除外。NdmfIntegration は含める。 -->
+  <!-- Debug / McpIntegration / PipelineIntegration / SentisIntegration は IrocaEditor.csproj と同じ理由で除外。NdmfIntegration は含める。 -->
   <ItemGroup>
     <Compile Include="..\..\Code\**\*.cs"
-             Exclude="..\..\Code\Debug\**\*.cs;..\..\Code\McpIntegration\**\*.cs;..\..\Code\SentisIntegration\**\*.cs" />
+             Exclude="..\..\Code\Debug\**\*.cs;..\..\Code\McpIntegration\**\*.cs;..\..\Code\PipelineIntegration\**\*.cs;..\..\Code\SentisIntegration\**\*.cs" />
   </ItemGroup>
 
   <!-- NDMF の公開 API は UnityEngine.CoreModule の型を直接露出するので、facade ではなくモジュール実体を参照する

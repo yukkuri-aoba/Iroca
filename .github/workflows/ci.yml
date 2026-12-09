@@ -9,6 +9,7 @@
 #                本体 + Debug 衛星の両方を検証できる。
 #                headless ハーネス（Harness.csproj）のビルドも検証し、
 #                Code/Core の取り込みリスト切れ（新規ファイル追加漏れ）を検知する。
+#                EditMode テスト（scripts/editor-tests）は Unity が要るので回せないが、コンパイルだけ確かめる。
 #                続けて資産不要のテストを回す: scripts/golden（合成入力に対する実 C# 出力の
 #                固定）・scripts/source_checks（C# ソースの構造検査）・scripts/unit-run
 #                （Unity を起動しなくても動く部品のユニットテスト）。
@@ -19,7 +20,9 @@ name: ci
 
 on:
   push:
-    branches: [develop, main]
+    # dev-* は版ごとの先行ブランチ（dev-0.4.0 など）。普段の作業がここに積まれるので、
+    # develop と main だけにしていると push しても CI が動かなかった（2026-11-23 に気づいた）。
+    branches: [develop, main, 'dev-*']
   pull_request:
   workflow_dispatch:
 
@@ -93,9 +96,15 @@ jobs:
       - name: Python（golden / ソース静的検査用）
         run: |
           apt-get update -qq
-          apt-get install -y -qq python3 python3-venv python3-pip > /dev/null
+          apt-get install -y -qq python3 python3-venv python3-pip curl ca-certificates > /dev/null
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q -r scripts/ci-requirements.txt
+      # テストの asmdef が参照する Unity Test Framework と Unity の NUnit は、Unity のパッケージの配布元から
+      # sha256 を確かめて取る（Unity のライセンス物なのでリポジトリには入れない）。
+      - name: EditMode テストのコンパイル
+        run: |
+          bash scripts/build-check/fetch-unity-test-framework.sh "$RUNNER_TEMP/unity-packages"
+          dotnet build scripts/build-check/IrocaEditorTests.csproj -c Release -nologo -p:UnityPackagesPath="$RUNNER_TEMP/unity-packages"
       - name: golden（実 C# 出力の固定）・ソース静的検査・Unity 不要部品のユニットテスト
         env:
           # Linux と Windows では libm の最下位ビットが違い得るので、ハッシュ不一致は
@@ -103,4 +112,7 @@ jobs:
           IROCA_GOLDEN_TOLERANT: "1"
           # CI ではハーネスが無いことによる skip を許さない（走っていないのに緑を防ぐ）。
           IROCA_REQUIRE_HARNESS: "1"
-        run: /tmp/venv/bin/python -m pytest scripts/golden scripts/source_checks scripts/unit-run -q -n 0 -rs
+        # 4 並列（--dist loadfile は pytest.ini の既定）。pytest.ini の既定は開発機に合わせた 8 並列で、それをコア数と空きメモリで
+        # 減らす仕組みは dev_safe の conftest にしか無いので、ランナー（4 コア）に合わせてここで渡す。以前は -n 0 で全部直列だった。
+        # ハーネスのビルドはプロセスをまたぐロックの中（tools/harness_build.py）なので、ワーカーが同時に作り直さない。
+        run: /tmp/venv/bin/python -m pytest scripts/golden scripts/source_checks scripts/unit-run -q -rs -n 4

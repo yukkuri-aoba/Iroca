@@ -10,7 +10,7 @@ zip + SHA256 + listing更新 + インストーラ・配布zip生成  →  整合
 ```
 
 - 配布資産は 2 つ。
-  - **配布 zip**（`Iroca_v<VERSION>.zip`）: 利用者がダウンロードするもの（リリースページ。BOOTH は名前だけ違う同じ中身の zip →「BOOTH の zip」）。中身は VPAI インストーラ・`README.txt`（導入方法・動作環境・利用規約の要約・連絡先。原稿は `scripts/download/README.txt`）・`LICENSE.txt`。`scripts/Build-DownloadZip.ps1` が作る。インストーラは読み込んだ時点の最新版を入れ、README にも版を書かないので、中身は版に依らない。
+  - **配布 zip**（`Iroca_v<VERSION>.zip`）: 利用者がダウンロードするもの（リリースページ。BOOTH は名前だけ違う同じ中身の zip →「BOOTH の zip」）。中身は VPAI インストーラ・`README.txt`（導入方法・動作環境・利用規約の要約・連絡先。原稿は `scripts/download/README.txt`）・`LICENSE.txt`・`THIRD_PARTY_NOTICES.txt`（インストーラに入れた VPAI の MIT 表示。原稿は `scripts/download/`）。`scripts/Build-DownloadZip.ps1` が作る。インストーラは読み込んだ時点の最新版を入れ、README にも版を書かないので、中身は版に依らない。
   - **VPM zip**（`com.yukkuri-aoba.iroca-<VERSION>.zip`）: git 追跡ファイルだけから作るパッケージ本体。VCC / ALCOM と VPAI インストーラがこれを取得する。VPM の決まりで `package.json` を頂点に置く形なので、利用者が開くものではなく、unitypackage も入れない。
   - VPAI インストーラ（`Iroca_Installer.unitypackage`、後述）は配布 zip に入れて配り、単体ではリリースに添付しない（資産の欄に並ぶものを減らして、利用者が取るものを迷わないように。2026-10-15 ユーザー決定）。
 - **CI が作るのは draft まで**。資産アップロードと publish は手動。
@@ -19,6 +19,7 @@ zip + SHA256 + listing更新 + インストーラ・配布zip生成  →  整合
 ## 手順
 
 1. **CHANGELOG**: `CHANGELOG.md` に `## [<VERSION>]` 節を書く（空だと CI が fail する）。
+   仕上がりの版も確かめる: 前のタグから仕上がりが変わる（`scripts/golden/golden_hashes.json` のハッシュが変わった・Services 側だけで出力が変わった）のに `Code/Infra/RecipeOutputVersion.cs` の `Current` が前のタグと同じなら、リリースを止めて 1 つ上げ、`FirstRelease` にこの版を足し、`golden_hashes.json` の `outputVersion` も同じ数にする（上げないと、前の版で確かめたレシピに「仕上がりが変わることがある」と知らせられない）。golden の作り直し（`golden_lib.py --force`）は `outputVersion` を保つので、`git diff v<前の版> -- scripts/golden/golden_hashes.json` で `cases` が変わったのに `outputVersion` が同じなら上げ忘れ。`Current` と `outputVersion` の一致と `FirstRelease` の長さは `scripts/source_checks/test_recipe_output_version.py` が見る。
 2. **zip + インストーラ生成**:
    ```powershell
    .\scripts\Build-VpmPackage.ps1 -Version <VERSION>
@@ -27,7 +28,7 @@ zip + SHA256 + listing更新 + インストーラ・配布zip生成  →  整合
    - VPM zip のエントリ日時は実行時の HEAD のコミット日時なので、listing を作った後にコミットが増えてから再実行すると SHA256 が変わる。資産だけ作り直したいときは `Build-DownloadZip.ps1` / `Build-Installer.ps1` を単独で実行する。
    - Code/ に未コミットの変更があると止まる（zip を HEAD と 1:1 にするため）。
    - Node.js が要る（`Build-Installer.ps1` が VPAI の `creator.mjs` を node で実行する。無いと止まる）。
-3. **コミット**: `package.json` / `README.md` / `docs/index.json` / `CHANGELOG.md` をコミット。続けて `docs/release-smoke-test.md` の Unity 実地確認を通す。MCP for Unity の最新の正式版とベータ版に対する MCP 連携の型チェック（`scripts/build-check/IrocaMcpCheck.csproj`。→「補足」）もここで回す。
+3. **コミット**: `package.json` / `README.md` / `docs/index.json` / `CHANGELOG.md` をコミット。続けて `docs/release-smoke-test.md` の Unity 実地確認を通す。MCP for Unity の最新の正式版とベータ版に対する MCP 連携の型チェック（`scripts/build-check/IrocaMcpCheck.csproj`。→「補足」）と、Unity Pipeline の最新版に対する公式の Unity CLI の連携の型チェック（`scripts/build-check/IrocaPipelineCheck.csproj`）もここで回す。
 4. **main へマージ + タグ**（要ユーザー確認の操作）: マージの前に `git log develop..origin/main` で main だけにあるコミットを確かめる（→「main と develop」）。
    ```
    git checkout main && git merge develop
@@ -119,7 +120,8 @@ main は develop の祖先とは限らない。2026-10-18 時点で main には 
 
 - 配布 zip は `Code/` を収集するが、**`Code/Debug/`（開発専用の Debug ウィンドウ）は同梱しない**（`Build-VpmPackage.ps1` が明示的に除外）。IrocaEditor.Debug.asmdef は defineConstraints 無しのため、同梱すると全ユーザーで常時コンパイルされ Debug ウィンドウが見えてしまうのを避けるため。
 - `Code/McpIntegration/`（MCP for Unity から AI に出す道具）は 0.3.0 から同梱する（マニュアル「AI エージェントから使う（MCP）」）。0.2.1 では、説明の無い開発用の道具が利用者の AI に並ぶのを避けるため外していた。MCP for Unity 10 が入っているときだけコンパイルされ、MCP for Unity の型はツールの印だけを使う。MCP for Unity が新しい版を出したら、実地確認 38 で確かめてから asmdef の版の範囲を広げる。
-- 任意の依存の asmdef の版の範囲も、上限は NDMF と同じく `-0` で書き、次のメジャーのベータ版を外す（`Code/SentisIntegration/Iroca.SentisIntegration.asmdef` の Sentis `[2.0.0,2.2.0-0)`・Inference Engine `[2.2.0,3.0.0-0)`、`Code/McpIntegration/Iroca.McpIntegration.asmdef` の MCP for Unity `[10.0.0,11.0.0-0)`）。確かめていない版に対してコンパイルされると、型が合わないときにプロジェクト全体のコンパイルが止まり、Play もアップロードもできなくなる。Unity がこの範囲のとおりに読んでいるかは EditMode テスト `OptionalPackageRangeTests` が見る。Sentis の範囲を変えるときは `Code/MaskSuggest/MaskSuggestInstall.cs` の導入する版とマニュアル（AI の章）もそろえる。
+- `Code/PipelineIntegration/`（公式の Unity CLI の `unity mcp`・`unity command` に出すコマンド）は 0.4.0 から同梱する（マニュアル「AI エージェントから使う（MCP）」の Unity CLI の節）。Unity Pipeline（`com.unity.pipeline`。Unity 6.0 以降にしか入らない）の 1.x が入っているときだけコンパイルされ、道具の名前・引数・説明文は MCP 連携と同じ（説明文は `Code/Automation/AutomationToolText.cs` を両方が引く）。Unity Pipeline が新しい版を出したら、実地確認 120 で確かめてから asmdef の版の範囲を広げる。
+- 任意の依存の asmdef の版の範囲も、上限は NDMF と同じく `-0` で書き、次のメジャーのベータ版を外す（`Code/SentisIntegration/Iroca.SentisIntegration.asmdef` の Sentis `[2.0.0,2.2.0-0)`・Inference Engine `[2.2.0,3.0.0-0)`、`Code/McpIntegration/Iroca.McpIntegration.asmdef` の MCP for Unity `[10.0.0,11.0.0-0)`、`Code/PipelineIntegration/Iroca.PipelineIntegration.asmdef` の Unity Pipeline `[1.0.1,2.0.0-0)`）。確かめていない版に対してコンパイルされると、型が合わないときにプロジェクト全体のコンパイルが止まり、Play もアップロードもできなくなる。Unity がこの範囲のとおりに読んでいるかは EditMode テスト `OptionalPackageRangeTests` が見る。Sentis の範囲を変えるときは `Code/MaskSuggest/MaskSuggestInstall.cs` の導入する版とマニュアル（AI の章）もそろえる。
 - ただし MCP for Unity は、次のメジャーの中身を今の系列の次のパッチの名前のベータ版で出したことがある（10.0.0 の前は `9.7.4-beta.3`）。そういう版は範囲の内側なので、上限だけでは防げない。**リリース前**と、**MCP for Unity の新しい minor・ベータ版が出たとき**に、その版を入れた Unity プロジェクト（一度開いて `Library/ScriptAssemblies` を作っておく）に対して MCP 連携の型チェックを回す。最新の正式版とベータ版の両方で確かめる:
 
   ```powershell
@@ -128,4 +130,12 @@ main は develop の祖先とは限らない。2026-10-18 時点で main には 
   ```
 
   通らなければ、直すまで asmdef の上限をその版より前に下げる（例: `[10.0.0,10.4.0-0)`）。直したら、実地確認 38 を回してから上限を戻す。
-- `Code/Infra/BuildHelper.cs`（`Assets/Iroca` を unitypackage へ書き出すヘルパー）は、VPAI インストーラへ切り替えた 2026-09-23 以降のリリース手順では使わない。
+- Unity Pipeline も、パッケージの文書（creating-commands.md）に「コマンドの API はまだ変わりうる」とある。**リリース前**と、**Unity Pipeline の新しい版が出たとき**に、その版を入れた Unity 6 のプロジェクト（テスト用 PC の `Iroca_U6_Pipeline` など。一度開いて `Library/ScriptAssemblies` を作っておく）に対して型チェックを回し、EditMode（`--host Iroca_U6_Pipeline`）も回す:
+
+  ```powershell
+  $env:IROCA_PIPELINE_HOST = "<確かめたい版の Unity Pipeline を入れた Unity 6 のプロジェクト>"
+  dotnet build scripts/build-check/IrocaPipelineCheck.csproj
+  ```
+
+  通らなければ、MCP 連携と同じく asmdef の上限をその版より前に下げ、直したら実地確認 120 を回してから戻す。
+- `Code/Infra/BuildHelper.cs`（`Assets/Iroca` を unitypackage へ書き出すヘルパー）は、VPAI インストーラへ切り替えた 2026-09-23 以降のリリース手順では使わないので、2026-11-13 に消した。

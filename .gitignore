@@ -73,8 +73,13 @@ docs/unity-mcp-automation.md
 !scripts/build-check/IrocaSentisCheck.csproj
 !scripts/build-check/IrocaNdmfCheck.csproj
 !scripts/build-check/IrocaMcpCheck.csproj
+!scripts/build-check/IrocaPipelineCheck.csproj
+!scripts/build-check/IrocaEditorTests.csproj
+!scripts/build-check/unity-test-framework/*.csproj
 scripts/build-check/bin/
 scripts/build-check/obj/
+scripts/build-check/unity-test-framework/bin/
+scripts/build-check/unity-test-framework/obj/
 
 # headless-run (実 Unity DLL を参照して PixelProcessor を Unity なしで実行する検証ハーネス)
 # csproj/cs 本体だけコミット、bin/obj は無視
@@ -82,6 +87,10 @@ scripts/build-check/obj/
 !scripts/headless-run/Harness.cs
 scripts/headless-run/bin/
 scripts/headless-run/obj/
+# AI 提案の結果キャッシュの鍵だけに使う DLL(dev_safe の fixtures.samops_digest)
+!scripts/headless-run/SamOpsFingerprint/SamOpsFingerprint.csproj
+scripts/headless-run/SamOpsFingerprint/bin/
+scripts/headless-run/SamOpsFingerprint/obj/
 !scripts/unit-run/UnitRun.csproj
 scripts/unit-run/bin/
 scripts/unit-run/obj/

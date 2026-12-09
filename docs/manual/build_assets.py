@@ -110,7 +110,8 @@ def explicit_zone(params: dict, target_rgb, **over) -> dict:
     # valueBlend も導出値を使う（純色の変更先では自動調整が 0.9 へ下げる。1.0 固定だと再現がずれる）
     for k in ("tolerance", "valueBlend", "saturationStrictness", "saturationGuard", "chromaThreshold",
               "highlightRecovery", "edgeSoftness", "shadowDesaturation",
-              "shadowForgivenessSatMin", "shadowValueFloor", "partSatCeiling", "partHueBand", "chromaCeiling"):
+              "shadowForgivenessSatMin", "shadowValueFloor", "partSatCeiling", "partHueBand", "chromaCeiling",
+              "matchCutoff"):
         z[k] = params[k]
     z.update(over)
     return z
@@ -201,9 +202,8 @@ def main() -> None:
         if slug == "red":
             base, base_out = params, out
 
+    # 自動調整は全体設定を変えない（2026-11-10 の点検 自-2 案 A）ので、既定の設定で導出値を再現する。
     settings = F._settings_to_harness(F.default_settings())
-    if base.get("applyGlobals"):
-        settings["antiAliasCleanup"] = base["antiAliasCleanup"]
 
     # 導出値の再現が自動調整の出力と一致することを確かめてから、1 項目ずつ動かす
     ref = F.run_harness_many(rgba, [([explicit_zone(base, RED)], settings, "manual-ref")])[0]

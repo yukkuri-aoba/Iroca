@@ -38,6 +38,8 @@ REPRO_CS = REPO_ROOT / "Code" / "Debug" / "ReproDump.cs"
 SESSION_NON_SETTINGS = {"zones", "editMode", "maskState"}
 PRESET_NON_SETTINGS = {
     "schemaVersion", "name", "zones", "advancedMode",
+    # 作ったテクスチャの GUID。処理の設定ではなく、別のテクスチャへ位置を運ばないための記録。
+    "sourceTextureGuid",
     "maskWidth", "maskHeight", "commonMaskBase64", "zoneMasks", "zoneIncludeMasks",
 }
 
@@ -156,7 +158,8 @@ def _method_body(src: str, signature: str) -> str:
 
 
 @pytest.mark.parametrize("signature,pattern", [
-    (r"public\s+RecolorSettings\s*\(", r"this\.{f}\s*=\s*{f}\s*;"),
+    (r"public\s+RecolorSettings\s*\(",
+     r"this\.{f}\s*=\s*(?:RecolorValueRanges\.Clamp\w+\(\s*{f}\s*\)|{f})\s*;"),
     (r"static\s+RecolorSettings\s+From\s*\(\s*IrocaSessionState\s+s\s*\)", r"\bs\.{f}\b"),
     (r"static\s+RecolorSettings\s+From\s*\(\s*IrocaPresetData\s+p\s*\)", r"\bp\.{f}\b"),
     (r"void\s+CopyTo\s*\(\s*IrocaSessionState\s+s\s*\)", r"\bs\.{f}\s*=\s*{f}\s*;"),
@@ -194,7 +197,7 @@ def test_harness_cfg_argument_order_matches_ctor():
 
 def test_process_pixels_has_single_entry():
     """位置引数の旧入口が残る/復活すると、呼び出し元ごとの並べ直しがまた始まる。"""
-    src = "".join(_src(p) for p in CORE.glob("PixelProcessor*.cs"))
+    src = "".join(_src(p) for p in sorted(CORE.rglob("PixelProcessor*.cs")))
     entries = re.findall(r"(\w+)\s+static\s+void\s+ProcessPixelsArray\w*\s*\(([^)]*)\)", src)
     public = [(acc, params) for acc, params in entries if acc != "private"]
     assert len(public) == 1, f"非 private な ProcessPixelsArray が 1 つではありません: {[a for a, _ in public]}"
@@ -209,12 +212,25 @@ def test_repro_dump_writes_every_setting():
     assert not missing, f"ReproDump.ToSettingsDto が書いていない設定: {missing}"
 
 
-def test_preset_radius_is_clamped_in_one_place():
-    """プリセットは手で書かれ得る。UI だけが範囲へ丸めていた頃は、同じプリセットでも
-    MCP（Automation）経由だと範囲外の半径で処理され、UI と出力が食い違った。"""
-    body = _method_body(_src(SETTINGS_CS), r"static\s+RecolorSettings\s+From\s*\(\s*IrocaPresetData\s+p\s*\)")
-    assert re.search(r"Clamp\s*\(\s*p\.decontaminationRadius\s*,\s*MinDecontaminationRadius\s*,"
-                     r"\s*MaxDecontaminationRadius\s*\)", body), "From(IrocaPresetData) が半径を丸めていません"
+# 範囲へ丸めない全体設定(真偽値)。ここに足すときは理由を書く。
+UNCLAMPED_SETTINGS = {"useDecontamination"}
+
+
+def test_settings_are_clamped_in_one_place():
+    """プリセット・セッション・zones JSON・ハーネスは範囲外や NaN を手で書かれ得る。UI だけが範囲へ丸めていた頃は、
+    同じプリセットでも MCP（Automation）経由だと範囲外の半径で処理され、UI と出力が食い違った。zones JSON の
+    settings はどこも丸めていなかった（点検 A-8）。丸めはコンストラクタ 1 か所（RecolorValueRanges.Clamp*）に寄せ、
+    From などで個別に丸めない。"""
+    src = _src(SETTINGS_CS)
+    ctor = _method_body(src, r"public\s+RecolorSettings\s*\(")
+    unclamped = [f for f in _settings_fields() if f not in UNCLAMPED_SETTINGS
+                 and not re.search(rf"this\.{f}\s*=\s*RecolorValueRanges\.Clamp\w+\(\s*{f}\s*\)\s*;", ctor)]
+    assert not unclamped, f"RecolorSettings のコンストラクタが範囲へ丸めていない設定: {unclamped}"
+    stale = sorted(UNCLAMPED_SETTINGS - set(_settings_fields()))
+    assert not stale, f"UNCLAMPED_SETTINGS に実在しない設定: {stale}"
+    for sig in (r"static\s+RecolorSettings\s+From\s*\(\s*IrocaSessionState\s+s\s*\)",
+                r"static\s+RecolorSettings\s+From\s*\(\s*IrocaPresetData\s+p\s*\)"):
+        assert "Clamp" not in _method_body(src, sig), f"{sig} が個別に丸めています（コンストラクタに寄せること）"
     presets_view = _src(REPO_ROOT / "Code" / "UI" / "PresetsView.cs")
     assert "decontaminationRadius" not in presets_view, (
         "PresetsView が設定を個別に触っています。丸めや変換は RecolorSettings.From に寄せること")
@@ -225,19 +241,35 @@ def test_preset_radius_is_clamped_in_one_place():
 SELECTION_IRRELEVANT_SETTINGS = {
     "useDecontamination",     # AA 境界の α 分解。選択キャッシュの保存より後の段
     "decontaminationRadius",  # 同上
+    "relaxedSatRamp",         # 処理がどこも読まない（下の UNREAD_SETTINGS）
+}
+
+# 処理がどこも読まない全体設定。保存形式（セッション・レシピ・プリセット・zones JSON）の欄との往復のためだけに
+# RecolorSettings が持ち回る。ProcessPixelsArrayCore はローカルへ展開しない。
+UNREAD_SETTINGS = {
+    "relaxedSatRamp",  # 緩和マッチが使わなくなった。古いデータの値を落とさないために欄だけ残す
 }
 
 
 def test_selection_key_covers_selection_settings():
     """全体設定を足して選択キャッシュの鍵に入れ忘れると、値を変えても古い選択のままのプレビューになる
     （書き出しはキャッシュを使わないので気づきにくい）。設定ごとに「鍵に入れる」か「選択に効かない」かを決めさせる。"""
-    src = _src(CORE / "PixelProcessor.cs")
-    call = re.search(r"selKey\s*=\s*BuildSelectionKey\s*\(([^;]*)\)\s*;", src)
+    src = _src(CORE / "Pipeline" / "PixelProcessor.cs")
+    # 選択キャッシュの鍵を作るのは選択(RunSelection)。ファイルを移しても見失わない
+    # よう、PixelProcessor の全部の部分から探す。
+    sel_src = "\n".join(_src(f) for f in sorted(CORE.rglob("PixelProcessor*.cs")))
+    call = re.search(r"selKey\s*=\s*BuildSelectionKey\s*\(([^;]*)\)\s*;", sel_src)
     assert call, "BuildSelectionKey の呼び出しが見つかりません（改名?）"
     args = set(re.findall(r"\b([a-z]\w*)\b", call.group(1)))
     for f in _settings_fields():
+        if f in UNREAD_SETTINGS:
+            assert not re.search(rf"settings\.{f}\b", src), (
+                f"処理が読まないと分類した設定 {f} を ProcessPixelsArrayCore が読んでいます（UNREAD_SETTINGS から外すこと）")
+            continue
         assert re.search(rf"\b\w+\s+{f}\s*=\s*settings\.{f}\s*;", src), (
             f"ProcessPixelsArrayCore が設定 {f} を同じ名前のローカルへ展開していません")
+    stale_unread = sorted(UNREAD_SETTINGS - set(_settings_fields()))
+    assert not stale_unread, f"UNREAD_SETTINGS に実在しない設定: {stale_unread}"
     unclassified = [f for f in _settings_fields() if f not in args and f not in SELECTION_IRRELEVANT_SETTINGS]
     assert not unclassified, (
         f"選択キャッシュの鍵に入らず、選択に効かないとも分類されていない全体設定: {unclassified}\n"

@@ -3,11 +3,9 @@
 using System;
 using System.Collections.Generic;
 
-namespace Iroca
-{
+namespace Iroca {
     [Serializable]
-    public class IrocaPresetData
-    {
+    public class IrocaPresetData {
         // スキーマバージョン。保存時に CurrentSchemaVersion を刻む。JsonUtility は欠落フィールドを
         // 型既定(0)にするため、本フィールド導入前の旧 JSON は schemaVersion=0 として読める。
         // 将来「旧版検出 → 警告/移行」の分岐点にできる(今回は刻印のみで分岐は未実装)。
@@ -16,6 +14,9 @@ namespace Iroca
         public int schemaVersion;
 
         public string name = "";
+        // 作ったテクスチャの GUID(無ければ空 = 古いプリセット・手書き)。マスクと連続領域の起点はそのテクスチャ上の位置なので、
+        // 別のテクスチャへ読むときに見る(PresetApplier)。
+        public string sourceTextureGuid = "";
         public List<ColorZone> zones = new List<ColorZone>();
         public float edgeFeather = RecolorSettings.DefaultEdgeFeather;
 
@@ -31,7 +32,7 @@ namespace Iroca
         // マスク配列の解像度。0 の場合はマスク情報なし。
         public int maskWidth;
         public int maskHeight;
-        // 共通マスク（bitpack + Base64）。空文字列ならマスクなし。
+        // 共通マスク（RLE + Base64。「R:」で始まる。古い版の bitpack + Base64 も読める）。空文字列ならマスクなし。
         public string commonMaskBase64 = "";
         // ゾーン別マスク。全 false のゾーンはシリアライズ省略。
         public List<ZoneMaskEntry> zoneMasks = new List<ZoneMaskEntry>();
@@ -39,38 +40,21 @@ namespace Iroca
         public List<ZoneMaskEntry> zoneIncludeMasks = new List<ZoneMaskEntry>();
 
         /// <summary>
-        /// プリセットへ書くゾーンの複製を返す。スポイト位置（<see cref="ColorZone.sampleUV"/>）は
-        /// そのテクスチャ上の位置で、別のテクスチャへ読み込むと無関係な場所を指すので外す。
-        /// 編集中のゾーンの位置は消さないよう、複製にだけ手を入れる。
+        /// 読み込んだゾーンからスポイト位置を外す。位置はそのテクスチャ上の位置なので、別のテクスチャ（どのテクスチャのものか
+        /// 分からない古いプリセットを含む）へ読むときに外す（<see cref="PresetApplier"/>。連続領域の起点と同じ条件）。
         /// </summary>
-        internal static List<ColorZone> WithoutSamplePositions(IEnumerable<ColorZone> source)
-        {
-            var copies = new List<ColorZone>();
-            if (source == null) return copies;
-            foreach (var z in source)
-            {
-                if (z == null) { copies.Add(null); continue; }
-                var c = z.Clone();
-                c.ClearSampleUV();
-                copies.Add(c);
+        internal void DropSamplePositions() {
+            if (zones == null) {
+                return;
             }
-            return copies;
-        }
-
-        /// <summary>
-        /// 読み込んだゾーンからスポイト位置を外す。位置を外さずに書かれたプリセット
-        /// （手書き・他ツール）でも、別のテクスチャの位置を引き継がないようにする。
-        /// </summary>
-        internal void DropSamplePositions()
-        {
-            if (zones == null) return;
-            foreach (var z in zones) z?.ClearSampleUV();
+            foreach (var z in zones) {
+                z?.ClearSampleUV();
+            }
         }
     }
 
     [Serializable]
-    public class ZoneMaskEntry
-    {
+    public class ZoneMaskEntry {
         public string zoneId = "";
         public string maskBase64 = "";
     }

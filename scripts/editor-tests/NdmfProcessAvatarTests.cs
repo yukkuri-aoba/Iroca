@@ -6,15 +6,13 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 
-namespace Iroca.EditorTests
-{
+namespace Iroca.EditorTests {
     /// <summary>
     /// NDMF を通した結合: <c>AvatarProcessor.ProcessAvatar</c> でいろかのプラグインが走り、
     /// 元のアセットを書き換えずにマテリアルが差し替わり、コンポーネントが消えること。
     /// NDMF が入ったホスト(Iroca_Dev)でだけコンパイルされる(asmdef の IROCA_NDMF_PRESENT)。
     /// </summary>
-    public class NdmfProcessAvatarTests
-    {
+    public class NdmfProcessAvatarTests {
         private const int W = 32, H = 32;
         private TestAssets _assets;
         private readonly List<Object> _created = new List<Object>();
@@ -23,20 +21,24 @@ namespace Iroca.EditorTests
         [SetUp] public void SetUp() => _assets = TestAssets.Create();
 
         [TearDown]
-        public void TearDown()
-        {
+        public void TearDown() {
             // このテストが作ったテクスチャのキャッシュを残さない。
-            if (_cacheFile != null && System.IO.File.Exists(_cacheFile)) System.IO.File.Delete(_cacheFile);
-            foreach (var o in _created)
-                if (o != null) Object.DestroyImmediate(o);
+            RecipeTextureBuilder.WaitForCacheWrites();   // 背景の書き込みが後から書いて残らないように
+            if (_cacheFile != null && System.IO.File.Exists(_cacheFile)) {
+                System.IO.File.Delete(_cacheFile);
+            }
+            foreach (var o in _created) {
+                if (o != null) {
+                    Object.DestroyImmediate(o);
+                }
+            }
             _created.Clear();
             nadena.dev.ndmf.AvatarProcessor.CleanTemporaryAssets();
             _assets.Dispose();
         }
 
         [Test]
-        public void StatesThatIntentionallyRecolorNothing_AreNotReportedToNdmf()
-        {
+        public void StatesThatIntentionallyRecolorNothing_AreNotReportedToNdmf() {
             // NDMF は重大度に関係なく 1 件でもあれば NDMF Console を開いて前に出す。レシピが無い・ゾーンがすべて
             // 無効は利用者が色替えを外している状態なので報告しない(インスペクタに出す)。範囲に元テクスチャが
             // 無いのは設定ミスかもしれないので警告を残す。色替えできなかったものはアップロードを止める。
@@ -49,11 +51,14 @@ namespace Iroca.EditorTests
             Assert.AreEqual((nadena.dev.ndmf.ErrorSeverity.NonFatal, "iroca.texture_not_used"), notUsed);
             Assert.AreEqual(nadena.dev.ndmf.ErrorSeverity.Error, Iroca.NdmfIntegration.NdmfMessages.Classify(
                 NonDestructiveApplier.Problem.BuildFailed, RecipeTextureBuilder.Failure.SourceUnreadable).Item1);
+            // 壊れた画像は「ほかのアプリで開いているなら閉じて」ではなく、画像が壊れているか扱えない形式だと案内する。
+            Assert.AreEqual((nadena.dev.ndmf.ErrorSeverity.Error, "iroca.build_failed.source_undecodable"),
+                Iroca.NdmfIntegration.NdmfMessages.Classify(NonDestructiveApplier.Problem.BuildFailed,
+                    RecipeTextureBuilder.Failure.SourceUndecodable));
         }
 
         [Test]
-        public void ProcessAvatar_SwapsInRecoloredTextureWithoutTouchingAssets()
-        {
+        public void ProcessAvatar_SwapsInRecoloredTextureWithoutTouchingAssets() {
             var px = TestAssets.Solid(W, H, new Color32(200, 40, 40, 255));
             // 読み書き可能にしておく(差し込まれたテクスチャも元にそろって読めるので、生データを比べられる)。
             string texPath = _assets.WritePng("src", px, W, H, readable: true);
@@ -70,8 +75,7 @@ namespace Iroca.EditorTests
             byte[] matBefore = System.IO.File.ReadAllBytes(TestAssets.Abs(matPath));
             byte[] texBefore = System.IO.File.ReadAllBytes(TestAssets.Abs(texPath));
 
-            var zone = new ColorZone
-            {
+            var zone = new ColorZone {
                 sampleColor = new Color(200 / 255f, 40 / 255f, 40 / 255f),
                 sampleColorSet = true,
                 targetColor = new Color(0.1f, 0.6f, 0.2f),
@@ -114,20 +118,68 @@ namespace Iroca.EditorTests
             var center = recolored[(H / 2) * W + W / 2];
             Assert.Greater(center.g, center.r, $"色替えされていない: {center}");
             var fresh = RecipeTextureBuilder.CreateMatching(recolored, w, h, src);
-            try
-            {
+            try {
                 CollectionAssert.AreEqual(fresh.GetRawTextureData(), tex.GetRawTextureData(),
                     "差し込まれたテクスチャがレシピから作ったものと違う");
-            }
-            finally
-            {
+            } finally {
                 Object.DestroyImmediate(fresh);
             }
         }
 
+        // 入れ子の内側のレシピのゾーンをすべて無効にしたら、その範囲は元の色のまま上がる(外側の色で塗らない)。
+        // シーンのプレビューとインスペクタと同じ意味。
         [Test]
-        public void ProcessAvatar_RecolorsMaterialsSwitchedByAnimation()
-        {
+        public void ProcessAvatar_InnerRecipeWithNoEnabledZones_KeepsItsScopeOriginal() {
+            string texPath = _assets.WritePng("src", TestAssets.Solid(W, H, new Color32(200, 40, 40, 255)), W, H);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(texPath);
+            importer.streamingMipmaps = true;   // 上のテストと同じ理由(VRChat 向けの取り込み設定にそろえる)
+            importer.SaveAndReimport();
+            var src = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            var mat = new Material(Shader.Find("Standard")) { mainTexture = src };
+            AssetDatabase.CreateAsset(mat, _assets.Folder + "/m.mat");
+
+            IrocaSessionState RedToGreen(bool enabled) {
+                var zone = new ColorZone {
+                    sampleColor = new Color(200 / 255f, 40 / 255f, 40 / 255f),
+                    sampleColorSet = true,
+                    targetColor = new Color(0.1f, 0.6f, 0.2f),
+                    tolerance = 0.2f,
+                    enabled = enabled,
+                };
+                zone.EnsureId();
+                var state = new IrocaSessionState();
+                state.zones.Add(zone);
+                return state;
+            }
+            var outerRecipe = RecipeStore.Create(src, RedToGreen(true), _assets.Folder);
+            var innerRecipe = RecipeStore.Create(src, RedToGreen(false), _assets.Folder);
+            _cacheFile = RecipeTextureBuilder.CachePath(RecipeTextureBuilder.CacheKey(outerRecipe, src));
+
+            var root = new GameObject("avatar");
+            _created.Add(root);
+            var hair = new GameObject("hair");
+            hair.transform.SetParent(root.transform, false);
+            hair.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            var accessory = new GameObject("accessory");
+            accessory.transform.SetParent(root.transform, false);
+            var accessoryMesh = new GameObject("accessoryMesh");
+            accessoryMesh.transform.SetParent(accessory.transform, false);
+            accessoryMesh.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            root.AddComponent<IrocaRecolor>().recipes.Add(outerRecipe);
+            accessory.AddComponent<IrocaRecolor>().recipes.Add(innerRecipe);
+
+            nadena.dev.ndmf.AvatarProcessor.ProcessAvatar(root);
+
+            var hairTex = hair.GetComponent<Renderer>().sharedMaterial.mainTexture;
+            Assert.IsTrue(hairTex.name.EndsWith("(Iroca)"), $"外側の範囲が色替えされていない: {hairTex.name}");
+            // 元のアセットかどうかはパスで見る(上のテストと同じ理由)。
+            Assert.AreEqual(texPath, AssetDatabase.GetAssetPath(accessoryMesh.GetComponent<Renderer>().sharedMaterial.mainTexture),
+                "内側(ゾーンがすべて無効)の範囲を外側の色で塗った");
+            Assert.IsEmpty(root.GetComponentsInChildren<IrocaRecolor>(true));
+        }
+
+        [Test]
+        public void ProcessAvatar_RecolorsMaterialsSwitchedByAnimation() {
             string texPath = _assets.WritePng("src", TestAssets.Solid(W, H, new Color32(200, 40, 40, 255)), W, H);
             var importer = (TextureImporter)AssetImporter.GetAtPath(texPath);
             importer.streamingMipmaps = true;   // 上のテストと同じ理由(VRChat 向けの取り込み設定にそろえる)
@@ -140,8 +192,7 @@ namespace Iroca.EditorTests
             var alt = new Material(Shader.Find("Standard")) { mainTexture = src };
             AssetDatabase.CreateAsset(alt, _assets.Folder + "/alt.mat");
 
-            var zone = new ColorZone
-            {
+            var zone = new ColorZone {
                 sampleColor = new Color(200 / 255f, 40 / 255f, 40 / 255f),
                 sampleColorSet = true,
                 targetColor = new Color(0.1f, 0.6f, 0.2f),
@@ -204,8 +255,7 @@ namespace Iroca.EditorTests
 
         // ───────────── アニメーターの拡張は要るときだけ開く ─────────────
 
-        private nadena.dev.ndmf.BuildContext NewContext()
-        {
+        private nadena.dev.ndmf.BuildContext NewContext() {
             var root = new GameObject("avatar");
             _created.Add(root);
             root.AddComponent<Animator>();
@@ -218,11 +268,9 @@ namespace Iroca.EditorTests
             => Iroca.NdmfIntegration.AnimatorServicesOnDemand.IsActive<T>(ctx);
 
         [Test]
-        public void AnimatorServices_OpenedOnlyWhenAsked_AndClosedAfterward()
-        {
+        public void AnimatorServices_OpenedOnlyWhenAsked_AndClosedAfterward() {
             var ctx = NewContext();
-            using (var animators = new Iroca.NdmfIntegration.AnimatorServicesOnDemand(ctx))
-            {
+            using (var animators = new Iroca.NdmfIntegration.AnimatorServicesOnDemand(ctx)) {
                 Assert.IsFalse(Active<nadena.dev.ndmf.animator.AnimatorServicesContext>(ctx),
                     "取り出す前に開いた(いろかを使わないアバターでも開くことになる)");
                 Assert.IsNotNull(animators.Get());
@@ -235,20 +283,17 @@ namespace Iroca.EditorTests
         }
 
         [Test]
-        public void AnimatorServices_AlreadyOpenByAnEarlierPass_AreLeftOpen()
-        {
+        public void AnimatorServices_AlreadyOpenByAnEarlierPass_AreLeftOpen() {
             var ctx = NewContext();
             ctx.ActivateExtensionContextRecursive<nadena.dev.ndmf.animator.AnimatorServicesContext>();
-            try
-            {
-                using (var animators = new Iroca.NdmfIntegration.AnimatorServicesOnDemand(ctx))
+            try {
+                using (var animators = new Iroca.NdmfIntegration.AnimatorServicesOnDemand(ctx)) {
                     Assert.AreSame(ctx.Extension<nadena.dev.ndmf.animator.AnimatorServicesContext>(), animators.Get());
+                }
                 // 前のパス(MA など)から開いているものは NDMF が管理しているので、閉じると後続のパスが使えなくなる。
                 Assert.IsTrue(Active<nadena.dev.ndmf.animator.AnimatorServicesContext>(ctx), "前から開いていたものを閉じた");
                 Assert.IsTrue(Active<nadena.dev.ndmf.animator.VirtualControllerContext>(ctx), "前から開いていたものを閉じた");
-            }
-            finally
-            {
+            } finally {
                 ctx.DeactivateAllExtensionContexts();
             }
         }
