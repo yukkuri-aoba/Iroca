@@ -1,4 +1,4 @@
-// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+﻿// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Collections.Generic;
 using UnityEditor;
@@ -1016,10 +1016,16 @@ namespace Iroca {
         }
 
         public void AddItemsToMenu(GenericMenu menu) {
+            menu.AddItem(new GUIContent(Localization.OpenIrocaPreferences), false, OpenIrocaPreferences);
             menu.AddItem(new GUIContent(Localization.ShowDeveloperSettings), ShowDeveloperSettings, () => {
                 ShowDeveloperSettings = !ShowDeveloperSettings;
                 Repaint();
             });
+        }
+
+        // 「⋮」メニューから Preferences の「いろか」の頁を開く(PC ごとの設定はそこにある。UpdateNotice)。
+        internal static void OpenIrocaPreferences() {
+            SettingsService.OpenUserPreferences(UpdateNotice.PreferencesPath);
         }
 
         private static ColorZone s_zoneDefaults;

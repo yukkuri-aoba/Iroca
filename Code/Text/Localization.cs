@@ -1564,6 +1564,9 @@ namespace Iroca {
         public static string ZoneGroupMatching => IsJapanese ? "マッチング距離の重み" : "Matching distance weights";
         // ウィンドウのタブの「⋮」メニュー。白寄せ合成とマッチング距離の重みを詳細設定に出す。
         public static string ShowDeveloperSettings => IsJapanese ? "開発者向けの設定を表示" : "Show developer settings";
+        // 同じメニューから Preferences の「いろか」の頁を開く項目。開くだけで追加の入力は要らないので「…」を付けない
+        // (Editor Design System の設定のパターン)。
+        public static string OpenIrocaPreferences => IsJapanese ? "Preferences の「いろか」" : "Preferences";
 
         public static string ProcessingDetailFoldout => IsJapanese ? "詳細設定" : "Details";
         public static string ProcessingDetailFoldoutTooltip => IsJapanese
