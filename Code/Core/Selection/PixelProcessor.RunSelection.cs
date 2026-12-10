@@ -242,8 +242,10 @@ namespace Iroca {
             //       RecoverEnclosedHighlight 参照)。連結性は大域演算なので画像全体で解く。キャッシュヒット時は省く
             //       (復元した strength に反映済み)。ハイライト補助(highlightRecovery)の一部。
             if (!selCached && zone.mode == SelectionMode.ColorPick && zone.highlightRecovery) {
+                // 2 つの復帰が作業配列と閉領域のラベルを共有する(EnclosedWork)。
+                using var enclosedWork = new EnclosedWork(len);
                 int nForced = RecoverEnclosedHighlight(strength, originalPixels,
-                    hsv, zone, w, h, cancellationToken);
+                    hsv, zone, w, h, enclosedWork, cancellationToken);
                 _sub.Mark(SpHlEnclosed);
                 if (nForced > 0) {
                     debug?.RecordStage(zone.id, DebugStages.EnclosedHighlight, ToManaged(strength, len), w, h);
@@ -251,7 +253,7 @@ namespace Iroca {
                 // 白へ抜ける淡いグラデーションの途中で選択が切れた穴を塞ぐ(同じく閉領域だけ)。走るかの条件は選択キャッシュの
                 // 鍵と同じ所(EnclosedNearWhiteMayRun)で決める。
                 if (EnclosedNearWhiteMayRun(zone)) {
-                    int nNearWhite = RecoverEnclosedNearWhite(strength, originalPixels, hsv, zone, w, h, cancellationToken);
+                    int nNearWhite = RecoverEnclosedNearWhite(strength, originalPixels, hsv, zone, w, h, enclosedWork, cancellationToken);
                     _sub.Mark(SpHlEnclosed);
                     if (nNearWhite > 0) {
                         debug?.RecordStage(zone.id, DebugStages.EnclosedNearWhite, ToManaged(strength, len), w, h);

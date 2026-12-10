@@ -609,7 +609,7 @@ namespace Iroca {
         /// </summary>
         private static int RecoverEnclosedHighlight(
             float* strength, Color32* pixels,
-            PixelHsv hsv, ColorZone zone, int w, int h,
+            PixelHsv hsv, ColorZone zone, int w, int h, EnclosedWork work,
             CancellationToken ct = default) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
             Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out _);
@@ -626,7 +626,6 @@ namespace Iroca {
 
             const float matchThr = ColorZone.MatchStrengthFloor;
             const float hueGate = ColorZone.ForgivenessHueGate;
-            int len = w * h;
             var po = CoreParallelism.Options(ct);
 
             // 1) 前提チェック: 候補色(未選択・不透明・同色相帯・脱彩した有彩)の画素が無ければ何もしない。
@@ -692,25 +691,17 @@ namespace Iroca {
                 return 0;
             }
 
-            bool* free = s_boolPool.Rent(len);   // 未選択(閉領域探索の通路)
-            bool* open = s_boolPool.Rent(len);   // 画像端から到達できた未選択画素。成分走査後は「訪問済み」を兼ねる
-            int* stamp = s_intPool.Rent(len);    // +id=現在の成分, -id=その成分のリング判定済み。成分 id は単調増加なのでクリア不要
-            int* queue = s_intPool.Rent(len);    // 成分 flood のキュー(パック座標 (y<<16)|x)
+            // 閉領域(未選択の通路のうち画像端から届かない所)の連結成分を、最初の画素のラスタ順に並べる(不透明画素の数つき)。
+            // 大きさの条件で落ちる成分は辿らない。残る成分は、旧実装(ラスタ順に走査して見つけるたびに辿る)と同じ最初の画素から
+            // 同じ順で辿るので、キューの並び(リングの和の順)も同じ。ラベルは後の RecoverEnclosedNearWhite の 1 回目と共有する
+            // (EnclosedWork)。
+            work.LabelUnselected(strength, pixels, w, h, ct);
+            bool* free = work.Free, open = work.Open;
+            int* stamp = work.Stamp, queue = work.Queue;
+            var enc = work.Enc;
+            int idBase = work.TakeIds(enc.Count);
             int recovered = 0;
             try {
-                Parallel.For(0, h, po, y => {
-                    int rowOff = y * w;
-                    for (int x = 0; x < w; x++) {
-                        int i = rowOff + x;
-                        free[i] = strength[i] <= matchThr;
-                        open[i] = false;
-                        stamp[i] = 0;
-                    }
-                });
-                // 閉領域(free ∧ !open)の連結成分を、最初の画素のラスタ順に並べる(不透明画素の数つき)。大きさの条件で
-                // 落ちる成分は辿らない。残る成分は、旧実装(ラスタ順に走査して見つけるたびに辿る)と同じ最初の画素から
-                // 同じ順で辿るので、キューの並び(リングの和の順)も同じ。成分の番号は等しいかどうかにしか使わない。
-                using var enc = LabelFreeComponents(free, open, pixels, w, h, ct);
                 var hS = new int[256];
                 var hHd = new int[256];   // 色相距離 0..0.5 を 256 bin
                 for (int e = 0; e < enc.Count; e++) {
@@ -721,8 +712,8 @@ namespace Iroca {
                         }
                         ct.ThrowIfCancellationRequested();
 
-                        // 2) 閉領域成分を 4 近傍 flood で集める(free ∧ !open)。open を訪問済みに流用。
-                        int compId = e + 1;
+                        // 2) 閉領域成分を 4 近傍 flood で集める(free ∧ !open)。
+                        int compId = idBase + e + 1;
                         int qTail = FloodEnclosed(enc.Seed[e], compId, free, open, stamp, queue, w, h);
 
                         // 3) 成分の色ゲート(中央値): 同色相帯・脱彩した有彩。ヒストグラムは大きさの条件を
@@ -779,10 +770,9 @@ namespace Iroca {
                     }
                 }
             } finally {
-                s_intPool.Return(queue);
-                s_intPool.Return(stamp);
-                s_boolPool.Return(open);
-                s_boolPool.Return(free);
+                if (recovered > 0) {
+                    work.InvalidateLabel();   // 通路(未選択)が変わった
+                }
             }
             return recovered;
         }
@@ -805,7 +795,7 @@ namespace Iroca {
         /// </summary>
         private static int RecoverEnclosedNearWhite(
             float* strength, Color32* pixels,
-            PixelHsv hsv, ColorZone zone, int w, int h,
+            PixelHsv hsv, ColorZone zone, int w, int h, EnclosedWork work,
             CancellationToken ct = default) {
             float* pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
             if (!EnclosedNearWhiteMayRun(zone)) {
@@ -814,7 +804,6 @@ namespace Iroca {
             Color.RGBToHSV(zone.sampleColor, out _, out float sS, out _);
             float ringSatMax = sS * EnclosedHlSatFrac;
 
-            int len = w * h;
             var po = CoreParallelism.Options(ct);
 
             // 前提: 色味のわずかに残った未選択の明るい画素(これが無ければ穴の輪郭は出ない)。選択画素の数も取る。
@@ -853,22 +842,101 @@ namespace Iroca {
                 return 0;
             }
 
-            bool* free = s_boolPool.Rent(len);   // 探索の通路
-            bool* open = s_boolPool.Rent(len);   // 画像端から到達できた通路の画素。成分走査後は「訪問済み」を兼ねる
-            int* stamp = s_intPool.Rent(len);    // +id=現在の成分, -id=その成分のリング判定済み
-            int* queue = s_intPool.Rent(len);    // 成分 flood のキュー(パック座標 (y<<16)|x)
-            try {
-                // 1 回目で戻した所は、2 回目では選択として周りの判定に使う。
-                int recovered = RecoverNearWhitePass(false, strength, pixels, hsv, zone, w, h, maxPixels, ringSatMax, free, open, stamp, queue, po, ct);
-                if (NearWhiteRecolorIsGentle(zone)) {
-                    recovered += RecoverNearWhitePass(true, strength, pixels, hsv, zone, w, h, maxPixels, ringSatMax, free, open, stamp, queue, po, ct);
+            // 1 回目で戻した所は、2 回目では選択として周りの判定に使う。
+            int recovered = RecoverNearWhitePass(false, strength, pixels, hsv, zone, w, h, maxPixels, ringSatMax, work, ct);
+            if (NearWhiteRecolorIsGentle(zone)) {
+                recovered += RecoverNearWhitePass(true, strength, pixels, hsv, zone, w, h, maxPixels, ringSatMax, work, ct);
+            }
+            return recovered;
+        }
+
+        /// <summary>
+        /// 閉領域の復帰(<see cref="RecoverEnclosedHighlight"/>・<see cref="RecoverEnclosedNearWhite"/>)が共有する作業配列と、
+        /// 閉領域のラベル。選択の段の 1 回の中だけ生きる(RunSelection が持ち、終わりに返す)。
+        /// ハイライトの復帰が何も戻さなかったときは、白い穴の復帰の 1 回目の通路(未選択)が同じなので、初期化とラベリングを
+        /// やり直さずにそのまま使う(点検 D1)。成分の番号は呼び出しをまたいで重ねない(<see cref="TakeIds"/>)ので、stamp は
+        /// 借りたときに 1 回だけ 0 にすればよく、前の呼び出しが書いた印(±番号)を今の成分の印と読み違えない。
+        /// </summary>
+        private sealed class EnclosedWork : IDisposable {
+            private readonly int _len;
+            internal bool* Free;    // 探索の通路
+            internal bool* Open;    // 画像端から到達できた通路の画素(ラベリングだけが書く)
+            internal int* Stamp;    // +id=その成分の画素, -id=その成分のリング判定済み
+            internal int* Queue;    // 成分 flood のキュー(パック座標 (y<<16)|x)
+            internal EnclosedComponents Enc;
+            private bool _unselectedLabel;   // Free/Open/Enc が「未選択が通路」のラベルで、その後 strength が変わっていない
+            private int _nextId;
+
+            internal EnclosedWork(int len) {
+                _len = len;
+            }
+
+            /// <summary>通路を「未選択(strength ≤ MatchStrengthFloor)」にしてラベルを付ける。前のラベルが同じ通路のまま使えるなら何もしない。</summary>
+            internal void LabelUnselected(float* strength, Color32* pixels, int w, int h, CancellationToken ct) {
+                if (_unselectedLabel) {
+                    return;
                 }
-                return recovered;
-            } finally {
-                s_intPool.Return(queue);
-                s_intPool.Return(stamp);
-                s_boolPool.Return(open);
-                s_boolPool.Return(free);
+                EnsureBuffers(w, h, ct);
+                bool* free = Free, open = Open;
+                Parallel.For(0, h, CoreParallelism.Options(ct), y => {
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int i = rowOff + x;
+                        free[i] = strength[i] <= ColorZone.MatchStrengthFloor;
+                        open[i] = false;
+                    }
+                });
+                Relabel(pixels, w, h, ct);
+                _unselectedLabel = true;
+            }
+
+            /// <summary>呼び手が Free を埋めた(Open も false にした)あとでラベルを付ける。未選択のラベルは無効になる。</summary>
+            internal void LabelCustom(Color32* pixels, int w, int h, CancellationToken ct) {
+                _unselectedLabel = false;
+                Relabel(pixels, w, h, ct);
+            }
+
+            internal void EnsureBuffers(int w, int h, CancellationToken ct) {
+                if (Free != null) {
+                    return;
+                }
+                Free = s_boolPool.Rent(_len);
+                Open = s_boolPool.Rent(_len);
+                Stamp = s_intPool.Rent(_len);
+                Queue = s_intPool.Rent(_len);
+                int* stamp = Stamp;
+                Parallel.For(0, h, CoreParallelism.Options(ct), y => {
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        stamp[rowOff + x] = 0;
+                    }
+                });
+            }
+
+            private void Relabel(Color32* pixels, int w, int h, CancellationToken ct) {
+                Enc.Dispose();
+                Enc = default;
+                Enc = LabelFreeComponents(Free, Open, pixels, w, h, ct);
+            }
+
+            /// <summary>strength を書き換えた(通路が変わった)。</summary>
+            internal void InvalidateLabel() {
+                _unselectedLabel = false;
+            }
+
+            /// <summary>count 個の成分の番号の始まり(番号は戻り値 + 1 〜 戻り値 + count)。</summary>
+            internal int TakeIds(int count) {
+                int b = _nextId;
+                _nextId += count;
+                return b;
+            }
+
+            public void Dispose() {
+                Enc.Dispose();
+                if (Queue != null) { s_intPool.Return(Queue); Queue = null; }
+                if (Stamp != null) { s_intPool.Return(Stamp); Stamp = null; }
+                if (Open != null) { s_boolPool.Return(Open); Open = null; }
+                if (Free != null) { s_boolPool.Return(Free); Free = null; }
             }
         }
 
@@ -948,27 +1016,36 @@ namespace Iroca {
         // ほぼ白の未選択の画素だけが通路(純白と選択が壁)。
         private static int RecoverNearWhitePass(bool tintedOnly,
             float* strength, Color32* pixels, PixelHsv hsv, ColorZone zone, int w, int h,
-            int maxPixels, float ringSatMax,
-            bool* free, bool* open, int* stamp, int* queue, ParallelOptions po, CancellationToken ct) {
+            int maxPixels, float ringSatMax, EnclosedWork work, CancellationToken ct) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
             Color.RGBToHSV(zone.sampleColor, out float sH, out _, out float sV);
-            Parallel.For(0, h, po, y => {
-                int rowOff = y * w;
-                for (int x = 0; x < w; x++) {
-                    int i = rowOff + x;
-                    bool passage = strength[i] <= ColorZone.MatchStrengthFloor;
-                    if (passage && tintedOnly) {
-                        float pS = pixS[HsvSlot(pixIdx, i)];
-                        passage = pS > 0f && pS < ColorZone.ChromaGateActivateSat
-                                  && pixV[HsvSlot(pixIdx, i)] >= ColorZone.HighlightValueMin;
-                    }
-                    free[i] = passage;
-                    open[i] = false;
-                    stamp[i] = 0;
-                }
-            });
             // 閉領域の成分を最初の画素のラスタ順に並べ、大きさで落ちる成分は辿らない(RecoverEnclosedHighlight と同じ)。
-            using var enc = LabelFreeComponents(free, open, pixels, w, h, ct);
+            // 1 回目の通路(未選択)はハイライトの復帰と同じなので、その後 strength が変わっていなければラベルをそのまま使う。
+            if (!tintedOnly) {
+                work.LabelUnselected(strength, pixels, w, h, ct);
+            } else {
+                work.EnsureBuffers(w, h, ct);
+                bool* freeW = work.Free, openW = work.Open;
+                Parallel.For(0, h, CoreParallelism.Options(ct), y => {
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int i = rowOff + x;
+                        bool passage = strength[i] <= ColorZone.MatchStrengthFloor;
+                        if (passage) {
+                            float pS = pixS[HsvSlot(pixIdx, i)];
+                            passage = pS > 0f && pS < ColorZone.ChromaGateActivateSat
+                                      && pixV[HsvSlot(pixIdx, i)] >= ColorZone.HighlightValueMin;
+                        }
+                        freeW[i] = passage;
+                        openW[i] = false;
+                    }
+                });
+                work.LabelCustom(pixels, w, h, ct);
+            }
+            bool* free = work.Free, open = work.Open;
+            int* stamp = work.Stamp, queue = work.Queue;
+            var enc = work.Enc;
+            int idBase = work.TakeIds(enc.Count);
 
             var hS = new int[256];
             var hV = new int[256];
@@ -985,7 +1062,7 @@ namespace Iroca {
                     ct.ThrowIfCancellationRequested();
 
                     // 成分を 4 近傍 flood で集める。
-                    int compId = e + 1;
+                    int compId = idBase + e + 1;
                     int qTail = FloodEnclosed(enc.Seed[e], compId, free, open, stamp, queue, w, h);
 
                     // 成分の色(中央値): 明るく、色味があるなら同じ色相(純白の色相は意味が無いので数えない)。
@@ -1049,6 +1126,9 @@ namespace Iroca {
                     }
                 }
             }
+            if (recovered > 0) {
+                work.InvalidateLabel();   // 通路(未選択)が変わった
+            }
             return recovered;
         }
 
@@ -1105,19 +1185,21 @@ namespace Iroca {
         }
 
         // 閉領域の 1 成分を、最初の画素 seed から 4 近傍の幅優先で辿り、画素を queue(パック座標)に並べて数を返す。
-        // open を訪問済みに流用し、stamp に compId を書く。近傍を見る順は旧実装(成分の走査の中の flood)と同じ。
+        // 辿れるのは free ∧ !open(閉領域)の画素で、stamp に compId を書いたものを訪問済みとする(open はラベリングの結果のまま
+        // 残し、ラベルを次の呼び出しと共有できるようにする。compId は呼び出しをまたいで重ならないので、前の印と取り違えない)。
+        // 近傍を見る順は旧実装(成分の走査の中の flood)と同じ。
         private static int FloodEnclosed(int seed, int compId, bool* free, bool* open, int* stamp, int* queue, int w, int h) {
             int qHead = 0, qTail = 0;
             int i0 = (seed >> 16) * w + (seed & 0xFFFF);
-            open[i0] = true; stamp[i0] = compId; queue[qTail++] = seed;
+            stamp[i0] = compId; queue[qTail++] = seed;
             while (qHead < qTail) {
                 int packed = queue[qHead++];
                 int x = packed & 0xFFFF, y = packed >> 16;
                 int i = y * w + x;
-                if (x > 0 && free[i - 1] && !open[i - 1]) { open[i - 1] = true; stamp[i - 1] = compId; queue[qTail++] = (y << 16) | (x - 1); }
-                if (x < w - 1 && free[i + 1] && !open[i + 1]) { open[i + 1] = true; stamp[i + 1] = compId; queue[qTail++] = (y << 16) | (x + 1); }
-                if (y > 0 && free[i - w] && !open[i - w]) { open[i - w] = true; stamp[i - w] = compId; queue[qTail++] = ((y - 1) << 16) | x; }
-                if (y < h - 1 && free[i + w] && !open[i + w]) { open[i + w] = true; stamp[i + w] = compId; queue[qTail++] = ((y + 1) << 16) | x; }
+                if (x > 0 && free[i - 1] && !open[i - 1] && stamp[i - 1] != compId) { stamp[i - 1] = compId; queue[qTail++] = (y << 16) | (x - 1); }
+                if (x < w - 1 && free[i + 1] && !open[i + 1] && stamp[i + 1] != compId) { stamp[i + 1] = compId; queue[qTail++] = (y << 16) | (x + 1); }
+                if (y > 0 && free[i - w] && !open[i - w] && stamp[i - w] != compId) { stamp[i - w] = compId; queue[qTail++] = ((y - 1) << 16) | x; }
+                if (y < h - 1 && free[i + w] && !open[i + w] && stamp[i + w] != compId) { stamp[i + w] = compId; queue[qTail++] = ((y + 1) << 16) | x; }
             }
             return qTail;
         }
