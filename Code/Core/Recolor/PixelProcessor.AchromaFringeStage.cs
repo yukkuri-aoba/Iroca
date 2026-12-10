@@ -77,15 +77,17 @@ namespace Iroca {
                     // フチ消しの画素はマッチの外側で成分の地図に載らないので、白側の余白は地図なしと同じ AchromaFormOffset
                     // (ゾーンで 1 つ)。
                     Color32 fringeTarget = new EdgeForeground(zone.sampleColor).Target(in z.Params, AchromaFormOffset);
-                    // 判定(塗り先を読まない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E3)。
-                    var paints = AnalyzeAchromaFringe(originalPixels, strengthForRecolor, claimedLocal,
-                        w, h, zone.sampleColor, rcMinX, rcMinY, rcMaxX, rcMaxY,
-                        cancellationToken, fringeExcluded, rb.ClaimedFlag);
-                    try {
-                        PaintAchromaFringe(paints, pixels, originalPixels, claimedLocal, rb.ClaimedFlag, fringeTarget, po);
-                    } finally {
-                        paints.Release();
+                    // 判定(塗り先を読まない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E3)。判定の並びは段の控えが
+                    // 持ち、控えがそろっていれば判定は回さない(E1)。
+                    var memo = z.Memo;
+                    if (!memo.Ready) {
+                        memo.Fringe = AnalyzeAchromaFringe(originalPixels, strengthForRecolor, claimedLocal,
+                            w, h, zone.sampleColor, rcMinX, rcMinY, rcMaxX, rcMaxY,
+                            cancellationToken, fringeExcluded, rb.ClaimedFlag);
+                    } else if (memo.Fringe == null) {
+                        throw new System.InvalidOperationException("段の控えに無彩のフチ消しの並びが無い");
                     }
+                    PaintAchromaFringe(memo.Fringe, pixels, originalPixels, claimedLocal, rb.ClaimedFlag, fringeTarget, po);
                 }
 
                 _sub.Mark(SpAchromaFringe);

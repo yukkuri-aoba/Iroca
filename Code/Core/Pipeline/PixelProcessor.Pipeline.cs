@@ -157,12 +157,28 @@ namespace Iroca {
                     Box = sel.Box,
                     Scan = UnionBox(sel.Box, includedBox),
                 };
-                AchromaSolidifyStage.Run(run, z);
-                DecontamStage.Run(run, z);
-                RecolorStatsStage.Run(run, z);
-                MixtureBandStage.Run(run, z);
-                ComposeStage.Run(run, z);
-                AchromaFringeStage.Run(run, z);
+                // 段の控え(0.5.0 の E1)。前の手と判定の入力が同じなら、判定(塗り先に依らない)を飛ばして塗りだけ回す。
+                z.Memo = OpenStageMemo(run, z, sel.CacheEntryId, zoneIncludeLayer);
+                try {
+                    if (z.Memo.Ready) {
+                        RestoreStageStrength(run, z);
+                    } else {
+                        AchromaSolidifyStage.Run(run, z);
+                        DecontamStage.Analyze(run, z);
+                        RecolorStatsStage.Analyze(run, z);
+                        KeepStageStrength(run, z);
+                    }
+                    DecontamStage.Paint(run, z);
+                    RecolorStatsStage.Run(run, z);
+                    MixtureBandStage.Run(run, z);
+                    ComposeStage.Run(run, z);
+                    AchromaFringeStage.Run(run, z);
+                    CloseStageMemo(run, z, sel.CacheEntryId);
+                } finally {
+                    // 例外で抜けたときは控えを手放す(選択キャッシュへは戻さない)。下のゾーンは回らない。
+                    z.Memo?.Release();
+                    z.Memo = null;
+                }
 
                 if (run.Debug != null) {
                     RecolorBranchRecorder.Record(run, z);

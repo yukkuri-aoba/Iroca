@@ -102,8 +102,11 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
 ### 2.2 段の書き方
 
 - パイプラインは `PixelProcessor.Pipeline.cs` が段を順に呼ぶだけにする（その 1 ファイルでパイプラインの仕様として読める）。
-  段は `DecontamStage.Run(RunContext r, ZoneState z)` のような static メソッド。段の順と条件分岐は出力のビット一致に
+  段は `RecolorStatsStage.Run(RunContext r, ZoneState z)` のような static メソッド。段の順と条件分岐は出力のビット一致に
   効くので、移すときに変えない。
+- 再着色の段は、塗り先を読まない判定（`Analyze`）と塗り先で決まる塗り（`Paint`・`Run`）に分け、判定の結果は段の控え
+  `StageMemo` に書く（0.5.0 の E1〜E3。`docs/pipeline-stages.md` の 5 章の初め）。判定が新しい入力を読むようにしたら、控えの鍵
+  （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。
 - **選択と再着色の境目は `SelectionResult`。** 再着色が選択から読むもの（強度。内部は 1、縁は被覆率。混色帯の判定に
   要るもの）だけを持つ。
 - 時間計測とデバッグ記録は、段の境目で呼ぶ観察者にする。既定は何もしない。
@@ -213,6 +216,12 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
   （`Rent` / `Return`。中身は前の持ち主の値が残るので、借りた側が書いてから読む）、原本と出力の `NativePixels`、
   色の表、選択キャッシュの `NativeRunLengthFloats`（全画素の強さを行ごとのランレングスで畳む。可逆）と
   `NativeFloatBuffer`（標本だけを控える作り）。どれも中身は `NativeBuffer` で持つ（0.4.0 の 2-2）。
+- 選択キャッシュの項目には、再着色の段の控え（`StageMemo`。`SelectionCache.Attachment` の子。0.5.0 の E1）を 1 つ添える。
+  中身は判定の後の強さ（`NativeRunLengthFloats`）と塗りの並び（`PaintList<T>`。用途は `NativeUsage.Selection`）と少しの値で、
+  成分の地図のような画素数の大きさの配列は持たない。持ち主は 1 つ: 処理中はゾーン（`ZoneState.Memo`）、終わったら選択の項目。
+  項目を外す・差し替える（選択の鍵が変わった・`Clear`・`RetainOnly`・`Dispose`）ときに一緒に手放し、鍵が外れた控えは
+  使おうとしたその場で手放す（上限や時機を待たない）。取り出し・戻しは `TakeAttachment` / `PutAttachment`（項目の番号で、
+  作った時の項目にだけ戻す）。
 - 作業配列のプールは、手元に持つ量（貸し出し中 + 空き）を直近の貸し出し中の最大量の 1.5 倍までにする（新しい塊を作る
   ときに、空きを大きい順に手放す）。`WorkPools` の 5 つのプール（float・bool・byte・Color32・int）は、空きの塊の置き場
   `NativeBlockStore` を共有し、区分はバイト数で切る。int のプールが返した 64MB の塊を float のプールがそのまま借りられ、

@@ -135,6 +135,7 @@
 | `Code/Core/Recolor/PixelProcessor.Recolor.cs` | 4 |
 | `Code/Core/Recolor/PixelProcessor.RecolorBranchRecorder.cs` | 1 |
 | `Code/Core/Recolor/PixelProcessor.RecolorStatsStage.cs` | 1 |
+| `Code/Core/Recolor/PixelProcessor.StageMemo.cs` | 0 |
 | `Code/Core/Selection/ColorZone.Match.cs` | 6 |
 | `Code/Core/Selection/PixelProcessor.FloodFill.cs` | 0 |
 | `Code/Core/Selection/PixelProcessor.Highlight.cs` | 6 |
@@ -378,6 +379,7 @@
 | `MixPaintKeep` | `0` | 計算 | — | 混色帯の塗りの種類の番号（元の色のまま）。番号だけ |
 | `MixPaintLocal` | `1` | 計算 | — | 混色帯の塗りの種類の番号（近くの素材色で塗る）。番号だけ |
 | `MixPaintZone` | `2` | 計算 | — | 混色帯の塗りの種類の番号（ゾーンの素材色で塗る）。番号だけ |
+| `MixPaintMaterial` | `3` | 計算 | — | 混色帯の塗りの種類の番号（塗らない「素材そのもの」の印。段の控えから被覆率を作り直すため。0.5.0 の E1）。番号だけ |
 | `MixOther` | `0` | 計算 | — | 混色の判定の番号（どれでもない）。番号だけ |
 | `MixMixture` | `1` | 計算 | — | 混色の判定の番号（混色）。番号だけ |
 | `MixMaterial` | `2` | 計算 | — | 混色の判定の番号（素材そのもの）。番号だけ |

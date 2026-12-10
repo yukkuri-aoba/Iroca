@@ -12,8 +12,57 @@ namespace Iroca {
         /// 成分ごとの地図)を書く。途中で含めるマスクを強度へ足す(<see cref="ApplyInclude"/>。統計と成分の地図の後で、
         /// 足した画素の地図の値はその後に書き足す)。
         /// 地図はゾーンの作業配列(<see cref="ZoneBuffers"/>)の持ち物。
+        /// 塗り先に依らない統計(基準色・彩度の分位・領域 L)は <see cref="Analyze"/> が段の控え(<see cref="StageMemo"/>)へ求め、
+        /// <see cref="Run"/> がそれを読む(0.5.0 の E1。控えがそろっていれば Analyze は回らない)。
         /// </summary>
         private static class RecolorStatsStage {
+            /// <summary>
+            /// 塗り先に依らない統計(<see cref="StatsAnalysis"/>)を求めて控えに書く。読むのは含める前の強さ(無彩の固めと
+            /// デコンタミの後)・占有率・原本だけ。
+            /// </summary>
+            internal static void Analyze(RunContext run, ZoneState z) {
+                int w = run.W;
+                Color32* originalPixels = run.Original;
+                var cancellationToken = run.Ct;
+                var palette = run.Palette;
+                var _sub = run.Sub;
+                var zone = z.Zone;
+                float* strength = z.Strength;
+                int ppMinX = z.Box.MinX, ppMinY = z.Box.MinY, ppMaxX = z.Box.MaxX, ppMaxY = z.Box.MaxY;
+                OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b,
+                    out float zSL, out float zSa, out float zSb);
+                bool zOkGray = Mathf.Sqrt(zSa * zSa + zSb * zSb) <= 1e-4f;
+                var st = new StatsAnalysis { RegLmid = 0.5f };
+                // 基準色の推定と彩度の分位は同じコア画素を数えるので、色の表があれば 1 回だけ数える
+                // (AnchorCoreCounts。出力は変わらない。個数の配列はここの終わりで返す)。
+                using (var anchorCounts = zone.autoRecolorAnchor && !zOkGray
+                    ? AnchorCoreCounts.Count(originalPixels, strength, w, ppMinX, ppMinY, ppMaxX, ppMaxY,
+                        run.Buf.Claimed, cancellationToken, palette)
+                    : null) {
+                    if (zone.autoRecolorAnchor && !zOkGray &&
+                        TryComputeRecolorAnchor(originalPixels, strength, w,
+                            ppMinX, ppMinY, ppMaxX, ppMaxY, out float anchorL, out float anchorC,
+                            zSL, zSa, zSb,
+                            run.Buf.Claimed, cancellationToken, palette, anchorCounts)) {
+                        st.Anchored = true;
+                        st.AnchorL = anchorL;
+                        st.AnchorC = anchorC;
+                        ComputeCoreChromaMedianAndPercentile(originalPixels, strength, w,
+                            ppMinX, ppMinY, ppMaxX, ppMaxY, run.Buf.Claimed, cancellationToken, palette,
+                            AchromaDeepChromaPercentile, out st.CoreMedianC, out st.DeepC, anchorCounts);
+                    }
+                }
+                _sub.Mark(SpAnchor);
+                // 無彩パスの領域 L 中央値(無彩の重みが効くときだけ)。
+                if (z.AchromaWeight > AchromaWeightActiveMin) {
+                    st.HasRegL = TryComputeRegionLRange(originalPixels, strength, w,
+                        ppMinX, ppMinY, ppMaxX, ppMaxY,
+                        out st.RegLmid, cancellationToken, palette);
+                    _sub.Mark(SpRegionLRange);
+                }
+                z.Memo.Stats = st;
+            }
+
             internal static void Run(RunContext run, ZoneState z) {
                 // ProcessPixelsArrayCore と同じ名前のローカルへ展開する(切り出した本体をそのまま読めるように)。
                 int w = run.W, h = run.H;
@@ -72,26 +121,17 @@ namespace Iroca {
                 // まま＝再着色範囲は不変。フォールバック時(false)は従来挙動。
                 float zEffShadowDesat = zone.shadowDesaturation;
                 float zGateC = zSC;  // 明度の彩度ゲートの基準(倍率の基準を上げても動かさない。下の RecolorParams の okGateC)
+                // 基準色の推定と彩度の分位は塗り先に依らないので、Analyze が段の控えへ求めてある。
+                var stats = z.Memo.Stats;
                 bool zAnchored = false;
                 float zClickL = zSL;    // クリックした画素の明度(下の「塗り先に合わせる所」)
                 float zSC0Click = zSC;  // クリックした画素の彩度(下の zChromaSampleW と「塗り先に合わせる所」)
                 float zDeepC = 0f;      // 素材の濃い側の彩度(下の zChromaSampleW)
-                // 基準色の推定と彩度の分位は同じコア画素を数えるので、色の表があれば 1 回だけ数える
-                // (AnchorCoreCounts。出力は変わらない。個数の配列はこの段の終わりで返す)。
-                using var anchorCounts = zone.autoRecolorAnchor && !zOkGray
-                    ? AnchorCoreCounts.Count(originalPixels, strength, w, ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        run.Buf.Claimed, cancellationToken, palette)
-                    : null;
-                if (zone.autoRecolorAnchor && !zOkGray &&
-                    TryComputeRecolorAnchor(originalPixels, strength, w,
-                        ppMinX, ppMinY, ppMaxX, ppMaxY, out float anchorL, out float anchorC,
-                        zSL, zSa, zSb,
-                        run.Buf.Claimed, cancellationToken, palette, anchorCounts)) {
+                if (stats.Anchored) {
                     float zSC0 = zSC;
                     zAnchored = true;
-                    ComputeCoreChromaMedianAndPercentile(originalPixels, strength, w,
-                        ppMinX, ppMinY, ppMaxX, ppMaxY, run.Buf.Claimed, cancellationToken, palette,
-                        AchromaDeepChromaPercentile, out float coreMedianC, out zDeepC, anchorCounts);
+                    float anchorL = stats.AnchorL, anchorC = stats.AnchorC, coreMedianC = stats.CoreMedianC;
+                    zDeepC = stats.DeepC;
                     zSL = anchorL;
                     zGateC = anchorC;
                     // 彩度の倍率の基準は、塗る範囲の彩度の中央値より下げない。白へ抜ける布で少数の淡い面が基準に選ばれると、
@@ -112,7 +152,6 @@ namespace Iroca {
                         zEffShadowDesat *= repV;
                     }
                 }
-                _sub.Mark(SpAnchor);
                 // 彩度を塗り先へ一律にする重み。この重みは、彩度の倍率の分母が小さいと揺れが増幅される(oC/sC)のを止めるための
                 // もの。基準色の自動補正を採ったら、クリックした画素の彩度と素材の代表の彩度(分母 zSC)の大きい方で決め、さらに
                 // 素材の濃い側の彩度 zDeepC で上限を掛ける(AchromaDeepChromaPercentile のコメント)。白へ抜ける色の布は淡い所を
@@ -196,21 +235,15 @@ namespace Iroca {
                     }
                 }
 
-                // 無彩パスの領域 L 中央値を事前計算(zAchromaWeight は上で算出済み)。
-                float zRegLmid = 0.5f;
-                bool zHasRegL = false;
+                // 無彩パスの領域 L 中央値(Analyze が段の控えへ求めてある)。
+                float zRegLmid = stats.RegLmid;
+                bool zHasRegL = stats.HasRegL;
                 // 形維持リマップの center 基準(中央値)を連結成分ごとに局所化する per-pixel マップ。
                 // ゆるいマスクで明るい背景を巻き込んでも、各成分が自分の地色基準で再着色されるので、
                 // 背景よりわずかに暗いだけの明るい対象がベタ黒へ潰れない。null のときは
                 // zRegLmid(全体中央値)へフォールバック。
                 float* zRegMidMap = null;
                 float* zRegUpMap = null;
-                if (zAchromaWeight > AchromaWeightActiveMin) {
-                    zHasRegL = TryComputeRegionLRange(originalPixels, strength, w,
-                        ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        out zRegLmid, cancellationToken, palette);
-                    _sub.Mark(SpRegionLRange);
-                }
                 if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。

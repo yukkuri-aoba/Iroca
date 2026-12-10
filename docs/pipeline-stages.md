@@ -281,6 +281,22 @@
 `ZoneState` で値を受け渡す 6 つの段。**混色帯モード（`IsMixtureBandZone`: 境界クリーンアップ ON・境界ぼかし無し・有彩サンプル）**かどうかで、
 縁の混色の扱いが 3 系統に分かれる（下の「気付いたこと」）。
 
+### 判定と塗り・段の控え（StageMemo。0.5.0 の E1〜E3）
+- R2・R3・R4・R6 は、塗り先を読まない**判定**と、塗り先で決まる最後の式の**塗り**に分けてある。判定の結果は段の控え
+  `StageMemo`（`PixelProcessor.StageMemo.cs`）にまとまり、塗りはそこから読む:
+  R1 と R2 の判定の後（含める前）の強さ・R2 の縁の並び（`DecontamStage.Analyze` → `PaintDecontamination`）・R3 の基準色と領域 L
+  （`RecolorStatsStage.Analyze` → `StatsAnalysis`）・R4 の混色帯の並びと範囲（`AnalyzeMixtureBand` → `PaintMixtureBand`）・
+  R6 のフチ消しの並び（`AnalyzeAchromaFringe` → `PaintAchromaFringe`）。並びは `PaintList<T>`（`PixelProcessor.PaintList.cs`）。
+  成分の地図（R3 の `BuildComponentMedianLMap`）は持つと 4K で 128MB なので、毎回作り直す。
+- 選択キャッシュから選択を復元したゾーンでは、控えを選択キャッシュの項目に添えて持つ（寿命は選択と同じ）。次の手で鍵が合えば
+  R1〜R3 と R4・R6 の判定を飛ばし、塗りだけを回す（色だけ変えた手）。鍵は「無彩の重み（効かない小さな重みは 0）・境界クリーンアップと
+  その半径・基準色の自動補正・混色帯モードか・占有率の持ち方」の文字列と、含めるマスクの中身と、上のゾーンの控えの番号の並び
+  （上のゾーンの占有率が判定に入るので）。選択の鍵と除外マスクは選択キャッシュの側で合っている。鍵が外れた控えはその場で手放す。
+  選択を計算し直した手・デバッグの記録中（`--explain`）は控えを添えない。
+- 鍵の漏れの検査: ハーネスの `--stagememo-audit`（dev_safe の `scripts/refactor_abcheck/stagememo_audit.py`）が、控えあり・なしの
+  出力を塗り先・ゾーンと全体設定の全項目・マスク・上のゾーン・元に戻すの手ごとにバイトで比べる。ゾーンか全体設定に項目を足したら、
+  検査の一覧（`Harness.StageMemoAudit.cs`）へ足して回す。`IROCA_STAGE_MEMO=0` で控えを持たない（出力は同じ）。
+
 ### R1 無彩の固め（AchromaSolidify）
 - **名前**: `AchromaSolidifyStage`（`PixelProcessor.AchromaSolidifyStage.cs`）→ `SolidifyAchromaInterior`（`PixelProcessor.Achroma.cs:81`）。
   重みは `ComputeAchromaWeight`（:177）。`DebugStages.AchromaSolidify`（重みが効くときだけ）。

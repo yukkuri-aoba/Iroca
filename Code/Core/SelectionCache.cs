@@ -36,8 +36,55 @@ namespace Iroca {
     /// Clear・Dispose の後に、それより前に始まった Store が終わっても保存しない(世代で見分ける)。Clear の後に始まった
     /// Store でも、取り消した計算のもの(Clear の前の画素で作った選択)は保存しない(Store に渡す ct で見分ける)。
     /// ウィンドウを閉じるときは <see cref="Dispose"/> で全部解放し、以後の Store は保存しない。
+    ///
+    /// 選択の項目には、再着色の段の控え(<see cref="Attachment"/>。0.5.0 の E1。中身は PixelProcessor の段の控え)を 1 つ
+    /// 添えられる。控えは項目と同じ寿命で、項目を外す・差し替える(選択の鍵が変わった・Clear・RetainOnly・Dispose)ときに
+    /// 一緒に手放す。使う側は <see cref="TakeAttachment"/> で項目から取り出し、使い終えたら <see cref="PutAttachment"/> で
+    /// 戻す(鍵が合わなければ戻さずにその場で手放す)。
     /// </summary>
     internal sealed unsafe class SelectionCache : IDisposable {
+        /// <summary>
+        /// 選択の項目に添えるもの(段の控え)。持ち主は項目で、項目を外すときに <see cref="Release"/> する。
+        /// </summary>
+        internal abstract class Attachment {
+            internal abstract void Release();
+
+            /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
+            internal abstract long Bytes { get; }
+        }
+
+        // 段の控えを持つかの既定(環境変数 IROCA_STAGE_MEMO=0 で持たない。計測で使い回しの有無を比べるため)。
+        private static readonly bool s_keepAttachmentsDefault =
+            Environment.GetEnvironmentVariable("IROCA_STAGE_MEMO") != "0";
+
+        /// <summary>
+        /// 段の控えを持つか(既定は持つ)。持たないと、色だけ変えた手でも再着色の段を毎回やり直す(出力は同じ)。
+        /// 鍵の漏れを確かめる検査(ハーネスの --stagememo-audit)が、持つときと持たないときの出力を比べるのに使う。
+        /// </summary>
+        internal bool KeepAttachments { get; set; } = s_keepAttachmentsDefault;
+
+        private int _attachmentHits;
+
+        /// <summary>段の控えを使い回した回数(検証用。<see cref="NoteAttachmentHit"/> が数える)。</summary>
+        internal int AttachmentHits => Volatile.Read(ref _attachmentHits);
+
+        internal void NoteAttachmentHit() => Interlocked.Increment(ref _attachmentHits);
+
+        /// <summary>添えている段の控えのバイト数の合計(計測用)。</summary>
+        internal long AttachmentBytes {
+            get {
+                long sum = 0;
+                lock (_gate) {
+                    foreach (var e in _byZone.Values) {
+                        sum += e.Memo?.Bytes ?? 0;
+                    }
+                }
+                return sum;
+            }
+        }
+
+        // 項目の番号(作るたびに進める。控えを、作った時の項目にだけ戻すため)。
+        private static long s_nextEntryId;
         /// <summary>
         /// 保存時の除外マスク(共通・ゾーン。null は除外なし)のままでも、今の除外マスクで計算し直したのと同じ選択に
         /// なるか(中身が同じか)。true なら保存した選択を使う。
@@ -52,6 +99,10 @@ namespace Iroca {
 
         private sealed class Entry {
             public string Key;
+            // 項目の番号(TryCopy が返す。控えを戻すときに同じ項目かを見る)。
+            public long Id;
+            // 添えた段の控え(無ければ null)。項目が持ち主。
+            public Attachment Memo;
             // マスクを掛ける直前の strength のコピー(w×h。通常の作り)。辞書が参照を 1 つ持つ
             public NativeRunLengthFloats Strength;
             // 標本だけを控える作り(ForSamples)の、標本の並びの strength(長さは標本の数)。辞書が参照を 1 つ持つ。
@@ -131,8 +182,17 @@ namespace Iroca {
         /// true を返したときだけ使う(reusable が null なら使わない)。reusable は lock の外で呼ぶ。
         /// </summary>
         public bool TryCopy(string zoneId, string key, int w, int h, float* strengthDst,
-            NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box) {
+            NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box)
+            => TryCopy(zoneId, key, w, h, strengthDst, common, zoneMask, reusable, out box, out _);
+
+        /// <summary>
+        /// <see cref="TryCopy(string, string, int, int, float*, NativeBitMask, NativeBitMask, MaskReuseCheck, out PostBox)"/> に、
+        /// 使った項目の番号(<paramref name="entryId"/>。外れたら 0)を足したもの。番号は段の控えを取り出す・戻すときに渡す。
+        /// </summary>
+        public bool TryCopy(string zoneId, string key, int w, int h, float* strengthDst,
+            NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box, out long entryId) {
             box = default;
+            entryId = 0;
             if (string.IsNullOrEmpty(zoneId) || _samples != null) {
                 return false;   // 標本だけの控えからは選択を復元できない
             }
@@ -177,6 +237,7 @@ namespace Iroca {
                 Interlocked.Increment(ref _maskReuseCount);
             }
             box = e.Box;   // 作った後は変えない項目
+            entryId = e.Id;
             return true;
         }
 
@@ -230,6 +291,7 @@ namespace Iroca {
                 if (_byZone.TryGetValue(zoneId, out var old)) {
                     _byZone.Remove(zoneId);
                     ReleaseMasks(old);
+                    ReleaseMemo(old);
                     if (old.SampleValues != null) {
                         if (_samples != null && old.SampleValues.RefCount == 1 && old.SampleValues.Length == len) {
                             sampleBuf = old.SampleValues;
@@ -258,6 +320,7 @@ namespace Iroca {
                 }
                 var entry = new Entry {
                     Key = key,
+                    Id = Interlocked.Increment(ref s_nextEntryId),
                     Strength = runBuf,
                     SampleValues = sampleBuf,
                     Box = box,
@@ -530,8 +593,62 @@ namespace Iroca {
         // その読み手が返した時点で解放される。
         private static void Detach(Entry e) {
             ReleaseMasks(e);
+            ReleaseMemo(e);
             e.Strength?.Release();
             e.SampleValues?.Release();
+        }
+
+        private static void ReleaseMemo(Entry e) {
+            var m = e.Memo;
+            e.Memo = null;
+            m?.Release();
+        }
+
+        /// <summary>
+        /// ゾーンの今の項目が番号 <paramref name="entryId"/> のもの(TryCopy が返した番号)なら、添えた段の控えを項目から外して返す(持ち主は呼んだ側に移る)。無ければ null。
+        /// 控えを持たない作り(<see cref="KeepAttachments"/> が偽)では、いつも null。
+        /// </summary>
+        internal Attachment TakeAttachment(string zoneId, long entryId) {
+            if (!KeepAttachments || string.IsNullOrEmpty(zoneId) || entryId == 0) {
+                return null;
+            }
+            lock (_gate) {
+                if (_disposed || !_byZone.TryGetValue(zoneId, out var e) || e.Id != entryId) {
+                    return null;
+                }
+                var m = e.Memo;
+                e.Memo = null;
+                return m;
+            }
+        }
+
+        /// <summary>
+        /// 段の控え <paramref name="memo"/>(持ち主は呼んだ側)を、ゾーンの今の項目が番号 <paramref name="entryId"/> のものなら
+        /// 添える(持ち主は項目に移る)。項目が替わった・外された・Clear・Dispose の後・ct が取り消された・控えを持たない作り・
+        /// すでに別の控えがある、のどれかなら添えずにその場で手放す。
+        /// </summary>
+        internal void PutAttachment(string zoneId, long entryId, Attachment memo, CancellationToken ct = default) {
+            if (memo == null) {
+                return;
+            }
+            bool kept = false;
+            try {
+                if (!KeepAttachments || string.IsNullOrEmpty(zoneId) || entryId == 0) {
+                    return;
+                }
+                lock (_gate) {
+                    if (_disposed || ct.IsCancellationRequested || !_byZone.TryGetValue(zoneId, out var e)
+                        || e.Id != entryId || e.Memo != null) {
+                        return;
+                    }
+                    e.Memo = memo;
+                    kept = true;
+                }
+            } finally {
+                if (!kept) {
+                    memo.Release();
+                }
+            }
         }
 
         private static void ReleaseMasks(Entry e) {

@@ -69,6 +69,7 @@
     <Compile Include="Harness.Explain.cs" />
     <Compile Include="Harness.MaskOrigin.cs" />
     <Compile Include="Harness.AutoTuneTrace.cs" />
+    <Compile Include="Harness.StageMemoAudit.cs" />
   </ItemGroup>
 
   <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。版は dev_safe の Python の onnxruntime と同じにそろえる

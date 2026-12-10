@@ -1,0 +1,349 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using UnityEngine;
+
+namespace Iroca {
+    // ─── --stagememo-audit <spec.json>: 段の控え(0.5.0 の E1)の鍵の漏れの検査 ───
+    // 選択キャッシュを 2 つ持ち、片方は段の控えを持ち(製品の既定)、もう片方は持たない。同じ手の並びを両方で回し、
+    // 手ごとに出力をバイトで比べる。控えの鍵に入れ忘れた入力があると、控えありの側だけ古い判定で塗って食い違う。
+    // 手の並び:
+    //   (1) 塗り先だけを変える(無彩の重みが変わる白・黒・灰を含む)。無彩のサンプルでも同じ。控えが実際に使われたかも数える。
+    //   (2) ゾーンの項目と全体の設定を 1 つずつ変える(項目は反射で数え、下の一覧に無い項目があれば失敗にする)。
+    //   (3) 含める・除外マスクを足す・変える・外す。
+    //   (4) 上のゾーンを足す・消す・並べ替える・上のゾーンの塗り先を白にする。
+    //   (5) 元に戻す(塗り先・含めるを戻した後に、また控えが使われる)。
+    // 行の形: "STAGEMEMO <群> <手> diff=<食い違う画素数> hits=<この手で控えを使ったゾーンの数> bytes=<控えのバイト数>"。
+    // 最後に "STAGEMEMO_TOTAL steps=… mismatched=… hits=… unknown_fields=…"。食い違い・未知の項目・変えられない項目・
+    // (1) で控えが 1 度も使われない、のどれかで終了コード 1。
+    internal sealed class StageMemoAuditSpec {
+        public string input { get; set; }
+        public string mask { get; set; }
+        public string zones { get; set; }
+        // 検査するゾーン(zones の中の位置。既定は最後)。
+        public int zone { get; set; } = -1;
+        // 塗り先の色(0..1 の RGB)。白・黒・灰はこちらで足す。
+        public List<float[]> targets { get; set; } = new List<float[]>();
+        // (4) で上に足すゾーンのサンプル色(無ければ検査するゾーンのサンプルを少しずらす)。
+        public float[] aboveSample { get; set; }
+        // (1) の無彩のサンプル(無ければ灰)。
+        public float[] achromaSample { get; set; }
+    }
+
+    internal static partial class Harness {
+        // ColorZone の項目の一覧(変えたときに段の控えが正しく外れるかを (2) で見る)。項目を足したらここへ足し、
+        // 検査で食い違わないことを確かめる。id はゾーンの同一性なので変えない(変えれば別のゾーン)。
+        private static readonly HashSet<string> s_stageMemoZoneFields = new HashSet<string> {
+            "name", "enabled", "mode", "sampleColor", "sampleColorSet", "tolerance", "extraSamples", "uvRect",
+            "useFloodFill", "seedUV", "sampleUV", "targetColor", "targetColorSet", "valueBlend", "derivedValueBlend",
+            "autoTunedStamp", "outputSaturation", "edgeSoftness", "saturationStrictness", "valueWeight", "satDistWeight",
+            "satRampScale", "shadowDesaturation", "shadowForgivenessSatMin", "shadowValueFloor", "partSatCeiling",
+            "partHueBand", "chromaCeiling", "holeFillMargin", "matchCutoff", "chromaThreshold", "saturationGuard",
+            "highlightRecovery", "highlightBandExpand", "applyHighlightWash", "autoHighlightSample", "autoRecolorAnchor",
+            "layerIndex", "id", "detailFoldout",
+        };
+
+        // RecolorSettings の項目の一覧(同上)。
+        private static readonly HashSet<string> s_stageMemoSettingFields = new HashSet<string> {
+            "edgeFeather", "antiAliasCleanup", "holeFillPasses", "holeFillMinNeighbors", "relaxedSatMin",
+            "relaxedSatRamp", "useDecontamination", "decontaminationRadius",
+        };
+
+        private static int RunStageMemoAudit(string specPath) {
+            var spec = JsonSerializer.Deserialize<StageMemoAuditSpec>(File.ReadAllText(specPath), CaseInsensitiveJson);
+            var (w, h, basePixels) = ReadRgbaRaw(spec.input);
+            var (mw, mh, common) = ReadMaskRaw(spec.mask);
+            var (zonesLoaded, stCfg, zoneMaskFiles, _) = LoadZones(spec.zones);
+            if (zoneMaskFiles.Count > 0) {
+                throw new InvalidOperationException("--stagememo-audit: zones のゾーン別マスクは使わない(マスクは検査が作る)");
+            }
+            int zi = spec.zone >= 0 ? spec.zone : zonesLoaded.Count - 1;
+            RecolorSettings baseSettings = stCfg.ToRecolorSettings();
+
+            int steps = 0, mismatched = 0, totalHits = 0, unknown = 0, unperturbable = 0;
+            int targetHits = 0;
+            using var on = new SelectionCache { KeepAttachments = true };
+            using var off = new SelectionCache { KeepAttachments = false };
+
+            // マスク: 含める・除外は画像の一部の四角(検査用に作る。中身は画像に依らない)。
+            NativeBitMask Rect(float x0, float y0, float x1, float y1) {
+                var m = new bool[mw * mh];
+                for (int y = (int)(y0 * mh); y < (int)(y1 * mh); y++) {
+                    for (int x = (int)(x0 * mw); x < (int)(x1 * mw); x++) {
+                        m[y * mw + x] = true;
+                    }
+                }
+                return NativeBitMask.FromBools(m, mw, mh);
+            }
+
+            // 1 手: 両方の選択キャッシュで回し、出力を比べる。
+            // zoneMasks: (ゾーン id, 含めるか, マスク)。マスクの参照は手ごとに足して渡し、手の終わりに返す。
+            void Step(string group, string label, List<ColorZone> zones, RecolorSettings st,
+                      List<(string id, bool include, NativeBitMask m)> zoneMasks = null, bool[] commonOverride = null) {
+                Color32[] Run(SelectionCache cache) {
+                    var masks = new MaskSnapshot {
+                        common = NativeBitMask.FromBools(commonOverride ?? common, mw, mh),
+                        width = mw,
+                        height = mh,
+                    };
+                    if (zoneMasks != null) {
+                        foreach (var (id, include, m) in zoneMasks) {
+                            var dict = include
+                                ? (masks.zoneIncludes ??= new Dictionary<string, NativeBitMask>())
+                                : (masks.zones ??= new Dictionary<string, NativeBitMask>());
+                            dict[id] = m.AddRef();
+                        }
+                    }
+                    var live = new List<string>();
+                    foreach (var z in zones) {
+                        live.Add(z.id);
+                    }
+                    cache.RetainOnly(live);
+                    var px = (Color32[])basePixels.Clone();
+                    try {
+                        PixelProcessor.ProcessPixelsArray(px, w, h, masks, zones, st,
+                            selectionCache: cache, sourcePixels: basePixels);
+                    } finally {
+                        masks.Release();
+                    }
+                    return px;
+                }
+                int before = on.AttachmentHits;
+                var a = Run(on);
+                int hits = on.AttachmentHits - before;
+                var b = Run(off);
+                int diff = 0;
+                for (int i = 0; i < a.Length; i++) {
+                    if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) {
+                        diff++;
+                    }
+                }
+                steps++;
+                totalHits += hits;
+                if (group == "target") {
+                    targetHits += hits;
+                }
+                if (diff != 0) {
+                    mismatched++;
+                }
+                Console.WriteLine($"STAGEMEMO {group} {label} diff={diff} hits={hits} bytes={on.AttachmentBytes}");
+            }
+
+            List<ColorZone> CloneAll(List<ColorZone> src) {
+                var l = new List<ColorZone>();
+                foreach (var z in src) {
+                    l.Add(z.Clone());
+                }
+                return l;
+            }
+            List<ColorZone> WithTarget(List<ColorZone> src, int idx, Color t) {
+                var l = CloneAll(src);
+                l[idx].targetColor = t;
+                l[idx].targetColorSet = true;
+                return l;
+            }
+            Color C(float[] a) => new Color(a[0], a[1], a[2], 1f);
+
+            var targets = new List<Color>();
+            foreach (var t in spec.targets) {
+                targets.Add(C(t));
+            }
+            if (targets.Count < 3) {
+                throw new InvalidOperationException("--stagememo-audit: targets は 3 色以上");
+            }
+            Color ta = targets[0], tb = targets[1], tc = targets[2];
+            var sweep = new List<(string, Color)>();
+            for (int i = 0; i < targets.Count; i++) {
+                sweep.Add(($"t{i}", targets[i]));
+            }
+            sweep.Add(("white", Color.white));
+            sweep.Add(("t0_again", ta));
+            sweep.Add(("black", Color.black));
+            sweep.Add(("gray", new Color(0.5f, 0.5f, 0.5f, 1f)));
+            sweep.Add(("near_white", new Color(0.97f, 0.96f, 0.98f, 1f)));
+            sweep.Add(("t1_again", tb));
+            sweep.Add(("t2_again", tc));
+
+            var baseZones = CloneAll(zonesLoaded);
+
+            // ── (1) 塗り先だけ ──
+            foreach (var (name, t) in sweep) {
+                Step("target", name, WithTarget(baseZones, zi, t), baseSettings);
+            }
+            {
+                var gz = CloneAll(baseZones);
+                gz[zi].sampleColor = spec.achromaSample != null ? C(spec.achromaSample) : new Color(0.55f, 0.55f, 0.55f, 1f);
+                gz[zi].sampleColorSet = true;
+                foreach (var (name, t) in sweep) {
+                    Step("target", "achroma_sample_" + name, WithTarget(gz, zi, t), baseSettings);
+                }
+            }
+
+            // ── (2) ゾーンの項目・全体の設定を 1 つずつ ──
+            foreach (var f in typeof(ColorZone).GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+                if (!s_stageMemoZoneFields.Contains(f.Name)) {
+                    Console.WriteLine($"STAGEMEMO_UNKNOWN zone {f.Name}");
+                    unknown++;
+                    continue;
+                }
+                if (f.Name == "id") {
+                    continue;
+                }
+                var pz = WithTarget(baseZones, zi, tc);
+                if (!TryPerturbField(pz[zi], f)) {
+                    Console.WriteLine($"STAGEMEMO_UNPERTURBABLE zone {f.Name}");
+                    unperturbable++;
+                    continue;
+                }
+                Step("field", "warm_a_" + f.Name, WithTarget(baseZones, zi, ta), baseSettings);
+                Step("field", "warm_b_" + f.Name, WithTarget(baseZones, zi, tb), baseSettings);
+                Step("field", "zone." + f.Name, pz, baseSettings);
+            }
+            foreach (var f in typeof(RecolorSettings).GetFields(BindingFlags.Public | BindingFlags.Instance)) {
+                if (!s_stageMemoSettingFields.Contains(f.Name)) {
+                    Console.WriteLine($"STAGEMEMO_UNKNOWN settings {f.Name}");
+                    unknown++;
+                    continue;
+                }
+                object boxed = baseSettings;
+                object v = f.GetValue(boxed);
+                object nv;
+                if (f.FieldType == typeof(bool)) {
+                    nv = !(bool)v;
+                } else if (f.FieldType == typeof(float)) {
+                    nv = (float)v + 0.1237f;
+                } else if (f.FieldType == typeof(int)) {
+                    nv = (int)v > 1 ? (int)v - 1 : (int)v + 1;
+                } else {
+                    Console.WriteLine($"STAGEMEMO_UNPERTURBABLE settings {f.Name}");
+                    unperturbable++;
+                    continue;
+                }
+                f.SetValue(boxed, nv);
+                var ps = (RecolorSettings)boxed;
+                Step("field", "warm_a_s_" + f.Name, WithTarget(baseZones, zi, ta), baseSettings);
+                Step("field", "warm_b_s_" + f.Name, WithTarget(baseZones, zi, tb), baseSettings);
+                Step("field", "settings." + f.Name, WithTarget(baseZones, zi, tc), ps);
+            }
+
+            // ── (3) 含める・除外マスク ──
+            string zid = baseZones[zi].id;
+            var incA = Rect(0.40f, 0.40f, 0.55f, 0.55f);
+            var incB = Rect(0.10f, 0.60f, 0.30f, 0.80f);
+            var exA = Rect(0.20f, 0.20f, 0.45f, 0.45f);
+            try {
+                var incOnlyA = new List<(string, bool, NativeBitMask)> { (zid, true, incA) };
+                var incOnlyB = new List<(string, bool, NativeBitMask)> { (zid, true, incB) };
+                var exOnly = new List<(string, bool, NativeBitMask)> { (zid, false, exA) };
+                var both = new List<(string, bool, NativeBitMask)> { (zid, true, incA), (zid, false, exA) };
+                Step("mask", "warm_a", WithTarget(baseZones, zi, ta), baseSettings);
+                Step("mask", "warm_b", WithTarget(baseZones, zi, tb), baseSettings);
+                Step("mask", "include_a", WithTarget(baseZones, zi, tc), baseSettings, incOnlyA);
+                Step("mask", "include_a_t0", WithTarget(baseZones, zi, ta), baseSettings, incOnlyA);
+                Step("mask", "include_a_t1", WithTarget(baseZones, zi, tb), baseSettings, incOnlyA);
+                Step("mask", "include_b", WithTarget(baseZones, zi, tc), baseSettings, incOnlyB);
+                Step("mask", "include_off", WithTarget(baseZones, zi, ta), baseSettings);
+                Step("mask", "include_off_t1", WithTarget(baseZones, zi, tb), baseSettings);
+                Step("mask", "exclude", WithTarget(baseZones, zi, tc), baseSettings, exOnly);
+                Step("mask", "exclude_t0", WithTarget(baseZones, zi, ta), baseSettings, exOnly);
+                Step("mask", "exclude_t1", WithTarget(baseZones, zi, tb), baseSettings, exOnly);
+                Step("mask", "include_and_exclude", WithTarget(baseZones, zi, tc), baseSettings, both);
+                Step("mask", "include_and_exclude_t0", WithTarget(baseZones, zi, ta), baseSettings, both);
+                var common2 = (bool[])common.Clone();
+                for (int y = mh / 2; y < mh * 3 / 5; y++) {
+                    for (int x = 0; x < mw; x++) {
+                        common2[y * mw + x] = true;
+                    }
+                }
+                Step("mask", "common_changed", WithTarget(baseZones, zi, tc), baseSettings, null, common2);
+                Step("mask", "common_changed_t0", WithTarget(baseZones, zi, ta), baseSettings, null, common2);
+                Step("mask", "common_back", WithTarget(baseZones, zi, tb), baseSettings);
+                Step("mask", "common_back_t2", WithTarget(baseZones, zi, tc), baseSettings);
+            } finally {
+                incA.Release();
+                incB.Release();
+                exA.Release();
+            }
+
+            // ── (4) 上のゾーン ──
+            {
+                var above = baseZones[zi].Clone();
+                above.id = Guid.NewGuid().ToString("N");
+                above.name = "above";
+                above.sampleColor = spec.aboveSample != null
+                    ? C(spec.aboveSample)
+                    : new Color(Mathf.Clamp01(above.sampleColor.r * 0.85f), above.sampleColor.g,
+                        Mathf.Clamp01(above.sampleColor.b * 1.1f + 0.02f), 1f);
+                above.tolerance = Mathf.Max(above.tolerance, 0.2f);
+                above.targetColor = new Color(0.2f, 0.6f, 0.3f, 1f);
+                above.targetColorSet = true;
+                List<ColorZone> Stack(params ColorZone[] zs) => new List<ColorZone>(zs);
+                var me = baseZones[zi];
+                ColorZone Me(Color t) {
+                    var c = me.Clone();
+                    c.targetColor = t;
+                    c.targetColorSet = true;
+                    return c;
+                }
+                ColorZone Above(Color t) {
+                    var c = above.Clone();
+                    c.targetColor = t;
+                    c.targetColorSet = true;
+                    return c;
+                }
+                var green = new Color(0.2f, 0.6f, 0.3f, 1f);
+                var violet = new Color(0.55f, 0.3f, 0.7f, 1f);
+                Step("zones", "alone_a", Stack(Me(ta)), baseSettings);
+                Step("zones", "alone_b", Stack(Me(tb)), baseSettings);
+                Step("zones", "add_above", Stack(Above(green), Me(tc)), baseSettings);
+                Step("zones", "add_above_t0", Stack(Above(green), Me(ta)), baseSettings);
+                Step("zones", "add_above_t1", Stack(Above(green), Me(tb)), baseSettings);
+                Step("zones", "above_target_only", Stack(Above(violet), Me(tc)), baseSettings);
+                Step("zones", "above_target_white", Stack(Above(Color.white), Me(ta)), baseSettings);
+                Step("zones", "above_target_white_t1", Stack(Above(Color.white), Me(tb)), baseSettings);
+                Step("zones", "above_target_back", Stack(Above(green), Me(tc)), baseSettings);
+                Step("zones", "reorder", Stack(Me(ta), Above(green)), baseSettings);
+                Step("zones", "reorder_t1", Stack(Me(tb), Above(green)), baseSettings);
+                Step("zones", "reorder_back", Stack(Above(green), Me(tc)), baseSettings);
+                Step("zones", "delete_above", Stack(Me(ta)), baseSettings);
+                Step("zones", "delete_above_t1", Stack(Me(tb)), baseSettings);
+                var above2 = above.Clone();
+                above2.id = Guid.NewGuid().ToString("N");
+                above2.name = "above2";
+                Step("zones", "add_other_above", Stack(Above(green), Me(tc)), baseSettings);
+                Step("zones", "add_other_above_t0", Stack(Above(green), Me(ta)), baseSettings);
+                {
+                    var a2 = above2.Clone();
+                    a2.targetColor = violet;
+                    a2.targetColorSet = true;
+                    Step("zones", "swap_above_zone", Stack(a2, Me(tb)), baseSettings);
+                }
+                Step("zones", "three_zones", Stack(Above(green), Me(tc), Above(violet)), baseSettings);
+            }
+
+            // ── (5) 元に戻す ──
+            var incU = Rect(0.40f, 0.40f, 0.55f, 0.55f);
+            try {
+                var inc = new List<(string, bool, NativeBitMask)> { (zid, true, incU) };
+                Step("undo", "a", WithTarget(baseZones, zi, ta), baseSettings);
+                Step("undo", "b", WithTarget(baseZones, zi, tb), baseSettings);
+                Step("undo", "to_white", WithTarget(baseZones, zi, Color.white), baseSettings);
+                Step("undo", "undo_white", WithTarget(baseZones, zi, tb), baseSettings);
+                Step("undo", "after_undo_white", WithTarget(baseZones, zi, tc), baseSettings);
+                Step("undo", "include", WithTarget(baseZones, zi, tc), baseSettings, inc);
+                Step("undo", "undo_include", WithTarget(baseZones, zi, tc), baseSettings);
+                Step("undo", "after_undo_include", WithTarget(baseZones, zi, ta), baseSettings);
+            } finally {
+                incU.Release();
+            }
+
+            Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} "
+                + $"unknown_fields={unknown} unperturbable={unperturbable}");
+            return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 ? 0 : 1;
+        }
+    }
+}

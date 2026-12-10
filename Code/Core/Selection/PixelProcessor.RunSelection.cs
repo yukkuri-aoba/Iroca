@@ -59,6 +59,7 @@ namespace Iroca {
             string selKey = null;
             var cachedBox = default(SelectionCache.PostBox);
             bool selCached = false;
+            long selEntryId = 0;   // 使った選択キャッシュの項目の番号(段の控えを取り出す・戻すとき。外れたら 0)
             if (selectionCache != null) {
                 selKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses,
                     holeFillMinNeighbors, relaxedSatMin, maskW, maskH, zMixMode, match);
@@ -75,7 +76,7 @@ namespace Iroca {
             if (selKey != null) {
                 selCached = selectionCache.TryCopy(zone.id, selKey, w, h, strength, run.CommonMask, zoneMaskLayer,
                     (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask),
-                    out cachedBox);
+                    out cachedBox, out selEntryId);
             }
             if (selCached) {
                 // 復元した強さは照合〜ぼかしの全部の段の結果で、途中の段は走らない(記録も無い)。理由の記録が嘘を
@@ -520,6 +521,7 @@ namespace Iroca {
             run.Tp = _tp;
             return new SelectionResult {
                 Strength = strength,
+                CacheEntryId = selEntryId,
                 Box = new SelectionCache.PostBox {
                     Has = hasPostBox,
                     MinX = ppMinX,

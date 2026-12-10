@@ -1,5 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -39,6 +40,11 @@ namespace Iroca {
             public RunBuffers Buf;
             public IDebugCapture Debug;
             public SelectionCache SelectionCache;
+            // 段の控え(StageMemo)の鍵の 1 つ: 処理を終えた上のゾーンの控えの番号(上から順。添えない控えは 0)。
+            // 上のゾーンの占有率(Claimed)が控えの判定に入るので、上が同じ控えのときだけ下の控えを使う。
+            public List<long> MemoChain = new List<long>();
+            // 上に添えない控えのゾーンがあった(上の判定が前の手と同じか分からないので、下のゾーンは控えを使わず添えない)。
+            public bool MemoChainBroken;
             // 計測(値・分岐は変えない)。
             public long[] PhaseTicks;
             public ZonePerfEntry[] PerfZones;   // ゾーンごとの時間(PerfCount 個まで書いた)
@@ -229,6 +235,8 @@ namespace Iroca {
             // 混色帯: 再着色する範囲(画素が無ければ RcMaxX < 0)と、帯の被覆率(帯が無ければ null。指す先は ZoneBuffers)。
             public int RcMinX, RcMinY, RcMaxX, RcMaxY;
             public float* MixAlpha;
+            // 段の控え(判定の結果。OpenStageMemo が用意し、CloseStageMemo が選択キャッシュへ戻すか手放す)。
+            public StageMemo Memo;
         }
 
         /// <summary>
@@ -248,6 +256,12 @@ namespace Iroca {
             /// (ApplyInclude)は、含めるマスクの画素がこの外にも強度 1 で立ちうるので、「外は 0」を前提に読み飛ばさないこと。
             /// </summary>
             public SelectionCache.PostBox Box;
+
+            /// <summary>
+            /// 選択キャッシュから復元したときの、使った項目の番号(<c>SelectionCache.TryCopy</c>)。
+            /// 計算し直したとき・キャッシュが無いときは 0。段の控え(<see cref="StageMemo"/>)を取り出す・戻すのに使う。
+            /// </summary>
+            public long CacheEntryId;
         }
     }
 }

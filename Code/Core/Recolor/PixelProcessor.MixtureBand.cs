@@ -396,11 +396,12 @@ namespace Iroca {
             // F' を求めるときの領域の明るさ(近くの素材色のときだけ。成分の地図から引いた値)。
             public float RegL, RegU;
             public byte FR, FG, FB;
-            public byte Kind;   // MixPaintKeep / MixPaintLocal / MixPaintZone
+            public byte Kind;   // MixPaintKeep / MixPaintLocal / MixPaintZone / MixPaintMaterial
         }
 
-        // MixPaint.Kind: 素材が乗っていない(元の色のまま)/ 近くの素材色 F で塗る / ゾーンの素材色で塗る。
-        private const byte MixPaintKeep = 0, MixPaintLocal = 1, MixPaintZone = 2;
+        // MixPaint.Kind: 素材が乗っていない(元の色のまま)/ 近くの素材色 F で塗る / ゾーンの素材色で塗る /
+        // 塗らない「素材そのもの」の印(mixAlpha = MixAsMaterial。段の控えから mixAlpha を作り直すため。RestoreMixAlpha)。
+        private const byte MixPaintKeep = 0, MixPaintLocal = 1, MixPaintZone = 2, MixPaintMaterial = 3;
 
         /// <summary>
         /// 混色帯の塗り(塗り先で決まる最後の式)。解析が並べた画素ごとに、素材色 F を再着色した F'(パイプラインが素材の内側を
@@ -429,6 +430,9 @@ namespace Iroca {
             ForEachPaletteChunk(count, po, (k0, k1) => {
                 for (int k = k0; k < k1; k++) {
                     MixPaint e = items[k];
+                    if (e.Kind == MixPaintMaterial) {
+                        continue;   // 素材そのもの(mixAlpha の印だけで、ここでは塗らない)
+                    }
                     int i = e.Index;
                     Color32 op = originalPixels[i];
                     if (e.Kind == MixPaintKeep) {
@@ -912,6 +916,7 @@ namespace Iroca {
                                     // ことを条件にするので選択の外側へは広がらない(境界の外の画素は外向きの方向に選択が無い)。
                                     if (!isSolid && (st > 0f || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
                                         mixAlpha[i] = MixAsMaterial;
+                                        chunk.Add(new MixPaint { Index = i, Kind = MixPaintMaterial });
                                     }
                                     continue;
                                 }

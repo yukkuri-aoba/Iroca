@@ -47,39 +47,43 @@ namespace Iroca {
                 // 下のループが読む。無彩サンプル(グレーモード相当)は色度で被覆率を測れないので従来の経路。
                 float* mixAlphaLocal = null;
                 if (zMixMode && rcMaxX >= 0) {
+                    var memo = z.Memo;
                     float* mixAlpha = z.Buffers.MixAlphaOrRent(len);
-                    bool* mixExcluded = null;
-                    if (commonMask != null || zoneMask != null) {
-                        // 解析が読むのは bbox ± (2·探索半径 + 1)。その範囲の除外フラグを埋める。
-                        mixExcluded = z.Buffers.MaskExcludedOrRent(len);
-                        int mm = 2 * Mathf.Max(MixBandRadius + 1, decontaminationRadius) + 1;
-                        int my0 = Mathf.Max(0, rcMinY - mm), my1 = Mathf.Min(h - 1, rcMaxY + mm);
-                        int mx0 = Mathf.Max(0, rcMinX - mm), mx1 = Mathf.Min(w - 1, rcMaxX + mm);
-                        FillExcludedRect(mixExcluded, w, mx0, my0, mx1, my1,
-                            maskColOf, maskRowBase, commonMask, zoneMask, po);
-                    }
-                    // 解析(塗り先に依らない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E2)。
                     Color zoneMaterial = MostChromaticSample(zone);
-                    int mixMinX, mixMinY, mixMaxX, mixMaxY;
-                    PaintList<MixPaint> plan;
-                    using (var builder = new PaintListBuilder<MixPaint>()) {
-                        AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,
-                            zRegMidMap, zRegUpMap, zRegLmid,
-                            zoneMaterial, includedPx,
-                            builder, mixAlpha,
-                            rcMinX, rcMinY, rcMaxX, rcMaxY,
-                            out mixMinX, out mixMinY, out mixMaxX, out mixMaxY,
-                            mixExcluded, cancellationToken, zone);
-                        plan = builder.Build();
+                    if (!memo.Ready) {
+                        bool* mixExcluded = null;
+                        if (commonMask != null || zoneMask != null) {
+                            // 解析が読むのは bbox ± (2·探索半径 + 1)。その範囲の除外フラグを埋める。
+                            mixExcluded = z.Buffers.MaskExcludedOrRent(len);
+                            int mm = 2 * Mathf.Max(MixBandRadius + 1, decontaminationRadius) + 1;
+                            int my0 = Mathf.Max(0, rcMinY - mm), my1 = Mathf.Min(h - 1, rcMaxY + mm);
+                            int mx0 = Mathf.Max(0, rcMinX - mm), mx1 = Mathf.Min(w - 1, rcMaxX + mm);
+                            FillExcludedRect(mixExcluded, w, mx0, my0, mx1, my1,
+                                maskColOf, maskRowBase, commonMask, zoneMask, po);
+                        }
+                        // 解析(塗り先に依らない)。結果の並びと範囲は段の控えへ(0.5.0 の E2・E1)。
+                        using (var builder = new PaintListBuilder<MixPaint>()) {
+                            AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,
+                                zRegMidMap, zRegUpMap, zRegLmid,
+                                zoneMaterial, includedPx,
+                                builder, mixAlpha,
+                                rcMinX, rcMinY, rcMaxX, rcMaxY,
+                                out memo.MixMinX, out memo.MixMinY, out memo.MixMaxX, out memo.MixMaxY,
+                                mixExcluded, cancellationToken, zone);
+                            memo.Mix = builder.Build();
+                        }
+                    } else {
+                        // 控えがそろっている: 解析は回さず、被覆率を並びから作り直す。
+                        if (memo.Mix == null) {
+                            throw new System.InvalidOperationException("段の控えに混色帯の並びが無い");
+                        }
+                        RestoreMixAlpha(memo, mixAlpha, w, po);
                     }
-                    try {
-                        PaintMixtureBand(plan, originalPixels, decontaminatedPixels, in rcParams, zRegLmid, zoneMaterial,
-                            CoreParallelism.Options(cancellationToken));
-                    } finally {
-                        plan.Release();
-                    }
+                    // 塗り(塗り先で決まる最後の式)。
+                    PaintMixtureBand(memo.Mix, originalPixels, decontaminatedPixels, in rcParams, zRegLmid, zoneMaterial,
+                        CoreParallelism.Options(cancellationToken));
                     // 帯は選択の外側にも伸びるので、ループの範囲を広げる。
-                    rcMinX = mixMinX; rcMinY = mixMinY; rcMaxX = mixMaxX; rcMaxY = mixMaxY;
+                    rcMinX = memo.MixMinX; rcMinY = memo.MixMinY; rcMaxX = memo.MixMaxX; rcMaxY = memo.MixMaxY;
                     mixAlphaLocal = mixAlpha;
                     if (run.Debug != null) {
                         MixtureStrengthRecorder.Record(run, zone, strengthForRecolor, mixAlpha,

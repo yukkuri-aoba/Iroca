@@ -490,6 +490,11 @@ namespace Iroca {
                 DebugCaptureHooks.DisablePalette = true;
             }
 
+            // --stagememo-audit <spec.json>: 段の控え(0.5.0 の E1)の鍵の漏れの検査(Harness.StageMemoAudit.cs)。
+            if (args.Length >= 2 && args[0] == "--stagememo-audit") {
+                return RunStageMemoAudit(args[1]);
+            }
+
             // --selkey-audit: 入力画像不要の特別モード(選択キャッシュキーの網羅性監査)。
             if (args.Length >= 1 && args[0] == "--selkey-audit") {
                 return RunSelectionKeyAudit();
