@@ -353,6 +353,7 @@
       "_previewView",
       "_recipeKeptOverUndo",
       "_session",
+      "_settingsScrollY",
       "processingDetailFoldout",
       "processingFoldout",
       "sourceTexture",

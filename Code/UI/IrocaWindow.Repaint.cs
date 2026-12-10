@@ -80,6 +80,8 @@ namespace Iroca {
             TickZoneExpandWait();
             // UI の版が進んだら、殻(IrocaWindow.Shell)を合わせて欄を描き直す。
             PollShellVersion();
+            // 設定列のスクロールの位置を覚え、再読み込みの後に戻す(IrocaWindow.SettingsScroll)。
+            TrackSettingsScroll();
             // 予約はプレビューの計算・拡大表示の見回りと待ちの明けなので、プレビューを描いている窓だけを描く。
             if (_repaintDueAt > 0 && EditorApplication.timeSinceStartup >= _repaintDueAt) {
                 _repaintDueAt = 0;
