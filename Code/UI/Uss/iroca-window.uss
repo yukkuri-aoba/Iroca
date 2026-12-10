@@ -345,3 +345,19 @@
 .iroca-inspector__swatch-half {
     flex-grow: 1;
 }
+
+/* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
+   2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
+   覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる(窓を
+   またいで残る。Unity は 2023.3 で直し、2022.3 へは戻さない)。太字の要素だけ主のフォントを Inter の SemiBold にすると、
+   覚える先が分かれる。2022.3 の字形は今までの正しい太字と同じ。Unity 6 では見出しが少し太く・広くなり、2022.3 と同じ
+   見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
+   太字の規則を足すときは、ここにも足す。 */
+.iroca-texture-row__heading,
+.iroca-empty__title,
+.iroca-export__heading,
+.iroca-brush__heading,
+.iroca-inspector__caption--bold,
+.iroca-inspector__recipe-name {
+    -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
+}
