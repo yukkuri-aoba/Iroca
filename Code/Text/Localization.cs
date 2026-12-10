@@ -870,6 +870,10 @@ namespace Iroca {
         public static string IncludeLayerTooltip => IsJapanese
             ? "「含める」マスクを編集します（緑で表示）\n塗った所は、色が合わなくても必ず色替えされます（色で拾えなかった所を足すとき）\n共通マスクには「含める」はありません（どのゾーンの色にするか決まらないため）"
             : "Edit the Include mask (shown in green)\nPainted areas are always recolored, even if the color does not match (use it to add areas the color match missed)\nThe common mask has no Include (there would be no way to know which zone's color to use)";
+        // 「含める」を押せないとき(編集対象が全ゾーン共通のマスク)。
+        public static string IncludeLayerDisabledCommon => IsJapanese
+            ? "全ゾーン共通のマスクには「含める」がありません（どのゾーンの色にするか決まらないため）。上の「編集対象」でゾーンを選ぶと使えます。"
+            : "The common mask has no Include (there would be no way to know which zone's color to use). Pick a zone in \"Edit Target\" above to use this.";
         public static string ClearMaskTooltip => IsJapanese
             ? "いま「編集対象」と「マスクの種類」に選ばれているマスク 1 枚だけを消去します。\nほかのマスクはそのまま残ります。"
             : "Erases only the mask currently selected by \"Edit Target\" and \"Mask Type\".\nOther masks are left untouched.";
@@ -1771,6 +1775,10 @@ namespace Iroca {
         public static string OpenInIrocaTooltip => IsJapanese
             ? "このレシピをいろかウィンドウで開いて編集します。編集内容はこのレシピに保存されます。"
             : "Open this recipe in the Iroca window to edit it. Edits are saved to this recipe.";
+        // 「いろかで開く」を押せないとき(押せない理由と、押せるようにする方法)。
+        public static string OpenInIrocaDisabledNoSource => IsJapanese
+            ? "このレシピには元テクスチャが無いので開けません。レシピの「元テクスチャ」にテクスチャを入れると使えます。"
+            : "This recipe has no source texture, so it cannot be opened. Set \"Source Texture\" on the recipe to use this.";
         public static string RecolorInspectorHelp => IsJapanese
             ? "このオブジェクトとその子のマテリアルのうち、各レシピの元テクスチャを使っている所を、再生・アップロード時だけ色替えします。レシピはテクスチャごとに 1 つです。元のアセットは変わりません。"
             : "Materials on this object and its children that use each recipe's source texture are recolored only when entering Play mode or uploading. There is one recipe per texture. The original assets are not changed.";

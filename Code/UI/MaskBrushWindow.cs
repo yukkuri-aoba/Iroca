@@ -16,20 +16,22 @@ namespace Iroca {
     /// 左カラムに残っていると視線と操作がウィンドウ間を往復することになる
     /// （2026-08-22 のユーザー指摘で集約）。
     ///
-    /// 描画内容は <see cref="MaskPaintView.DrawBrushPalette"/> へ委譲する薄い殻で、
-    /// 状態は従来どおり IrocaWindow 側の MaskPaintView に集約される。
-    /// 塗る/クリックの作業自体はプレビュー上で行う。
+    /// 中身は UI Toolkit の <see cref="MaskBrushPalette"/>(docs/ui-toolkit-migration.md の段 3)で、この窓は薄い殻。
+    /// 状態は従来どおり IrocaWindow 側の MaskPaintView に集約される。塗る/クリックの作業自体はプレビュー上で行う。
     /// MenuItem は持たない（到達経路はメインの「マスクを編集...」ボタンのみ。
     /// ドメインリロード後にレイアウトへ残った場合は ResolveHost で再接続する）。
     /// </summary>
     internal sealed class MaskBrushWindow : EditorWindow {
         [SerializeField] private IrocaWindow _host;
-        private Vector2 _scroll;
 
         // このプロジェクトで一度置いたら、あとは Unity が覚えている位置・大きさに任せる。
         private static string PlacedKey => IrocaPrefs.MaskBrushWindowPlacedPrefix + Application.dataPath;
         private const float DefaultWidth = 320f;
         private const float DefaultHeight = 560f;
+
+        // 本体の様子が変わらなくても写す間隔(AI の推論・モデルの取得の進み、言語の切り替えなど、UI の版を進めずに変わる状態のため。
+        // 写すのは前と違う所だけなので軽い)。
+        private const double PollInterval = 0.25;
 
         internal static void Open(IrocaWindow host) {
             bool wasOpen = HasOpenInstances<MaskBrushWindow>();
@@ -38,6 +40,7 @@ namespace Iroca {
             // 中身はスクロールできるので、下限は操作の頭が見える大きさでよい。
             win.minSize = new Vector2(280, 320);
             win.Show();
+            win.RefreshPalette();
             // 初めて開いたときは Unity の既定(画面の左上・約 330×320)になり、AI 提案のエラーが出ていると
             // 下端の操作まで届かない。いろかのウィンドウの隣に、中身が収まる大きさで置く。
             // Show の前に入れると、Show が既定の位置で上書きする。2 回目からは Unity が閉じたときの位置を戻す。
@@ -72,8 +75,11 @@ namespace Iroca {
             IrocaWindow.HostWatch.Reconnect(ref _host);
         }
 
-        // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ描き直す判断)。
+        // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ写し直す判断)。
         [System.NonSerialized] private IrocaWindow.HostWatch _watch;
+        // 中身(UI Toolkit)。木は CreateGUI で作り直されるので、状態は持たせない。
+        [System.NonSerialized] private MaskBrushPalette _palette;
+        [System.NonSerialized] private double _nextPollAt;
 
         /// <summary>
         /// ホスト参照を解決する。シリアライズ参照が切れていたら（ドメインリロード・
@@ -81,41 +87,33 @@ namespace Iroca {
         /// </summary>
         private IrocaWindow ResolveHost() => IrocaWindow.HostWatch.Reconnect(ref _host);
 
-        private void OnGUI() {
-            var host = _watch.BeginGUI(_host);
-            if (host == null) {
-                if (IrocaWindow.DrawMissingHostNotice()) {
-                    _watch.SearchSoon();
-                }
+        private void CreateGUI() {
+            var root = rootVisualElement;
+            root.Clear();
+            IrocaStyles.AddWindowSheet(root);
+            _palette = new MaskBrushPalette(() => _host);
+            _palette.OpenHostPressed += () => _watch.SearchSoon();
+            root.Add(_palette);
+            RefreshPalette();
+        }
+
+        /// <summary>状態を中身へ写す(前と同じ所は触らない)。internal はテストが呼ぶため。</summary>
+        internal void RefreshPalette() {
+            if (_palette == null) {
                 return;
             }
-            host._maskView?.RememberActiveTarget();
-            // ここでの操作(対象・ブラシ・粒度の切り替えなど)を、本体と別ウィンドウのプレビューに知らせる。
-            if (IrocaWindow.MayChangeState(Event.current.type)) {
-                host.BumpUiState();
-            }
-            if (host.SourceTexture == null) {
-                EditorGUILayout.HelpBox(Localization.SetTexture, MessageType.Info);
-                return;
-            }
-            // エクスポート中・手動の自動調整中は本体・別窓プレビューと同じく操作を止める
-            // (IrocaPreviewWindow と同条件)。ここを開けておくと、ジョブの適用待ちの最中に
-            // 「マスクを元に戻す」= Undo.PerformUndo だけが通り、apply と競合する。
-            // 窓を小さくしても下端の操作(取り消し・クリア)に届くよう、中身はスクロールできるようにする。
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
-            using (new EditorGUI.DisabledScope(host.IsJobBlockingUI)) {
-                host._maskView.DrawBrushPalette();
-            }
-            EditorGUILayout.EndScrollView();
+            _nextPollAt = EditorApplication.timeSinceStartup + PollInterval;
+            _watch.Copied(_host);
+            _palette.Refresh();
         }
 
         // ブラシ/AI の状態はメインウィンドウ側で変わる（Esc＝ClearPreviewInteractionModes による
         // ブラシ解除や、AI 提案の推論状態の変化など）ため、低頻度ポーリング（OnInspectorUpdate は
-        // 約 10 回/秒）で、本体の状態が最後に描いたときから変わっていたら描き直す（IrocaWindow.DrawStamp）。
-        // 操作していない間は描き直さない。
+        // 約 10 回/秒）で、本体の状態が最後に写したときから変わっていたら写し直す（IrocaWindow.DrawStamp）。
+        // 変わっていなくても、一定の間隔で写す(PollInterval)。
         private void OnInspectorUpdate() {
-            if (_watch.Poll(ref _host)) {
-                Repaint();
+            if (_watch.Poll(ref _host) || EditorApplication.timeSinceStartup >= _nextPollAt) {
+                RefreshPalette();
             }
         }
 

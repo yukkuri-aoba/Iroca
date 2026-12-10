@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-10）**: 段 0（準備）と段 1（殻）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -179,7 +179,7 @@ contentRect から）。更新のきっかけ（4.3）は `TickRepaintWatch` か
 `_settingsContentWidth` はゾーンカードと `SettingsLabelWidth` が使うので残し、値は欄の幅（UITK が決める）を入れる。
 閉じられるお知らせをまとめる判断は、上部の高さ（`_topMeasuredH`）とお知らせの高さを同じ描画で測る形で残る（段 2 の案内の
 置き換えで消える）。左右の幅の分け方（正方形のプレビューが収まる幅）は、GUI の書体を使うのでプレビューの欄の Layout で決め、
-当てるのはエディタの更新（`ApplySettingsColumnWidth`）。`MaskBrushWindow` は段 3 まで IMGUI の `OnGUI` のまま。
+当てるのはエディタの更新（`ApplySettingsColumnWidth`）。`MaskBrushWindow` は段 3 まで IMGUI の `OnGUI` のままだった（段 3 で UI Toolkit にした）。
 見た目の違い: 以前の IMGUI は列の最小幅の和が窓より広いと固定幅の設定列も縮めていた（728 の窓で約 300pt）。殻では設定列が
 本来の 320pt で出る。設定列の縦バーは UITK の標準のもの。書き出し欄は窓の下端にそろう。
 ホバー: 欄に分けた後は、プレビューの外での移動がプレビューの欄に届かないので、スポイトの見本・ブラシのカーソルを消すきっかけを
@@ -197,6 +197,31 @@ min-height）。閉じられるお知らせをまとめるかは、全部出し�
 IMGUIContainer。ジョブの帯は IMGUIContainer のまま。書き出しに失敗したときの窓の通知は、頭の「Error:」を外した。
 テクスチャを開く前は、窓が何をするかの一文と手順の枠を上に出す（以前は手順だけの HelpBox）。無効のボタンには、なぜ使えないか・
 どうすれば使えるかをツールチップで出す（2022.3 で無効の要素にもツールチップが出ることを確かめた）。
+
+**段 3 で済んだこと（2026-12-10）**: マスク編集の窓（`MaskBrushWindow`）の中身を UI Toolkit の `MaskBrushPalette` にした（`OnGUI` は
+無くなった）。状態は今どおり本体の `MaskPaintView` にあり、要素のコールバックから `MaskPaintView` の書き込みの入口
+（`SelectMaskTarget`・`SelectIncludeLayer`・`ToggleBrushTool`・`SetBrushSize`・`ClearActiveMaskWithUndo`）を呼び、その場で写し直す。
+写すきっかけは、窓の `OnInspectorUpdate` での本体の UI の版の見張り（`HostWatch.Poll`）と一定の間隔（0.25 秒。AI の推論・モデルの
+取得の進みは版を進めないため）。インスペクター 2 つ（`IrocaRecipeEditor`・`IrocaRecolorEditor`）は `CreateInspectorGUI` にした
+（写すのは 0.25 秒ごとの `schedule` と `TrackSerializedObjectValue`）。見た目は同じ `iroca-window.uss`（`iroca-brush`・
+`iroca-inspector` の節）。
+消えたもの: `MaskPaintView.DrawBrushPalette`・`DrawLayerKindSelector`・`DrawMaskTargetSelector` と選択肢の `GUIContent[]` の控え、
+`MaskSuggestSection.DrawToolControls`・`DrawTargetAndWarnings`・`DrawModelRecheck`・`DrawRestartButton` と、Layout のときに推論の
+状態を決めて覚える仕組み（`s_drawnPhase`）、マスク編集の窓の `MayChangeState` での版の進め方（書き込みの入口が `RequestRepaint`
+する）、`HostWatch.BeginGUI`・`DrawMissingHostNotice` の使用（マスク編集の窓の分。写した後は `HostWatch.Copied` で控える。
+`IrocaPreviewWindow` は IMGUI なので残る）、`GUIUtility.ExitGUI`（まとめた後は Unity がインスペクターを組み直し、消えた部品の写しは
+頭で止まる）、範囲の数え直しの「Layout のときだけ」の門（`ForgetScopesOnLayout` → `ForgetStaleScopes`）、`RecipeOutputNotice.Draw`
+（UI Toolkit の `NoticeView` を返す `Build`/`Refresh` に）。
+計画と違えた判断: インスペクターの `SerializedObject` の欄（レシピの元テクスチャ・「Iroca Recolor」のレシピの一覧）は `PropertyField`
+をインスペクターが結び付ける形にした（4.2 の「`Bind` を使わない」の例外）。4.2 の理由（状態が窓と `EditingSession` にあり、値を変えると
+別の値も直す書き込みの入口がある）はインスペクターに当たらず、以前の IMGUI も同じ `SerializedObject` を書き込みの入口にしていた。
+Undo・プレハブの上書きの表示は Unity に任せる。複数選択は以前どおり対応しない（`CanEditMultipleObjects` を付けていない）。
+影の色を合わせるチェックは以前どおり `Undo.RecordObject` の入口。
+見た目の違い: マスク編集の窓の色付きのボタン（除外・含める・塗る・消す・粒度）は、`GUI.backgroundColor` の掛け算でなく USS の半透明の
+色（赤・緑・青）で、以前より少し明るい。窓の横のスクロールバーが出なくなった。「含める」を押せないとき（共通マスク）は理由を
+ツールチップに出す。テクスチャを開いていない・ジョブ中は案内を出す（ジョブ中の案内は新しい）。レシピのインスペクターの「確かめた」は
+本文の下の全幅のボタン（`NoticeView` の縦並び）、「いろかで開く」を押せないときは理由をツールチップに出す。
+残したもの: 本体のマスク欄（`MaskPaintView.Draw`）・AI の準備の帯（`MaskSuggestSection.DrawSetupBanner` ほか）は段 5。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

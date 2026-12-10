@@ -11,8 +11,9 @@ namespace Iroca {
     ///                                    (Sentis 導入・モデル取得・要再起動の案内)だけを持つ。
     ///                                    ここに無いと、Sentis を手動導入した環境でしか AI 機能に
     ///                                    到達できず、機能の存在にも気づけない。
-    ///   <see cref="DrawToolControls"/> … マスク編集ウィンドウ。AI 提案(プレビューの右クリック
-    ///                                    メニューから使う)の**設定と状態**(粒度・進捗・警告)。
+    ///   <see cref="MaskBrushPalette"/> … マスク編集ウィンドウ(UI Toolkit)。AI 提案(プレビューの右クリック
+    ///                                    メニューから使う)の**設定と状態**(粒度・進捗・警告)。ここには、
+    ///                                    そこから呼ぶ入口(取り直し・再起動)だけを置く。
     ///
     /// 分け方の基準は「編集中に触るものか」。編集中に触るものはすべてマスク編集ウィンドウへ寄せる
     /// (対象ゾーン・マスクの種類・ツール・粒度が別ウィンドウに散っていると取り違えが起きる。
@@ -124,103 +125,6 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// マスク編集ウィンドウに常に出す AI 提案の設定・状態表示(提案そのものは右クリックメニューから)。
-        /// 追加先はメニューで選ぶ時点で決まるので、ここには置かない。
-        /// </summary>
-        public static void DrawToolControls(IrocaWindow host, MaskPaintView maskView) {
-            var svc = MaskSuggestBridge.Service;
-            var ctl = maskView.SuggestControllerIfCreated;
-            if (svc == null || ctl == null) {
-                return;
-            }
-
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField(
-                TempContent.Of(Localization.AiSuggestGranularity, Localization.AiSuggestGranularityTooltip),
-                GUILayout.Width(70));
-            if (s_granularityOptions == null || s_granularityLang != Localization.CurrentLanguage) {
-                s_granularityLang = Localization.CurrentLanguage;
-                s_granularityOptions = new[] {
-                    new GUIContent(Localization.AiSuggestGranularityAuto, Localization.AiSuggestGranularityAutoTooltip),
-                    new GUIContent(Localization.AiSuggestGranularityFine, Localization.AiSuggestGranularityFineTooltip),
-                    new GUIContent(Localization.AiSuggestGranularityCoarse, Localization.AiSuggestGranularityCoarseTooltip),
-                };
-            }
-            int gran = GUILayout.Toolbar((int)ctl.Granularity, s_granularityOptions);
-            if (gran != (int)ctl.Granularity) {
-                ctl.Granularity = (MaskSuggestGranularity)gran;
-            }
-            EditorGUILayout.EndHorizontal();
-
-            // 状態は Layout のときに決めて、同じフレームの Repaint もそれで描く。推論は裏で進むので、
-            // 間で状態が変わると Layout と Repaint で並ぶ要素が食い違う。
-            if (Event.current.type == EventType.Layout) {
-                s_drawnPhase = svc.Phase;
-            }
-            switch (s_drawnPhase) {
-                case MaskSuggestPhase.NoModel:
-                    // 取得操作そのものはメインウィンドウ上部のバナー(DrawSetupBanner)が持つ。
-                    // ここへ複製すると「同じボタンが 2 か所」になり、集約した意味が無くなる。
-                    EditorGUILayout.HelpBox(Localization.AiSuggestNoModelInEditor, MessageType.Info);
-                    break;
-
-                case MaskSuggestPhase.LoadingModel:
-                    EditorGUILayout.HelpBox(Localization.AiSuggestLoadingModel, MessageType.Info);
-                    break;
-
-                case MaskSuggestPhase.Encoding: {
-                        var r = EditorGUILayout.GetControlRect(false, StatusRowHeight);
-                        EditorGUI.ProgressBar(r, Mathf.Clamp01(svc.Progress),
-                                              WithPendingClicks(Localization.AiSuggestEncoding, svc, minCount: 1));
-                        break;
-                    }
-
-                case MaskSuggestPhase.Decoding: {
-                        var r = EditorGUILayout.GetControlRect(false, StatusRowHeight);
-                        EditorGUI.LabelField(r, WithPendingClicks(Localization.AiSuggestDecoding, svc, minCount: 2),
-                                             EditorStyles.miniLabel);
-                        break;
-                    }
-
-                case MaskSuggestPhase.Error:
-                    EditorGUILayout.HelpBox(svc.ErrorMessage ?? Localization.AiUnknownError, MessageType.Error);
-                    if (svc.ErrorIsModelFile && MaskSuggestInstall.OnnxImporterConflicts().Count > 0) {
-                        // .onnx を取り込むパッケージがほかにもあると、Unity はどれも使わなくなり、モデルの変換(.onnx の取り込み)が
-                        // 失敗する。モデルのファイルは正しいので、取り直しも再起動も効かない。ぶつかっているパッケージを知らせる
-                        // (導入欄の警告は、Sentis を入れる前にしか出ない)。
-                        EditorGUILayout.HelpBox(
-                            string.Format(Localization.AiSuggestOnnxConflictBlocksModel,
-                                          string.Join(Localization.AiOnnxConflictSeparator, MaskSuggestInstall.OnnxImporterConflicts())),
-                            MessageType.Warning);
-                        break;
-                    }
-                    if (svc.ErrorIsModelFile) {
-                        // モデルのファイルを読めなかった(壊れている・欠けている)。再起動では直らないので、
-                        // 取り直しだけを出す(取り直しで直ることは確認済み)。
-                        EditorGUILayout.HelpBox(Localization.AiSuggestModelFileErrorHint, MessageType.Info);
-                        DrawModelRecheck();
-                        break;
-                    }
-                    // 推論の失敗は Burst のコールドスタート失敗が原因のことが多く、その世代では
-                    // 何度クリックしても直らない。再起動導線をエラーと同じ場所に出す。
-                    EditorGUILayout.HelpBox(Localization.AiSuggestErrorRestartHint, MessageType.Info);
-                    DrawRestartButton();
-                    DrawModelRecheck();
-                    break;
-
-                default:
-                    // 待機中の操作説明は出さない。同じウィンドウの最下部に
-                    // 右クリックメニューのヒント(Localization.MaskHintContextMenu)が出ており、二重になる。
-                    // 行は空けておく: 推論中(Encoding/Decoding)と同じ高さを取らないと、提案を出すたびに
-                    // 下の「元に戻す」などが上下に動く。
-                    EditorGUILayout.GetControlRect(false, StatusRowHeight);
-                    break;
-            }
-
-            DrawTargetAndWarnings(host, ctl);
-        }
-
-        /// <summary>
         /// AI モデル(2 ファイル・約 45MB)の取得導線。ユーザー共通フォルダへ 1 か所だけ置くので
         /// プロジェクトごとの再取得は要らない。Sentis 導入と対で「一度きりの有効化」に属する。
         /// </summary>
@@ -247,7 +151,7 @@ namespace Iroca {
 
         /// <summary>
         /// モデルのダウンロード中の行(進捗バーと中止ボタン)。バナー(<see cref="DrawModelDownload"/>)と
-        /// エラー時の取り直し欄(<see cref="DrawModelRecheck"/>)で同じ見た目にするため 1 か所に置く。
+        /// 以前のエラー時の取り直し欄で同じ見た目にするため 1 か所に置いた(取り直し欄はマスク編集ウィンドウの UI Toolkit に移った)。
         /// </summary>
         static void DrawDownloadProgressRow() {
             EditorGUILayout.BeginHorizontal();
@@ -273,22 +177,11 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 反映待ちクリックの件数表示。クリックは FIFO で全て順に反映されるため、
-        /// 「押した分が消えていない」ことをここで明示する(プレビュー上のマーカーと対)。
-        /// </summary>
-        // 推論中の状態表示の行の高さ。待機中も同じ高さを空けておく。
-        const float StatusRowHeight = 18f;
-
-        // DrawToolControls が描いている状態（Layout のときの svc.Phase）。
-        static MaskSuggestPhase s_drawnPhase;
-        static GUIContent[] s_granularityOptions;
-        static LanguageMode s_granularityLang;
-
-        /// <summary>
         /// 状態の文言に、処理待ちのクリックの件数を同じ行で添える(件数が minCount 以上のとき)。
-        /// 別の行にすると、件数が出たり消えたりするたびに下の要素が上下に動く。
+        /// 別の行にすると、件数が出たり消えたりするたびに下の要素が上下に動く。クリックは FIFO で全て順に反映されるため、
+        /// 「押した分が消えていない」ことをここで明示する(プレビュー上のマーカーと対)。マスク編集ウィンドウ(MaskBrushPalette)が使う。
         /// </summary>
-        static string WithPendingClicks(string status, IMaskSuggestService svc, int minCount) {
+        internal static string WithPendingClicks(string status, IMaskSuggestService svc, int minCount) {
             int pending = svc.PendingClickCount;
             if (pending < minCount) {
                 return status;
@@ -345,28 +238,22 @@ namespace Iroca {
         static bool _recheckFoundOk;
 
         /// <summary>
-        /// エラー時の「モデルを取り直す」導線。モデルの存在しか見ない帯(NoModel 時のみ)では、
-        /// 壊れたファイルや別物を手動配置した場合に取り直す手段が UI から消えていた。
-        /// 配布物と一致しなければダウンロードし直す(完了後、次に使うときに読み込み直す)。
+        /// 「モデルを確認して取り直す」で、いまのエラーのときに照合してモデルが配布物と一致したか(「一致しました」を出す)。
+        /// エラーのときの取り直しの導線は、マスク編集ウィンドウ(MaskBrushPalette)にある。モデルの存在しか見ない帯(NoModel 時のみ)
+        /// では、壊れたファイルや別物を手動配置した場合に取り直す手段が UI から消えていた。
         /// </summary>
-        static void DrawModelRecheck() {
-            if (MaskSuggestModelDownload.InProgress) {
-                DrawDownloadProgressRow();
-                return;
+        internal static bool RecheckVerifiedOk {
+            get {
+                string currentError = MaskSuggestBridge.Service?.ErrorMessage;
+                return _recheckForError != null && _recheckForError == currentError && _recheckFoundOk;
             }
+        }
 
-            DrawDownloadErrorIfAny();
-
-            string currentError = MaskSuggestBridge.Service?.ErrorMessage;
-            if (_recheckForError != null && _recheckForError == currentError && _recheckFoundOk) {
-                EditorGUILayout.HelpBox(Localization.AiSuggestModelsVerifiedOk, MessageType.Info);
-            }
-
-            if (!GUILayout.Button(TempContent.Of(Localization.AiSuggestRecheckModels,
-                                                 Localization.AiSuggestRecheckModelsTooltip))) {
-                return;
-            }
-            _recheckForError = currentError;
+        /// <summary>
+        /// モデルを配布物と照合し、一致しなければダウンロードし直す(完了後、次に使うときに読み込み直す)。
+        /// </summary>
+        internal static void RecheckModels() {
+            _recheckForError = MaskSuggestBridge.Service?.ErrorMessage;
             _recheckFoundOk = MaskSuggestModelDownload.LocalModelsMatchRelease();
             if (!_recheckFoundOk) {
                 MaskSuggestModelDownload.Start();
@@ -377,18 +264,11 @@ namespace Iroca {
         static GUIContent RestartButtonContent() =>
             TempContent.Of(Localization.AiSuggestRestartNow, Localization.AiSuggestRestartNowTooltip);
 
-        /// <summary>Unity を再起動するボタン(全幅。マスク欄の中のエラー表示で使う)。</summary>
-        static void DrawRestartButton() {
-            if (GUILayout.Button(RestartButtonContent())) {
-                RestartUnity();
-            }
-        }
-
         /// <summary>
         /// Unity を再起動する(現在のプロジェクトを開き直す)。シーンに保存していない変更があれば、Unity が保存するかを聞く
         /// (「Scene(s) Have Been Modified」。2022.3.22f1 で確認)。そこでキャンセルすると再起動しない。
         /// </summary>
-        static void RestartUnity() {
+        internal static void RestartUnity() {
             // 現在のプロジェクトを開き直す = エディタ再起動(Burst をクリーンに初期化)。
             // CWD はプロジェクトルートである保証がない（batchmode 起動やスクリプトからの
             // Directory.SetCurrentDirectory で変わる）。ズレていると別のフォルダを
@@ -447,42 +327,6 @@ namespace Iroca {
                                   MaskSuggestInstall.SentisPackageVersion)))
                 && MaskSuggestInstall.ConfirmDespiteOnnxConflicts()) {
                 MaskSuggestInstall.StartInstall();
-            }
-        }
-
-        /// <summary>
-        /// 効果が出ない/外した場合の注意書き。クリック 1 回で即マスクへ反映されるため
-        /// (積み上げ・確定ボタンは無い)、「反映されない」に先に気づけるよう常時表示する。
-        ///
-        /// 「追加先: ゾーン / 種類」の明示ラベルはここには置かない。同じウィンドウの数行上に
-        /// 対象プルダウンと種類ボタンが現物として見えており、文字での言い直しは冗長なため
-        /// (別ウィンドウに散っていた頃は取り違え防止に必要だった)。
-        /// </summary>
-        static void DrawTargetAndWarnings(IrocaWindow host, MaskSuggestController ctl) {
-            var zones = host.Session?.zones;
-
-            // マスクは色ゾーンの色替え範囲を制限する機能。有効な色ゾーンが無いと足しても
-            // 出力は変わらない(=「反映されない」の主因の一つ)。ここで先に気づけるようにする。
-            bool anyEnabledZone = zones != null && zones.Exists(z => z != null && z.enabled);
-            if (!anyEnabledZone) {
-                EditorGUILayout.HelpBox(Localization.AiSuggestNoZoneWarning, MessageType.Warning);
-            }
-
-            // 直近クリックが背景まで広がった可能性があれば、Ctrl+Z で戻す誘導を出す。
-            if (ctl.LastClickFloodWarning) {
-                EditorGUILayout.HelpBox(Localization.AiSuggestAreaWarning, MessageType.Warning);
-            }
-
-            // 推論が完走してもマスクが変わらないと、画面上は「何も起きない」としか見えない。
-            // 「AI が領域を返していない(エンジンの異常を疑う)」と「すでに追加済みだった(正常)」を
-            // 区別して出し、Unity 再起動が要る状況かどうかがその場で分かるようにする。
-            if (ctl.LastProposalEmpty) {
-                EditorGUILayout.HelpBox(Localization.AiSuggestEmptyProposal, MessageType.Warning);
-                DrawRestartButton();
-            } else if (ctl.LastCommitNearColorDone) {
-                EditorGUILayout.HelpBox(Localization.NotifyPaintHereNearColorDone, MessageType.Info);
-            } else if (ctl.LastCommitEmpty) {
-                EditorGUILayout.HelpBox(Localization.AiSuggestEmptyCommit, MessageType.Info);
             }
         }
     }

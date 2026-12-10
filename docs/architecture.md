@@ -141,6 +141,10 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   合わせ、UI Toolkit の欄へ状態を写し（`Refresh`。値は `SetValueWithoutNotify`、前と同じなら触らない。版を進めずに
   変わる状態のために一定の間隔でも写す）、IMGUI の欄を描き直す。要素の変更のコールバックは今の書き込みの入口を呼ぶ
   （`Bind` は使わない）。別ウィンドウ（`IrocaPreviewWindow`・`MaskBrushWindow`）も同じ版を見る（`DrawStamp`/`HostWatch`）。
+  マスク編集の窓（`MaskBrushWindow`）の中身は UI Toolkit の `MaskBrushPalette`（状態は本体の `MaskPaintView`。書くのは
+  `MaskPaintView` の入口から）。インスペクター（`IrocaRecipeEditor`・`IrocaRecolorEditor`）も `CreateInspectorGUI` で、
+  `SerializedObject` の欄だけは Unity の標準どおり `PropertyField` を結び付ける（Undo・プレハブの上書きを Unity に任せる。
+  理由は `docs/ui-toolkit-migration.md` の段 3）。
 - IMGUI の欄は毎フレーム状態を読む（MVVM にはしない）。`Changed` を購読するのは、非同期に動くもの（プレビューの
   再計算・自動保存・UI の版・シーンへの反映・マスクの重ね表示）だけ。欄を UI Toolkit へ移す残りの段は
   `docs/ui-toolkit-migration.md`（欄は「状態を読んで要素を合わせる」`Refresh()` を持つ形へ移す）。

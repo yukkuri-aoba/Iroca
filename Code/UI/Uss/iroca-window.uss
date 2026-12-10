@@ -1,5 +1,5 @@
 /*
- * いろかウィンドウの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
+ * いろかの窓・マスク編集の窓・インスペクターの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
  * - クラス名は BEM(block__element--modifier)で、接頭辞 iroca-。name は検索用で、見た目はクラスに付ける。
  * - セレクタは短く、子孫より子(>)。型名・要素名をセレクタに入れない。子の多い要素に :hover を付けない。
  * - 色と寸法は Unity の組み込みの変数(--unity-colors-* / --unity-metrics-*)を使う(ライト・ダークで切り替わる)。
@@ -214,4 +214,134 @@
 .iroca-export__saved-name {
     font-size: 10px;
     margin-left: 150px;
+}
+
+/* ───── マスク編集の窓(MaskBrushWindow・MaskBrushPalette) ───── */
+
+/* 武装中・選んでいる側の色(赤=除外 / 緑=含める / 青=消す)。ブラシのカーソル・重ね表示と同じ意味。半透明にして、
+ * ダーク・ライトのどちらの地の上でも同じ向きの色に見えるようにする。 */
+.iroca-brush {
+    flex-grow: 1;
+    --iroca-exclude-color: rgba(235, 80, 80, 0.55);
+    --iroca-include-color: rgba(80, 200, 80, 0.55);
+    --iroca-armed-color: rgba(90, 150, 235, 0.6);
+}
+
+.iroca-brush__scroll {
+    flex-grow: 1;
+}
+
+.iroca-brush__content {
+    padding: 2px 2px 4px 2px;
+}
+
+.iroca-brush__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+.iroca-brush__pair-button {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-left: 1px;
+    margin-right: 1px;
+}
+
+.iroca-brush__pair-button.iroca-brush__pair-button--exclude {
+    background-color: var(--iroca-exclude-color);
+}
+
+.iroca-brush__pair-button.iroca-brush__pair-button--include {
+    background-color: var(--iroca-include-color);
+}
+
+.iroca-brush__pair-button.iroca-brush__pair-button--armed {
+    background-color: var(--iroca-armed-color);
+}
+
+.iroca-brush__caption {
+    font-size: 10px;
+    margin: 2px 3px 0 3px;
+}
+
+.iroca-brush__heading {
+    -unity-font-style: bold;
+    margin: 6px 3px 2px 3px;
+}
+
+.iroca-brush__granularity-label {
+    width: 70px;
+    flex-shrink: 0;
+    margin-left: 3px;
+}
+
+.iroca-brush__segment {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.iroca-brush__segment.iroca-brush__segment--on {
+    background-color: var(--iroca-armed-color);
+}
+
+/* 推論の状態の行。待機中も同じ高さを空けておく(提案を出すたびに下の操作が上下に動かない)。 */
+.iroca-brush__status {
+    min-height: 18px;
+    justify-content: center;
+}
+
+.iroca-brush__progress {
+    flex-grow: 1;
+}
+
+.iroca-brush__first-action {
+    margin-top: 8px;
+}
+
+/* ───── インスペクター(IrocaRecolorEditor・IrocaRecipeEditor) ───── */
+
+.iroca-inspector__caption {
+    font-size: 10px;
+    margin: 1px 3px;
+}
+
+.iroca-inspector__caption--bold {
+    -unity-font-style: bold;
+}
+
+.iroca-inspector__caption--wrap {
+    white-space: normal;
+}
+
+.iroca-inspector__recipe {
+    margin-top: 4px;
+}
+
+.iroca-inspector__recipe-name {
+    -unity-font-style: bold;
+    margin: 2px 3px;
+}
+
+.iroca-inspector__shadow-line {
+    flex-direction: row;
+    align-items: center;
+}
+
+.iroca-inspector__shadow-toggle {
+    flex-shrink: 1;
+}
+
+/* 影の色の見本(左が元・右が合わせた後)。 */
+.iroca-inspector__swatch {
+    flex-direction: row;
+    width: 48px;
+    height: 14px;
+    flex-shrink: 0;
+    margin-left: 4px;
+}
+
+.iroca-inspector__swatch-half {
+    flex-grow: 1;
 }

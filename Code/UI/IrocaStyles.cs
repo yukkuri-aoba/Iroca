@@ -23,7 +23,10 @@ namespace Iroca {
         private static StyleSheet s_window;
         private static bool s_warned;
 
-        /// <summary>窓の USS を <paramref name="root"/> に付ける(付いていれば何もしない)。見つからなければ 1 回だけ Console に出す。</summary>
+        /// <summary>
+        /// 窓の USS を <paramref name="root"/> に付ける(付いていれば何もしない)。見つからなければ 1 回だけ Console に出す。
+        /// いろかの窓・マスク編集の窓・インスペクター(段 3)が同じ 1 枚を使う。
+        /// </summary>
         public static void AddWindowSheet(VisualElement root) {
             var sheet = Window;
             if (sheet == null) {

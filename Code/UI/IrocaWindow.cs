@@ -319,6 +319,16 @@ namespace Iroca {
                 return host;
             }
 
+            /// <summary>
+            /// UI Toolkit の窓が状態を要素へ写した後に呼ぶ(<see cref="BeginGUI"/> の Repaint の控えと同じ。IMGUI の描画が無いので、
+            /// Event.current を見ずに控える)。いまの本体(無い・破棄済みなら null)を返す。
+            /// </summary>
+            public IrocaWindow Copied(IrocaWindow host) {
+                host = host != null ? host : null;
+                _drawn.Record(host);
+                return host;
+            }
+
             /// <summary>次の <see cref="Poll"/> で、間隔を待たずに本体を探す(「Iroca を開く」を押した直後)。</summary>
             public void SearchSoon() => _nextSearchAt = 0;
 
@@ -479,7 +489,8 @@ namespace Iroca {
         internal static IrocaWindow FindAnyInstance() => EditingSessionRegistry.First as IrocaWindow;
 
         /// <summary>
-        /// 別ウィンドウ（プレビュー / マスク編集）で本体が見つからないときの案内と「Iroca を開く」ボタン。
+        /// 別ウィンドウ（プレビュー。IMGUI）で本体が見つからないときの案内と「Iroca を開く」ボタン(マスク編集の窓は UI Toolkit で
+        /// 同じものを出す。MaskBrushPalette)。
         /// 押して本体を開いたら true(呼び出し側はすぐ探し直す)。
         /// </summary>
         internal static bool DrawMissingHostNotice() {

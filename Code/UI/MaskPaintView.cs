@@ -230,208 +230,97 @@ namespace Iroca {
             }
         }
 
-        /// <summary>
-        /// マスク編集ウィンドウ（MaskBrushWindow）の中身。**マスク編集の操作と状態はここに全部ある**
-        /// のが設計上の約束で、メインウィンドウ側には入口と読み取り専用サマリしか置かない。
-        ///
-        /// 上から「対象(どのゾーンの) → 種類(除外/含める) → ツール(塗る/消す) → ブラシサイズ →
-        /// AI 提案(プレビューの右クリックメニューで使う)の粒度と推論の状態 → 取り消し/クリア」の順。
-        /// ユーザーが決める順序どおりに並べてある。
-        /// </summary>
-        public void DrawBrushPalette() {
-            EnforceLayerConsistency();
+        // ───── マスク編集ウィンドウ(MaskBrushWindow。UI Toolkit の MaskBrushPalette)からの書き込みの入口 ─────
+        // **マスク編集の操作と状態はここに全部ある**のが設計上の約束で、メインウィンドウ側には入口と読み取り専用サマリしか置かない。
+        // 窓は状態を読んで要素へ写し(MaskBrushPalette.Refresh)、要素の変更のコールバックからここを呼ぶ。どれも IMGUI の描画の
+        // 外から呼ばれるので、Event.current などの描画中だけの状態に頼らない。
 
-            // 1. 対象ゾーン。ここに無いと「塗る直前にメインウィンドウへ視線を往復する」ことになる
-            //    (元はメインの左カラムにあり、スクロールしないと見えなかった)。
-            DrawMaskTargetSelector();
-            // 無効のゾーンへ塗っても合成に入らないので、塗る前に分かるようにする。
-            var paletteZones = _host.Session?.zones;
-            if (!IsCommonTarget(paletteZones) && paletteZones[activeMaskTarget] is ColorZone paletteZone
-                && !paletteZone.enabled) {
-                EditorGUILayout.HelpBox(Localization.NotifyZoneDisabledHint, MessageType.Warning);
-            }
+        /// <summary>編集対象が全ゾーン共通のマスクか(範囲外の番号も共通として扱う)。</summary>
+        internal bool ActiveTargetIsCommon => IsCommonTarget(_host?.Session?.zones);
 
-            bool stateChanged = false;
-            var prevBg = GUI.backgroundColor;
-
-            // 2. マスクの種類(除外/含める)。
-            DrawLayerKindSelector();
-
-            // 3. ツール選択: 塗る / 消す(上で選んだ対象・種類に対して作用する)。
-            //    AI 提案とメッシュのパーツ操作はモードを持たず、プレビューの右クリックメニューから
-            //    その場で選ぶ(2026-09-30。以前はここに「AI 提案」ツールがあり、よく使う操作が
-            //    このパレットを開いてモードに入らないと使えなかった)。
-            var ctl = SuggestController;
-            bool paintActive = maskPaintActive && !brushEraseMode;
-            bool eraseActive = maskPaintActive && brushEraseMode;
-            EditorGUILayout.BeginHorizontal();
-            // 押している側の色は、ブラシのカーソル(PreviewView.HandlePreviewPaintInput)と同じ意味にそろえる。
-            // 塗るは「いま塗るマスクの種類」の色(赤=除外 / 緑=含める)、消すは種類に関係なく取り除く操作なので
-            // 種類の色を使わず、武装中のボタンと同じ強調色にする。以前は塗る=赤・消す=緑で固定で、含めるマスクを
-            // 塗っている間も赤く、消している間は「含める」の緑が出て意味が食い違っていた。
-            GUI.backgroundColor = paintActive
-                ? (editIncludeLayer ? IrocaColors.IncludeButton : IrocaColors.ExcludeButton)
-                : Color.white;
-            if (GUILayout.Button(TempContent.Of(Localization.BrushPaint, Localization.BrushPaintTooltip),
-                    EditorStyles.miniButtonLeft)) {
-                if (paintActive) {
-                    DeactivateBrush();
-                } else {
-                    ActivateBrush(erase: false);
-                    _host.EnsureClickablePreview();
-                }
-                stateChanged = true;
-            }
-            GUI.backgroundColor = eraseActive ? IrocaColors.ActiveMaskTarget : Color.white;
-            if (GUILayout.Button(TempContent.Of(Localization.BrushErase, Localization.BrushEraseTooltip),
-                    EditorStyles.miniButtonRight)) {
-                if (eraseActive) {
-                    DeactivateBrush();
-                } else {
-                    ActivateBrush(erase: true);
-                    _host.EnsureClickablePreview();
-                }
-                stateChanged = true;
-            }
-            GUI.backgroundColor = prevBg;
-            EditorGUILayout.EndHorizontal();
-
-            // 4. ブラシサイズ。
-            brushSize = EditorGUILayout.IntSlider(
-                TempContent.Of(Localization.BrushSize, Localization.BrushSizeTooltip),
-                brushSize, 1, 64);
-
-            // 5. AI 提案(右クリックメニューから使う)の粒度と推論の状態。Sentis が載っているときだけ。
-            if (ctl != null) {
-                EditorGUILayout.Space(2);
-                EditorGUILayout.LabelField(
-                    TempContent.Of(Localization.AiSuggestSectionHeader, Localization.AiSuggestSectionHeaderTooltip),
-                    EditorStyles.boldLabel);
-                MaskSuggestSection.DrawToolControls(_host, this);
-            }
-
-            EditorGUILayout.Space(2);
-
-            // 6. 取り消し / クリア。
-            // Unity 標準 Undo に統合済みのため、専用ボタンは PerformUndo の薄いショートカットとして残す。
-            // ★ラベルは「マスクを元に戻す」にしないこと★ — PerformUndo の対象は直前の操作であり、
-            // マスク編集とは限らない。マスク限定の Undo を名乗ると、スライダー変更やシーン編集が
-            // 巻き戻ったときに破壊的なサプライズになる（Localization.UndoMask のコメント参照）。
-            if (GUILayout.Button(TempContent.Of(Localization.UndoMask, Localization.UndoMaskTooltip))) {
-                Undo.PerformUndo();
-            }
-
-            // クリアは「対象 × 種類」で決まる 1 枚だけを消す操作なので、その 2 つを選ぶ
-            // プルダウン/ボタンと同じウィンドウに置く(元はメインウィンドウ側にあり、
-            // 何を消すのかがその場で確認できなかった)。
-            if (GUILayout.Button(TempContent.Of(
-                    string.Format(Localization.ClearMaskTargetFormat,
-                                  ActiveTargetName(), ActiveLayerName()),
-                    Localization.ClearMaskTooltip))) {
-                _host.Editing.RecordMaskEdit("Clear Mask");
-                ClearActiveMask();
-                _host.Editing.CommitMaskEdit();
-                _host.Editing.NotifyChanged(EditChange.Masks);
-                // この窓(MaskBrushWindow)での操作は本体の窓を描き直さない。本体にプレビューがあると、
-                // カーソルを乗せるまで消したマスクが見えたままだった(2026-11-16)。
-                stateChanged = true;
-            }
-
-            EditorGUILayout.HelpBox(
-                (maskPaintActive ? Localization.MaskHint : Localization.MaskHintPaintOff)
-                + "\n" + Localization.MaskHintContextMenu,
-                MessageType.Info);
-
-            if (stateChanged) {
-                _host.RequestRepaint();
+        /// <summary>編集対象のゾーンが無効か(無効のゾーンへ塗っても合成に入らない)。共通なら false。</summary>
+        internal bool ActiveTargetZoneDisabled {
+            get {
+                var zones = _host?.Session?.zones;
+                return !IsCommonTarget(zones) && zones[activeMaskTarget] is ColorZone zone && !zone.enabled;
             }
         }
 
         /// <summary>
-        /// 「マスクの種類」(除外/含める)の切り替え行。ブラシパレット(DrawBrushPalette)から呼ぶ。
-        /// 含めるはゾーン単位のみなので、共通マスクが編集対象のときは無効化する。
+        /// 含めるはゾーン単位のみなので、共通マスクが対象のときは除外へ戻す(<see cref="EnforceLayerConsistency"/>)。
+        /// 窓が状態を写す前に呼ぶ。
         /// </summary>
-        public void DrawLayerKindSelector() {
-            var zones = _host.Session?.zones;
-            bool commonTarget = IsCommonTarget(zones);
-            EnforceLayerConsistency();
-            var prevBg = GUI.backgroundColor;
-            EditorGUILayout.LabelField(
-                TempContent.Of(Localization.MaskLayerKind, Localization.MaskLayerKindTooltip),
-                EditorStyles.miniLabel);
-            EditorGUILayout.BeginHorizontal();
-            GUI.backgroundColor = !editIncludeLayer ? IrocaColors.ExcludeButton : Color.white;
-            if (GUILayout.Button(TempContent.Of(Localization.Exclude, Localization.ExcludeTooltip),
-                    EditorStyles.miniButtonLeft)
-                && editIncludeLayer) {
-                editIncludeLayer = false;
-                maskDirty = true;
-                _host.RequestRepaint();
-            }
-            using (new EditorGUI.DisabledScope(commonTarget)) {
-                GUI.backgroundColor = editIncludeLayer ? IrocaColors.IncludeButton : Color.white;
-                if (GUILayout.Button(
-                        TempContent.Of(Localization.Include, Localization.IncludeLayerTooltip),
-                        EditorStyles.miniButtonRight)
-                    && !editIncludeLayer) {
-                    editIncludeLayer = true;
-                    maskDirty = true;
-                    _host.RequestRepaint();
-                }
-            }
-            GUI.backgroundColor = prevBg;
-            EditorGUILayout.EndHorizontal();
-        }
+        internal void EnsureLayerConsistency() => EnforceLayerConsistency();
 
-        // マスク対象プルダウンの GUIContent[] は毎フレーム再生成されアロケーションを生むため、
-        // ゾーン数・各ゾーン名・言語が変わったときだけ作り直してキャッシュする。
-        [System.NonSerialized] private GUIContent[] _targetOptionsCache;
-        [System.NonSerialized] private string[] _targetOptionsNames;
-        [System.NonSerialized] private LanguageMode _targetOptionsLang = (LanguageMode)(-1);
-
-        private GUIContent[] GetMaskTargetOptions(List<ColorZone> zones, int zoneCount) {
-            bool rebuild = _targetOptionsCache == null
-                || _targetOptionsCache.Length != zoneCount + 1
-                || _targetOptionsNames == null
-                || _targetOptionsLang != Localization.CurrentLanguage;
-            if (!rebuild) {
-                for (int i = 0; i < zoneCount; i++) {
-                    if (_targetOptionsNames[i] != (zones[i].name ?? "")) { rebuild = true; break; }
-                }
-            }
-            if (rebuild) {
-                _targetOptionsCache = new GUIContent[zoneCount + 1];
-                _targetOptionsNames = new string[zoneCount];
-                _targetOptionsLang = Localization.CurrentLanguage;
-                _targetOptionsCache[0] = new GUIContent(Localization.MaskTargetCommon);
-                for (int i = 0; i < zoneCount; i++) {
-                    string raw = zones[i].name ?? "";
-                    _targetOptionsNames[i] = raw;
-                    _targetOptionsCache[i + 1] = new GUIContent(string.IsNullOrEmpty(raw) ? Localization.UnnamedZone : raw);
-                }
-            }
-            return _targetOptionsCache;
-        }
-
-        /// <summary>
-        /// 編集対象プルダウン。-1 = 共通マスク、0 以上 = zones[index] のマスク。
-        /// </summary>
-        private void DrawMaskTargetSelector() {
+        /// <summary>編集対象を選ぶ(-1 = 共通マスク、0 以上 = zones[index])。</summary>
+        internal void SelectMaskTarget(int target) {
             _host.EnsureAllZoneIds();
             var zones = _host.Session.zones;
-
-            int zoneCount = zones != null ? zones.Count : 0;
-            var options = GetMaskTargetOptions(zones, zoneCount);
-
-            int selectedIdx = Mathf.Clamp(activeMaskTarget + 1, 0, options.Length - 1);
-            int next = EditorGUILayout.Popup(
-                TempContent.Of(Localization.MaskTarget, Localization.MaskTargetTooltip),
-                selectedIdx, options);
-            if (next != selectedIdx) {
-                activeMaskTarget = next - 1;
-                maskDirty = true;
-                _host.RequestRepaint();
+            int count = zones != null ? zones.Count : 0;
+            target = Mathf.Clamp(target, -1, count - 1);
+            if (target == activeMaskTarget) {
+                return;
             }
+            activeMaskTarget = target;
+            RememberActiveTarget();
+            EnforceLayerConsistency();
+            maskDirty = true;
+            _host.RequestRepaint();
+        }
+
+        /// <summary>マスクの種類を選ぶ(false = 除外、true = 含める)。共通マスクが対象のときは含めるを選べない。</summary>
+        internal void SelectIncludeLayer(bool include) {
+            if (include && ActiveTargetIsCommon) {
+                return;
+            }
+            if (editIncludeLayer == include) {
+                return;
+            }
+            editIncludeLayer = include;
+            maskDirty = true;
+            _host.RequestRepaint();
+        }
+
+        /// <summary>
+        /// 塗る / 消すのボタン。押したツールが武装中なら解除し、そうでなければそのツールで武装する(塗る先のプレビューが
+        /// 画面に無ければ出す)。
+        /// </summary>
+        internal void ToggleBrushTool(bool erase) {
+            bool active = maskPaintActive && brushEraseMode == erase;
+            if (active) {
+                DeactivateBrush();
+            } else {
+                ActivateBrush(erase);
+                _host.EnsureClickablePreview();
+            }
+            _host.RequestRepaint();
+        }
+
+        /// <summary>ブラシの半径(<see cref="BrushSizeMin"/>〜<see cref="BrushSizeMax"/>)。プレビューのカーソルの大きさも変わる。</summary>
+        internal void SetBrushSize(int size) {
+            size = Mathf.Clamp(size, BrushSizeMin, BrushSizeMax);
+            if (size == brushSize) {
+                return;
+            }
+            brushSize = size;
+            _host.RequestRepaint();
+        }
+
+        internal const int BrushSizeMin = 1;
+        internal const int BrushSizeMax = 64;
+
+        /// <summary>
+        /// 「対象 × 種類」で決まる 1 枚だけを消す(Undo の 1 手)。
+        /// </summary>
+        internal void ClearActiveMaskWithUndo() {
+            EnforceLayerConsistency();
+            _host.Editing.RecordMaskEdit("Clear Mask");
+            ClearActiveMask();
+            _host.Editing.CommitMaskEdit();
+            _host.Editing.NotifyChanged(EditChange.Masks);
+            // この窓(MaskBrushWindow)での操作も本体の窓を描き直す。本体にプレビューがあると、カーソルを乗せるまで
+            // 消したマスクが見えたままだった(2026-11-16)。
+            _host.RequestRepaint();
         }
 
         /// <summary>
