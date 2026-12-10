@@ -64,28 +64,26 @@ namespace Iroca {
             }
         }
 
-        // 設定列の IMGUI の欄(加工設定から下)の中身の下端(欄の中の座標。前の Repaint のもの。まだなら 0)。
-        [System.NonSerialized] private float _settingsGuiContentEnd;
-
         /// <summary>
         /// 設定列の中身の下端(スクロールの中の座標。まだ測っていなければ 0)。見えている高さと比べて、欄を開いても収まるかを見る
-        /// (PresetsView)。IMGUI の欄の上にはゾーンの列(UI Toolkit)が並ぶので、IMGUI の欄の位置を足す。
+        /// (PresetsView)。出している欄のうち、いちばん下の欄の下端。
         /// </summary>
         internal float SettingsContentEnd {
             get {
-                if (_settingsGuiContentEnd <= 0f || _settingsGui == null) {
+                if (_settingsScroll == null) {
                     return 0f;
                 }
-                float top = _settingsGui.layout.y;
-                return float.IsNaN(top) ? 0f : top + _settingsGuiContentEnd;
-            }
-        }
-
-        // 設定列の IMGUI の欄を描き終えたところで呼ぶ(どのイベントでも呼んで、レイアウトの要素の数をそろえる)。
-        private void RecordSettingsContentEnd() {
-            float y = GUILayoutUtility.GetRect(0f, 0f).y;
-            if (Event.current.type == EventType.Repaint) {
-                _settingsGuiContentEnd = y;
+                float end = 0f;
+                foreach (var child in _settingsScroll.contentContainer.Children()) {
+                    if (child.resolvedStyle.display == DisplayStyle.None) {
+                        continue;
+                    }
+                    float bottom = child.layout.yMax;
+                    if (!float.IsNaN(bottom)) {
+                        end = Mathf.Max(end, bottom);
+                    }
+                }
+                return end;
             }
         }
 

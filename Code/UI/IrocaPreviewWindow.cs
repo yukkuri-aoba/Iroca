@@ -190,11 +190,11 @@ namespace Iroca {
             if (_instance == this) {
                 _instance = null;
             }
-            // 本体側は「別ウィンドウで表示中」の案内を出しているので、
-            // 閉じたら通常表示（本体内プレビュー）へ戻す。
+            // 本体側は「別ウィンドウで表示中」の案内(UI Toolkit の欄)を出しているので、閉じたら通常表示（本体内プレビュー）へ
+            // 戻す。UI の版を進めるだけで、欄の写し直しは本体の殻が次のエディタの更新で行う(破棄の途中で要素に触らない)。
             var host = ResolveHost();
             if (host != null) {
-                host.Repaint();
+                host.RequestRepaint();
             }
         }
     }

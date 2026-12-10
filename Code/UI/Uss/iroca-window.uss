@@ -45,6 +45,12 @@
     flex-basis: 0;
 }
 
+/* プレビューの列の中の IMGUI の欄(残りいっぱい。別ウィンドウへ切り出している間は、上に案内の欄が並ぶ)。 */
+.iroca-window__preview-gui {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
 /* ジョブの帯。下端に重ねる(下の欄を押し上げない)。 */
 .iroca-window__job {
     position: absolute;
@@ -616,6 +622,54 @@
     flex-basis: 0;
 }
 
+/* ───── 加工設定(ProcessingSection。ゾーンの列の下) ───── */
+
+.iroca-processing {
+    flex-shrink: 0;
+}
+
+/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
+.iroca-processing--open {
+    margin-bottom: 4px;
+}
+
+/* 見出しはゾーンの列の見出しと同じ太字。 */
+.iroca-processing__title {
+    -unity-font-style: bold;
+}
+
+/* 折りたたみの中身の左の字下げを外す(字下げは行ごとに .iroca-processing__indent で付ける)。 */
+.iroca-processing__content {
+    margin-left: 0;
+}
+
+/* 行の高さを IMGUI の 1 行(18px＋行間 2px)にそろえる(標準の欄の上下の余白 1px ずつを詰める)。 */
+.iroca-processing__field {
+    margin-top: 0;
+    margin-bottom: 2px;
+}
+
+.iroca-processing__slider-input {
+    height: 18px;
+}
+
+/* 字下げ: 欄の標準の左の余白 3px ＋ IMGUI の EditorGUI.indentLevel 1 段(ProcessingSection.IndentWidth の 15px)。 */
+.iroca-processing__indent {
+    margin-left: 18px;
+}
+
+/* ───── プレビューを本体に描かない間の案内(PreviewDetachedView) ───── */
+
+.iroca-preview-detached {
+    flex-shrink: 0;
+    margin-bottom: 4px;
+}
+
+.iroca-preview-detached__title {
+    -unity-font-style: bold;
+    margin: 2px 3px;
+}
+
 /* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
    2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
    覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる(窓を
@@ -631,6 +685,8 @@
 .iroca-inspector__recipe-name,
 .iroca-zones__title,
 .iroca-zones__ghost-name,
-.iroca-zone-card__group {
+.iroca-zone-card__group,
+.iroca-processing__title,
+.iroca-preview-detached__title {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }

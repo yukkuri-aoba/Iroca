@@ -261,6 +261,10 @@ namespace Iroca {
         public static string DecontaminationRadiusTooltip => IsJapanese
             ? "境界の画素について、パーツの色と背景の色を探す近傍の半径。\n小さい = シャープな境界に対応、大きい = ノイズの多い背景に対応\n既定: 4"
             : "Radius searched around a boundary pixel for the part's color and the background color.\nSmaller = sharper boundaries, larger = noisier backgrounds\nDefault: 4";
+        // 境界クリーンアップがオフで半径が効かないとき(押せない理由と、使えるようにする方法)。
+        public static string DecontaminationRadiusDisabledTooltip => IsJapanese
+            ? "境界クリーンアップがオフなので効きません。\n上の「境界クリーンアップ」をオンにすると調整できます。"
+            : "Has no effect because Edge Decontamination is off.\nTurn on Edge Decontamination above to adjust it.";
 
         // ゾーンカード内の詳細パラメータ折りたたみ見出し（既定で畳む）。
         public static string ZoneDetailFoldout => IsJapanese ? "詳細設定" : "Details";

@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -260,6 +260,29 @@ Undo・プレハブの上書きの表示は Unity に任せる。複数選択は
 遅らせる理由が残る）。開発者向けの項目を出すか（`ShowDeveloperSettings`・`ShowDevParams`）は窓に残す。`FoldoutKeepingChanged`・
 `FitButtonWidth` は加工設定・プリセット・AI の欄が使うので段 5 まで残る。ゾーンの欄の見出し（UI Toolkit の `Foldout`）と加工設定の
 見出し（IMGUI の `BeginFoldoutHeaderGroup`）は、段 5 までは地の色が少し違う。
+
+**段 5a で済んだこと（2026-12-10）**: 加工設定を UI Toolkit の `ProcessingSection`（見出しの `Foldout`・エッジぼかし・縁のドット回収・
+境界クリーンアップ・「詳細設定」の `Foldout` の中の穴埋め 2 つ・境界復元の彩度の下限・境界クリーンアップの半径）に、プレビューを本体に
+描かない間の案内を `PreviewDetachedView` にした。案内は 2 つ置く: 縦並びでは設定列の下（「本体に戻す」なし）、横並びでプレビューを
+別ウィンドウへ切り出している間はプレビューの列の頭（プレビューの IMGUI の欄は列の残りに入り、切り出している間は描かずに計算だけを進める）。
+値は `SetValueWithoutNotify` で写し、書くのは要素のコールバックから窓の入口 `WriteProcessing`（`Undo.RecordObject` → 書く →
+`NotifyChanged(Content)` → `RequestRepaint`。ジョブ中は書かない）。開閉は窓の `processingFoldout`・`processingDetailFoldout`（保存名は
+そのまま）を `ProcessingFoldout`・`ProcessingDetailFoldout` で書く（`RequestRepaint`。保存する内容を変えないので編集を知らせない）。
+案内のボタンは `OpenOrFocusPreviewWindow`・`ReattachPreviewToWindow`（押した後の出す・出さないは窓の写し直しに任せ、案内は自分で写さない）。利用者が別ウィンドウを閉じたときは、`IrocaPreviewWindow.OnDestroy` が本体の `RequestRepaint`（UI の版を進める）を呼び、次の殻の見回りで案内が隠れる（変更前は `Repaint` だけで、UI Toolkit の案内は定期の写し直しまで残った。破棄の途中では要素に触らない）。ジョブ中は殻が両方の欄を `SetEnabled(false)` にする。
+消えたもの: `DrawProcessingSection`・`DrawLeftColumnSettings`・`DrawPreviewDetachedSection`・`UndoHelper`（使い先が加工設定だけだった）・
+`FoldoutHeaderGroupKeepingChanged`・`FoldoutKeepingChanged`（D の加工設定の分）・設定列の IMGUI の欄の `ChangeCheck`（加工設定の
+編集の合図。入口が知らせる）・`RecordSettingsContentEnd`（設定列の中身の下端は、出している欄のうち最も下の欄の下端を UI Toolkit の
+配置から読む）。
+残したもの: 開発用の欄（`DebugWindowHooks.RaiseDrawFoldout`。Code/Debug が IMGUI で描く）は設定列の最後の小さい IMGUIContainer に
+分けた（計画の 3.4 のとおり、段 5c の後も残る）。ラベルの幅は段 4 と同じく IMGUI の欄（マスク・プリセット）が測った幅を
+`ZoneLabelWidth` で使う（測るのを UI Toolkit に移すのは段 5c）。縦並びのときの `TickWithoutDrawing` は設定列の IMGUI の欄が呼ぶ
+（段 5c でその欄が無くなるときに置き場を決め直す）。
+計画と違えた判断: 押せない「境界クリーンアップの半径」に理由のツールチップを足した（新しい文言 `DecontaminationRadiusDisabledTooltip`）。
+変更前の `IntSlider` は範囲の外の保存値を描いただけで丸めて書き戻していた（Undo つき）が、UI Toolkit の欄は丸めた値を見せるだけで
+書かない（Core が範囲の外の値を丸める）。
+見た目の違い: 加工設定の見出しがゾーンの欄の見出しと同じ UI Toolkit の `Foldout` になり、IMGUI の見出しの帯の地の色が無くなった
+（段 4 で残った 2 つの見出しの違いが消えた）。ラベルの色が UI Toolkit の標準（段 4 のカードと同じ）。「詳細設定」の三角が数 px 右。
+欄の高さは IMGUI とほぼ同じで、加工設定を開いたとき下の欄が 1〜3px 下がる。案内は標準の `HelpBox` とボタン。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

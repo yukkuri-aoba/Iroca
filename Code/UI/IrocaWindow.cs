@@ -477,14 +477,7 @@ namespace Iroca {
         // partial class 内のコードが、集約前と同じフィールド名のまま Session 内のフィールドへ
         // アクセスできるようにするブリッジ。新規コードは Session.xxx を直接参照してよい。
         private List<ColorZone> zones { get => Session.zones; set => Session.zones = value; }
-        private float edgeFeather { get => Session.edgeFeather; set => Session.edgeFeather = value; }
-        private int antiAliasCleanup { get => Session.antiAliasCleanup; set => Session.antiAliasCleanup = value; }
-        private bool useDecontamination { get => Session.useDecontamination; set => Session.useDecontamination = value; }
-        private int decontaminationRadius { get => Session.decontaminationRadius; set => Session.decontaminationRadius = value; }
         private EditMode editMode { get => Session.editMode; set => Session.editMode = value; }
-        private int holeFillPasses { get => Session.holeFillPasses; set => Session.holeFillPasses = value; }
-        private int holeFillMinNeighbors { get => Session.holeFillMinNeighbors; set => Session.holeFillMinNeighbors = value; }
-        private float relaxedSatMin { get => Session.relaxedSatMin; set => Session.relaxedSatMin = value; }
 
         // ShowWindow が確保する既定サイズ（内訳は ShowWindow 内のコメント参照）。
         private const float DefaultWindowWidth = IrocaUiConsts.Layout.LeftColumnMin + IrocaUiConsts.Layout.PreviewColumnReserve; // 320 + 408 = 728

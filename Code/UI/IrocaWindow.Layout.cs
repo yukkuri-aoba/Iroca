@@ -6,11 +6,15 @@ using UnityEngine;
 namespace Iroca {
     public partial class IrocaWindow {
         // 加工設定（エッジぼかし・AA クリーンアップ・境界クリーンアップ）は既定値のまま使う項目なので、
-        // 既定で畳む（2026-10-04）。開いた/閉じた状態はウィンドウごとに保存される。
+        // 既定で畳む（2026-10-04）。開いた/閉じた状態はウィンドウごとに保存される。欄は ProcessingSection(UI Toolkit)。
         [SerializeField] private bool processingFoldout = false;
         // 加工設定の内部パラメータ（穴埋め・境界復元・α分解半径）の折りたたみ。既定は閉。
-        // 旧「上級モード」で出し分けていた項目をここへ移した（DrawProcessingSection のコメント参照）。
+        // 旧「上級モード」で出し分けていた項目をここへ移した（ProcessingSection のコメント参照）。
         [SerializeField] private bool processingDetailFoldout;
+
+        // 加工設定の欄と、プレビューを本体に描かない間の案内の欄(殻を組むときに作る。CreateGUI を呼ばないテストでは null)。
+        [System.NonSerialized] private ProcessingSection _processingSection;
+        [System.NonSerialized] private PreviewDetachedView _previewDetachedStacked, _previewDetachedColumn;
 
         // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む
         // (PreviewView.availableColumnHeight)が、下限(MinViewportHeight)まで縮んでも
@@ -38,7 +42,7 @@ namespace Iroca {
 
         /// <summary>
         /// 本体がプレビューを描くか: 横並びで、別ウィンドウへ切り出していないとき(<see cref="DrawPreviewColumnGUI"/>)。
-        /// 縦並び・切り出し中は案内(DrawPreviewDetachedSection)だけを描く。
+        /// 縦並び・切り出し中は案内(PreviewDetachedView)だけを出す。
         /// </summary>
         private bool DrawsPreviewInWindow => IsSideBySideLayout && !IrocaPreviewWindow.IsOpen;
 
@@ -177,50 +181,22 @@ namespace Iroca {
             return s_measuredLabelWidth;
         }
 
-        // 左カラム（横並び）/ 上部スクロール（縦並び）共通の設定スタック。
-        // 横並び・縦並び双方から呼ぶことで描画の重複を避ける。
-        // 呼び出し側の BeginChangeCheck/EndChangeCheck に挟まれて、編集の合図(EditingSession.Changed)に使われる。
-        // マスク UI(_maskView.Draw)はここに含めない: ブラシサイズ・ペイントモード切替・foldout 開閉など
-        // マスク内容と無関係な操作でも合図が出て 4K フル再生成が走ってしまうため。マスク内容の
-        // 変更はストロークの終わりなどに別途 Changed(Masks) を出すので、Draw は呼び出し側が
-        // ChangeCheck の外で行う。
-        // ゾーンの列は UI Toolkit の欄(ZoneListSection。段 4)で、この欄の上に並ぶ。
-        private void DrawLeftColumnSettings() {
-            DrawProcessingSection();
+        /// <summary>
+        /// 「プレビューを別ウィンドウで開く / 前面に表示」(プレビューを本体に描かない間の案内の欄。PreviewDetachedView)。
+        /// </summary>
+        internal void OpenOrFocusPreviewWindow() {
+            if (IrocaPreviewWindow.IsOpen) {
+                IrocaPreviewWindow.FocusIfOpen();
+            } else {
+                IrocaPreviewWindow.Open(this);
+            }
+            RequestRepaint();
         }
 
-        // 縦並び(狭幅)では常にここを描き、横並びでは別ウィンドウが開いている間だけ描く。
-        // canReattach=false(縦並び)では「本体に戻す」を出さない。戻しても設定列の下に
-        // 押し出されて実用にならず、押した直後にまたこの案内へ戻るだけになるため。
-        private void DrawPreviewDetachedSection(bool canReattach) {
-            // ここではプレビューを描かないが、シーンのアバターの色のために計算は進める。
-            _previewView.TickWithoutDrawing();
-
-            EditorGUILayout.LabelField(
-                Localization.StepPrefixPreview + Localization.Preview, EditorStyles.boldLabel);
-
-            bool open = IrocaPreviewWindow.IsOpen;
-            EditorGUILayout.HelpBox(
-                open ? Localization.PreviewDetachedActive : Localization.PreviewDetachedNarrowHint,
-                MessageType.Info);
-
-            if (GUILayout.Button(TempContent.Of(
-                    open ? Localization.FocusPreviewWindow : Localization.OpenPreviewWindow,
-                    Localization.OpenPreviewWindowTooltip))) {
-                if (open) {
-                    IrocaPreviewWindow.FocusIfOpen();
-                } else {
-                    IrocaPreviewWindow.Open(this);
-                }
-            }
-
-            if (open && canReattach &&
-                GUILayout.Button(TempContent.Of(
-                    Localization.ReattachPreview, Localization.ReattachPreviewTooltip))) {
-                IrocaPreviewWindow.CloseIfOpen();
-            }
-
-            EditorGUILayout.Space(4);
+        /// <summary>「プレビューを本体に戻す」(別ウィンドウを閉じる)。</summary>
+        internal void ReattachPreviewToWindow() {
+            IrocaPreviewWindow.CloseIfOpen();
+            RequestRepaint();
         }
 
         private void DrawJobOverlay() {
@@ -390,23 +366,6 @@ namespace Iroca {
                 return false;
             }
             return Mathf.Approximately(z.tolerance, EditingSession.NewZoneInitialTolerance);
-        }
-
-        // 設定列の開閉だけの折りたたみ。開閉は保存する内容(レシピの JSON)を変えないので、立った GUI.changed を戻す。設定列は
-        // ChangeCheck で囲まれていて、立ったままだと開閉のたびにプレビューの作り直しと保存の試み(全マスクの符号化)が走っていた
-        // (段 4 まであったゾーンのカードの武装ボタンと同じ)。
-        private static bool FoldoutHeaderGroupKeepingChanged(bool open, GUIContent content) {
-            bool changed = GUI.changed;
-            open = EditorGUILayout.BeginFoldoutHeaderGroup(open, content);
-            GUI.changed = changed;
-            return open;
-        }
-
-        private static bool FoldoutKeepingChanged(bool open, GUIContent content) {
-            bool changed = GUI.changed;
-            open = EditorGUILayout.Foldout(open, content, true);
-            GUI.changed = changed;
-            return open;
         }
 
         // テクスチャ欄で選んだテクスチャ(次の Layout で切り替える)。外す(null)こともあるので、選んだかどうかは別の印で持つ。
@@ -633,60 +592,43 @@ namespace Iroca {
             if (_fileW > 0 && _fileH > 0) { w = _fileW; h = _fileH; }
         }
 
-        private void DrawProcessingSection() {
-            processingFoldout = FoldoutHeaderGroupKeepingChanged(processingFoldout,
-                TempContent.Of(Localization.Processing, Localization.ProcessingTooltip));
-            if (!processingFoldout) {
-                EditorGUILayout.EndFoldoutHeaderGroup();
+        /// <summary>加工設定の欄を開いているか(開閉は保存する内容を変えないので、編集を知らせない)。</summary>
+        internal bool ProcessingFoldout {
+            get => processingFoldout;
+            set {
+                if (processingFoldout == value) {
+                    return;
+                }
+                processingFoldout = value;
+                RequestRepaint();
+            }
+        }
+
+        /// <summary>加工設定の「詳細設定」を開いているか(表示だけ)。</summary>
+        internal bool ProcessingDetailFoldout {
+            get => processingDetailFoldout;
+            set {
+                if (processingDetailFoldout == value) {
+                    return;
+                }
+                processingDetailFoldout = value;
+                RequestRepaint();
+            }
+        }
+
+        /// <summary>
+        /// 加工設定の値を書く(欄の要素のコールバックから)。書く前に文書の Undo を記録し(同じ押下の中の続けた書き込みは 1 手に
+        /// まとまる)、編集を知らせて UI の版を進める(ゾーンのカードの「穴埋めの余白」が押せるかも、境界クリーンアップと
+        /// エッジぼかしで変わる)。ジョブの間は書かない。
+        /// </summary>
+        internal void WriteProcessing(System.Action<IrocaSessionState> apply) {
+            if (apply == null || IsJobBlockingUI || Session == null) {
                 return;
             }
-
-            // スライダーの範囲は Core が範囲の外の値を丸める範囲と同じ定数(RecolorValueRanges。点検 A-8)。
-            edgeFeather = UndoHelper.Slider(UndoTarget,
-                TempContent.Of(Localization.EdgeFeather, Localization.EdgeFeatherTooltip),
-                edgeFeather, RecolorValueRanges.EdgeFeatherMin, RecolorValueRanges.EdgeFeatherMax);
-
-            antiAliasCleanup = UndoHelper.IntSlider(UndoTarget,
-                TempContent.Of(Localization.AntiAliasCleanup, Localization.AntiAliasCleanupTooltip),
-                antiAliasCleanup, RecolorValueRanges.AntiAliasCleanupMin, RecolorValueRanges.AntiAliasCleanupMax);
-
-            useDecontamination = UndoHelper.Toggle(UndoTarget,
-                TempContent.Of(Localization.UseDecontamination, Localization.UseDecontaminationTooltip),
-                useDecontamination);
-
-            // 内部パラメータ（穴埋め・境界復元・α分解半径）は折りたたみの中へ。
-            //
-            // 以前はゾーンリスト上部の「通常 / 上級」トグルで出し分けていたが、ゾーン側にも
-            // 「詳細設定」の折りたたみがあり、同じ「どこまで見せるか」の軸を 2 つの操作で
-            // 制御していた（さらにプリセットの「詳細」もあって三重）。モードトグルを廃し、
-            // 「畳まれた折りたたみを開く」の一段に統一する（2026-09-11 の UX 見直し）。
-            EditorGUILayout.Space(2);
-            processingDetailFoldout = FoldoutKeepingChanged(processingDetailFoldout,
-                TempContent.Of(Localization.ProcessingDetailFoldout, Localization.ProcessingDetailFoldoutTooltip));
-            if (processingDetailFoldout) {
-                using (new EditorGUI.IndentLevelScope()) {
-                    holeFillPasses = UndoHelper.IntSlider(UndoTarget,
-                        TempContent.Of(Localization.HoleFillPasses, Localization.HoleFillPassesTooltip),
-                        holeFillPasses, RecolorValueRanges.HoleFillPassesMin, RecolorValueRanges.HoleFillPassesMax);
-                    holeFillMinNeighbors = UndoHelper.IntSlider(UndoTarget,
-                        TempContent.Of(Localization.HoleFillMinNeighbors, Localization.HoleFillMinNeighborsTooltip),
-                        holeFillMinNeighbors, RecolorValueRanges.HoleFillMinNeighborsMin, RecolorValueRanges.HoleFillMinNeighborsMax);
-                    relaxedSatMin = UndoHelper.Slider(UndoTarget,
-                        TempContent.Of(Localization.RelaxedSatMin, Localization.RelaxedSatMinTooltip),
-                        relaxedSatMin, 0f, 0.2f);
-                    // relaxedSatRamp は出さない。緩和マッチで使わなくなり、動かしても何も変わらないため。
-                    // 値はプリセット・セッションの保存形式の互換のためにだけ残している(処理は読まない)。
-                    using (new EditorGUI.DisabledScope(!useDecontamination)) {
-                        decontaminationRadius = UndoHelper.IntSlider(UndoTarget,
-                            TempContent.Of(Localization.DecontaminationRadius, Localization.DecontaminationRadiusTooltip),
-                            decontaminationRadius,
-                            RecolorValueRanges.DecontaminationRadiusMin, RecolorValueRanges.DecontaminationRadiusMax);
-                    }
-                }
-            }
-
-            EditorGUILayout.EndFoldoutHeaderGroup();
-            EditorGUILayout.Space(4);
+            Undo.RecordObject(UndoTarget, Localization.UndoEdit);
+            apply(Session);
+            Editing.NotifyChanged(EditChange.Content);
+            RequestRepaint();
         }
     }
 }
