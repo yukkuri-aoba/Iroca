@@ -916,6 +916,41 @@ namespace Iroca.EditorTests {
                 NoticeBox.ShouldCollapse(2, 138f, expanded - 200f, 480f));
         }
 
+        // まとめる判断(上部の写し直し。OnGUI の外)で使う SquareFitSides は GUI.skin を読まない。読むと、お知らせが 2 つ以上の
+        // ときに写し直すたびに例外になっていた(2026-12-11)。描画の中で控えた値を使い、控えが無ければ組み込みのスキンの値を使う。
+        [Test]
+        public void SquareFitSides_WorksOutsideOnGuiWithTheMetricsKeptWhileDrawing() {
+            try {
+                // 控え無し: 組み込みのスキンの値で、例外にならない。
+                PreviewView.SetScrollMetricsForTest(null);
+                var skin = EditorGUIUtility.GetBuiltinSkin(EditorGUIUtility.isProSkin ? EditorSkin.Scene : EditorSkin.Inspector);
+                var builtin = PreviewView.ScrollMetrics.FromSkin(skin);
+                PreviewView.SquareFitSides(800f, 600f, 100f, out float byHeight0, out float byWidth0);
+                PreviewView.SetScrollMetricsForTest(builtin);
+                PreviewView.SquareFitSides(800f, 600f, 100f, out float byHeight1, out float byWidth1);
+                Assert.AreEqual(byHeight1, byHeight0, 1e-4f, "控え無しの高さの辺");
+                Assert.AreEqual(byWidth1, byWidth0, 1e-4f, "控え無しの幅の辺");
+
+                // 控えあり: 控えた値を使う。差は余白と縦バーの分だけ。
+                PreviewView.SetScrollMetricsForTest(new PreviewView.ScrollMetrics(4f, 6f, 13f, 2f));
+                PreviewView.SquareFitSides(800f, 600f, 100f, out float byHeight, out float byWidth);
+                PreviewView.SquareFitSides(800f, 600f, 100f + 1f, out float byHeightTaller, out _);
+                Assert.AreEqual(1f, byHeight - byHeightTaller, 1e-4f, "枠より上の UI の分だけ縮む");
+                Assert.AreEqual(byHeight0 - byHeight, 6f - builtin.PadVertical, 1e-4f, "高さの辺は控えた上下の余白を引く");
+                Assert.AreEqual(byWidth0 - byWidth, (4f + 13f + 2f) - (builtin.PadHorizontal + builtin.VBarWidth + builtin.VBarMarginLeft),
+                    1e-4f, "幅の辺は控えた左右の余白と縦バーを引く");
+
+                // お知らせ 2 つの判断がこの値で決まる(低い窓ではまとめ、高い窓ではまとめない)。
+                PreviewView.SquareFitSides(560f, 600f, 100f, out float lowH, out float lowW);
+                Assert.IsTrue(NoticeBox.ShouldCollapse(2, 130f, lowH, lowW), "低い窓ではまとめる");
+                PreviewView.SquareFitSides(1200f, 600f, 100f, out float highH, out float highW);
+                Assert.IsFalse(NoticeBox.ShouldCollapse(2, 130f, highH, highW), "高い窓ではまとめない");
+                LogAssert.NoUnexpectedReceived();
+            } finally {
+                PreviewView.SetScrollMetricsForTest(null);
+            }
+        }
+
         // 書き出しのエラーは前のテクスチャのもの。テクスチャを切り替えたら残さない。
         [Test]
         public void ExportError_IsClearedWhenTheTextureChanges() {

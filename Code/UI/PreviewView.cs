@@ -88,10 +88,54 @@ namespace Iroca {
             }
             float budget = Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
                 columnHeight - _chromeAboveViewportH - ViewportBottomPadding);
-            var pad = GUI.skin.scrollView.padding;
-            float side = budget - pad.vertical - FitSlack;
-            var vBar = GUI.skin.verticalScrollbar;
-            return side + pad.horizontal + FitSlack + vBar.fixedWidth + vBar.margin.left;
+            var m = ScrollMetrics.FromSkin(GUI.skin);
+            s_scrollMetrics = m;
+            float side = budget - m.PadVertical - FitSlack;
+            return side + m.PadHorizontal + FitSlack + m.VBarWidth + m.VBarMarginLeft;
+        }
+
+        /// <summary>
+        /// 正方形の全体表示の計算に使う、スクロールビューの余白と縦バーの幅(<see cref="GUI.skin"/> の値)。
+        /// <see cref="GUI.skin"/> は OnGUI の外で読むと例外になるので、OnGUI の外からも呼ばれる
+        /// <see cref="SquareFitSides"/>(上部の写し直しから)は、描画の中で控えたこの値を使う(2026-12-11)。
+        /// </summary>
+        internal readonly struct ScrollMetrics {
+            public readonly float PadHorizontal;
+            public readonly float PadVertical;
+            public readonly float VBarWidth;
+            public readonly float VBarMarginLeft;
+
+            public ScrollMetrics(float padHorizontal, float padVertical, float vBarWidth, float vBarMarginLeft) {
+                PadHorizontal = padHorizontal;
+                PadVertical = padVertical;
+                VBarWidth = vBarWidth;
+                VBarMarginLeft = vBarMarginLeft;
+            }
+
+            public static ScrollMetrics FromSkin(GUISkin skin) {
+                var pad = skin.scrollView.padding;
+                var vBar = skin.verticalScrollbar;
+                return new ScrollMetrics(pad.horizontal, pad.vertical, vBar.fixedWidth, vBar.margin.left);
+            }
+        }
+
+        // 描画の中(ColumnWidthForSquareFit)で控えた値。まだ描いていなければ null。
+        private static ScrollMetrics? s_scrollMetrics;
+
+        /// <summary>OnGUI の外でも読める <see cref="ScrollMetrics"/>。描画の中で控えた値、無ければ組み込みのスキンの値。</summary>
+        internal static ScrollMetrics CurrentScrollMetrics {
+            get {
+                if (s_scrollMetrics.HasValue) {
+                    return s_scrollMetrics.Value;
+                }
+                var skin = EditorGUIUtility.GetBuiltinSkin(EditorGUIUtility.isProSkin ? EditorSkin.Scene : EditorSkin.Inspector);
+                return ScrollMetrics.FromSkin(skin);
+            }
+        }
+
+        /// <summary>テスト用: 控えた値を置き換える(null で控え無しへ戻す)。</summary>
+        internal static void SetScrollMetricsForTest(ScrollMetrics? metrics) {
+            s_scrollMetrics = metrics;
         }
 
         /// <summary>枠より上の UI の高さ(前の Repaint で測った値。まだ測っていなければ 0)。</summary>
@@ -100,14 +144,14 @@ namespace Iroca {
         /// <summary>
         /// 高さ <paramref name="columnHeight"/>・幅 <paramref name="columnWidth"/> のカラムで、正方形の画像を全体表示したときの
         /// 枠の内側の辺を、高さで決まる辺と幅で決まる辺に分けて返す(<see cref="ColumnWidthForSquareFit"/> と同じ決め方。
-        /// 下限で丸めない)。<paramref name="chromeAbove"/> は枠より上の UI の高さ。
+        /// 下限で丸めない)。<paramref name="chromeAbove"/> は枠より上の UI の高さ。OnGUI の外からも呼べる。
         /// </summary>
         internal static void SquareFitSides(float columnHeight, float columnWidth, float chromeAbove,
             out float byHeight, out float byWidth) {
-            var pad = GUI.skin.scrollView.padding;
-            var vBar = GUI.skin.verticalScrollbar;
-            byHeight = columnHeight - chromeAbove - ViewportBottomPadding - pad.vertical - FitSlack;
-            byWidth = columnWidth - vBar.fixedWidth - vBar.margin.left - pad.horizontal - FitSlack;
+            // 上部の写し直し(OnGUI の外)からも呼ばれるので GUI.skin を読まない。
+            var m = CurrentScrollMetrics;
+            byHeight = columnHeight - chromeAbove - ViewportBottomPadding - m.PadVertical - FitSlack;
+            byWidth = columnWidth - m.VBarWidth - m.VBarMarginLeft - m.PadHorizontal - FitSlack;
         }
 
         /// <summary>
