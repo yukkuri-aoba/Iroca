@@ -8,10 +8,10 @@ namespace Iroca {
     // 窓の殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
     // 窓全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
-    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列のゾーンの列と加工設定・プレビューを本体に描かない間の案内は
-    // UI Toolkit の要素(段 2・4・5a。IrocaWindow.Toolbar・.TopSection・ExportView.Section・ZoneListSection・ProcessingSection・
-    // PreviewDetachedView)、設定列の残り(マスク・プリセット・開発用の欄)・プレビューの列・ジョブの帯は今の描画関数(IMGUI)を呼ぶ
-    // IMGUIContainer。各欄の高さは中身から
+    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列のゾーンの列と加工設定とマスク・プレビューを本体に描かない間の
+    // 案内は UI Toolkit の要素(段 2・4・5a・5b。IrocaWindow.Toolbar・.TopSection・ExportView.Section・ZoneListSection・
+    // ProcessingSection・MaskSection・PreviewDetachedView)、設定列の残り(プリセット・開発用の欄)・プレビューの列・ジョブの帯は
+    // 今の描画関数(IMGUI)を呼ぶ IMGUIContainer。各欄の高さは中身から
     // UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-window.uss。IrocaStyles が読む)。
     //
     // 木は CreateGUI で作り直される(再読み込みのたび)。状態は窓のフィールドに持ち、木には持たせない。テストは
@@ -65,11 +65,13 @@ namespace Iroca {
             _settingsScroll.AddToClassList("iroca-window__settings");
             _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
             _settingsScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            // ゾーンの列(段 4)と加工設定(段 5a)。マスク・プリセットは IMGUI の欄のまま、その下に並ぶ。
+            // ゾーンの列(段 4)・加工設定(段 5a)・マスク(段 5b)。プリセットは IMGUI の欄のまま、その下に並ぶ。
             _zoneSection = new ZoneListSection(this);
             _settingsScroll.Add(_zoneSection);
             _processingSection = new ProcessingSection(this);
             _settingsScroll.Add(_processingSection);
+            _maskSection = new MaskSection(this);
+            _settingsScroll.Add(_maskSection);
             _settingsGui = new IMGUIContainer(DrawSettingsGUI) { name = "iroca-settings-gui" };
             _settingsScroll.Add(_settingsGui);
             // 縦並び(＝狭幅)ではプレビューを本体に描かない。設定列の下へ積まれると、プレビューに割ける高さも幅も足りず検分に
@@ -159,6 +161,7 @@ namespace Iroca {
             }
             EnableUnlessBlocking(_zoneSection, blocking);
             EnableUnlessBlocking(_processingSection, blocking);
+            EnableUnlessBlocking(_maskSection, blocking);
             EnableUnlessBlocking(_previewDetachedStacked, blocking);
             EnableUnlessBlocking(_previewDetachedColumn, blocking);
             ApplySettingsColumnWidth();
@@ -230,8 +233,6 @@ namespace Iroca {
             _debugGui.MarkDirtyRepaint();
             _previewGui.MarkDirtyRepaint();
             _jobGui.MarkDirtyRepaint();
-            _aiAlertsGui.MarkDirtyRepaint();
-            _aiSetupGui.MarkDirtyRepaint();
         }
 
         // UI Toolkit の欄へ状態を写す(前と同じなら触らない)。internal はテストが呼ぶため。
@@ -241,6 +242,7 @@ namespace Iroca {
             RefreshTopSection();
             _zoneSection?.Refresh();
             RefreshProcessingSection();
+            RefreshMaskSection();
             RefreshPreviewDetached();
             _exportView.RefreshSection();
         }
@@ -255,9 +257,19 @@ namespace Iroca {
             _processingSection.Refresh();
         }
 
+        // マスクの欄へ写す(メッシュの欄のラベルの幅は加工設定と同じ)。
+        private void RefreshMaskSection() {
+            if (_maskSection == null) {
+                return;
+            }
+            float w = _maskSection.layout.width;
+            _maskSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w));
+            _maskSection.Refresh();
+        }
+
         // ───────────── 欄(IMGUIContainer)の描画 ─────────────
 
-        // 設定列の IMGUI の欄(マスク・プリセット)。
+        // 設定列の IMGUI の欄(プリセット)。
         private void DrawSettingsGUI() {
             BeginShellGUI();
             EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
@@ -268,17 +280,15 @@ namespace Iroca {
             // 設定列の内容幅に合わせてラベル幅を縮め、行の右端（数値フィールド・ボタン）が切れないようにする。
             float prevLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
-            // UI Toolkit の欄(ゾーンの列・加工設定)のラベルも同じ幅にそろえる(測るのは IMGUI の文字の大きさ。描画の中で測って控える)。
+            // UI Toolkit の欄(ゾーンの列・加工設定・マスク)のラベルも同じ幅にそろえる(測るのは IMGUI の文字の大きさ。描画の中で
+            // 測って控える)。
             if (!Mathf.Approximately(_settingsLabelWidth, EditorGUIUtility.labelWidth)) {
                 _settingsLabelWidth = EditorGUIUtility.labelWidth;
                 _zoneSection?.Refresh();
                 RefreshProcessingSection();
+                RefreshMaskSection();
             }
 
-            // マスク UI は編集の合図(EditingSession.Changed)を出さない: ブラシサイズ・ペイントモード切替・foldout 開閉など
-            // マスク内容と無関係な操作でも合図が出て 4K フル再生成が走ってしまうため。マスク内容の変更はストロークの終わりなどに
-            // 別途 Changed(Masks) を出す。
-            _maskView.Draw();
             _presetsView.Draw();
 
             // 縦並び(＝狭幅)ではプレビューを本体に描かない(案内は PreviewDetachedView)。シーンのアバターの色のために計算は進める。

@@ -14,6 +14,8 @@ namespace Iroca {
 
         // 加工設定の欄と、プレビューを本体に描かない間の案内の欄(殻を組むときに作る。CreateGUI を呼ばないテストでは null)。
         [System.NonSerialized] private ProcessingSection _processingSection;
+        // マスクの欄(段 5b。CreateGUI を呼ばないテストでは null)。
+        [System.NonSerialized] private MaskSection _maskSection;
         [System.NonSerialized] private PreviewDetachedView _previewDetachedStacked, _previewDetachedColumn;
 
         // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む

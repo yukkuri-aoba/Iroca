@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）・段 5b（マスク欄と AI の帯）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -291,6 +291,25 @@ Undo・プレハブの上書きの表示は Unity に任せる。複数選択は
 3 桁で、自動調整などが書いた桁の長い値は利用者が触らない限り変えない。数値欄は 1 文字ごとに値を書くので、打っている間は、保存値が
 この欄の最後に見た値（写した値か自分が書いた値）のままなら写さず、外から変わったとき（元に戻す・自動調整・MCP）は打っている間でも数値欄の文字ごと写す
 （フォーカスがある間はスライダーが文字を書き換えないため。2022.3・Unity 6 とも）。整数のスライダーは対象外。
+
+**段 5b で済んだこと（2026-12-11）**: 本体のマスク欄を UI Toolkit の `MaskSection`（見出しの `Foldout`・編集対象のまとめ・
+「マスクを編集…」）に、その中のメッシュの行を `MeshPartSection`（`ObjectField`・「探し直す」・状態の文・UV の島の表示・開発者向けの
+UV の詳しい表示 4 つ）に、窓の上部の AI の知らせ（導入直後の再起動の勧め・Burst の失敗）を `AiAlertsView`、AI の導入の案内を
+`AiSetupView`（帯・Sentis の導入の知らせとボタン・モデルのダウンロードの進み具合と中止・失敗の知らせ・ダウンロードとフォルダを開く）に
+した。どれも状態を写すだけで、書くのは入口: 開閉は `MaskPaintView.SetFoldout`（`RequestRepaint`。Undo には載せない）、
+「マスクを編集…」は `MaskPaintView.OpenEditor`、メッシュの指定と探し直しは `MeshPartController`、AI の帯のボタンは
+`MaskSuggestSection` の入口（`DismissBannerForSession`・`BannerHidden`・`PostponeRestart`・`RestartUnity`）。メッシュを探すのは
+マスク欄を開いている間の写し直しだけ（変更前と同じく、畳んでいる間は探さない）。手で置いたモデルを拾う `PickUpPlacedModels` は、
+上部を写すたびに導入の案内を出すかを決める前に呼ぶ（変更前は IMGUI の Layout のときだけ）。AI の帯の右のボタンの列は、上部の
+ほかの帯と同じ幅にそろえる（`TopNotices`。外側の欄ごと隠れている帯は測らない）。
+消えたもの: `MaskPaintView.Draw`・`MeshPartSection.Draw`・`MaskSuggestSection.DrawSetupAlerts`／`DrawSetupBanner` ほか描画の関数・
+上部の IMGUIContainer 2 つ・`NoticeBox.Draw`／`ColumnWidth`（IMGUI の帯。使う所が無くなった。`ShouldCollapse` は残る）。
+計画と違えた判断: 押せない「UV の島をプレビューに表示」と開発者向けの UV の詳しい表示に、理由のツールチップを足した（新しい文言
+`MeshShowIslandsSearchingTooltip`・`MeshShowIslandsNoMeshTooltip`・`UvDetailNeedsIslandsTooltip`）。
+見た目の違い: マスクの見出しがほかの欄と同じ `Foldout` になり、IMGUI の見出しの帯の地の色が無くなった。マスク欄の高さが 15px ほど
+（開発者向けの表示を出すと 50px ほど）低い（IMGUI の行間より詰まる）。「探し直す」は小さい文字の標準のボタン。AI の帯の右のボタンの
+列が上部のほかの帯と同じ幅になった（変更前は AI の帯だけ広かった）。
+残したもの: プリセットの欄と、ラベルの幅を測る IMGUI の欄（`DrawSettingsGUI`）は段 5c。`FitButtonWidth` はプリセットだけが使う。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

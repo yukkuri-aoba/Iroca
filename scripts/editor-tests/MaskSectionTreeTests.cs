@@ -1,0 +1,251 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.IO;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace Iroca.EditorTests {
+    /// <summary>
+    /// マスクの欄(MaskSection・MeshPartSection)と、窓の上部の AI の知らせと導入の案内(AiAlertsView・AiSetupView。
+    /// docs/ui-toolkit-migration.md の段 5b)の木を組み、窓の状態が要素へ写ることと、押せない要素が理由をツールチップに出すこと。
+    /// 要素を通る道(値を変える・ボタンを押す → コールバック → 入口)は、欄をテスト用の表示した窓のパネルへ移して確かめる
+    /// (パネルの無い要素は、値を変えてもコールバックを呼ばない)。
+    /// </summary>
+    public class MaskSectionTreeTests {
+        private const int W = 4, H = 4;
+
+        private TestAssets _assets;
+        private string _guid;
+        private string _prefKey;
+        private string _prefBefore;
+        private LanguageMode _languageBefore;
+        private bool _developerBefore;
+        private bool _restartBefore, _bannerDismissedBefore, _bannerHiddenBefore;
+        private IMaskSuggestService _serviceBefore;
+        private IrocaWindow _win;
+        private EditorWindow _panelHost;
+
+        [SetUp]
+        public void SetUp() {
+            _languageBefore = Localization.CurrentLanguage;
+            _developerBefore = IrocaWindow.ShowDeveloperSettings;
+            _restartBefore = SessionState.GetBool(MaskSuggestInstall.RestartRecommendedKey, false);
+            _bannerDismissedBefore = SessionState.GetBool(IrocaPrefs.AiSetupBannerDismissed, false);
+            _bannerHiddenBefore = MaskSuggestSection.BannerHidden;
+            _serviceBefore = MaskSuggestBridge.Service;
+            _assets = TestAssets.Create();
+            string tex = _assets.WritePng("tex", TestAssets.Solid(W, H, new Color32(200, 50, 50, 255)), W, H);
+            _prefKey = IrocaWindow.LastTextureGuidPrefKey;
+            _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
+            _guid = AssetDatabase.AssetPathToGUID(tex);
+            EditorPrefs.SetString(_prefKey, _guid);
+            _win = ScriptableObject.CreateInstance<IrocaWindow>();
+            Assert.AreEqual(tex, AssetDatabase.GetAssetPath(_win.SourceTexture), "窓がテスト用のテクスチャを開いていない");
+            typeof(IrocaWindow).GetMethod("CreateGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_win, null);
+        }
+
+        [TearDown]
+        public void TearDown() {
+            Localization.CurrentLanguage = _languageBefore;
+            IrocaWindow.ShowDeveloperSettings = _developerBefore;
+            SessionState.SetBool(MaskSuggestInstall.RestartRecommendedKey, _restartBefore);
+            SessionState.SetBool(IrocaPrefs.AiSetupBannerDismissed, _bannerDismissedBefore);
+            if (MaskSuggestSection.BannerHidden != _bannerHiddenBefore) {
+                MaskSuggestSection.BannerHidden = _bannerHiddenBefore;
+            }
+            MaskSuggestBridge.Service = _serviceBefore;
+            if (_panelHost != null) {
+                // 画面なしでは閉じるときも描く先が無いことをエラーで出す(TearDown はテスト本体と別に記録を見る)。
+                if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
+                    LogAssert.ignoreFailingMessages = true;
+                }
+                _panelHost.Close();
+                _panelHost = null;
+            }
+            if (_win != null) {
+                Object.DestroyImmediate(_win);
+            }
+            if (_prefBefore == null) {
+                EditorPrefs.DeleteKey(_prefKey);
+            } else {
+                EditorPrefs.SetString(_prefKey, _prefBefore);
+            }
+            foreach (var dir in new[] { SessionFileStore.CacheDir, MaskFileStore.CacheDir }) {
+                if (!Directory.Exists(dir)) {
+                    continue;
+                }
+                foreach (var f in Directory.GetFiles(dir, _guid + "*")) {
+                    File.Delete(f);
+                }
+            }
+            _assets.Dispose();
+        }
+
+        private static T Q<T>(VisualElement root, string name) where T : VisualElement {
+            var e = root.Q<T>(name);
+            Assert.IsNotNull(e, $"要素 {name} が組まれていない");
+            return e;
+        }
+
+        private MaskSection Section => Q<MaskSection>(_win.rootVisualElement, "iroca-mask");
+
+        // 表示した窓のパネルへ要素を移す(コールバックが呼ばれるように)。
+        private void Mount(VisualElement e) {
+            _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
+            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない。
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
+                LogAssert.ignoreFailingMessages = true;
+            }
+            _panelHost.Show();
+            _panelHost.rootVisualElement.Add(e);
+            Assert.IsNotNull(e.panel, "テストの前提: 要素がパネルに付いている");
+        }
+
+        // ボタンを押す(キーボードの決定と同じ道。Button は押されたときと同じ処理を呼ぶ)。
+        private static void Press(Button b) {
+            using (var e = new NavigationSubmitEvent()) {
+                e.target = b;
+                b.SendEvent(e);
+            }
+        }
+
+        // 開閉・編集対象のまとめ・ブラシが ON の印が写る。畳んだ欄は中身を写さない。
+        [Test]
+        public void MaskSection_MirrorsTheMaskView() {
+            var mv = _win._maskView;
+            mv.maskFoldout = true;
+            mv.maskPaintActive = false;
+            _win.RefreshSections();
+            var section = Section;
+            Assert.IsTrue(Q<Foldout>(section, "iroca-mask-foldout").value, "開いた状態が写っていない");
+            Assert.AreEqual(string.Format(Localization.MaskCurrentTargetFormat, mv.ActiveTargetName(), mv.ActiveLayerName()),
+                Q<Label>(section, "iroca-mask-summary").text, "編集対象のまとめ");
+            var edit = Q<Button>(section, "iroca-mask-edit");
+            Assert.AreEqual(Localization.MaskEditOpenTooltip, edit.tooltip);
+            Assert.IsFalse(edit.ClassListContains("iroca-mask__edit--armed"), "ブラシが OFF なのに色が付いている");
+
+            mv.maskPaintActive = true;
+            _win.RefreshSections();
+            Assert.IsTrue(edit.ClassListContains("iroca-mask__edit--armed"), "ブラシが ON の色が付かない");
+            mv.maskPaintActive = false;
+
+            mv.maskFoldout = false;
+            _win.RefreshSections();
+            Assert.IsFalse(Q<Foldout>(section, "iroca-mask-foldout").value, "畳んだ状態が写っていない");
+        }
+
+        // メッシュが無いとき、島の表示と UV の詳しい表示は押せず、理由と使えるようにする方法をツールチップに出す。
+        [Test]
+        public void MeshRow_DisabledTogglesExplainWhy() {
+            IrocaWindow.ShowDeveloperSettings = true;
+            _win._maskView.maskFoldout = true;
+            var parts = _win._maskView.MeshParts;
+            Assert.IsNotNull(parts, "テストの前提: メッシュの操作がある");
+            _ = parts.Found;   // 探し終えた状態にする(描画の外へ回さない)
+            Assert.IsFalse(parts.HasMesh, "テストの前提: テスト用のテクスチャを使うメッシュは無い");
+            _win.RefreshSections();
+            var section = Section;
+            Assert.AreEqual(Localization.MeshStatusNone, Q<Label>(section, "iroca-mesh-status").text);
+            var islands = Q<Toggle>(section, "iroca-mesh-islands");
+            Assert.IsFalse(islands.enabledSelf, "メッシュが無いのに島の表示が押せる");
+            Assert.AreEqual(Localization.MeshShowIslandsNoMeshTooltip, islands.tooltip);
+            var developer = Q<VisualElement>(section, "iroca-mesh-uv-details");
+            Assert.AreEqual(DisplayStyle.Flex, developer.style.display.value, "開発者向けの設定を出しているのに UV の詳しい表示が無い");
+            var fill = Q<Toggle>(section, "iroca-mesh-uv-fill");
+            Assert.IsFalse(fill.enabledSelf);
+            Assert.AreEqual(Localization.MeshShowIslandsNoMeshTooltip, fill.tooltip);
+
+            IrocaWindow.ShowDeveloperSettings = false;
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.None, developer.style.display.value, "開発者向けの設定を隠しても UV の詳しい表示が残る");
+        }
+
+        // 要素を通る道: 見出しを押すと窓の開閉の状態に写る(保存する内容ではないので Undo には載せない)。
+        [Test]
+        public void FoldingTheElement_WritesTheMaskViewState() {
+            _win._maskView.maskFoldout = true;
+            _win.RefreshSections();
+            var section = Section;
+            Mount(section);
+            Q<Foldout>(section, "iroca-mask-foldout").value = false;
+            Assert.IsFalse(_win._maskView.maskFoldout, "折りたたみの操作が窓の状態に写らない");
+        }
+
+        // ジョブの間は欄を止める(押せない)。
+        [Test]
+        public void MaskSection_IsDisabledDuringAJob() {
+            _win.RefreshSections();
+            var field = typeof(IrocaWindow).GetField("_autoTune", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, "テストの前提: 自動調整の実行を持つ欄が無い");
+            var refreshShell = typeof(IrocaWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic);
+            try {
+                field.SetValue(_win, System.Runtime.Serialization.FormatterServices.GetUninitializedObject(field.FieldType));
+                refreshShell.Invoke(_win, null);
+                Assert.IsFalse(Section.enabledSelf, "ジョブ中にマスクの欄が押せる");
+            } finally {
+                field.SetValue(_win, null);
+            }
+            refreshShell.Invoke(_win, null);
+            Assert.IsTrue(Section.enabledSelf, "ジョブが終わっても欄が止まったまま");
+        }
+
+        // Sentis が無いとき: 導入の案内と導入のボタンを出す。導入直後の再起動の勧めは「あとで」で消え、案内は「閉じる」で消える。
+        [Test]
+        public void AiNotices_ShowAndCloseThroughTheButtons() {
+            MaskSuggestBridge.Service = null;
+            SessionState.SetBool(MaskSuggestInstall.RestartRecommendedKey, true);
+            SessionState.SetBool(IrocaPrefs.AiSetupBannerDismissed, false);
+            if (MaskSuggestSection.BannerHidden) {
+                MaskSuggestSection.BannerHidden = false;
+            }
+            _win.RefreshSections();
+            var root = _win.rootVisualElement;
+            var restart = Q<NoticeView>(root, "iroca-notice-ai-restart");
+            Assert.IsTrue(restart.Shown, "導入直後の再起動の勧めが出ない");
+            var setup = Q<AiSetupView>(root, "iroca-ai-setup");
+            Assert.AreEqual(DisplayStyle.Flex, setup.style.display.value, "導入の案内が出ない");
+            var install = Q<Button>(setup, "iroca-ai-setup-install");
+            Assert.AreEqual(DisplayStyle.Flex, install.style.display.value, "導入のボタンが無い");
+            Assert.IsFalse(string.IsNullOrEmpty(install.tooltip), "導入のボタンにツールチップが無い");
+            Assert.AreEqual(DisplayStyle.None, Q<VisualElement>(setup, "iroca-ai-setup-download-row").style.display.value,
+                "Sentis が無いのにモデルのダウンロードを出す");
+
+            var top = Q<VisualElement>(root, "iroca-top");
+            Mount(top);
+            // 再起動の勧めの 2 つめのボタン(あとで)。
+            var later = restart.Query<Button>().ToList()[1];
+            Assert.AreEqual(Localization.AiSuggestRestartLater, later.text);
+            Press(later);
+            Assert.IsFalse(SessionState.GetBool(MaskSuggestInstall.RestartRecommendedKey, false), "「あとで」で勧めが消えない");
+            _win.RefreshSections();
+            Assert.IsFalse(restart.Shown, "「あとで」の後も勧めが出ている");
+
+            // 導入の案内の 1 つめのボタン(閉じる)。
+            var dismiss = Q<NoticeView>(setup, "iroca-notice-ai-setup").Query<Button>().ToList()[0];
+            Assert.AreEqual(Localization.AiBannerDismiss, dismiss.text);
+            Press(dismiss);
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.None, setup.style.display.value, "「閉じる」の後も導入の案内が出ている");
+        }
+
+        // 表示の言語を切り替えると、見出し・メッシュの行の文言が付け直される。
+        [Test]
+        public void LanguageSwitch_RetextsTheSection() {
+            _win._maskView.maskFoldout = true;
+            foreach (var lang in new[] { LanguageMode.Japanese, LanguageMode.English, LanguageMode.Japanese }) {
+                Localization.CurrentLanguage = lang;
+                _win.RefreshSections();
+                var section = Section;
+                Assert.AreEqual(Localization.ExclusionMask, Q<Foldout>(section, "iroca-mask-foldout").text, $"{lang}: 見出し");
+                Assert.AreEqual(Localization.MaskEditOpen, Q<Button>(section, "iroca-mask-edit").text, $"{lang}: 編集のボタン");
+                Assert.AreEqual(Localization.MeshResearch, Q<Button>(section, "iroca-mesh-research").text, $"{lang}: 探し直す");
+            }
+        }
+    }
+}

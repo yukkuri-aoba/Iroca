@@ -561,6 +561,16 @@ namespace Iroca {
         public static string MeshShowIslandsTooltip => IsJapanese
             ? "メッシュの UV の島の輪郭をプレビューに重ねます。右クリックの「メッシュの形で」で当てる範囲が、この線で囲まれた島（と線のすぐ外のにじみ）です。表示だけで、色替えの結果は変わりません"
             : "Overlay the outlines of the mesh's UV islands on the preview. The right-click \"By Mesh Shape\" items apply to the island enclosed by these lines (plus the bleed just outside them). Display only; the recolor result does not change.";
+        // 島の表示・UV の詳しい表示が押せないとき(押せない理由と、使えるようにする方法)。
+        public static string MeshShowIslandsSearchingTooltip => IsJapanese
+            ? "メッシュを探している間は使えません。見つかると使えます"
+            : "Not available while looking for meshes. Becomes available once meshes are found.";
+        public static string MeshShowIslandsNoMeshTooltip => IsJapanese
+            ? "メッシュが見つかっていないので使えません。\n上の「メッシュ」に FBX・Prefab をドラッグするか、アバターをシーンに置いて「探し直す」と使えます"
+            : "Not available because no mesh was found.\nDrag an FBX or prefab onto \"Mesh\" above, or place the avatar in the scene and press \"Rescan\".";
+        public static string UvDetailNeedsIslandsTooltip => IsJapanese
+            ? "UV の島の表示がオフなので効きません。\n上の「UV の島をプレビューに表示」をオンにすると使えます"
+            : "Has no effect because the UV islands are hidden.\nTurn on \"Show UV Islands on the Preview\" above to use it.";
         // UV の詳しい表示(開発者向け。「開発者向けの設定を表示」のときだけ出る)
         public static string UvDetailFill => IsJapanese ? "島を塗り分ける" : "Color Each Island";
         public static string UvDetailFillTooltip => IsJapanese

@@ -1,0 +1,109 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Iroca {
+    /// <summary>
+    /// 設定列の「マスク」の欄(UI Toolkit。docs/ui-toolkit-migration.md の段 5b)。マスク編集の操作と状態はマスク編集ウィンドウ
+    /// (MaskBrushWindow)にあり、ここには入口(「マスクを編集…」)と、いま何を編集する状態かの読み取り専用のまとめと、メッシュの行
+    /// (<see cref="MeshPartSection"/>)だけを置く。
+    ///
+    /// 状態は窓の <see cref="MaskPaintView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。押したときは
+    /// MaskPaintView の入口(<see cref="MaskPaintView.SetFoldout"/>・<see cref="MaskPaintView.OpenEditor"/>)へ。
+    /// </summary>
+    internal sealed class MaskSection : VisualElement {
+        public const string UssClass = "iroca-mask";
+
+        private IrocaWindow Host { get; }
+
+        private readonly Foldout _foldout;
+        private readonly Toggle _foldoutToggle;
+        private readonly Label _summary;
+        private readonly Button _edit;
+        private readonly MeshPartSection _mesh;
+
+        // まとめの文言の控え(対象の名前・種類・言語が同じなら作り直さない)。
+        private string _summaryTarget, _summaryLayer;
+        private LanguageMode _summaryLang = (LanguageMode)(-1);
+
+        public MaskSection(IrocaWindow host) {
+            Host = host;
+            name = "iroca-mask";
+            AddToClassList(UssClass);
+
+            _foldout = new Foldout { name = "iroca-mask-foldout", value = true };
+            _foldout.AddToClassList(UssClass + "__foldout");
+            _foldoutToggle = _foldout.Q<Toggle>();
+            _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
+            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddToClassList(UssClass + "__title");
+            _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
+            _foldout.RegisterValueChangedCallback(e => {
+                if (e.target == _foldout) {
+                    Host._maskView?.SetFoldout(e.newValue);
+                }
+            });
+            Add(_foldout);
+            var body = _foldout.contentContainer;
+
+            _summary = new Label { name = "iroca-mask-summary" };
+            _summary.AddToClassList(UssClass + "__summary");
+            body.Add(_summary);
+
+            _edit = new Button(() => Host._maskView?.OpenEditor()) { name = "iroca-mask-edit" };
+            _edit.AddToClassList(UssClass + "__edit");
+            body.Add(_edit);
+
+            // 右クリックの「パーツ」操作と UV の島の表示に使うメッシュ。パレットを開かなくても、見つかったか・どれを使っているかが
+            // 分かり、ここで差し替えられる(2026-09-30)。
+            _mesh = new MeshPartSection(host, host._maskView);
+            body.Add(_mesh);
+
+            // AI の「一度きりの有効化」(Sentis 導入・モデル取得)はウィンドウ上部の帯(AiSetupView)にある。ここに置くと、マスク欄を
+            // 畳んでいる間は見えず、機能の存在にも準備が要ることにも気づけなかった(2026-09-11 の UX 見直し)。
+        }
+
+        /// <summary>窓の状態を写す(前と同じなら触らない)。</summary>
+        public void Refresh() {
+            var mv = Host._maskView;
+            if (mv == null) {
+                return;
+            }
+            bool open = mv.maskFoldout;
+            if (_foldout.value != open) {
+                _foldout.SetValueWithoutNotify(open);
+            }
+            // 開いているときだけ下に間を空ける(変更前の IMGUI と同じ。畳んだ見出しの下は詰める)。
+            ZoneCard.SetClass(this, UssClass + "--open", open);
+            if (_foldout.text != Localization.ExclusionMask) {
+                _foldout.text = Localization.ExclusionMask;
+            }
+            ZoneCard.SetTooltip(_foldoutToggle, Localization.ExclusionMaskTooltip);
+            if (!open) {
+                return;
+            }
+
+            // 含めるはゾーン単位だけなので、共通マスクが対象なら除外へ戻してから写す。
+            mv.EnsureLayerConsistency();
+            string target = mv.ActiveTargetName();
+            string layer = mv.ActiveLayerName();
+            if (target != _summaryTarget || layer != _summaryLayer || _summaryLang != Localization.CurrentLanguage) {
+                _summaryTarget = target;
+                _summaryLayer = layer;
+                _summaryLang = Localization.CurrentLanguage;
+                ZoneCard.SetText(_summary, string.Format(Localization.MaskCurrentTargetFormat, target, layer));
+            }
+            ZoneCard.SetTooltip(_summary, Localization.MaskCurrentTargetTooltip);
+
+            ZoneCard.SetText(_edit, Localization.MaskEditOpen);
+            ZoneCard.SetTooltip(_edit, Localization.MaskEditOpenTooltip);
+            // ブラシが ON の間は色を付ける(マスク編集ウィンドウを閉じていても、塗れる状態だと分かるように)。
+            ZoneCard.SetClass(_edit, UssClass + "__edit--armed", mv.maskPaintActive);
+
+            _mesh.Refresh();
+        }
+
+        /// <summary>メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。</summary>
+        public void ApplyLabelWidth(float labelWidth) => _mesh.ApplyLabelWidth(labelWidth);
+    }
+}

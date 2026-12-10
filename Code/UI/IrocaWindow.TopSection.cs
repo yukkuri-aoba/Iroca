@@ -16,8 +16,7 @@ namespace Iroca {
     // LargeSourceNoticeText ほか)を使う。IMGUI では Layout と Repaint で並ぶ要素がそろうよう Layout のときだけ判断していたが、
     // UI Toolkit にはその縛りが無いので、写すたびに判断する。
     //
-    // AI(Sentis とモデル)の知らせと導入の案内は、導入・ダウンロードの操作と進み具合を持つので、マスク欄を移す段まで
-    // IMGUIContainer のまま入れる(MaskSuggestSection)。
+    // AI(Sentis とモデル)の知らせと導入の案内は AiAlertsView・AiSetupView(段 5b。出す条件と押したときの入口は MaskSuggestSection)。
     public partial class IrocaWindow {
         [System.NonSerialized] private VisualElement _topSection;
         [System.NonSerialized] private ObjectField _textureField;
@@ -27,7 +26,8 @@ namespace Iroca {
         [System.NonSerialized] private NoticeView _nSaveFailed, _nLoadFailed, _nMaskUndoTooOld, _nUnbound, _nSourceLocked,
             _nReadWrite, _nMaterialColor, _nShadowColor, _nTranslation, _nLargeSource, _nPngGamma, _nUpdate;
         [System.NonSerialized] private DropdownField _materialChoice;
-        [System.NonSerialized] private IMGUIContainer _aiAlertsGui, _aiSetupGui;
+        [System.NonSerialized] private AiAlertsView _aiAlerts;
+        [System.NonSerialized] private AiSetupView _aiSetup;
         [System.NonSerialized] private Button _closableRow;
         [System.NonSerialized] private VisualElement _closableList;
         // 帯の右のボタンの列の幅をそろえた言語(替わったら測り直す)。
@@ -145,8 +145,8 @@ namespace Iroca {
             _topSection.Add(_nextStepLabel);
 
             // AI が動かない状態の知らせ(導入直後の再起動の勧め・Burst の失敗)。何も無ければ高さ 0。
-            _aiAlertsGui = new IMGUIContainer(MaskSuggestSection.DrawSetupAlerts) { name = "iroca-ai-alerts" };
-            _topSection.Add(_aiAlertsGui);
+            _aiAlerts = new AiAlertsView(this);
+            _topSection.Add(_aiAlerts);
 
             // 閉じられるお知らせ。2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ、1 行にまとめる(押すと全部出す)。
             _closableRow = new Button(() => {
@@ -167,8 +167,9 @@ namespace Iroca {
             _nLargeSource.Pressed += _ => DismissTextureNotice(LargeSourceDismissedKeyPrefix);
             _nPngGamma = AddTopNotice("iroca-notice-png-gamma", _closableList);
             _nPngGamma.Pressed += _ => DismissTextureNotice(IrocaPrefs.PngGammaDismissedPrefix);
-            _aiSetupGui = new IMGUIContainer(MaskSuggestSection.DrawSetupBanner) { name = "iroca-ai-setup" };
-            _closableList.Add(_aiSetupGui);
+            _aiSetup = new AiSetupView(this);
+            NoticeView.SetDisplay(_aiSetup, false);
+            _closableList.Add(_aiSetup);
             _nUpdate = AddTopNotice("iroca-notice-update", _closableList);
             _nUpdate.Pressed += i => {
                 string latest = UpdateCheck.AvailableVersion;
@@ -291,6 +292,8 @@ namespace Iroca {
                 }
             }
 
+            // AI が動かない状態の知らせ。手で置いたモデルもここで拾う(導入の案内を出すかを決める前)。
+            _aiAlerts.Refresh();
             RefreshClosableNotices();
             AlignNoticeButtonColumns();
         }
@@ -316,7 +319,10 @@ namespace Iroca {
                 _nPngGamma.Set(string.Format(Localization.PngGammaNoticeFormat, _gammaValue), MessageType.Warning,
                     DismissButton(Localization.PngGammaDismissTooltip));
             }
-            NoticeView.SetDisplay(_aiSetupGui, aiSetup);
+            NoticeView.SetDisplay(_aiSetup, aiSetup);
+            if (aiSetup) {
+                _aiSetup.Refresh();
+            }
             _nUpdate.Show(latest != null);
             if (latest != null) {
                 // 更新は VCC / ALCOM に任せ、ここでは知らせて手順へ案内するだけ。
@@ -367,7 +373,7 @@ namespace Iroca {
                     col.style.minWidth = StyleKeyword.Null;
                     continue;
                 }
-                if (!n.Shown || col.style.display == DisplayStyle.None) {
+                if (!ShownInTop(n) || col.style.display == DisplayStyle.None) {
                     continue;
                 }
                 float w = col.layout.width;
@@ -386,6 +392,16 @@ namespace Iroca {
             }
         }
 
+        // 帯が上部で並べられているか(帯の外側の欄ごと隠れていれば、測った幅は古い)。
+        private bool ShownInTop(NoticeView n) {
+            for (VisualElement e = n; e != null && e != _topSection; e = e.parent) {
+                if (e.style.display == DisplayStyle.None) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private IEnumerable<NoticeView> TopNotices() {
             yield return _nSaveFailed;
             yield return _nLoadFailed;
@@ -395,9 +411,12 @@ namespace Iroca {
             yield return _nReadWrite;
             yield return _nMaterialColor;
             yield return _nShadowColor;
+            yield return _aiAlerts.RestartNotice;
+            yield return _aiAlerts.BurstNotice;
             yield return _nTranslation;
             yield return _nLargeSource;
             yield return _nPngGamma;
+            yield return _aiSetup.Notice;
             yield return _nUpdate;
         }
 

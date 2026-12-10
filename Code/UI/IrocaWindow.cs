@@ -637,7 +637,7 @@ namespace Iroca {
             InstallRepaintWatch();
 
             // AI(Sentis + 配布モデル)の準備は、ウィンドウ上部の非モーダルな帯で案内する
-            // (MaskSuggestSection.DrawSetupBanner)。以前はここで delayCall からモーダルを
+            // (AiSetupView)。以前はここで delayCall からモーダルを
             // 出していたが、開いた瞬間に Editor 全体がブロックされるうえ、「あとで」を選ぶと
             // 案内ごと消えて「自動調整だけが黙って使えない」状態が残った(2026-09-11 の UX 見直し)。
             // 自動調整を押した時点で AI が無ければ、そのときは従来どおりダイアログで案内する

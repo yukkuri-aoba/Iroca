@@ -17,7 +17,7 @@ namespace Iroca {
     /// 2026-09-11 まではウィンドウを開いた時点でも delayCall から出していたが、開いた瞬間に
     /// Editor 全体がブロックされるうえ、「あとで」を選ぶと案内ごと消えて自動調整だけが黙って
     /// 使えない状態が残った。開いた時点の案内は非モーダルの帯へ移してある
-    /// (MaskSuggestSection.DrawSetupBanner)。
+    /// (AiSetupView)。
     /// </summary>
     internal static class MaskSuggestSetupPrompt {
         /// <summary>

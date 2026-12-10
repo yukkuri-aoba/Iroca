@@ -18,7 +18,7 @@ namespace Iroca {
         public bool brushEraseMode; // false = ペイント、true = 消去(いずれも編集中レイヤーに対して)
         // 編集対象レイヤー。false = 除外マスク、true = 含めるマスク。
         // 含めるはゾーン単位のみ(共通マスクには存在しない)。共通ターゲット選択時は
-        // Draw 側で false へ強制リセットされる。
+        // 窓が状態を写す前(EnsureLayerConsistency)に false へ戻す。
         public bool editIncludeLayer;
         public bool maskFoldout = true;
 
@@ -116,53 +116,31 @@ namespace Iroca {
             }
         }
 
-        public void Draw() {
-            maskFoldout = EditorGUILayout.BeginFoldoutHeaderGroup(maskFoldout,
-                TempContent.Of(Localization.ExclusionMask, Localization.ExclusionMaskTooltip));
-            if (!maskFoldout) {
-                EditorGUILayout.EndFoldoutHeaderGroup();
+        // ───── 本体ウィンドウのマスク欄(UI Toolkit の MaskSection。docs/ui-toolkit-migration.md の段 5b)からの入口 ─────
+        // マスク編集の操作と状態(対象ゾーン・種類・ツール・ブラシ・AI 提案)は、すべて MaskBrushWindow へ集約した。編集中に見ているのは
+        // 「編集ウィンドウ + プレビュー」であり、対象ゾーンだけがここ(左カラム・要スクロール)に残っていると、塗る前に別ウィンドウへ
+        // 視線を往復することになる(2026-08-22 のユーザー指摘)。本体の欄に残すのは入口と、いま何を編集する状態かの読み取り専用の
+        // まとめと、メッシュの行だけ。マスク UI は編集の合図(EditingSession.Changed)を出さない(開閉など、マスクの中身と無関係な操作で
+        // 4K の作り直しが走らないように)。
+
+        /// <summary>マスク欄を開く・畳む(表示だけ。保存する内容ではないので Undo に載せない)。</summary>
+        internal void SetFoldout(bool open) {
+            if (maskFoldout == open) {
                 return;
             }
+            maskFoldout = open;
+            _host?.RequestRepaint();
+        }
 
-            EnforceLayerConsistency();
-
-            // マスク編集の操作と状態(対象ゾーン・種類・ツール・ブラシ・AI 提案)は
-            // すべて MaskBrushWindow へ集約した。編集中に見ているのは「編集ウィンドウ +
-            // プレビュー」であり、対象ゾーンだけがここ(左カラム・要スクロール)に残っていると、
-            // 塗る前に別ウィンドウへ視線を往復することになる(2026-08-22 のユーザー指摘)。
-            // ここに残すのは入口と、いま何を編集する状態かの読み取り専用サマリだけ。
-            EditorGUILayout.LabelField(
-                TempContent.Of(string.Format(Localization.MaskCurrentTargetFormat,
-                                             ActiveTargetName(), ActiveLayerName()),
-                               Localization.MaskCurrentTargetTooltip),
-                EditorStyles.miniLabel);
-
-            var prevBg = GUI.backgroundColor;
-            if (maskPaintActive) {
-                GUI.backgroundColor = IrocaColors.ActiveMaskTarget;
+        /// <summary>「マスクを編集…」: マスク編集ウィンドウを開く(初回は「押せば塗れる」ようブラシを ON にする)。</summary>
+        internal void OpenEditor() {
+            if (!maskPaintActive) {
+                ActivateBrush(erase: false);
             }
-            if (GUILayout.Button(TempContent.Of(Localization.MaskEditOpen, Localization.MaskEditOpenTooltip))) {
-                // 初回は「押せば塗れる」ようブラシを ON にする。
-                if (!maskPaintActive) {
-                    ActivateBrush(erase: false);
-                }
-                // 塗る先のプレビューが画面に無ければ先に出す(狭い窓。パレットを後に開いて前に置く)。
-                _host.EnsureClickablePreview();
-                MaskBrushWindow.Open(_host);
-            }
-            GUI.backgroundColor = prevBg;
-
-            // 右クリックの「パーツ」操作と UV の島の表示に使うメッシュ。パレットを開かなくても
-            // 見つかったか・どれを使っているかが分かり、ここで差し替えられる(2026-09-30)。
-            EditorGUILayout.Space(2);
-            MeshPartSection.Draw(_host, this);
-
-            // AI の「一度きりの有効化」(Sentis 導入・モデル取得)はウィンドウ上部のバナーへ移した
-            // (MaskSuggestSection.DrawSetupBanner)。ここに置くと、マスク欄を畳んでいる間は
-            // 見えず、機能の存在にも準備が要ることにも気づけなかった(2026-09-11 の UX 見直し)。
-
-            EditorGUILayout.EndFoldoutHeaderGroup();
-            EditorGUILayout.Space(4);
+            // 塗る先のプレビューが画面に無ければ先に出す(狭い窓。パレットを後に開いて前に置く)。
+            _host.EnsureClickablePreview();
+            MaskBrushWindow.Open(_host);
+            _host.RequestRepaint();
         }
 
         /// <summary>いま編集対象になっているマスクのゾーン名(共通マスクなら共通の表示名)。</summary>

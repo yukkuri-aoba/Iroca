@@ -658,6 +658,104 @@
     margin-left: 18px;
 }
 
+/* ───── マスク(MaskSection・MeshPartSection。加工設定の下) ───── */
+
+/* 「マスクを編集…」のブラシが ON の色は、ゾーンのカードのスポイトと同じ(IrocaColors.ActiveMaskTarget に寄せた半透明の青)。 */
+.iroca-mask {
+    --iroca-armed-color: rgba(90, 150, 235, 0.6);
+    flex-shrink: 0;
+}
+
+/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
+.iroca-mask--open {
+    margin-bottom: 4px;
+}
+
+.iroca-mask__title {
+    -unity-font-style: bold;
+}
+
+.iroca-mask__content {
+    margin-left: 0;
+}
+
+.iroca-mask__summary {
+    font-size: 10px;
+    margin: 0 3px;
+}
+
+.iroca-mask__edit--armed {
+    background-color: var(--iroca-armed-color);
+}
+
+.iroca-mesh {
+    margin-top: 2px;
+}
+
+.iroca-mesh__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+/* メッシュの欄は残りの幅を取る(最小幅は C# でラベルの幅から決める)。 */
+.iroca-mesh__field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.iroca-mesh__research {
+    flex-shrink: 0;
+    font-size: 10px;
+}
+
+.iroca-mesh__status {
+    white-space: normal;
+    font-size: 10px;
+    margin: 1px 3px 2px 3px;
+}
+
+.iroca-mesh__toggle {
+    margin-top: 0;
+    margin-bottom: 2px;
+}
+
+/* 開発者向けの UV の詳しい表示は、島の表示の下に字下げして置く(IMGUI の EditorGUI.indentLevel 1 段)。 */
+.iroca-mesh__developer {
+    margin-left: 15px;
+}
+
+/* ───── AI の知らせと導入の案内(AiAlertsView・AiSetupView。窓の上部) ───── */
+
+.iroca-ai-alerts__notice {
+    margin-top: 4px;
+}
+
+.iroca-ai-setup {
+    margin-top: 2px;
+}
+
+.iroca-ai-setup__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+.iroca-ai-setup__progress {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-left: 3px;
+}
+
+.iroca-ai-setup__cancel {
+    flex-shrink: 0;
+}
+
+.iroca-ai-setup__half-button {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
 /* ───── プレビューを本体に描かない間の案内(PreviewDetachedView) ───── */
 
 .iroca-preview-detached {
@@ -687,6 +785,7 @@
 .iroca-zones__ghost-name,
 .iroca-zone-card__group,
 .iroca-processing__title,
+.iroca-mask__title,
 .iroca-preview-detached__title {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }
