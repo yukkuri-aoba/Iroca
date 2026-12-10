@@ -43,6 +43,8 @@ namespace Iroca {
         // (旧: エンコード/書き込みもメインスレッドで行い 4K で終了時にフリーズしていた)
         [System.NonSerialized] private readonly PreviewJob<ExportPayload> _exportJob = new PreviewJob<ExportPayload>();
         [System.NonSerialized] private readonly PreviewJobProgress _exportProgress = new PreviewJobProgress();
+        // Unity の Background Tasks の窓にも出す項目(窓の中の帯はそのまま。BackgroundProgress)。書き出しが走っている間だけある。
+        [System.NonSerialized] private BackgroundProgress _exportTask;
 
         private struct ExportPayload {
             public string outputPath;
@@ -70,6 +72,12 @@ namespace Iroca {
                 Debug.LogWarning("[Iroca] " + Localization.ExportDiscardedByClose);
             }
             _exportJob.Dispose();
+            EndExportTask();
+        }
+
+        private void EndExportTask() {
+            _exportTask?.Dispose();
+            _exportTask = null;
         }
 
         /// <summary>直近のエラー(欄に残している文)。無ければ null か空。</summary>
@@ -84,6 +92,7 @@ namespace Iroca {
                 return;
             }
             _exportJob.Cancel();
+            EndExportTask();
             _lastError = Localization.ExportInterruptedByReload;
             Debug.LogWarning("[Iroca] " + _lastError);
             // 届いている結果(エンコード済みの PNG)を手放す。
@@ -422,6 +431,7 @@ namespace Iroca {
                     } catch (System.Exception ex) {
                         ReportExportFailure(ex);
                     } finally {
+                        EndExportTask();
                         payload.png.Dispose();
                         // 書き出しの解像度の作業配列を OS へ返す(一括書き出しの末尾と同じ理由)。
                         if (ReleaseAfterExport()) {
@@ -435,6 +445,7 @@ namespace Iroca {
                         StartExport(sourceTexture, srcPath, outputPath, readInJobAllowed: false);
                         return;
                     }
+                    EndExportTask();
                     ReportExportFailure(ex);
                     if (ReleaseAfterExport()) {
                         PixelProcessor.ReleaseWorkBuffersInBackground();
@@ -448,6 +459,15 @@ namespace Iroca {
                 },
                 // エンコードまで済んだが書き込まなかった(取り消し・破棄)PNG を手放す。
                 discard: payload => payload.png.Dispose());
+
+            // Unity の Background Tasks の窓にも出す(ジョブを積んだ後。積む前は「走っていない」と見て、すぐ消してしまう)。
+            // 取り消しは窓の帯の「キャンセル」と同じ入口。終わり・失敗・取り消し・窓を閉じたのどれでも、書き出しが止まれば
+            // 項目は消える(BackgroundProgress が IsExporting を見る。終わりと失敗はここでも消す)。
+            // 読み直して書き出し直すとき(ReadSourceOnMainThread)は、前の項目を消して出し直す。
+            EndExportTask();
+            _exportTask = BackgroundProgress.Track(
+                Localization.ProgressExportName, Path.GetFileName(outputPath),
+                () => _exportProgress.Value, () => _exportJob.IsRunning, () => _exportJob.Cancel());
         }
 
         /// <summary>

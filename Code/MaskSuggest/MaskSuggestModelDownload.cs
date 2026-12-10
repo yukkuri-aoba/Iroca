@@ -116,6 +116,8 @@ namespace Iroca {
         }
 
         static UnityWebRequest _request;
+        // Unity の Background Tasks の窓にも出す項目(BackgroundProgress)。ダウンロードの間だけある。
+        static BackgroundProgress s_task;
         static int _fileIndex = -1;
 
         // ストール検知: UnityWebRequest.timeout(全体時間)だと大きいモデルの正当な低速 DL まで
@@ -185,6 +187,9 @@ namespace Iroca {
             // Unity を閉じるときも同じ(リロード前の通知は来ない)。
             AssemblyReloadEvents.beforeAssemblyReload += CleanupOnUnload;
             EditorApplication.quitting += CleanupOnUnload;
+            // 取り消しは「中止」と同じ入口。終われば(成功・失敗・取り消し) InProgress が false になり、項目は消える。
+            s_task = BackgroundProgress.Track(Localization.ProgressModelDownloadName, null,
+                () => Progress, () => InProgress, Cancel);
             BeginCurrentFile();
         }
 
@@ -347,6 +352,8 @@ namespace Iroca {
 
         static void Finish() {
             _fileIndex = -1;
+            s_task?.Dispose();
+            s_task = null;
             EditorApplication.update -= Tick;
             AssemblyReloadEvents.beforeAssemblyReload -= CleanupOnUnload;
             EditorApplication.quitting -= CleanupOnUnload;

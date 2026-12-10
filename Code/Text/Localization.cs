@@ -969,6 +969,9 @@ namespace Iroca {
         public static string AiSuggestDownloadTooltip => IsJapanese
             ? "MobileSAM の AI モデル 2 ファイル（合計約 44 MB、Apache-2.0 ライセンス）を\n{0}\nからダウンロードし、モデルフォルダへ自動配置します（sha256 検証つき。ライセンスの全文と NOTICE も一緒に置きます）"
             : "Download the two MobileSAM model files (about 44 MB total, Apache-2.0 license) from\n{0}\nand place them into the model folder automatically (with sha256 verification, together with the license text and NOTICE).";
+        // Unity の Background Tasks の窓とステータスバーに出す名前(BackgroundProgress)。
+        public static string ProgressExportName => IsJapanese ? "いろか: テクスチャの書き出し" : "Iroca: Export Texture";
+        public static string ProgressModelDownloadName => IsJapanese ? "いろか: AI モデルのダウンロード" : "Iroca: Download AI Models";
         public static string AiSuggestDownloading => IsJapanese ? "モデルをダウンロード中…" : "Downloading models...";
         public static string AiSuggestDownloadCancel => IsJapanese ? "中止" : "Cancel";
         public static string AiSuggestDownloadCancelTooltip => IsJapanese

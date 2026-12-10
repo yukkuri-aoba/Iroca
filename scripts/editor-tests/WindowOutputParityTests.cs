@@ -155,10 +155,12 @@ namespace Iroca.EditorTests {
             try {
                 export.ApplyRecolor();
                 Assert.IsTrue(export.IsExporting, "テストの前提: 書き出しが走っている");
+                Assert.AreEqual(1, ExportProgressItems(), "書き出しが Background Tasks に出ていない");
                 export.CancelForReload();
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
 
             Assert.IsFalse(export.IsExporting);
+            Assert.AreEqual(0, ExportProgressItems(), "止めた書き出しが Background Tasks に残った");
             Assert.AreEqual(Localization.ExportInterruptedByReload, export.LastError);
             var watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < 500) {
@@ -184,6 +186,7 @@ namespace Iroca.EditorTests {
             export.Dispose();
 
             Assert.IsFalse(export.IsExporting);
+            Assert.AreEqual(0, ExportProgressItems(), "窓を閉じた後も書き出しが Background Tasks に残った");
             var watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < 500) {
                 PreviewJobMainThread.Drain();
@@ -279,6 +282,14 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
         }
 
+        // Background Tasks の窓に出している項目の数(BackgroundProgress の控え)。Progress の一覧そのものはエディタの次の更新で
+        // 写るので、ここでは出した・消したの控えを数える(一覧に写ることは BackgroundProgressTests が見る)。テストの中では
+        // エディタの更新が回らないので、項目の見回りを直に回してから数える。
+        private static int ExportProgressItems() {
+            BackgroundProgress.TickAll();
+            return BackgroundProgress.LiveCount;
+        }
+
         // 「適用して保存」(新しいファイルに保存)。確認の画面は出ない(出力先がまだ無い)。
         private Color32[] ExportFromWindow(string fileName) {
             var export = _win._exportView;
@@ -287,12 +298,14 @@ namespace Iroca.EditorTests {
             string output = ExportPipeline.SingleOutputPath(_path, true, fileName);
             Assert.IsFalse(File.Exists(output), "出力先が既にある(テストの前提が崩れている)");
             export.ApplyRecolor();
+            Assert.AreEqual(1, ExportProgressItems(), "書き出しが Background Tasks に出ていない");
             var watch = Stopwatch.StartNew();
             while (export.IsExporting) {
                 Assert.Less(watch.Elapsed.TotalSeconds, 60, "書き出しが終わらない");
                 PreviewJobMainThread.Drain();
                 Thread.Sleep(2);
             }
+            Assert.AreEqual(0, ExportProgressItems(), "書き終えた後も Background Tasks に残った");
             Assert.IsTrue(File.Exists(output), "書き出していない: " + output);
             return DecodePng(output);
         }
