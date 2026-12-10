@@ -787,7 +787,7 @@ namespace Iroca.EditorTests {
                 "EditorApplication.globalEventHandler が見つからないか型が違う(docs/unity-version-migration.md)");
         }
 
-        // ゾーンの並びが変わったときに閉じる色の窓は、この窓の色の欄から開いたものだけ(ほかのツールの色の窓を閉じない)。
+        // 畳んだカードを押したときに閉じる色の窓は、この窓の色の欄から開いたものだけ(ほかのツールの色の窓を閉じない)。
         // 持ち主は公開されていないフィールドで見分けるので、この Unity の版で読めることを確かめる。
         [Test]
         public void ColorPicker_OwnerCanBeReadOnThisUnity() {
@@ -796,6 +796,7 @@ namespace Iroca.EditorTests {
             const System.Reflection.BindingFlags flags =
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
             Assert.IsNotNull(pickerType.GetField("m_DelegateView", flags), "ColorPicker.m_DelegateView が無い(持ち主を見分けられない)");
+            Assert.IsNotNull(pickerType.GetField("m_ColorChangedCallback", flags), "ColorPicker.m_ColorChangedCallback が無い(持ち主を見分けられない)");
             Assert.IsNotNull(typeof(EditorWindow).GetField("m_Parent", flags), "EditorWindow.m_Parent が無い(持ち主を見分けられない)");
         }
 
@@ -818,12 +819,11 @@ namespace Iroca.EditorTests {
         }
 
         // ☰ でゾーンを掴んでいる途中に Undo でゾーンの並びが変わったら、ドラッグをやめる。続けると、掴んだ番号が別のゾーン(または
-        // 無いゾーン)を指し、離しても並べ替えが確定しない・別のゾーンを動かす。マウスを掴んだ(hotControl)ままだと Unity は Undo を
-        // 行わないので、ここでは掴まずに始める(掴んでいれば CancelZoneDrag が放す)。
+        // 無いゾーン)を指し、離しても並べ替えが確定しない・別のゾーンを動かす(欄がポインタを捕捉していれば CancelZoneDrag が放す)。
         [Test]
         public void ZoneDrag_IsCancelledByUndo() {
             AddZones("服", "靴", "帽子");
-            _win.BeginZoneDrag(2, 0f, 0);
+            _win.BeginZoneDrag(2);
             Assert.IsTrue(_win.IsDraggingZone, "テストの前提: 掴んでいる");
             Undo.PerformUndo();
             Assert.AreEqual(2, _win.Session.zones.Count, "テストの前提: ゾーンが減っている");

@@ -1216,6 +1216,22 @@ namespace Iroca {
         public static string FloodFillClearTooltip => IsJapanese
             ? "シードを外して自動に戻します"
             : "Clear the seed and go back to automatic.";
+        // ゾーンのカードの、押せないときのツールチップ(押せない理由と、押せるようにする方法)。
+        public static string FloodFillClearDisabledTooltip => IsJapanese
+            ? "シードを置いていないので、外すものがありません。「指定」を押してプレビューをクリックすると置けます。"
+            : "No seed is set, so there is nothing to clear. Press \"Set\" and click the preview to place one.";
+        public static string EyedropperDisabledNoSource => IsJapanese
+            ? "テクスチャの画素を読めないので使えません。上の「元テクスチャ」でテクスチャを選び、Read/Write の案内が出ていればそれに従ってください。"
+            : "Not available because the texture's pixels cannot be read. Pick a texture in \"Source Texture\" above, and follow the Read/Write notice if it is shown.";
+        public static string EyedropperDisabledRectMode => IsJapanese
+            ? "このゾーンは古いプリセットの「UV の矩形で選ぶ」ゾーンなので、スポイトで色を取れません。色を選ぶときは、スポイトで新しいゾーンを足してください。"
+            : "This zone selects a UV rectangle (from an old preset), so the eyedropper cannot pick its color. To pick a color, add a new zone with the eyedropper.";
+        public static string HighlightBandExpandDisabledTooltip => IsJapanese
+            ? "「ハイライト補助」がオフなので効きません。上の「ハイライト補助」をオンにすると使えます。"
+            : "Has no effect while Highlight Recovery is off. Turn on Highlight Recovery above to use this.";
+        public static string AutoHighlightSampleDisabledTooltip => IsJapanese
+            ? "「ハイライト白寄せ合成」がオフなので効きません。上の「ハイライト白寄せ合成」をオンにすると使えます。"
+            : "Has no effect while Highlight White Blend is off. Turn on Highlight White Blend above to use this.";
 
         public static string AutoTune => IsJapanese ? "自動調整" : "Auto-tune";
         // 完了通知に使う。ボタン名と同じ「自動調整」だけを出すと、開始・完了・失敗の区別がつかない。

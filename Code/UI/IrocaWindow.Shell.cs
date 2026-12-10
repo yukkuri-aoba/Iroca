@@ -8,8 +8,9 @@ namespace Iroca {
     // 窓の殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
     // 窓全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
-    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄は UI Toolkit の要素(段 2。IrocaWindow.Toolbar・.TopSection・
-    // ExportView.Section)、設定列・プレビューの列・ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer。各欄の高さは中身から
+    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列の先頭のゾーンの列は UI Toolkit の要素(段 2・4。IrocaWindow.Toolbar・
+    // .TopSection・ExportView.Section・ZoneListSection)、設定列の残り(加工設定・マスク・プリセット)・プレビューの列・ジョブの帯は
+    // 今の描画関数(IMGUI)を呼ぶ IMGUIContainer。各欄の高さは中身から
     // UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-window.uss。IrocaStyles が読む)。
     //
     // 木は CreateGUI で作り直される(再読み込みのたび)。状態は窓のフィールドに持ち、木には持たせない。テストは
@@ -62,6 +63,9 @@ namespace Iroca {
             _settingsScroll.AddToClassList("iroca-window__settings");
             _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
             _settingsScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            // ゾーンの列(段 4)。加工設定から下は IMGUI の欄のまま、その下に並ぶ。
+            _zoneSection = new ZoneListSection(this);
+            _settingsScroll.Add(_zoneSection);
             _settingsGui = new IMGUIContainer(DrawSettingsGUI) { name = "iroca-settings-gui" };
             _settingsScroll.Add(_settingsGui);
             _body.Add(_settingsScroll);
@@ -135,6 +139,9 @@ namespace Iroca {
             if (_exportSection.enabledSelf == blocking) {
                 _exportSection.SetEnabled(!blocking);
             }
+            if (_zoneSection.enabledSelf == blocking) {
+                _zoneSection.SetEnabled(!blocking);
+            }
             ApplySettingsColumnWidth();
         }
 
@@ -197,6 +204,7 @@ namespace Iroca {
             _sectionsPollAt = EditorApplication.timeSinceStartup + TopSectionPollInterval;
             RefreshToolbar();
             RefreshTopSection();
+            _zoneSection?.Refresh();
             _exportView.RefreshSection();
         }
 
@@ -213,10 +221,15 @@ namespace Iroca {
             // 設定列の内容幅に合わせてラベル幅を縮め、行の右端（数値フィールド・ボタン）が切れないようにする。
             float prevLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
+            // ゾーンの列(UI Toolkit)のラベルも同じ幅にそろえる(測るのは IMGUI の文字の大きさ。描画の中で測って控える)。
+            if (!Mathf.Approximately(_settingsLabelWidth, EditorGUIUtility.labelWidth)) {
+                _settingsLabelWidth = EditorGUIUtility.labelWidth;
+                _zoneSection?.Refresh();
+            }
 
             EditorGUI.BeginChangeCheck();
             DrawLeftColumnSettings();
-            // 設定・ゾーンのカードで何かを変えた(値を書いたのは IMGUI。開閉なども含むが、作り直しと保存が 1 回増えるだけ)。
+            // 加工設定で何かを変えた(値を書いたのは IMGUI。開閉なども含むが、作り直しと保存が 1 回増えるだけ)。ゾーンのカード(UI Toolkit)は書き込みの入口が知らせる。
             if (EditorGUI.EndChangeCheck()) {
                 Editing.NotifyChanged(EditChange.Content);
             }
@@ -238,7 +251,6 @@ namespace Iroca {
 
             EditorGUIUtility.labelWidth = prevLabelWidth;
             EditorGUI.EndDisabledGroup();
-            RecordSettingsScrollRect();
         }
 
         // プレビューの列(横並びのとき)。列の大きさを PreviewView に渡して描く。

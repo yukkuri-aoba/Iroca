@@ -8,7 +8,8 @@
   1. Core の外（Code/ の UI・自動化・Application・Infra・統合）に、ゾーンの許容範囲へ直接代入する所（`.tolerance =`）が
      無い。比べるための写しなど、利用者のゾーンを書かない所は理由つきで許す。
   2. SetToleranceManually が上限を外している（関数を空にしたら落ちる）。
-  3. ウィンドウの許容範囲のスライダーが SetToleranceManually を通している。
+  3. ウィンドウの許容範囲のスライダー（ゾーンのカード）が窓の入口 SetZoneTolerance へつながり、入口が
+     SetToleranceManually を通している。
 
 新しいゾーンの初期化子（`new ColorZone { tolerance = … }`）は、まだ上限を持たないゾーンなので見ない（`.` の付かない代入）。
 C# ソースを直接読むだけなのでハーネス不要・常時実行。
@@ -23,6 +24,7 @@ CODE_DIR = REPO_ROOT / "Code"
 CORE_DIR = CODE_DIR / "Core"
 COLORZONE_CS = CORE_DIR / "ColorZone.cs"
 ZONE_LIST_CS = CODE_DIR / "UI" / "IrocaWindow.ZoneList.cs"
+ZONE_CARD_CS = CODE_DIR / "UI" / "ZoneCard.cs"
 
 # `.tolerance =`（代入）・`ref x.tolerance`（書き換えに渡す）。比較の `==` は除く。
 _WRITE = re.compile(r"\.tolerance\s*=(?!=)|\bref\s+[\w.]+\.tolerance\b")
@@ -83,6 +85,18 @@ def test_set_tolerance_manually_clears_the_cutoff():
 
 
 def test_window_slider_goes_through_set_tolerance_manually():
+    card = "\n".join(code for _, code in _code_lines(ZONE_CARD_CS))
+    m = re.search(r'AddSlider\([^;]*?"iroca-zone-tolerance"[^;]*;', card, re.S)
+    assert m, "ゾーンのカードに許容範囲のスライダー（iroca-zone-tolerance）が見つからない"
+    assert re.search(r"\bSetZoneTolerance\s*\(", m.group(0)), (
+        "許容範囲のスライダーが窓の入口 SetZoneTolerance を通していない（照合の上限距離が外れない）")
+
     src = "\n".join(code for _, code in _code_lines(ZONE_LIST_CS))
-    assert re.search(r"\.SetToleranceManually\s*\(\s*UndoHelper\.Slider\s*\(", src), (
-        "ウィンドウの許容範囲のスライダーが ColorZone.SetToleranceManually を通していない")
+    m = re.search(r"internal\s+void\s+SetZoneTolerance\s*\([^)]*\)\s*\{", src)
+    assert m, "IrocaWindow.SetZoneTolerance が見つからない"
+    i, depth = m.end(), 1
+    while depth:
+        depth += (src[i] == "{") - (src[i] == "}")
+        i += 1
+    assert re.search(r"\.SetToleranceManually\s*\(", src[m.end():i - 1]), (
+        "ウィンドウの許容範囲の入口が ColorZone.SetToleranceManually を通していない")

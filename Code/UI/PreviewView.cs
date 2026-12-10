@@ -283,7 +283,7 @@ namespace Iroca {
         // プレビュー枠の下の Space(4) と丸めの逃げ。動的高さの計算で差し引く。
         private const float ViewportBottomPadding = 8f;
         // ズーム率ラベルは毎フレーム描画されるため、ズーム値か言語が変わったときだけ
-        // 文字列を再生成してアロケーションを避ける（IrocaWindow.EnsureZoneListCache と同方針）。
+        // 文字列を再生成してアロケーションを避ける。
         [System.NonSerialized] private string _cachedZoomLabel;
         // 見出し行に収まらない狭いカラム用(操作方法の括弧書きを省く。ツールチップには残る)。
         [System.NonSerialized] private string _cachedZoomLabelShort;

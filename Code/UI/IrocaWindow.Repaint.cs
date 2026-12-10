@@ -77,7 +77,6 @@ namespace Iroca {
                 _exportShownPct = exportPct;
                 Repaint();
             }
-            TickZoneExpandWait();
             // UI の版が進んだら、殻(IrocaWindow.Shell)を合わせて欄を描き直す。
             PollShellVersion();
             // 設定列のスクロールの位置を覚え、再読み込みの後に戻す(IrocaWindow.SettingsScroll)。

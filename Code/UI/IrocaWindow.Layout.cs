@@ -44,7 +44,7 @@ namespace Iroca {
 
         /// <summary>
         /// 殻の欄(IMGUIContainer)の描画の頭で毎回呼ぶ。以前の OnGUI の頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
-        /// ゾーンとテクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
+        /// テクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
         /// </summary>
         private void BeginShellGUI() {
             // 描かれている = 見えている(Scene のクリックを見る条件。IrocaWindow.SceneClick)。
@@ -56,7 +56,6 @@ namespace Iroca {
             }
             TrackDeferredPreview(this);
             // Ctrl+Z / Ctrl+Y は Unity 標準 Undo に統合済みのため、独自処理は不要。
-            ProcessPendingZoneChanges();
             ProcessPendingSourceTextureSwitch();
             PublishLivePreviewTarget();
 
@@ -98,16 +97,42 @@ namespace Iroca {
         // その幅までは広げる。広げすぎるとスライダーが潰れるので、スライダー＋数値欄に
         // 最低限（SettingsFieldReserve）を残す範囲に限る。
         private static float SettingsLabelWidth(float contentWidth) {
-            float byRatio = Mathf.Clamp(contentWidth * 0.45f, 95f, 150f);
+            float byRatio = LabelWidthByRatio(contentWidth);
             float fit = Mathf.Min(MeasuredSettingsLabelWidth(), contentWidth - SettingsFieldReserve);
             return Mathf.Max(byRatio, fit);
         }
+
+        // 列の幅の比で決めたラベル幅(測る前の値。ゾーンの列も使う)。
+        private static float LabelWidthByRatio(float contentWidth)
+            => Mathf.Clamp(contentWidth * LabelWidthRatio, MinLabelWidth, MaxLabelWidth);
+
+        private const float LabelWidthRatio = 0.45f;
+
+        /// <summary>ラベル幅の下限(ラベルが読める最低限)。</summary>
+        internal const float MinLabelWidth = 95f;
+
+        // ラベル幅の上限(Unity の既定)。
+        private const float MaxLabelWidth = 150f;
 
         // ラベルを広げてもスライダー(~60)＋数値欄(50)＋カード余白が残るようにする幅。
         private const float SettingsFieldReserve = 125f;
 
         // 設定列の実内容幅（設定列の欄の幅。UI Toolkit の ScrollView が縦バーを除いて決める）。行ごとにラベル幅を詰める判断に使う。
         [System.NonSerialized] private float _settingsContentWidth;
+
+        // 設定列の IMGUI の欄が最後に使ったラベル幅(まだ描いていなければ 0)。
+        [System.NonSerialized] private float _settingsLabelWidth;
+
+        /// <summary>
+        /// 設定列のラベル幅(ゾーンの列も加工設定と同じ幅にそろえる)。IMGUI の欄が描いた幅を使い、まだ描いていなければ列の幅の比で
+        /// 決める(文字の大きさを測るのは IMGUI の描画の中だけにする)。
+        /// </summary>
+        internal float ZoneLabelWidth(float contentWidth) {
+            if (_settingsLabelWidth > 0f) {
+                return _settingsLabelWidth;
+            }
+            return LabelWidthByRatio(contentWidth);
+        }
 
         private static LanguageMode s_labelWidthLang = (LanguageMode)(-1);
         private static float s_measuredLabelWidth;
@@ -159,8 +184,8 @@ namespace Iroca {
         // マスク内容と無関係な操作でも合図が出て 4K フル再生成が走ってしまうため。マスク内容の
         // 変更はストロークの終わりなどに別途 Changed(Masks) を出すので、Draw は呼び出し側が
         // ChangeCheck の外で行う。
+        // ゾーンの列は UI Toolkit の欄(ZoneListSection。段 4)で、この欄の上に並ぶ。
         private void DrawLeftColumnSettings() {
-            DrawZoneList();
             DrawProcessingSection();
         }
 
@@ -369,7 +394,7 @@ namespace Iroca {
 
         // 設定列の開閉だけの折りたたみ。開閉は保存する内容(レシピの JSON)を変えないので、立った GUI.changed を戻す。設定列は
         // ChangeCheck で囲まれていて、立ったままだと開閉のたびにプレビューの作り直しと保存の試み(全マスクの符号化)が走っていた
-        // (ArmedToggleButton と同じ)。
+        // (段 4 まであったゾーンのカードの武装ボタンと同じ)。
         private static bool FoldoutHeaderGroupKeepingChanged(bool open, GUIContent content) {
             bool changed = GUI.changed;
             open = EditorGUILayout.BeginFoldoutHeaderGroup(open, content);
@@ -408,7 +433,6 @@ namespace Iroca {
                 var recipe = _pendingRecipeBind;
                 _pendingRecipeBind = null;
                 BindToRecipe(recipe);
-                ReleaseZoneFields();
             }
             if (!_pendingSourceTextureSet) {
                 return;
@@ -418,8 +442,6 @@ namespace Iroca {
             _pendingSourceTexture = null;
             if (tex != SourceTexture) {
                 SwitchSourceTexture(tex, interactive: true);
-                // ゾーンの並びが替わった。名前欄・色の窓の入力先を、描く前に手放す。
-                ReleaseZoneFields();
             }
         }
 

@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -224,6 +224,42 @@ Undo・プレハブの上書きの表示は Unity に任せる。複数選択は
 ツールチップに出す。テクスチャを開いていない・ジョブ中は案内を出す（ジョブ中の案内は新しい）。レシピのインスペクターの「確かめた」は
 本文の下の全幅のボタン（`NoticeView` の縦並び）、「いろかで開く」を押せないときは理由をツールチップに出す。
 残したもの: 本体のマスク欄（`MaskPaintView.Draw`）・AI の準備の帯（`MaskSuggestSection.DrawSetupBanner` ほか）は段 5。
+
+**段 4 で済んだこと（2026-12-10）**: 設定列の先頭のゾーンの列を UI Toolkit の `ZoneListSection`（見出しの `Foldout`・カードの列・
+「スポイトで別の色を追加」の行）と `ZoneCard`（ゾーン 1 つ分。見出しの行・色の 2 行・自動調整・3 つのスライダー・「詳細設定」の
+`Foldout` の中の全項目）にした。加工設定から下は IMGUIContainer のまま、その下に並ぶ。カードはゾーンの id ごとに 1 つで、
+並べ替え・Undo でも作り直さず並びだけを合わせる（`ListView` は行の要素を使い回すので、外から並びが変わると、入力中の名前の欄が
+別のゾーンを写した。試作と比べた結果は dev_safe の `docs/uitk_migration/stage4_design.md`）。並べ替えは ☰ の `PointerManipulator`
+（`CapturePointer`、奪われたら `PointerCaptureOutEvent` で並べ替えずにやめる）。値は `SetValueWithoutNotify` で写し、書くのは要素の
+コールバックから窓の入口（`IrocaWindow.ZoneList` の `WriteZone`・`SetZoneTolerance`・`SetZoneSampleFromField`・
+`SetZoneTargetFromField`・`RemoveZoneFromCard`・`AddEmptyZoneFromCard`・`EndZoneDrag` ほか）。入口は書く前に `Undo.RecordObject`
+し、`NotifyChanged` と `RequestRepaint` をする（IMGUI では設定列の `ChangeCheck` と `UndoHelper` がしていた）。写すきっかけは
+`RefreshSections`（版の見張りと一定の間隔）・欄の操作の直後・`GeometryChangedEvent`。
+消えたもの: A-3 の遅延（`_pendingAddZone`・`_pendingRemoveZoneIndex`・`_pendingReorder*`・`_pendingReset`・`ProcessPendingZoneChanges`。
+ツールバーのリセットはその場で行う）・開くカードを Layout のときだけ決める仕組み（`TickZoneExpandWait`）・B7/B8 のカードの実高の記録（`_zoneCardOpenHeights`・`_zoneCardTailBelowDetail`・言語の切り替えで忘れる。
+畳んだカードの本文は隠して並べたまま測る）・カードと × の矩形の記録と設定列の画面上の矩形（`_zoneCardRects`・
+`_settingsScrollScreenRect`）・D の `GUI.changed` を戻すボタン（`ButtonKeepingChanged`・`ArmedToggleButton`）・G の `hotControl` の
+並べ替え（`HandleZoneReorderDrag`）・並びが変わったときに名前の欄と色の窓を手放す仕組み（`ZoneOrderHash`。要素はゾーンに
+付いたまま）・`GUIContent` の静的な控え（`EnsureZoneListCache`）。
+残した待ち: 欄の使用中（この窓の色の欄から開いた色の窓が出ている・本文の数値欄に打っている途中）は、畳む/開くを替えない
+（`ZoneFieldsInUse`。250ms ごとに空いたかを見る）。畳んだ本文は押せないので、2022.3 では選んでいる色が黙って捨てられた（色の欄の
+中身が IMGUI で、色は窓の表示枠へ送られる）。畳んだカードを押したときは、先に手放す（`ReleaseZoneFields`。色の窓を閉じ、数値欄の
+フォーカスを外す）。色の窓の持ち主を読む反射（`ColorPickerMayBelongTo`）は残し、6000.0 の受け口（`m_ColorChangedCallback`）も見る。
+決めた経緯は dev_safe の `docs/uitk_migration/stage4_design.md` の 7 章。
+計画と違えた判断: ラベルの幅は加工設定（IMGUI）が測った幅を控えて使う（`ZoneLabelWidth`。文字の大きさを測るのは IMGUI の描画の
+中だけにする）。スライダーのドラッグは合成の入力で Undo 1 手にまとまったので、`IncrementCurrentGroup`・`CollapseUndoOperations` は
+入れていない。カードに右クリックのメニューは以前から無く、足していない。カードの中の欄（スライダー・色・名前・有効の印・ボタン）は
+標準の上下の余白 1px ずつを外し、スライダーの数値欄を 18px にした（行の高さを IMGUI の 1 行にそろえ、ゾーンが増えても設定列が
+伸びないように。縦の幅を食わない方針）。中の要素は Unity の名前の定数（`BaseSlider<float>.textFieldClassName`・
+`Foldout.contentUssClassName`）で引いて自分のクラスを付け、USS は自分のクラスだけで選ぶ。
+見た目の違い: 色の欄の下の透明度の帯が出ない（`showAlpha` を切った。透明度は使っていない）。ゾーンの欄の見出しが加工設定の見出しと
+同じ太字になった（以前は細かった）。色の見本（元 → 先）が枠つきの 14px の正方形。ラベルの左が数 px 右へ寄る。スライダーの行の高さは
+数値欄を 18px にして IMGUI にそろえた。押せないスポイト・「自動へ」・「ハイライト帯の拡張」・「ハイライト自動補正」・
+「スポイトで色を選ぶ」に、理由のツールチップを出す（新しい）。
+残したもの: スポイトの新しいゾーンを作るのは、エディタの更新での `RequestNewZoneFromSample`（プレビューの IMGUI のクリックの途中なので、
+遅らせる理由が残る）。開発者向けの項目を出すか（`ShowDeveloperSettings`・`ShowDevParams`）は窓に残す。`FoldoutKeepingChanged`・
+`FitButtonWidth` は加工設定・プリセット・AI の欄が使うので段 5 まで残る。ゾーンの欄の見出し（UI Toolkit の `Foldout`）と加工設定の
+見出し（IMGUI の `BeginFoldoutHeaderGroup`）は、段 5 までは地の色が少し違う。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

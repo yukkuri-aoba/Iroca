@@ -346,6 +346,276 @@
     flex-grow: 1;
 }
 
+/* ───── ゾーンの列(ZoneListSection・ZoneCard。設定列の先頭) ───── */
+
+/* いま直しているゾーンの枠・ドラッグの札の色は IrocaColors.ActiveMaskTarget と同じ(ダーク (0.45, 0.65, 0.95)・
+ * ライト (0.30, 0.55, 0.85))。ライトは .iroca-zones--light(ZoneListSection がスキンを見て付ける)で付け替える。 */
+.iroca-zones {
+    --iroca-armed-color: rgba(90, 150, 235, 0.6);
+    --iroca-current-color: rgb(115, 166, 242);
+    --iroca-current-wash: rgba(115, 166, 242, 0.35);
+    flex-shrink: 0;
+    margin-bottom: 4px;
+}
+
+/* 見出しは加工設定の見出し(IMGUI の折りたたみ見出し)に寄せる。 */
+.iroca-zones__title {
+    -unity-font-style: bold;
+}
+
+.iroca-zones--light {
+    --iroca-current-color: rgb(77, 140, 217);
+    --iroca-current-wash: rgba(77, 140, 217, 0.35);
+}
+
+.iroca-zones__foldout-content {
+    margin-left: 0;
+}
+
+.iroca-zones__cards {
+    flex-shrink: 0;
+}
+
+/* 「スポイトで変えたい色を選ぶ / 別の色を追加」の行。有効なゾーンが無いときは大きく出す。 */
+.iroca-zones__add-row {
+    flex-direction: row;
+    margin-top: 2px;
+}
+
+.iroca-zones__add-color {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    height: 20px;
+}
+
+.iroca-zones__add-row--first > .iroca-zones__add-color {
+    height: 32px;
+}
+
+.iroca-zones__add-empty {
+    flex-shrink: 0;
+}
+
+.iroca-zones__add-row--first > .iroca-zones__add-empty {
+    height: 32px;
+}
+
+/* ドラッグ中の差し込み位置の線と、マウスに付いて動く札。 */
+.iroca-zones__indicator {
+    position: absolute;
+    height: 3px;
+    background-color: var(--iroca-current-color);
+}
+
+.iroca-zones__ghost {
+    position: absolute;
+    height: 26px;
+    flex-direction: row;
+    align-items: center;
+    padding-left: 22px;
+    border-width: 1px;
+    border-color: var(--iroca-current-color);
+    background-color: var(--iroca-current-wash);
+}
+
+.iroca-zones__ghost-swatch {
+    width: 14px;
+    height: 16px;
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.4);
+}
+
+.iroca-zones__ghost-name {
+    -unity-font-style: bold;
+    margin-left: 6px;
+}
+
+/* カード(IMGUI の helpBox と同じ地と枠)。 */
+.iroca-zone-card {
+    margin: 0 4px 2px 4px;
+    padding: 2px 4px 2px 4px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--unity-colors-helpbox-border);
+    background-color: var(--unity-colors-helpbox-background);
+}
+
+/* 掴んでいるカードは暗くする。 */
+.iroca-zone-card--dragging {
+    opacity: 0.6;
+}
+
+/* いま直しているゾーンの枠(ゾーンが 2 つ以上のとき)。 */
+.iroca-zone-card__outline {
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: -1px;
+    bottom: -1px;
+    border-width: 2px;
+    border-radius: 3px;
+    border-color: var(--iroca-current-color);
+    display: none;
+}
+
+.iroca-zone-card--current > .iroca-zone-card__outline {
+    display: flex;
+}
+
+/* 行の高さを IMGUI の 1 行(18px＋行間 2px)にそろえる(標準の欄の上下の余白 1px ずつを詰める)。 */
+.iroca-zone-card__field,
+.iroca-zone-card__color,
+.iroca-zone-card__name,
+.iroca-zone-card__enabled,
+.iroca-zone-card__solo,
+.iroca-zone-card__remove,
+.iroca-zone-card__eyedropper,
+.iroca-zone-card__wide-button,
+.iroca-zone-card__half-button {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.iroca-zone-card__row,
+.iroca-zone-card__field {
+    margin-bottom: 2px;
+}
+
+/* スライダーの数値欄は IMGUI の数値欄と同じ 1 行の高さ(標準は 20px で、1 行ごとに 2px 伸びていた)。 */
+.iroca-zone-card__slider-input {
+    height: 18px;
+}
+
+.iroca-zone-card__header,
+.iroca-zone-card__row,
+.iroca-zone-card__swatches {
+    flex-direction: row;
+    align-items: center;
+}
+
+.iroca-zone-card__handle {
+    width: 18px;
+    flex-shrink: 0;
+    -unity-text-align: middle-center;
+    cursor: pan;
+}
+
+.iroca-zone-card__enabled {
+    flex-shrink: 0;
+    margin-right: 0;
+}
+
+.iroca-zone-card__name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 30px;
+}
+
+.iroca-zone-card__swatches {
+    flex-shrink: 0;
+    margin-left: 2px;
+    margin-right: 2px;
+}
+
+/* 決めていない色は枠だけ(色は C# で写す)。 */
+.iroca-zone-card__swatch {
+    width: 14px;
+    height: 14px;
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.5);
+}
+
+.iroca-zone-card__arrow {
+    width: 14px;
+    padding: 0;
+    -unity-text-align: middle-center;
+}
+
+.iroca-zone-card__solo {
+    width: 48px;
+    flex-shrink: 0;
+}
+
+/* 「ソロ」と × の押し間違いを減らす隙間。 */
+.iroca-zone-card__remove {
+    width: 22px;
+    flex-shrink: 0;
+    margin-left: 8px;
+}
+
+.iroca-zone-card__button--armed {
+    background-color: var(--iroca-armed-color);
+}
+
+/* 畳んだ本文は場所を取らずに並べたまま隠す(全部開いたときの高さを測るため)。 */
+.iroca-zone-card--collapsed > .iroca-zone-card__body {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    visibility: hidden;
+}
+
+.iroca-zone-card__color {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.iroca-zone-card__eyedropper {
+    min-width: 96px;
+    flex-shrink: 0;
+}
+
+.iroca-zone-card__note {
+    white-space: normal;
+    font-size: 10px;
+    margin: 0 3px 2px 3px;
+}
+
+.iroca-zone-card__wide-button {
+    margin-bottom: 2px;
+}
+
+.iroca-zone-card__reset {
+    margin-top: 6px;
+}
+
+.iroca-zone-card__details {
+    margin-top: 2px;
+}
+
+.iroca-zone-card__details-content {
+    margin-left: 0;
+}
+
+.iroca-zone-card__group {
+    -unity-font-style: bold;
+    margin: 6px 3px 1px 3px;
+}
+
+/* 字下げ(ほかの項目に従う項目・連続領域のシード)。 */
+.iroca-zone-card__indent {
+    margin-left: 15px;
+}
+
+.iroca-zone-card__field-label {
+    flex-shrink: 0;
+    margin-left: 3px;
+    padding-left: 1px;
+}
+
+.iroca-zone-card__value {
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+}
+
+.iroca-zone-card__half-button {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
 /* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
    2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
    覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる(窓を
@@ -358,6 +628,9 @@
 .iroca-export__heading,
 .iroca-brush__heading,
 .iroca-inspector__caption--bold,
-.iroca-inspector__recipe-name {
+.iroca-inspector__recipe-name,
+.iroca-zones__title,
+.iroca-zones__ghost-name,
+.iroca-zone-card__group {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }

@@ -1,0 +1,352 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Iroca.EditorTests {
+    /// <summary>
+    /// ゾーンの列(ZoneListSection・ZoneCard。docs/ui-toolkit-migration.md の段 4)の木を組み、文書のゾーンが要素へ写ることと、
+    /// 要素のコールバックが呼ぶ窓の入口が Undo 1 手で書くこと。窓は表示せず(パネルが無いので要素の値の変更はコールバックを呼ばない)、
+    /// 入口を直に呼んで、写し直した要素を見る。要素とコールバックのつながりは、実機の入力の確かめ(dev_safe の scripts/ui_input_check の
+    /// 段 4)で見る。
+    /// </summary>
+    public class ZoneListTreeTests {
+        private const int W = 4, H = 4;
+
+        private TestAssets _assets;
+        private string _guid;
+        private string _prefKey;
+        private string _prefBefore;
+        private LanguageMode _languageBefore;
+        private IrocaWindow _win;
+
+        [SetUp]
+        public void SetUp() {
+            _languageBefore = Localization.CurrentLanguage;
+            _assets = TestAssets.Create();
+            string tex = _assets.WritePng("tex", TestAssets.Solid(W, H, new Color32(200, 50, 50, 255)), W, H);
+            _prefKey = IrocaWindow.LastTextureGuidPrefKey;
+            _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
+            _guid = AssetDatabase.AssetPathToGUID(tex);
+            EditorPrefs.SetString(_prefKey, _guid);
+            _win = ScriptableObject.CreateInstance<IrocaWindow>();
+            Assert.AreEqual(tex, AssetDatabase.GetAssetPath(_win.SourceTexture), "窓がテスト用のテクスチャを開いていない");
+            typeof(IrocaWindow).GetMethod("CreateGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_win, null);
+        }
+
+        [TearDown]
+        public void TearDown() {
+            Localization.CurrentLanguage = _languageBefore;
+            if (_win != null) {
+                Object.DestroyImmediate(_win);
+            }
+            if (_prefBefore == null) {
+                EditorPrefs.DeleteKey(_prefKey);
+            } else {
+                EditorPrefs.SetString(_prefKey, _prefBefore);
+            }
+            foreach (var dir in new[] { SessionFileStore.CacheDir, MaskFileStore.CacheDir }) {
+                if (!Directory.Exists(dir)) {
+                    continue;
+                }
+                foreach (var f in Directory.GetFiles(dir, _guid + "*")) {
+                    File.Delete(f);
+                }
+            }
+            _assets.Dispose();
+        }
+
+        private void AddZones(params string[] names) {
+            foreach (var name in names) {
+                Undo.IncrementCurrentGroup();
+                int i = _win.Editing.AddZone();
+                _win.Session.zones[i].name = name;
+                Undo.IncrementCurrentGroup();
+            }
+        }
+
+        private ZoneListSection Section {
+            get {
+                var s = _win.rootVisualElement.Q<ZoneListSection>("iroca-zones");
+                Assert.IsNotNull(s, "ゾーンの列が組まれていない");
+                return s;
+            }
+        }
+
+        private ZoneCard Card(int index) {
+            _win.RefreshSections();
+            var cards = Section.Cards;
+            Assert.Less(index, cards.Count, "カードが足りない");
+            return cards[index];
+        }
+
+        private static T Q<T>(VisualElement root, string name) where T : VisualElement {
+            var e = root.Q<T>(name);
+            Assert.IsNotNull(e, $"要素 {name} が組まれていない");
+            return e;
+        }
+
+        private string[] CardNames() {
+            _win.RefreshSections();
+            return Section.Cards.Select(c => c.Q<TextField>("iroca-zone-name").value).ToArray();
+        }
+
+        // ゾーンの数と順のとおりにカードが並び、名前・有効・色・値が写る。並べ替えてもカードの要素は作り直さない(欄のフォーカスと
+        // 色の窓の行き先がそのゾーンに付いたまま残る。ListView の行の使い回しでは別のゾーンを写した)。
+        [Test]
+        public void CardsMirrorZones_AndKeepTheirElementsWhenReordered() {
+            AddZones("服", "靴", "帽子");
+            var zones = _win.Session.zones;
+            zones[1].enabled = false;
+            zones[2].tolerance = 0.375f;
+            CollectionAssert.AreEqual(new[] { "服", "靴", "帽子" }, CardNames());
+            Assert.IsFalse(Card(1).Q<Toggle>("iroca-zone-enabled").value, "無効のゾーンの有効の印が立っている");
+            Assert.AreEqual(0.375f, Card(2).Q<Slider>("iroca-zone-tolerance").value, 1e-6f, "許容範囲が写っていない");
+
+            var hat = Card(2);
+            Assert.IsTrue(_win.Editing.MoveZone(2, 0), "テストの前提: 並べ替えられる");
+            CollectionAssert.AreEqual(new[] { "帽子", "服", "靴" }, CardNames(), "並べ替えがカードの順に写っていない");
+            Assert.AreSame(hat, Card(0), "並べ替えでカードを作り直した");
+
+            // 消すとカードが消え、Undo で戻る。
+            Undo.IncrementCurrentGroup();
+            _win.RemoveZoneFromCard(1);
+            CollectionAssert.AreEqual(new[] { "帽子", "靴" }, CardNames());
+            Undo.PerformUndo();
+            CollectionAssert.AreEqual(new[] { "帽子", "服", "靴" }, CardNames(), "Undo で消したゾーンのカードが戻らない");
+        }
+
+        // 値を書く入口は、書く前に文書の Undo を記録する(1 回の Undo で戻る)。許容範囲は自動調整の入れた照合の上限距離も外す。
+        [Test]
+        public void Entries_WriteWithOneUndoStep() {
+            AddZones("服");
+            var zone = _win.Session.zones[0];
+            zone.tolerance = 0.2f;
+            zone.matchCutoff = 0.3f;
+
+            Undo.IncrementCurrentGroup();
+            _win.SetZoneTolerance(zone, 0.6f);
+            Assert.AreEqual(0.6f, _win.Session.zones[0].tolerance, 1e-6f);
+            Assert.AreEqual(0f, _win.Session.zones[0].matchCutoff, "手で動かした許容範囲が照合の上限距離を外していない");
+            Assert.AreEqual(0.6f, Card(0).Q<Slider>("iroca-zone-tolerance").value, 1e-6f, "書いた値がスライダーに写っていない");
+            Undo.PerformUndo();
+            Assert.AreEqual(0.2f, _win.Session.zones[0].tolerance, 1e-6f, "1 回の Undo で許容範囲が戻らない");
+            Assert.AreEqual(0.3f, _win.Session.zones[0].matchCutoff, 1e-6f, "1 回の Undo で照合の上限距離が戻らない");
+            Assert.AreEqual(0.2f, Card(0).Q<Slider>("iroca-zone-tolerance").value, 1e-6f, "Undo がスライダーに写っていない");
+
+            // スライダーのドラッグ(同じ押下の中で続けて書く)は 1 手にまとまる。
+            Undo.IncrementCurrentGroup();
+            _win.WriteZone(_win.Session.zones[0], z => z.valueBlend = 0.3f);
+            _win.WriteZone(_win.Session.zones[0], z => z.valueBlend = 0.4f);
+            _win.WriteZone(_win.Session.zones[0], z => z.valueBlend = 0.5f);
+            Assert.AreEqual(0.5f, Card(0).Q<Slider>("iroca-zone-pattern-preserve").value, 1e-6f);
+            Undo.PerformUndo();
+            Assert.AreEqual(1f, _win.Session.zones[0].valueBlend, 1e-6f, "続けた書き込みが 1 回の Undo で戻らない");
+
+            Undo.IncrementCurrentGroup();
+            _win.WriteZone(_win.Session.zones[0], z => z.name = "上着");
+            Assert.AreEqual("上着", Card(0).Q<TextField>("iroca-zone-name").value);
+            Undo.PerformUndo();
+            Assert.AreEqual("服", _win.Session.zones[0].name, "名前が 1 回の Undo で戻らない");
+
+            Undo.IncrementCurrentGroup();
+            var color = new Color(0.1f, 0.6f, 0.3f, 1f);
+            _win.SetZoneTargetFromField(_win.Session.zones[0], color);
+            Assert.AreEqual(color, Card(0).Q<UnityEditor.UIElements.ColorField>("iroca-zone-target-color").value);
+            Undo.PerformUndo();
+            Assert.AreNotEqual(color, _win.Session.zones[0].targetColor, "変更先カラーが 1 回の Undo で戻らない");
+        }
+
+        // ☰ で掴んで離すと並べ替わり(Undo 1 手)、同じ位置で離すと何もしない。
+        [Test]
+        public void Reorder_ByDragEntry() {
+            AddZones("服", "靴", "帽子");
+            Undo.IncrementCurrentGroup();
+            _win.BeginZoneDrag(0);
+            Assert.IsTrue(_win.IsDraggingZone);
+            Assert.IsTrue(_win.EndZoneDrag(2), "並べ替えなかった");
+            Assert.IsFalse(_win.IsDraggingZone, "離した後もドラッグが続いている");
+            CollectionAssert.AreEqual(new[] { "靴", "帽子", "服" }, CardNames());
+            Undo.PerformUndo();
+            CollectionAssert.AreEqual(new[] { "服", "靴", "帽子" }, CardNames(), "並べ替えが 1 回の Undo で戻らない");
+
+            _win.BeginZoneDrag(1);
+            Assert.IsFalse(_win.EndZoneDrag(1), "同じ位置で離したのに並べ替えた");
+            CollectionAssert.AreEqual(new[] { "服", "靴", "帽子" }, CardNames());
+        }
+
+        // 押せない操作は、押せない理由をツールチップに出す。
+        [Test]
+        public void DisabledControls_ExplainWhy() {
+            AddZones("服");
+            var zone = _win.Session.zones[0];
+            zone.useFloodFill = true;
+            zone.seedUV = new Vector2(-1f, -1f);
+            zone.highlightRecovery = false;
+            zone.detailFoldout = true;
+            var card = Card(0);
+
+            // 元の色を選んでいないので自動調整は押せない。
+            var autoTune = Q<Button>(card, "iroca-zone-autotune");
+            Assert.IsFalse(autoTune.enabledSelf, "元の色が無いのに自動調整が押せる");
+            Assert.AreEqual(Localization.AutoTuneDisabledTooltip, autoTune.tooltip);
+
+            var clear = Q<Button>(card, "iroca-zone-seed-clear");
+            Assert.IsFalse(clear.enabledSelf, "シードが無いのに「自動へ」が押せる");
+            Assert.AreEqual(Localization.FloodFillClearDisabledTooltip, clear.tooltip);
+
+            var band = Q<Toggle>(card, "iroca-zone-highlight-band-expand");
+            Assert.IsFalse(band.enabledSelf, "ハイライト補助がオフなのにハイライト帯の拡張が押せる");
+            Assert.AreEqual(Localization.HighlightBandExpandDisabledTooltip, band.tooltip);
+
+            bool applies = IrocaWindow.HoleFillMarginApplies(zone, _win.Session);
+            var margin = Q<Slider>(card, "iroca-zone-hole-fill-margin");
+            Assert.AreEqual(applies, margin.enabledSelf);
+            Assert.AreEqual(IrocaWindow.HoleFillMarginTooltip(applies), margin.tooltip);
+
+            // 元の色があれば押せ、ふつうの説明に戻る。
+            zone.sampleColor = Color.red;
+            zone.sampleColorSet = true;
+            zone.seedUV = new Vector2(0.5f, 0.5f);
+            zone.highlightRecovery = true;
+            card = Card(0);
+            Assert.IsTrue(autoTune.enabledSelf);
+            Assert.AreEqual(Localization.AutoTuneTooltip, autoTune.tooltip);
+            Assert.IsTrue(clear.enabledSelf);
+            Assert.AreEqual(Localization.FloodFillClearTooltip, clear.tooltip);
+            Assert.IsTrue(band.enabledSelf);
+            Assert.AreEqual(Localization.HighlightBandExpandTooltip, band.tooltip);
+        }
+
+        // 表示の言語を切り替えると、文言が付け直される。
+        [Test]
+        public void LanguageSwitch_RetextsTheCards() {
+            AddZones("服");
+            foreach (var lang in new[] { LanguageMode.Japanese, LanguageMode.English, LanguageMode.Japanese }) {
+                Localization.CurrentLanguage = lang;
+                var card = Card(0);
+                Assert.AreEqual(Localization.AutoTune, Q<Button>(card, "iroca-zone-autotune").text, $"{lang}: 自動調整");
+                Assert.AreEqual(Localization.Tolerance, Q<Slider>(card, "iroca-zone-tolerance").label, $"{lang}: 許容範囲");
+                Assert.AreEqual(Localization.ZoneDetailFoldout, Q<Foldout>(card, "iroca-zone-details").text, $"{lang}: 詳細設定");
+                Assert.AreEqual(Localization.ZoneSoloTooltip, Q<Button>(card, "iroca-zone-solo").tooltip, $"{lang}: ソロ");
+                Assert.AreEqual(Localization.AddColorWithEyedropper, Q<Button>(Section, "iroca-zones-add-color").text, $"{lang}: 色の追加");
+            }
+        }
+
+        // 「+ 空のゾーン」はテクスチャを選ぶ前にも作れる(作ったゾーンは選んだテクスチャへ持ち越す。WindowUndoTests の
+        // ZonesMadeWithoutTexture_AreCarriedToTheTexture)。
+        [Test]
+        public void AddEmpty_WorksBeforeATextureIsChosen() {
+            var texture = _win.SourceTexture;
+            _win.SwitchSourceTexture(null);
+            Assert.IsNull(_win.SourceTexture, "テストの前提: テクスチャを選んでいない");
+            _win.AddEmptyZoneFromCard();
+            Assert.AreEqual(1, _win.Session.zones.Count, "テクスチャを選ぶ前に空のゾーンを作れない");
+            Assert.AreEqual(0, _win.CurrentZoneIndex, "作ったゾーンを直す対象にしていない");
+            Assert.AreEqual(1, CardNames().Length, "カードが出ない");
+            _win.SwitchSourceTexture(texture);
+            Assert.AreEqual(1, _win.Session.zones.Count, "作ったゾーンが持ち越されない");
+        }
+
+        // カードを押すとそのゾーンを直す対象にする。× は消すだけで、直す対象を替えない。
+        [Test]
+        public void PressingACard_MakesItCurrent_ButRemoveDoesNot() {
+            AddZones("服", "靴", "帽子");
+            var card = Card(1);
+            card.Pressed(card);
+            Assert.AreEqual(1, _win.CurrentZoneIndex, "押したカードが直す対象にならない");
+            var hat = Card(2);
+            hat.Pressed(Q<Button>(hat, "iroca-zone-remove"));
+            Assert.AreEqual(1, _win.CurrentZoneIndex, "× を押したら直す対象が替わった");
+        }
+
+        // 窓が掴んでいると言うのに欄が何も掴んでいない(掴んだ途中でスクリプトを読み直して欄が作り直された・捕捉を失った通知が
+        // 来なかった)ときも、次に ☰ を押せば掴める。
+        [Test]
+        public void StaleDrag_DoesNotBlockTheNextGrab() {
+            AddZones("服", "靴", "帽子");
+            _win.RefreshSections();
+            _win.BeginZoneDrag(0);
+            Assert.IsTrue(_win.IsDraggingZone, "テストの前提: 窓は掴んでいる");
+            var card = Card(2);
+            Section.BeginDrag(card, card.Handle, 0, Vector2.zero);
+            Assert.AreEqual(2, _win.DraggingZoneIndex, "古い掴みが残って、押したカードを掴めない");
+            _win.CancelZoneDrag();
+            Assert.IsFalse(_win.IsDraggingZone);
+        }
+
+        // id の無いゾーン(古い保存)には id を付け、id が重なっていても、カードは 1 枚ずつ自分のゾーンを写す。
+        [Test]
+        public void MissingOrDuplicateIds_StillGiveOneCardPerZone() {
+            AddZones("服", "靴", "帽子");
+            var zones = _win.Session.zones;
+            zones[0].id = null;
+            _win.RefreshSections();
+            Assert.IsFalse(string.IsNullOrEmpty(zones[0].id), "id の無いゾーンに id を付けていない");
+            CollectionAssert.AreEqual(new[] { "服", "靴", "帽子" }, CardNames());
+
+            zones[2].id = zones[1].id;
+            CollectionAssert.AreEqual(new[] { "服", "靴", "帽子" }, CardNames(), "id が重なると、カードが別のゾーンを写した");
+            Assert.AreEqual(3, Section.Cards.Count);
+            Assert.AreEqual(2, Section.IndexOf(Card(2)), "id が重なると、カードが別のゾーンを指した");
+            Assert.AreSame(zones[2], Card(2).Zone);
+        }
+
+        // 自動調整などのジョブの間は、ゾーンの欄を止める(押せない)。入口も書かない。
+        [Test]
+        public void Section_IsDisabledDuringAJob() {
+            AddZones("服");
+            _win.RefreshSections();
+            var field = typeof(IrocaWindow).GetField("_autoTune", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, "テストの前提: 自動調整の実行を持つ欄が無い");
+            var refreshShell = typeof(IrocaWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic);
+            try {
+                // 走っている自動調整の代わり(中身は使わない。IsJobBlockingUI は有無だけを見る)。
+                field.SetValue(_win, System.Runtime.Serialization.FormatterServices.GetUninitializedObject(field.FieldType));
+                Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: ジョブ中");
+                refreshShell.Invoke(_win, null);
+                Assert.IsFalse(Section.enabledSelf, "ジョブ中にゾーンの欄が押せる");
+                _win.AddEmptyZoneFromCard();
+                Assert.AreEqual(1, _win.Session.zones.Count, "ジョブ中に空のゾーンを足した");
+            } finally {
+                field.SetValue(_win, null);
+            }
+            refreshShell.Invoke(_win, null);
+            Assert.IsTrue(Section.enabledSelf, "ジョブが終わっても欄が止まったまま");
+        }
+
+        // 欄を使っている間(色の窓が出ている・本文の入力欄に打っている途中)は、畳む/開くを替えない(畳むと欄が押せなくなり、
+        // 選んでいる色が黙って捨てられた。dev_safe の docs/uitk_migration/stage4_design.md の 7 章)。実際の色の窓との
+        // つながりは dev_safe の scripts/ui_input_check の zone_picker_collapse で見る。
+        [Test]
+        public void ExpandedCard_DoesNotChangeWhileItsFieldsAreInUse() {
+            Assert.AreEqual(2, ZoneListSection.ChooseExpanded(2, 0, false), "空いているのに開くカードを替えない");
+            Assert.AreEqual(0, ZoneListSection.ChooseExpanded(2, 0, true), "使用中に開くカードを替えた");
+            Assert.AreEqual(-1, ZoneListSection.ChooseExpanded(1, -1, true), "使用中に全部開いた状態からカードを畳んだ");
+            AddZones("服", "靴");
+            _win.RefreshSections();
+            Assert.IsFalse(_win.ZoneFieldsInUse(), "何も使っていないのに使用中とした");
+            Assert.DoesNotThrow(() => _win.ReleaseZoneFields(), "使っていないときに手放すと例外");
+        }
+
+        // 欄をたたむと、窓の状態(保存する)に写り、掴んでいるゾーンは離す。
+        [Test]
+        public void Foldout_FollowsTheWindowState() {
+            AddZones("服", "靴");
+            _win.RefreshSections();
+            var foldout = Q<Foldout>(Section, "iroca-zones-foldout");
+            Assert.IsTrue(foldout.value);
+            _win.BeginZoneDrag(0);
+            _win.ZonesFoldout = false;
+            _win.RefreshSections();
+            Assert.IsFalse(foldout.value, "たたんだ状態が写っていない");
+            Assert.IsFalse(_win.IsDraggingZone, "たたんだのにドラッグが続いている");
+            _win.ZonesFoldout = true;
+        }
+    }
+}

@@ -101,8 +101,12 @@ namespace Iroca {
             }
             if (EditorUtility.DisplayDialog(
                     Localization.Confirm, ResetConfirmMessage(BoundRecipe), Localization.ResetSession, Localization.Cancel)) {
-                // ゾーンの数が変わるので、追加・削除と同じく次の Layout で行う(ProcessPendingZoneChanges)。
-                _pendingReset = true;
+                // 押したのはツールバー(UI Toolkit)なので、IMGUI の描画の途中ではない。その場で戻す。確認の画面の間にテクスチャが外れた・
+                // ジョブが始まったなら、何もしない(ボタンを無効にする条件と同じ)。
+                if (SourceTexture != null && !IsJobBlockingUI) {
+                    CancelZoneDrag();
+                    ResetCurrentSession();
+                }
                 RequestRepaint();
             }
         }
