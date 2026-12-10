@@ -77,7 +77,7 @@ namespace Iroca {
                     EditorApplication.isPlayingOrWillChangePlaymode, out var message)) {
                 return true;
             }
-            Debug.LogError("[Iroca] " + message);
+            Debug.LogError("[Iroca] " + message, avatarGameObject);
             if (!Application.isBatchMode) {
                 EditorUtility.DisplayDialog(Localization.UploadBlockedTitle, message, Localization.OK);
             }

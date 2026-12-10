@@ -342,7 +342,7 @@ namespace Iroca {
                 int oldW = maskWidth, oldH = maskHeight;
                 if (Workspace.HasLayers && oldW > 0 && oldH > 0) {
                     Workspace.Rescale(w, h);
-                    Debug.Log($"[Iroca] テクスチャ解像度の変更 ({oldW}x{oldH} → {w}x{h}) に合わせてマスクをリスケールしました。");
+                    Debug.Log($"[Iroca] テクスチャ解像度の変更 ({oldW}x{oldH} → {w}x{h}) に合わせてマスクをリスケールしました。", sourceTexture);
                 } else {
                     Workspace.Reset(w, h);
                 }

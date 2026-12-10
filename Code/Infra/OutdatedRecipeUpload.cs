@@ -65,12 +65,12 @@ namespace Iroca {
                 return true;
             }
             if (Application.isBatchMode) {
-                Debug.LogWarning("[Iroca] " + message);
+                Debug.LogWarning("[Iroca] " + message, avatarGameObject);
                 return true;
             }
             if (!EditorUtility.DisplayDialog(Localization.OutdatedUploadTitle, message,
                     Localization.OutdatedUploadContinue, Localization.OutdatedUploadStop)) {
-                Debug.Log("[Iroca] " + Localization.OutdatedUploadStopped);
+                Debug.Log("[Iroca] " + Localization.OutdatedUploadStopped, avatarGameObject);
                 return false;
             }
             foreach (var recipe in outdated) {

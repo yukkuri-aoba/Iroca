@@ -38,7 +38,7 @@ namespace Iroca {
                 }
                 return state;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' を読めませんでした: {ex.Message}");
+                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' を読めませんでした: {ex.Message}", recipe);
                 return null;
             }
         }
@@ -49,7 +49,7 @@ namespace Iroca {
                 return false;
             }
             if (recipe.formatVersion > IrocaRecipe.CurrentFormatVersion) {
-                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' はこの版のいろかより新しい形式です(形式 {recipe.formatVersion})。いろかを更新してください。");
+                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' はこの版のいろかより新しい形式です(形式 {recipe.formatVersion})。いろかを更新してください。", recipe);
                 return false;
             }
             return true;
@@ -76,7 +76,7 @@ namespace Iroca {
                 }
                 return summary.zones ?? new List<ColorZone>();
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' を読めませんでした: {ex.Message}");
+                Debug.LogWarning($"[Iroca] レシピ '{recipe.name}' を読めませんでした: {ex.Message}", recipe);
                 return null;
             }
         }

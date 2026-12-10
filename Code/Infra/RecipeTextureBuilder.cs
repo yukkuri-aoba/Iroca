@@ -206,7 +206,7 @@ namespace Iroca {
             try {
                 StartBuild(recipe, cancellationToken, Once);
             } catch (Exception ex) {
-                Debug.LogException(ex);
+                Debug.LogException(ex, recipe);
                 Once(null);
             }
         }
@@ -491,7 +491,7 @@ namespace Iroca {
                 // 原本のファイルを開けない(ほかのアプリが掴んでいる・同期サービスのオンライン専用ファイル・
                 // Unity の外で消した等)。取り込み済みテクスチャ(縮小・圧縮済み)では代えず、ビルドでは「元テクスチャを
                 // 読めません」として報告する。
-                Debug.LogWarning($"[Iroca] 元テクスチャのファイルを読めませんでした: {srcPath}\n{openError}");
+                Debug.LogWarning($"[Iroca] 元テクスチャのファイルを読めませんでした: {srcPath}\n{openError}", src);
                 failure = Failure.SourceUnreadable;
                 return false;
             }
@@ -647,7 +647,7 @@ namespace Iroca {
             Debug.LogWarning($"[Iroca] {path}: the recolored texture built with the import settings came out as "
                 + $"{tex.width}x{tex.height} {tex.graphicsFormat} (mips {tex.mipmapCount}), but the imported texture is "
                 + $"{like.width}x{like.height} {like.graphicsFormat} (mips {like.mipmapCount}). Built it to match the imported texture instead "
-                + "(mipmap filter settings such as Kaiser are not applied). Asset Import Overrides in Build Settings can cause this.");
+                + "(mipmap filter settings such as Kaiser are not applied). Asset Import Overrides in Build Settings can cause this.", like);
         }
 
         // 今のビルド対象のプラットフォーム設定(取り込みが使うもの)。上書きしていなければ既定の設定(Standalone の名前で

@@ -276,14 +276,14 @@ namespace Iroca {
                 }
             } catch (System.Exception ex) {
                 // デコードの途中の思わぬ失敗。開けなかったのとは違うので、読み直しは待たない。
-                Debug.LogWarning($"[Iroca] Source file load failed, falling back to imported texture: {ex.Message}");
+                Debug.LogWarning($"[Iroca] Source file load failed, falling back to imported texture: {ex.Message}", tex);
                 kind = ExportPipeline.ReadImported(path, tex, out pixels);
             }
             if (kind == ExportPipeline.SourceKind.Locked) {
                 // 開けないのは、ほかのアプリ(同期のツール・ウイルス対策・画像の編集ソフト)が一時的につかんでいることが多い。
                 // 覚えておいて、開けるようになったら読み直す。以前は、取り込み済みテクスチャの画素(縮小・圧縮済み)に切り替わった
                 // まま、テクスチャを開き直すまで戻らなかった。
-                Debug.LogWarning($"[Iroca] Source file could not be opened (using the imported texture's pixels if they are readable; will retry): {openError}");
+                Debug.LogWarning($"[Iroca] Source file could not be opened (using the imported texture's pixels if they are readable; will retry): {openError}", tex);
                 _fileLockedFor = tex;
                 _fileRetryAt = EditorApplication.timeSinceStartup + LockedFileRetrySeconds;
                 kind = ExportPipeline.ReadImported(path, tex, out pixels);

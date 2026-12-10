@@ -314,7 +314,7 @@ namespace Iroca {
                 // 取り込み済みテクスチャは maxTextureSize の縮小・圧縮を受けている。出力が原本と
                 // 同じ解像度・画質になるとは限らないので、書き出す前に知らせる。
                 Debug.LogWarning($"[Iroca] Source file could not be decoded ({Path.GetExtension(srcPath)}); "
-                    + $"exporting from the imported texture ({texW}x{texH}).");
+                    + $"exporting from the imported texture ({texW}x{texH}).", sourceTexture);
                 _host?.ShowNotification(new GUIContent(Localization.ExportFromImportedTexture(texW, texH)));
             }
 
@@ -412,7 +412,9 @@ namespace Iroca {
 
                         _exportProgress.Report(1.0f);
                         double seconds = elapsed.Elapsed.TotalSeconds;
-                        Debug.Log($"[Iroca] Saved: {payload.outputPath} ({seconds:F1} s)");
+                        // Console から書き出したファイルへ飛べるように渡す(Assets/ の外へ書いたときは null)。
+                        Debug.Log($"[Iroca] Saved: {payload.outputPath} ({seconds:F1} s)",
+                            relativePath != null ? AssetDatabase.LoadMainAssetAtPath(relativePath) : null);
                         // 非モーダル通知: ファイル名とかかった時間だけをウィンドウ右下に短時間表示。詳細パスは Debug.Log。
                         // 時間は一般向けの唯一の計測の表示(プレビューの ms は開発用の PerfView にだけ出す)。
                         _host?.ShowNotification(new GUIContent(
@@ -505,8 +507,11 @@ namespace Iroca {
             _host.BoundRecipe != null || RecipeStore.FindForTexture(texture).Count > 0;
 
         /// <summary>エクスポート失敗をログ＋UI 通知へ流す（BG 側と apply 側で共有）。</summary>
+        // 書き出しの知らせを Console から辿る先(開いているテクスチャ)。
+        private UnityEngine.Object ExportSource => _host != null ? _host.SourceTexture : null;
+
         private void ReportExportFailure(System.Exception ex) {
-            Debug.LogError($"[Iroca] Export failed: {ex.Message}\n{ex.StackTrace}");
+            Debug.LogError($"[Iroca] Export failed: {ex.Message}\n{ex.StackTrace}", ExportSource);
             NotifyError(ex.Message);
         }
 
@@ -515,7 +520,7 @@ namespace Iroca {
         /// EditorUtility.DisplayDialog は Editor 全体をブロックするため避ける。
         /// </summary>
         private void NotifyError(string message) {
-            Debug.LogError($"[Iroca] {message}");
+            Debug.LogError($"[Iroca] {message}", ExportSource);
             _host?.ShowNotification(new GUIContent(message));
             // 通知は数秒で消えるので、欄内にも残す（「閉じる」まで消えない）。
             _lastError = message;
