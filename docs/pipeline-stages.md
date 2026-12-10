@@ -349,7 +349,7 @@
 - **前後**: R1〜R4 の結果を全部読む。R6 が最後に外側を掃除する。
 
 ### R6 無彩のフチ消し（AchromaFringe）
-- **名前**: `AchromaFringeStage`（`PixelProcessor.AchromaFringeStage.cs`）→ `CleanAchromaFringe`（`PixelProcessor.Decontam.cs:455`）。走るかの判定は
+- **名前**: `AchromaFringeStage`（`PixelProcessor.AchromaFringeStage.cs`）→ 判定 `AnalyzeAchromaFringe`・塗り `PaintAchromaFringe`（`PixelProcessor.Decontam.cs`）。走るかの判定は
   `AchromaFringeMayRun`。**`DebugStages` に記録は無い**。
 - **何を**: 無彩（白↔黒）の再着色で（`AchromaWeight > AchromaWeightActiveMin` かつ混色帯モードでない）、マッチ境界の外側 `AchromaFringeMatchRadius`（2px）に残る
   「地色と背景の混色」の画素を、局所の背景→サンプルの線へ射影して背景寄りへ戻す。背景優勢（α < 0.70）の画素だけ。除外画素は触らない。

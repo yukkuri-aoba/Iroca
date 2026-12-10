@@ -11,13 +11,13 @@ using UnityEngine;
 
 namespace Iroca {
     internal static unsafe partial class PixelProcessor {
-        // 無彩フチ消し(CleanAchromaFringe)の定数。マッチ境界の外側に残る「地色の残った」混色画素
+        // 無彩フチ消し(AnalyzeAchromaFringe)の定数。マッチ境界の外側に残る「地色の残った」混色画素
         // (背景より地色寄り=明るく、暗い再着色色に対し明るいフチに見える)を α 分解で背景へ寄せて消す。
         private const int AchromaFringeMatchRadius = 2;    // マッチ境界からこの px 以内の外側を対象
         private const float AchromaFringeMinAlpha = 0.05f; // これ未満=地色の残りがほぼ無い→触らない
         private const float AchromaFringeMaxAlpha = 0.70f; // これ超=地色寄り→除外(白拒否を維持)
         private const int AchromaFringeBgRadius = 4;       // BG 推定の窓半径
-        // CleanAchromaFringe が maskExcluded を読む最大マージン(bbox からの距離)。
+        // AnalyzeAchromaFringe が maskExcluded を読む最大マージン(bbox からの距離)。
         // 書き込み側は bbox±MatchRadius、BG ドナー収集はさらに ±BgRadius まで読む。
         // 呼び出し側はこのマージン分だけ除外フラグを埋めれば足りる(単一ソース化して
         // 「呼び出し側が狭く埋めて未初期化を読む」事故を防ぐ)。
@@ -40,33 +40,25 @@ namespace Iroca {
         /// このメソッドは BG を局所近傍の strength=0 ピクセルから推定し、
         /// α を RGB 空間の射影で計算して、新色 target で再合成する。
         ///
-        /// 出力:
-        ///   aaMask[i] = true なら pixels[i] を decontaminatedPixels[i] で上書きすべき
-        ///   それ以外は通常の再着色にフォールバック
+        /// 判定と塗りを分けてある(0.5.0 の E3)。ここは判定(塗り先を読まない): 強さを固める画素は strength に 1 を書き、
+        /// α 分解する縁の画素は被覆率と背景の色を paints に積む。塗り(<see cref="PaintDecontamination"/>)が
+        /// aaMask[i] = true と decontaminatedPixels[i] = α·塗り先 + (1−α)·背景 を書く。aaMask が立った画素は合成の段が
+        /// decontaminatedPixels[i] で塗り、それ以外は通常の再着色にフォールバックする。
         /// </summary>
         private static void DecontaminateAaBoundary(
             Color32* originalPixels, float* strength, int w, int h,
-            Color sampleColor, Color targetColor,
+            Color sampleColor,
             int radius, float interiorThreshold,
-            bool* aaMask, Color32* decontaminatedPixels, bool hasMatch = true,
+            PaintListBuilder<EdgePaint> paints, bool hasMatch = true,
             CancellationToken ct = default, bool* maskExcluded = null,
             int boxMinX = 0, int boxMinY = 0, int boxMaxX = -1, int boxMaxY = -1,
             bool solidifyOnly = false) {
-            int len = w * h;
-            // 2 つのバッファは呼び出し側(DecontamStage)がゾーンごとに借りて渡す(ゼロ初期化されない)。aaMask は合成の段が
-            // 範囲の全画素で読むので、ここで全部消してから書く。decontaminatedPixels は aaMask=true の位置だけ下で書かれ、
-            // その位置だけ読まれるので消さない。
-            // solidifyOnly(混色帯モード)では印を立てない(DecomposeAaPixel を呼ばない)ので、aaMask は null でよい
-            // (呼び出し側は借りない)。そうでないときは要る。
-            if (aaMask == null) {
-                if (!solidifyOnly) {
-                    throw new ArgumentNullException(nameof(aaMask));
-                }
-            } else {
-                ClearWork(aaMask, 0, len);
+            // solidifyOnly(混色帯モード)では縁を分解しない(DecomposeAaPixel を呼ばない)ので、paints は null でよい。
+            // そうでないときは要る。
+            if (paints == null && !solidifyOnly) {
+                throw new ArgumentNullException(nameof(paints));
             }
             // マッチ皆無(strength>0 が無い)なら AA 境界画素も存在しないので、背景の推定を丸ごと省く。
-            // aaMask は上でクリア済み=出力ビット不変。
             if (!hasMatch) {
                 return;
             }
@@ -91,15 +83,52 @@ namespace Iroca {
             long boxArea = (long)(boxMaxX - boxMinX + 1) * (boxMaxY - boxMinY + 1);
             int costRatio = solidifyOnly ? DecontamDirectCostRatioSolid : DecontamDirectCostRatioFull;
             if (candCount * winSide * winSide <= costRatio * boxArea) {
-                DecontaminateAaDirect(originalPixels, strength, w, h, sampleColor, targetColor, radius,
-                    interiorThreshold, interiorBgDensityMin, aaMask, decontaminatedPixels, maskExcluded,
+                DecontaminateAaDirect(originalPixels, strength, w, h, sampleColor, radius,
+                    interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
                     boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo);
                 return;
             }
 
-            DecontaminateAaBanded(originalPixels, strength, w, h, sampleColor, targetColor, radius,
-                interiorThreshold, interiorBgDensityMin, aaMask, decontaminatedPixels, maskExcluded,
+            DecontaminateAaBanded(originalPixels, strength, w, h, sampleColor, radius,
+                interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
                 boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo);
+        }
+
+        /// <summary>
+        /// デコンタミの塗り(塗り先で決まる最後の式。0.5.0 の E3)。aaMask(null なら借りていない)を全部消してから、判定が積んだ
+        /// 縁の画素に印を立て、decontaminatedPixels[i] = α·塗り先 + (1−α)·背景 を書く(a には被覆率。DecontamCoverageByte)。
+        /// decontaminatedPixels は印を立てた位置だけ書き、合成の段もその位置だけ読む(混色帯の塗りが同じ配列の別の画素に書く)。
+        /// </summary>
+        private static void PaintDecontamination(PaintList<EdgePaint> paints, bool* aaMask, Color32* decontaminatedPixels,
+            int len, Color targetColor, ParallelOptions po) {
+            // aaMask は合成の段が範囲の全画素で読むので、全部消してから書く(作業配列はゼロ初期化されない)。
+            if (aaMask != null) {
+                ClearWork(aaMask, 0, len);
+            }
+            int count = paints != null ? paints.Count : 0;
+            if (count == 0) {
+                return;
+            }
+            EdgePaint* items = paints.Items;
+            float tR = targetColor.r * 255f;
+            float tG = targetColor.g * 255f;
+            float tB = targetColor.b * 255f;
+            ForEachPaletteChunk(count, po, (k0, k1) => {
+                for (int k = k0; k < k1; k++) {
+                    EdgePaint e = items[k];
+                    float alpha = e.Alpha;
+                    float oneMinusAlpha = 1f - alpha;
+                    float resR = alpha * tR + oneMinusAlpha * e.BR;
+                    float resG = alpha * tG + oneMinusAlpha * e.BG;
+                    float resB = alpha * tB + oneMinusAlpha * e.BB;
+                    aaMask[e.Index] = true;
+                    decontaminatedPixels[e.Index] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(resR), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(resG), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(resB), 0, 255),
+                        DecontamCoverageByte(alpha));
+                }
+            });
         }
 
         // ‖sample - BG‖² の下限(≈1 階調)。これ未満は sample≈BG で α が定義できない。
@@ -181,17 +210,16 @@ namespace Iroca {
         /// </summary>
         private static void DecontaminateAaDirect(
             Color32* originalPixels, float* strength, int w, int h,
-            Color sampleColor, Color targetColor, int radius,
+            Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
-            bool* aaMask, Color32* decontaminatedPixels, bool* maskExcluded,
+            PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
             int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
-            float tR = targetColor.r * 255f;
-            float tG = targetColor.g * 255f;
-            float tB = targetColor.b * 255f;
-            Parallel.For(boxMinY, boxMaxY + 1, po, y => {
+            // 縁を分解しない(solidifyOnly)ときは並びを持たない(塊を作らない)。
+            Func<PaintListBuilder<EdgePaint>.Chunk> newChunk = paints != null ? paints.NewChunk : (() => null);
+            Parallel.For(boxMinY, boxMaxY + 1, po, newChunk, (y, _, chunk) => {
                 int rowOff = y * w;
                 int wy0 = Mathf.Max(0, y - radius), wy1 = Mathf.Min(h - 1, y + radius);
                 for (int x = boxMinX; x <= boxMaxX; x++) {
@@ -227,24 +255,25 @@ namespace Iroca {
                     if (solidifyOnly) {
                         continue;
                     }
-                    DecomposeAaPixel(i, sumR, sumG, sumB, density, originalPixels, strength, aaMask, decontaminatedPixels,
-                        sR, sG, sB, tR, tG, tB);
+                    DecomposeAaPixel(i, sumR, sumG, sumB, density, originalPixels, strength, chunk, sR, sG, sB);
                 }
-            });
+                return chunk;
+            }, _ => { });
         }
 
         /// <summary>
         /// AA 境界の 1 画素の α 分解と再合成(候補がまばらな経路・密な経路で共通。式はここだけ)。
         /// 背景 B = 窓のドナーの和 ÷ 個数(density)。画素を B → サンプルの線分へ射影して被覆率 α を求め、
         /// 線分から大きく外れる色は触らない。サンプルを越えた画素(α &gt; 1)は素材そのものとして強度 1 に固める
-        /// (DecontamBeyondSampleNote)。それ以外は「α·塗り先 + (1−α)·B」を decontaminatedPixels に書いて aaMask を立てる。
-        /// 無彩のフチ消し(CleanAchromaFringe)の α 分解は、α を一続きの式で出す・通す α の範囲が違うなど式の形が違うので、
+        /// (DecontamBeyondSampleNote)。それ以外は被覆率 α と背景 B を chunk に積む(塗り PaintDecontamination が
+        /// 「α·塗り先 + (1−α)·B」を decontaminatedPixels に書いて aaMask を立てる)。
+        /// 無彩のフチ消し(AnalyzeAchromaFringe)の α 分解は、α を一続きの式で出す・通す α の範囲が違うなど式の形が違うので、
         /// ここへは寄せていない(寄せると、浮動小数の途中の持ち方が変わって結果が動きうる)。
         /// </summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static void DecomposeAaPixel(int i, int sumR, int sumG, int sumB, float density,
-            Color32* originalPixels, float* strength, bool* aaMask, Color32* decontaminatedPixels,
-            float sR, float sG, float sB, float tR, float tG, float tB) {
+            Color32* originalPixels, float* strength, PaintListBuilder<EdgePaint>.Chunk chunk,
+            float sR, float sG, float sB) {
             float bR = sumR / density;
             float bG = sumG / density;
             float bB = sumB / density;
@@ -285,17 +314,7 @@ namespace Iroca {
                 return;
             }
 
-            float oneMinusAlpha = 1f - alpha;
-            float resR = alpha * tR + oneMinusAlpha * bR;
-            float resG = alpha * tG + oneMinusAlpha * bG;
-            float resB = alpha * tB + oneMinusAlpha * bB;
-
-            aaMask[i] = true;
-            decontaminatedPixels[i] = new Color32(
-                (byte)Mathf.Clamp(Mathf.RoundToInt(resR), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(resG), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(resB), 0, 255),
-                DecontamCoverageByte(alpha));
+            chunk.Add(new EdgePaint { Index = i, Alpha = alpha, BR = bR, BG = bG, BB = bB });
         }
 
         // DecontaminateAaBanded の帯の行数の上限。帯ごとに窓の上下 radius 行ぶん余分に足すので、窓より十分に高くする。
@@ -315,16 +334,13 @@ namespace Iroca {
         /// </summary>
         private static void DecontaminateAaBanded(
             Color32* originalPixels, float* strength, int w, int h,
-            Color sampleColor, Color targetColor, int radius,
+            Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
-            bool* aaMask, Color32* decontaminatedPixels, bool* maskExcluded,
+            PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
             int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
-            float tR = targetColor.r * 255f;
-            float tG = targetColor.g * 255f;
-            float tB = targetColor.b * 255f;
             // 列の和を持つ範囲 = 横の窓が読む列(矩形 ± radius を画像の端で切る)。
             int cx0 = Mathf.Max(0, boxMinX - radius), cx1 = Mathf.Min(w - 1, boxMaxX + radius);
             int span = cx1 - cx0 + 1;
@@ -337,10 +353,12 @@ namespace Iroca {
             int bandRows = Math.Min(DecontamBandRows,
                 Math.Max(DecontamBandMinWindows * (2 * radius + 1), (boxRows + workers - 1) / workers));
             int bandCount = (boxRows + bandRows - 1) / bandRows;
+            // スレッドごとの状態: 列の和(作業配列)と、縁の並びの塊(縁を分解しない solidifyOnly では null)。
             Parallel.For(0, bandCount, po,
-                () => (IntPtr)s_intPool.Rent(span * nch),
-                (band, _, colsPtr) => {
-                    int* cols = (int*)colsPtr;
+                () => ((IntPtr)s_intPool.Rent(span * nch), paints?.NewChunk()),
+                (band, _, local) => {
+                    int* cols = (int*)local.Item1;
+                    var chunk = local.Item2;
                     int* colD = cols;
                     int* colR = solidifyOnly ? null : cols + span;
                     int* colG = solidifyOnly ? null : cols + 2 * span;
@@ -425,13 +443,12 @@ namespace Iroca {
                             if (solidifyOnly) {
                                 continue;
                             }
-                            DecomposeAaPixel(i, sumR, sumG, sumB, density, originalPixels, strength, aaMask, decontaminatedPixels,
-                                sR, sG, sB, tR, tG, tB);
+                            DecomposeAaPixel(i, sumR, sumG, sumB, density, originalPixels, strength, chunk, sR, sG, sB);
                         }
                     }
-                    return colsPtr;
+                    return local;
                 },
-                colsPtr => s_intPool.Return((int*)colsPtr));
+                local => s_intPool.Return((int*)local.Item1));
         }
 
         /// <summary>
@@ -450,21 +467,22 @@ namespace Iroca {
         ///   - 書き込み対象から外す … ユーザーが「触るな」と指定した画素であり、
         ///     target 混色を塗るのはマスク契約の違反。
         ///
-        /// fgTarget: 式の target。塗り先そのものでなく、サンプルを内側と同じ写し方に通した色(EdgeForeground。点検 D-16)。
+        /// 判定と塗りを分けてある(0.5.0 の E3)。ここは判定(塗り先を読まない)で、触る画素の被覆率と背景の色を並びにして返す
+        /// (持ち主は呼んだ側)。塗り(<see cref="PaintAchromaFringe"/>)が出力と占有率を書く。判定が読む占有率は上のゾーンが
+        /// 書いたものだけ(触る画素は強さ ≤ 1e-4 で、同じゾーンの合成は書かない)。
         /// </summary>
-        private static void CleanAchromaFringe(
-            Color32* pixels, Color32* originalPixels, float* strength, float* claimed,
-            int w, int h, Color sampleColor, Color32 fgTarget,
+        private static PaintList<EdgePaint> AnalyzeAchromaFringe(
+            Color32* originalPixels, float* strength, float* claimed,
+            int w, int h, Color sampleColor,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct = default,
             bool* maskExcluded = null, bool* claimedFlag = null) {
             float sR = sampleColor.r * 255f, sG = sampleColor.g * 255f, sB = sampleColor.b * 255f;
-            float tR = fgTarget.r, tG = fgTarget.g, tB = fgTarget.b;
             int x0 = Mathf.Max(0, bbMinX - AchromaFringeMatchRadius);
             int x1 = Mathf.Min(w - 1, bbMaxX + AchromaFringeMatchRadius);
             int y0 = Mathf.Max(0, bbMinY - AchromaFringeMatchRadius);
             int y1 = Mathf.Min(h - 1, bbMaxY + AchromaFringeMatchRadius);
             if (x1 < x0 || y1 < y0) {
-                return;   // 対象矩形が空(マッチ皆無) → 何もしない
+                return new PaintList<EdgePaint>(0);   // 対象矩形が空(マッチ皆無) → 何もしない
             }
             // フチ消しが触るのは矩形 [x0..x1]×[y0..y1] のうち、マッチ境界の外側(マッチから
             // AchromaFringeMatchRadius 以内の未マッチ画素)の細い帯だけ。
@@ -478,6 +496,7 @@ namespace Iroca {
             int fy0 = Mathf.Max(0, y0 - FringeBgRadius), fy1 = Mathf.Min(h - 1, y1 + FringeBgRadius);
             int fw = fx1 - fx0 + 1, fh = fy1 - fy0 + 1;
             int* satM = null;
+            var paints = new PaintListBuilder<EdgePaint>();
             try {
                 satM = s_intPool.Rent(fw * fh);
                 var po = CoreParallelism.Options(ct);
@@ -485,7 +504,7 @@ namespace Iroca {
                 // F と同じく画像の端で切られる(F = 矩形 ± 背景の窓の半径 ⊇ 矩形 ± マッチの窓の半径)。
                 BuildCountSat(strength, satM, w, fx0, fy0, fx1, fy1, po, ColorZone.MatchStrengthFloor);
                 var satML = satM;
-                Parallel.For(y0, y1 + 1, po, y => {
+                Parallel.For(y0, y1 + 1, po, paints.NewChunk, (y, _, chunk) => {
                     int row = y * w;
                     int wy0 = Mathf.Max(0, y - FringeBgRadius), wy1 = Mathf.Min(h - 1, y + FringeBgRadius);
                     for (int xs = x0; xs <= x1; xs += MixSegment) {
@@ -560,28 +579,56 @@ namespace Iroca {
                             if (distSq > DecontamLineDistSqMax) {
                                 continue; // 線から外れる=別色 → 触らない
                             }
-                            float om = 1f - alpha;
-                            byte fR = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tR + om * bR), 0, 255);
-                            byte fG = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tG + om * bG), 0, 255);
-                            byte fB = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tB + om * bB), 0, 255);
-                            if (claimedNow <= ClaimedFlagThreshold) {
-                                pixels[i] = new Color32(fR, fG, fB, originalPixels[i].a);
-                            } else {
-                                // 上のゾーンの縁が占有した残り(room)のぶんだけ、混色帯と同じ形で変化を足す。
-                                float ra = alpha < 1f - claimedNow ? alpha : 1f - claimedNow;
-                                pixels[i] = AddScaledDelta(pixels[i], new Color32(fR, fG, fB, 0), originalPixels[i], ra / alpha);
-                                alpha = Mathf.Min(1f, claimedNow + ra);
-                            }
-                            // 自分の被覆率 α だけ占有する(残りは下位ゾーンが塗る)。上のゾーンが占有した画素は上で飛ばしている。
-                            SetClaimed(claimed, claimedFlag, i, alpha);
+                            chunk.Add(new EdgePaint { Index = i, Alpha = alpha, BR = bR, BG = bG, BB = bB });
                         }
                     }
-                });
+                    return chunk;
+                }, _ => { });
+                return paints.Build();
             } finally {
+                paints.Dispose();
                 if (satM != null) {
                     s_intPool.Return(satM);
                 }
             }
+        }
+
+        /// <summary>
+        /// 無彩のフチ消しの塗り(塗り先で決まる最後の式。0.5.0 の E3)。判定(<see cref="AnalyzeAchromaFringe"/>)が積んだ画素に、
+        /// 出力 = α·fgTarget + (1−α)·背景 を書き、自分の被覆率 α だけ占有する。上のゾーンの縁が占有した残りがある画素は、
+        /// 残りのぶんだけ変化を足す(混色帯と同じ形)。どの画素も自分の出力と占有率だけを読み書きする。
+        /// fgTarget: 式の target。塗り先そのものでなく、サンプルを内側と同じ写し方に通した色(EdgeForeground。点検 D-16)。
+        /// </summary>
+        private static void PaintAchromaFringe(PaintList<EdgePaint> paints, Color32* pixels, Color32* originalPixels,
+            float* claimed, bool* claimedFlag, Color32 fgTarget, ParallelOptions po) {
+            int count = paints != null ? paints.Count : 0;
+            if (count == 0) {
+                return;
+            }
+            EdgePaint* items = paints.Items;
+            float tR = fgTarget.r, tG = fgTarget.g, tB = fgTarget.b;
+            ForEachPaletteChunk(count, po, (k0, k1) => {
+                for (int k = k0; k < k1; k++) {
+                    EdgePaint e = items[k];
+                    int i = e.Index;
+                    float alpha = e.Alpha;
+                    float claimedNow = claimed != null ? claimed[i] : 0f;
+                    float om = 1f - alpha;
+                    byte fR = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tR + om * e.BR), 0, 255);
+                    byte fG = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tG + om * e.BG), 0, 255);
+                    byte fB = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tB + om * e.BB), 0, 255);
+                    if (claimedNow <= ClaimedFlagThreshold) {
+                        pixels[i] = new Color32(fR, fG, fB, originalPixels[i].a);
+                    } else {
+                        // 上のゾーンの縁が占有した残り(room)のぶんだけ、混色帯と同じ形で変化を足す。
+                        float ra = alpha < 1f - claimedNow ? alpha : 1f - claimedNow;
+                        pixels[i] = AddScaledDelta(pixels[i], new Color32(fR, fG, fB, 0), originalPixels[i], ra / alpha);
+                        alpha = Mathf.Min(1f, claimedNow + ra);
+                    }
+                    // 自分の被覆率 α だけ占有する(残りは下位ゾーンが塗る)。上のゾーンが占有した画素は判定で飛ばしている。
+                    SetClaimed(claimed, claimedFlag, i, alpha);
+                }
+            });
         }
 
         /// <summary>
@@ -617,7 +664,7 @@ namespace Iroca {
             });
         }
 
-        // 混色帯の解析と無彩フチ消し(CleanAchromaFringe)で、早い打ち切りをまとめて判定する行の区間の長さ(px)。
+        // 混色帯の解析と無彩フチ消し(AnalyzeAchromaFringe)で、早い打ち切りをまとめて判定する行の区間の長さ(px)。
         private const int MixSegment = 32;
 
         /// <summary>矩形 [rx0..rx1]×[ry0..ry1] のうち範囲 [x0..x1]×[y0..y1] に入る部分の個数(BuildCountSat の表から)。</summary>

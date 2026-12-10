@@ -15,7 +15,7 @@ namespace Iroca {
             }
         }
 
-        // 無彩のフチ消しが「上位ゾーン(と同じゾーンの合成)が占有した」とみなす占有率(CleanAchromaFringe)。
+        // 無彩のフチ消しが「上位ゾーン(と同じゾーンの合成)が占有した」とみなす占有率(AnalyzeAchromaFringe)。
         private const float ClaimedFlagThreshold = 0.001f;
 
         /// <summary>

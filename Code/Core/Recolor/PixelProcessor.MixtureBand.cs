@@ -386,9 +386,74 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 混色帯を解析し、合成の式で塗る画素について mixAlpha[i] = α (0..1) と mixedPixels[i] = p + α·(F'−F) を
-        /// 書く(上のコメント参照)。対象外の画素は mixAlpha[i] = −1 のまま(呼び出し側の従来経路で塗る)。
-        /// 読むのは originalPixels / strength だけ、書くのは自分の画素の mixAlpha / mixedPixels だけなので
+        /// 混色帯の解析の結果のうち、塗り先で決まる最後の塗り(<see cref="PaintMixtureBand"/>)に渡す 1 画素ぶん。
+        /// 解析(<see cref="AnalyzeMixtureBand"/>)は塗り先を読まずにこれを並べ、塗りは塗り先の色だけを足して
+        /// mixedPixels[Index] = p + α·(F'−F) を書く(混色帯の解析と塗りを分けた。0.5.0 の E2)。
+        /// </summary>
+        private struct MixPaint {
+            public int Index;
+            public float Alpha;
+            // F' を求めるときの領域の明るさ(近くの素材色のときだけ。成分の地図から引いた値)。
+            public float RegL, RegU;
+            public byte FR, FG, FB;
+            public byte Kind;   // MixPaintKeep / MixPaintLocal / MixPaintZone
+        }
+
+        // MixPaint.Kind: 素材が乗っていない(元の色のまま)/ 近くの素材色 F で塗る / ゾーンの素材色で塗る。
+        private const byte MixPaintKeep = 0, MixPaintLocal = 1, MixPaintZone = 2;
+
+        /// <summary>
+        /// 混色帯の塗り(塗り先で決まる最後の式)。解析が並べた画素ごとに、素材色 F を再着色した F'(パイプラインが素材の内側を
+        /// 塗るのと同じ RecolorPixel)で mixedPixels[i] = p + α·(F'−F) を書く。素材が乗っていない画素は元の色のまま。
+        /// zoneMaterial と regLmid は解析に渡したものと同じ(ゾーンの素材色 F とその F' に使う)。
+        /// </summary>
+        private static void PaintMixtureBand(PaintList<MixPaint> plan, Color32* originalPixels, Color32* mixedPixels,
+                                             in RecolorParams rc, float regLmid, Color zoneMaterial, ParallelOptions po) {
+            int count = plan.Count;
+            if (count == 0) {
+                return;
+            }
+            MixPaint* items = plan.Items;
+            byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.r * 255f), 0, 255);
+            byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.g * 255f), 0, 255);
+            byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.b * 255f), 0, 255);
+            // ゾーンの素材色で塗る画素があるのは、ゾーンの素材色の色度が足りるとき(解析の hasZoneMaterial)だけ。
+            bool anyZone = false;
+            for (int k = 0; k < count && !anyZone; k++) {
+                anyZone = items[k].Kind == MixPaintZone;
+            }
+            var rcL = rc;
+            Color32 zTo = anyZone
+                ? RecolorPixel(zRb, zGb, zBb, Mathf.Max(zRb, Mathf.Max(zGb, zBb)) / 255f, 1f, in rcL, regLmid, AchromaFormOffset)
+                : default;
+            ForEachPaletteChunk(count, po, (k0, k1) => {
+                for (int k = k0; k < k1; k++) {
+                    MixPaint e = items[k];
+                    int i = e.Index;
+                    Color32 op = originalPixels[i];
+                    if (e.Kind == MixPaintKeep) {
+                        mixedPixels[i] = op;
+                        continue;
+                    }
+                    byte fRb = e.FR, fGb = e.FG, fBb = e.FB;
+                    Color32 fTo = e.Kind == MixPaintLocal
+                        ? RecolorPixel(fRb, fGb, fBb, Mathf.Max(fRb, Mathf.Max(fGb, fBb)) / 255f, 1f, in rcL, e.RegL, e.RegU)
+                        : zTo;
+                    float alpha = e.Alpha;
+                    mixedPixels[i] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.r + alpha * (fTo.r - fRb)), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.g + alpha * (fTo.g - fGb)), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.b + alpha * (fTo.b - fBb)), 0, 255),
+                        op.a);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 混色帯を解析し、合成の式で塗る画素について mixAlpha[i] = α (0..1) を書き、塗る画素を plan に並べる
+        /// (上のコメント参照。塗り先は読まない。mixedPixels = p + α·(F'−F) は <see cref="PaintMixtureBand"/> が書く)。
+        /// 対象外の画素は mixAlpha[i] = −1 のまま(呼び出し側の従来経路で塗る)。
+        /// 読むのは originalPixels / strength だけ、書くのは自分の画素の mixAlpha と自分のスレッドの並びだけなので
         /// 行並列でも読み書きが交わらない。再着色ループが mixAlpha ≥ 0 の画素をこの結果で塗る。
         /// radius: 素材・背景を探す近傍半径(境界クリーンアップの近傍半径)。
         /// zoneMaterial: 近くの素材色で説明できない画素で、素材色に使う色(MostChromaticSample)。
@@ -401,9 +466,9 @@ namespace Iroca {
         /// </summary>
         private static void AnalyzeMixtureBand(
             Color32* originalPixels, float* strength, int w, int h, int radius,
-            in RecolorParams rc, float* regMidMap, float* regUpMap, float regLmid,
+            float* regMidMap, float* regUpMap, float regLmid,
             Color zoneMaterial, bool* includedPx,
-            Color32* mixedPixels, float* mixAlpha,
+            PaintListBuilder<MixPaint> plan, float* mixAlpha,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             out int exMinX, out int exMinY, out int exMaxX, out int exMaxY,
             bool* maskExcluded, CancellationToken ct = default, ColorZone bandSampleZone = null) {
@@ -572,12 +637,11 @@ namespace Iroca {
                 var flatL = flatMemo;
                 ClearWorkParallel(flatL, gLen, po);
 
-                var rcL = rc;
                 float minChromaSq = MixMinChroma * MixMinChroma;
                 float flatSq = MixFlatChroma * MixFlatChroma;
                 int minSolidNear = 2 * B + 1;      // 未選択側: 窓 ±B を横切る 1 本の線ぶんの選択済み画素
 
-                // 近くの素材色で説明できない画素で使う素材色(ゾーンの最も鮮やかなサンプル)と、その再着色後の色。
+                // 近くの素材色で説明できない画素で使う素材色(ゾーンの最も鮮やかなサンプル)。再着色後の色は塗り(PaintMixtureBand)で求める。
                 byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.r * 255f), 0, 255);
                 byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.g * 255f), 0, 255);
                 byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.b * 255f), 0, 255);
@@ -586,11 +650,8 @@ namespace Iroca {
                 float zcR = (float)(zRb - zM), zcG = (float)(zGb - zM), zcB = (float)(zBb - zM);
                 float zc2 = SqLen3(zcR, zcG, zcB);
                 bool hasZoneMaterial = zc2 >= minChromaSq;
-                Color32 zTo = hasZoneMaterial
-                    ? RecolorPixel(zRb, zGb, zBb, Mathf.Max(zRb, Mathf.Max(zGb, zBb)) / 255f, 1f, in rcL, regLmid, AchromaFormOffset)
-                    : default;
 
-                Parallel.For(ey0, ey1 + 1, po, y => {
+                Parallel.For(ey0, ey1 + 1, po, plan.NewChunk, (y, _, chunk) => {
                     // 素材の画素の候補(窓 ±B の中)の位置。行ごとに 1 回だけ確保する。
                     var setIdx = new int[(2 * B + 1) * (2 * B + 1)];
                     int row = y * w;
@@ -858,7 +919,7 @@ namespace Iroca {
                                     if (st > 0f) {
                                         // 選択されているが素材が乗っていない → 変えない
                                         mixAlpha[i] = 0f;
-                                        mixedPixels[i] = op;
+                                        chunk.Add(new MixPaint { Index = i, Kind = MixPaintKeep });
                                         break;
                                     }
                                     continue;
@@ -867,34 +928,29 @@ namespace Iroca {
                                     continue;   // 説明できない画素は従来の経路(strength どおり)
                                 }
 
-                                // F' − F: 素材色を、パイプラインが内側を塗るのと同じ関数に通す。
-                                byte fRb, fGb, fBb;
-                                Color32 fTo;
+                                // F' − F は塗り(PaintMixtureBand)で、素材色をパイプラインが内側を塗るのと同じ関数に通して求める。
+                                // ここでは素材色 F と、F' に要る領域の明るさ(塗り先に依らない)だけを並べる。
                                 if (useLocal) {
-                                    fRb = (byte)Mathf.Clamp(Mathf.RoundToInt(lfR), 0, 255);
-                                    fGb = (byte)Mathf.Clamp(Mathf.RoundToInt(lfG), 0, 255);
-                                    fBb = (byte)Mathf.Clamp(Mathf.RoundToInt(lfB), 0, 255);
-                                    float fV = Mathf.Max(fRb, Mathf.Max(fGb, fBb)) / 255f;
                                     int fAt = setIdx[0];
                                     bool hasMapL = regMidMap != null && regMidMap[fAt] >= 0f;
-                                    float regL = hasMapL ? regMidMap[fAt] : regLmid;
-                                    float regU = hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset;
-                                    fTo = RecolorPixel(fRb, fGb, fBb, fV, 1f, in rcL, regL, regU);
+                                    chunk.Add(new MixPaint {
+                                        Index = i, Alpha = alpha, Kind = MixPaintLocal,
+                                        FR = (byte)Mathf.Clamp(Mathf.RoundToInt(lfR), 0, 255),
+                                        FG = (byte)Mathf.Clamp(Mathf.RoundToInt(lfG), 0, 255),
+                                        FB = (byte)Mathf.Clamp(Mathf.RoundToInt(lfB), 0, 255),
+                                        RegL = hasMapL ? regMidMap[fAt] : regLmid,
+                                        RegU = hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset,
+                                    });
                                 } else {
-                                    fRb = zRb; fGb = zGb; fBb = zBb;
-                                    fTo = zTo;
+                                    chunk.Add(new MixPaint { Index = i, Alpha = alpha, Kind = MixPaintZone, FR = zRb, FG = zGb, FB = zBb });
                                 }
-                                mixedPixels[i] = new Color32(
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(op.r + alpha * (fTo.r - fRb)), 0, 255),
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(op.g + alpha * (fTo.g - fGb)), 0, 255),
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(op.b + alpha * (fTo.b - fBb)), 0, 255),
-                                    op.a);
                                 mixAlpha[i] = alpha;
                                 break;
                             }
                         }
                     }
-                });
+                    return chunk;
+                }, _ => { });
             } finally {
                 if (flatMemo != null) {
                     s_bytePool.Return(flatMemo);

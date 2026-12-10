@@ -77,9 +77,15 @@ namespace Iroca {
                     // フチ消しの画素はマッチの外側で成分の地図に載らないので、白側の余白は地図なしと同じ AchromaFormOffset
                     // (ゾーンで 1 つ)。
                     Color32 fringeTarget = new EdgeForeground(zone.sampleColor).Target(in z.Params, AchromaFormOffset);
-                    CleanAchromaFringe(pixels, originalPixels, strengthForRecolor, claimedLocal,
-                        w, h, zone.sampleColor, fringeTarget, rcMinX, rcMinY, rcMaxX, rcMaxY,
+                    // 判定(塗り先を読まない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E3)。
+                    var paints = AnalyzeAchromaFringe(originalPixels, strengthForRecolor, claimedLocal,
+                        w, h, zone.sampleColor, rcMinX, rcMinY, rcMaxX, rcMaxY,
                         cancellationToken, fringeExcluded, rb.ClaimedFlag);
+                    try {
+                        PaintAchromaFringe(paints, pixels, originalPixels, claimedLocal, rb.ClaimedFlag, fringeTarget, po);
+                    } finally {
+                        paints.Release();
+                    }
                 }
 
                 _sub.Mark(SpAchromaFringe);

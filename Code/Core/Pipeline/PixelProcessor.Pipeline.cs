@@ -49,7 +49,7 @@ namespace Iroca {
 
             // 作業配列の借用は per-zone の try/finally で必ず返却する。
             // Parallel.For は po.CancellationToken でキャンセル時に OperationCanceledException を投げる。
-            // 後段ヘルパー(Decontaminate/CleanAchromaFringe/GaussianBlur/FillSmallHoles/RecoverBoundaryEdges
+            // 後段ヘルパー(Decontaminate/AnalyzeAchromaFringe/GaussianBlur/FillSmallHoles/RecoverBoundaryEdges
             // /Solidify/GrowHighlightBand)にも cancellationToken を渡しており、内部 Parallel.For も
             // 同様にキャンセル例外を伝播するため、例外経路でもプールが汚染されないよう finally でガードする。
             var zb = new ZoneBuffers();

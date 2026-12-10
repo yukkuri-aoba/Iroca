@@ -58,13 +58,26 @@ namespace Iroca {
                         FillExcludedRect(mixExcluded, w, mx0, my0, mx1, my1,
                             maskColOf, maskRowBase, commonMask, zoneMask, po);
                     }
-                    AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,
-                        in rcParams, zRegMidMap, zRegUpMap, zRegLmid,
-                        MostChromaticSample(zone), includedPx,
-                        decontaminatedPixels, mixAlpha,
-                        rcMinX, rcMinY, rcMaxX, rcMaxY,
-                        out int mixMinX, out int mixMinY, out int mixMaxX, out int mixMaxY,
-                        mixExcluded, cancellationToken, zone);
+                    // 解析(塗り先に依らない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E2)。
+                    Color zoneMaterial = MostChromaticSample(zone);
+                    int mixMinX, mixMinY, mixMaxX, mixMaxY;
+                    PaintList<MixPaint> plan;
+                    using (var builder = new PaintListBuilder<MixPaint>()) {
+                        AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,
+                            zRegMidMap, zRegUpMap, zRegLmid,
+                            zoneMaterial, includedPx,
+                            builder, mixAlpha,
+                            rcMinX, rcMinY, rcMaxX, rcMaxY,
+                            out mixMinX, out mixMinY, out mixMaxX, out mixMaxY,
+                            mixExcluded, cancellationToken, zone);
+                        plan = builder.Build();
+                    }
+                    try {
+                        PaintMixtureBand(plan, originalPixels, decontaminatedPixels, in rcParams, zRegLmid, zoneMaterial,
+                            CoreParallelism.Options(cancellationToken));
+                    } finally {
+                        plan.Release();
+                    }
                     // 帯は選択の外側にも伸びるので、ループの範囲を広げる。
                     rcMinX = mixMinX; rcMinY = mixMinY; rcMaxX = mixMaxX; rcMaxY = mixMaxY;
                     mixAlphaLocal = mixAlpha;

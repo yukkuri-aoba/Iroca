@@ -131,6 +131,7 @@
 | `Code/Core/Recolor/PixelProcessor.DecontamStage.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.MixtureBand.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.MixtureBandStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.PaintList.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.Recolor.cs` | 4 |
 | `Code/Core/Recolor/PixelProcessor.RecolorBranchRecorder.cs` | 1 |
 | `Code/Core/Recolor/PixelProcessor.RecolorStatsStage.cs` | 1 |
@@ -346,6 +347,12 @@
 | `hueGate` | `ColorZone.ForgivenessHueGate` | 設計 | EH | ForgivenessHueGate の局所別名 |
 | `R` | `EnclosedHlRingRadius` | 設計 | EH | EnclosedHlRingRadius の局所別名 |
 
+## `Code/Core/Recolor/PixelProcessor.PaintList.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `PaintChunkInitial` | `256` | 計算 | — | 塗りの並び(混色帯・デコンタミ・無彩のフチ消しの判定が、スレッドごとに積む塗る画素)の最初の大きさ。足りなければ倍にする。速さだけに効き、出力に効かない(0.5.0 の E2・E3) |
+
 ## `Code/Core/Recolor/PixelProcessor.MixtureBand.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
@@ -368,6 +375,9 @@
 | `MixAsMaterial` | `2f` | 定義 | — | 被覆率 0..1 の外に置いた「素材そのもの」の印 |
 | `FlatYesB` | `1` | 計算 | — | 「面か」の覚え書きの値（はい。0 = まだ調べていない）。番号だけ |
 | `FlatNoB` | `2` | 計算 | — | 「面か」の覚え書きの値（いいえ）。番号だけ |
+| `MixPaintKeep` | `0` | 計算 | — | 混色帯の塗りの種類の番号（元の色のまま）。番号だけ |
+| `MixPaintLocal` | `1` | 計算 | — | 混色帯の塗りの種類の番号（近くの素材色で塗る）。番号だけ |
+| `MixPaintZone` | `2` | 計算 | — | 混色帯の塗りの種類の番号（ゾーンの素材色で塗る）。番号だけ |
 | `MixOther` | `0` | 計算 | — | 混色の判定の番号（どれでもない）。番号だけ |
 | `MixMixture` | `1` | 計算 | — | 混色の判定の番号（混色）。番号だけ |
 | `MixMaterial` | `2` | 計算 | — | 混色の判定の番号（素材そのもの）。番号だけ |

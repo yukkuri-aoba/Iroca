@@ -423,7 +423,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>色番号 [0,count) を固定幅のチャンクに分けて並列に処理する。</summary>
+        /// <summary>色番号(と塗りの並びの番号。PaintList)[0,count) を固定幅のチャンクに分けて並列に処理する。</summary>
         private static void ForEachPaletteChunk(int count, ParallelOptions po, Action<int, int> body) {
             const int Chunk = 4096;
             int chunks = (count + Chunk - 1) / Chunk;
