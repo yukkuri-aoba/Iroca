@@ -98,7 +98,7 @@ namespace Iroca {
                         return false;
                     }
                 } else {
-                    ShowNotification(new GUIContent($"{Localization.Error}: {Localization.EditSaveFailed}"));
+                    ShowNotification(new GUIContent(Localization.EditSaveFailed));
                 }
             }
             // Session をまるごと差し替えるため、深い Undo (RegisterCompleteObjectUndo) を使う。

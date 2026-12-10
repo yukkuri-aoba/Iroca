@@ -94,13 +94,13 @@ namespace Iroca {
         public static string Manual => IsJapanese ? "マニュアル" : "Manual";
 
         public static string CreditTitle => IsJapanese ? "クレジット" : "Credits";
-        public static string CreditOpenList => IsJapanese ? "一覧を開く" : "Open full list";
+        public static string CreditOpenList => IsJapanese ? "一覧を開く" : "Open Full List";
         public static string CreditClose => IsJapanese ? "閉じる" : "Close";
         // 開発に使わせていただいたモデル・テクスチャを含む全クレジットの公開ページ(リポジトリの CREDITS.md)。
         public const string CreditsUrl = "https://github.com/yukkuri-aoba/Iroca/blob/main/CREDITS.md";
         public static string CreditBody => IsJapanese
             ? "いろか\n\n制作: yukkuri__aoba\nAI 補助: Claude（Anthropic）\n\nAI マスク提案: MobileSAM（Apache License 2.0）を ONNX に変換して使用\n\n開発に使わせていただいたモデル・テクスチャの一覧は「一覧を開く」から\n\nCopyright (c) 2026 yukkuri__aoba\nPolyForm Shield License 1.0.0\nhttps://polyformproject.org/licenses/shield/1.0.0"
-            : "Iroca\n\nDeveloper: yukkuri__aoba\nAI Assistance: Claude (Anthropic)\n\nAI Mask Suggestion: MobileSAM (Apache License 2.0), converted to ONNX\n\nModels and textures used in development: see \"Open full list\"\n\nCopyright (c) 2026 yukkuri__aoba\nPolyForm Shield License 1.0.0\nhttps://polyformproject.org/licenses/shield/1.0.0";
+            : "Iroca\n\nDeveloper: yukkuri__aoba\nAI Assistance: Claude (Anthropic)\n\nAI Mask Suggestion: MobileSAM (Apache License 2.0), converted to ONNX\n\nModels and textures used in development: see \"Open Full List\"\n\nCopyright (c) 2026 yukkuri__aoba\nPolyForm Shield License 1.0.0\nhttps://polyformproject.org/licenses/shield/1.0.0";
 
         // セクションが等価に並んで開始点が分かりにくいので、主要 4 ステップに番号を振り、
         // テクスチャ未設定時はこの導入ヒントで一連の流れを示す。
@@ -112,7 +112,7 @@ namespace Iroca {
 #if IROCA_NDMF_PRESENT
         public static string WorkflowHint => IsJapanese
             ? "① 元テクスチャを選ぶ（Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ アバターに非破壊で登録"
-            : "1. Pick a source texture (or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Register to avatar (non-destructive)";
+            : "1. Pick a source texture (or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Register to Avatar (Non-Destructive)";
 #else
         public static string WorkflowHint => IsJapanese
             ? "① 元テクスチャを選ぶ（Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ 適用して保存"
@@ -161,7 +161,7 @@ namespace Iroca {
         // {2}×{3} = 編集の寸法、{4} = 書き出しで使うメモリの目安(GB)、{5} = この PC の搭載量(GB)。
         public static string LargeSourceExportNoticeFormat => IsJapanese
             ? "大きい画像です（{0}×{1}）。辺が 8192 を超えるので、編集・プレビュー・「アバターに非破壊で登録」はインポート設定の大きさ（{2}×{3}）で処理します。書き出し（「適用して保存」）は元の解像度で処理するため、書き出した画像とは色がわずかに違うことがあります。また書き出すときにメモリを {4:0} GB ほど使います（この PC は {5:0} GB）。足りないと Unity が重くなったり落ちたりするので、書き出す前にほかのアプリを閉じてください。"
-            : "Large image ({0}×{1}). Because a side exceeds 8192, editing, the preview, and \"Register to avatar (non-destructive)\" are processed at the import size ({2}×{3}). Exporting (\"Apply & Save\") is processed at the original resolution, so the exported image may differ slightly in color. Exporting also uses about {4:0} GB of memory (this PC has {5:0} GB). If memory runs short, Unity may slow down or crash, so close other apps before exporting.";
+            : "Large image ({0}×{1}). Because a side exceeds 8192, editing, the preview, and \"Register to Avatar (Non-Destructive)\" are processed at the import size ({2}×{3}). Exporting (\"Apply & Save\") is processed at the original resolution, so the exported image may differ slightly in color. Exporting also uses about {4:0} GB of memory (this PC has {5:0} GB). If memory runs short, Unity may slow down or crash, so close other apps before exporting.";
         // PNG に gAMA があり、sRGB の印が無く、取り込みの「Ignore PNG file gamma」が切れているとき。{0} = gAMA の値(10 万分の 1 単位)。
         public static string PngGammaNoticeFormat => IsJapanese
             ? "この PNG には gAMA（{0}）があり、sRGB の印がありません。Unity の取り込みはこのガンマで色を補正しますが、いろかはファイルの色のまま色替えするため、アバターで見える色と少し違うことがあります。そろえるときは、インポート設定の「Ignore PNG file gamma」を入れるか、PNG を sRGB で保存し直してください。"
@@ -175,16 +175,16 @@ namespace Iroca {
             : "Hide this notice for this texture. It comes back the next time you open Unity.";
 
         // 閉じられるお知らせが 2 つ以上あり、縦が足りないときに 1 行へまとめた行。{0} = 件数、{1} = 短い名前の並び、{2} = ▸ か ▾。
-        public static string TopNoticesRowFormat => IsJapanese ? "お知らせ {0} 件（{1}）{2}" : "{0} notices ({1}) {2}";
+        public static string TopNoticesRowFormat => IsJapanese ? "お知らせ {0} 件（{1}）{2}" : "{0} Notices ({1}) {2}";
         public static string TopNoticesNameSeparator => IsJapanese ? "・" : ", ";
         public static string TopNoticesRowTooltip => IsJapanese
             ? "閉じられるお知らせを全部出すか、この 1 行にまとめるかを切り替えます。まとめるのは、全部出すとプレビューが小さくなるときだけです。"
             : "Show all dismissible notices, or fold them into this one line. They are folded only when showing them all would make the preview smaller.";
         // まとめた行に並べる短い名前。
-        public static string TopNoticeNameAiSetup => IsJapanese ? "AI の導入" : "AI setup";
+        public static string TopNoticeNameAiSetup => IsJapanese ? "AI の導入" : "AI Setup";
         public static string TopNoticeNameUpdate => IsJapanese ? "更新" : "Update";
-        public static string TopNoticeNamePngGamma => IsJapanese ? "PNG のガンマ" : "PNG gamma";
-        public static string TopNoticeNameLargeSource => IsJapanese ? "大きい画像" : "Large image";
+        public static string TopNoticeNamePngGamma => IsJapanese ? "PNG のガンマ" : "PNG Gamma";
+        public static string TopNoticeNameLargeSource => IsJapanese ? "大きい画像" : "Large Image";
         public static string TopNoticeNameTranslation => IsJapanese ? "英語の翻訳" : "Translation";
 
         public static string ColorZones => IsJapanese ? "カラーゾーン" : "Color Zones";
@@ -195,7 +195,7 @@ namespace Iroca {
         public static string UnnamedZone => IsJapanese ? "ゾーン" : "Zone";
         // 色を足す入口は「スポイトで…」のボタン（StartWithEyedropper / AddColorWithEyedropper）。
         // こちらは色を決めていない空のゾーンを作る脇の入口なので、その旨が分かる名前にしている。
-        public static string AddZone => IsJapanese ? "+ 空のゾーン" : "+ Empty zone";
+        public static string AddZone => IsJapanese ? "+ 空のゾーン" : "+ Empty Zone";
         public static string SampleColor => IsJapanese ? "サンプルカラー" : "Sample Color";
 
         // サンプルカラー欄と同一行に置くため短縮ラベル（詳細説明は EyedropperTooltip が保持）。
@@ -204,13 +204,13 @@ namespace Iroca {
             : "Eyedropper";
         public static string EyedropperActive => IsJapanese
             ? "■ クリックで取得"
-            : "■ Click to pick";
+            : "■ Click to Pick";
         // スポイトのカーソルの横の見本(クリックしたら取れる色)に添える文字。見本は元のテクスチャの画素の色で、プレビューは色替えの
         // 結果や「アバターの色」で描くので、カーソルの下と違って見えることがある。
-        public static string EyedropperSwatchLabel => IsJapanese ? "テクスチャの色" : "Texture color";
+        public static string EyedropperSwatchLabel => IsJapanese ? "テクスチャの色" : "Texture Color";
         public static string EyedropperSwatchTooltip => IsJapanese
             ? "スポイトが取るのは、元のテクスチャの画素の色です。\nプレビューは色替えの結果や「アバターの色」（マテリアルの色の設定を掛けた見た目）で描くので、カーソルの下の色と違って見えることがあります。"
-            : "The eyedropper picks the color of the original texture pixel.\nThe preview shows the recolor result or the colors \"On avatar\" (with the material's color settings applied), so it can look different from the color under the cursor.";
+            : "The eyedropper picks the color of the original texture pixel.\nThe preview shows the recolor result or the colors \"On Avatar\" (with the material's color settings applied), so it can look different from the color under the cursor.";
         public static string EyedropperTooltip => IsJapanese
             ? "押すとスポイトモードになり、プレビュー上をクリックするとそのピクセルの色を\nこのゾーンの「サンプルカラー」に取り込みます。\n実テクスチャの画素から直接取得するため、カラーピッカーのスポイトより正確です。\n調整の値を手で変えていなければ、取り直した色で自動調整もし直します（Preferences の「いろか」でオフにできます）。\nもう一度押すと解除します。"
             : "Enters eyedropper mode; click the preview to load that pixel's color into this zone's Sample Color.\nIt reads the actual texture pixel directly, so it is more accurate than the color picker's eyedropper.\nUnless you have changed the zone's settings by hand, it also auto-tunes again with the new color (can be turned off under Preferences > Iroca).\nClick again to cancel.";
@@ -268,7 +268,7 @@ namespace Iroca {
             ? "連続領域モード・彩度制限・ハイライト・暗部などの詳細パラメータを開閉します。通常は自動調整に任せて閉じたままで構いません。"
             : "Show/hide advanced parameters (connected regions, saturation limits, highlights, shadows). Usually you can leave this closed and rely on auto-tune.";
 
-        public static string ResetZoneTuning => IsJapanese ? "詳細を既定値に戻す" : "Reset details to default";
+        public static string ResetZoneTuning => IsJapanese ? "詳細を既定値に戻す" : "Reset Details to Default";
         public static string ResetZoneTuningTooltip => IsJapanese
             ? "このゾーンの詳細パラメータ（エッジ・彩度・シャドウ/ハイライト等）と、模様保持・出力彩度を既定値に戻します。\nサンプル/変更先カラー・許容範囲・名前・連続領域モード・シードは変わりません。試行錯誤で値を崩したときの復旧用です。"
             : "Resets this zone's detailed parameters (edge, saturation, shadow/highlight, etc.) and Pattern Preserve / Output Saturation to defaults.\nSample/target color, tolerance, name, Connected Region, and the seed are kept. Handy to recover after over-tweaking.";
@@ -330,7 +330,7 @@ namespace Iroca {
 
         // 「ハイライト」は独立した小見出しへ分けたので、ここは暗部と無彩色の扱いだけを指す
         // （2026-09-11 の詳細パラメータのグループ化。旧名は「シャドウ・ハイライト詳細設定」）。
-        public static string ShadowHighlightSection => IsJapanese ? "暗部・無彩色" : "Shadows and neutrals";
+        public static string ShadowHighlightSection => IsJapanese ? "暗部・無彩色" : "Shadows and Neutrals";
 
         public static string ChromaCeiling => IsJapanese ? "無彩色の彩度上限" : "Neutral Chroma Ceiling";
         public static string ChromaCeilingTooltip => IsJapanese
@@ -386,73 +386,73 @@ namespace Iroca {
         public static string MaskLayerKind => IsJapanese ? "マスクの種類" : "Mask Type";
         public static string MaskLayerKindTooltip => IsJapanese
             ? "編集するマスクの種類を切り替えます\n・除外: 塗った領域を色替えから外す（色が合っていても変更しない）\n・含める: 塗った領域を必ず色替えに含める（色が合わなくても変更する）\n同じゾーンでは後から塗ったほうが勝ちます（含めるを塗るとその場所の除外が消え、除外を塗ると含めるが消えます）\n共通マスクの除外は、ゾーンの含めるより優先されます"
-            : "Switch which kind of mask you edit\n- Exclude: painted areas are never recolored (even if the color matches)\n- Include: painted areas are always recolored (even if the color does not match)\nWithin a zone, the later paint wins (painting Include removes Exclude there, and painting Exclude removes Include)\nThe common mask's Exclude wins over a zone's Include";
+            : "Switch which kind of mask you edit\n- Exclude: painted areas are never recolored (even if the color matches)\n- Include: painted areas are always recolored (even if the color does not match)\nWithin a zone, the later paint wins (painting Include removes Exclude there, and painting Exclude removes Include)\nThe common mask's Exclude wins over a zone's Include.";
         public static string BrushPaint => IsJapanese ? "塗る" : "Paint";
         public static string BrushPaintTooltip => IsJapanese
             ? "ペイントモード: プレビューをドラッグして、いま選んでいる種類のマスクを塗ります\n同じボタンを再度押すとモードを解除"
-            : "Paint mode: drag on the preview to paint the currently selected mask type\nClick again to exit paint mode";
+            : "Paint mode: drag on the preview to paint the currently selected mask type\nClick again to exit paint mode.";
         public static string BrushErase => IsJapanese ? "消す" : "Erase";
         public static string BrushEraseTooltip => IsJapanese
             ? "消しゴムモード: プレビューをドラッグして、いま選んでいる種類のマスクを消します\n同じボタンを再度押すとモードを解除"
-            : "Eraser mode: drag on the preview to erase the currently selected mask type\nClick again to exit paint mode";
-        public static string AiSuggestSectionHeader => IsJapanese ? "AI 提案（プレビューを右クリック）" : "AI Suggest (right-click the preview)";
+            : "Eraser mode: drag on the preview to erase the currently selected mask type\nClick again to exit paint mode.";
+        public static string AiSuggestSectionHeader => IsJapanese ? "AI 提案（プレビューを右クリック）" : "AI Suggest (Right-Click the Preview)";
         public static string AiSuggestSectionHeaderTooltip => IsJapanese
             ? "AI 提案（実験的）: プレビューを右クリックして「ここも塗る / ここは塗らない / この部分だけ塗る」を選ぶと、\nクリックした場所の部分を AI が見分けて、メニューの見出しのゾーンに当てます\nここでは見分ける粒度を選べます。推論の進み具合も確認できます"
-            : "AI Suggest (experimental): right-click the preview and choose \"Paint here too / Don't paint here / Paint only this part\";\nthe AI finds the part you clicked and applies it to the zone shown at the top of the menu\nHere you can set the granularity and see the inference status";
+            : "AI Suggest (experimental): right-click the preview and choose \"Paint here too / Don't paint here / Paint only this part\";\nthe AI finds the part you clicked and applies it to the zone shown at the top of the menu\nHere you can set the granularity and see the inference status.";
         public static string AiSuggestNoModelInEditor => IsJapanese
             ? "AI モデルが未取得です。いろか本体ウィンドウ上部の案内から取得してください。"
             : "The AI model has not been downloaded yet. Get it from the notice at the top of the main Iroca window.";
         public static string MaskHintContextMenu => IsJapanese
             ? "プレビューを右クリックすると「ここも塗る / ここは塗らない / この部分だけ塗る」を、AI が見分けた部分やメッシュの形で当てられます（Ctrl+Z で 1 手ずつ戻せます）"
-            : "Right-click the preview to apply \"Paint here too / Don't paint here / Paint only this part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)";
+            : "Right-click the preview to apply \"Paint Here Too / Don't Paint Here / Paint Only This Part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)";
 
         // ─── プレビューの右クリックメニュー(項目にツールチップを付けられないので、文言だけで分かるようにする) ───
         // 「追加先」「除外」「含める」はマスクの仕組みを知らないと選べないので、メニューでは使わない(2026-10-06)。
         public static string CtxHeaderZoneFormat => IsJapanese ? "「{0}」を直す" : "Fix \"{0}\"";
         // 右クリックした場所を、いま直しているゾーンとは別のゾーンが塗っているとき(そのゾーンに当てる)。
         public static string CtxHeaderPaintingZoneFormat => IsJapanese
-            ? "「{0}」を直す（ここを塗っているゾーン）" : "Fix \"{0}\" (the zone painting here)";
-        public static string CtxHeaderCommon => IsJapanese ? "全部のゾーンに共通で直す" : "Fix for all zones";
+            ? "「{0}」を直す（ここを塗っているゾーン）" : "Fix \"{0}\" (The Zone Painting Here)";
+        public static string CtxHeaderCommon => IsJapanese ? "全部のゾーンに共通で直す" : "Fix for All Zones";
         public static string CtxHeaderNoZone => IsJapanese
             ? "先に「スポイトで変えたい色を選ぶ」で色を選んでください"
-            : "Pick a color first with \"Pick the color to change\"";
-        public static string CtxPaintHere => IsJapanese ? "ここも塗る" : "Paint here too";
-        public static string CtxDontPaintHere => IsJapanese ? "ここは塗らない" : "Don't paint here";
-        public static string CtxOnlyThisPart => IsJapanese ? "この部分だけ塗る" : "Paint only this part";
-        public static string CtxDontPaintHereCommon => IsJapanese ? "ここはどのゾーンでも塗らない" : "Don't paint here in any zone";
-        public static string CtxClearHere => IsJapanese ? "ここのマスクを消す" : "Clear the mask here";
-        public static string CtxClearHereCommon => IsJapanese ? "ここの共通マスクを消す" : "Clear the all-zones mask here";
+            : "Pick a color first with \"Pick the Color to Change\"";
+        public static string CtxPaintHere => IsJapanese ? "ここも塗る" : "Paint Here Too";
+        public static string CtxDontPaintHere => IsJapanese ? "ここは塗らない" : "Don't Paint Here";
+        public static string CtxOnlyThisPart => IsJapanese ? "この部分だけ塗る" : "Paint Only This Part";
+        public static string CtxDontPaintHereCommon => IsJapanese ? "ここはどのゾーンでも塗らない" : "Don't Paint Here in Any Zone";
+        public static string CtxClearHere => IsJapanese ? "ここのマスクを消す" : "Clear the Mask Here";
+        public static string CtxClearHereCommon => IsJapanese ? "ここの共通マスクを消す" : "Clear the All-Zones Mask Here";
         // 消したいマスクの持ち主が、見出しのゾーン(塗っているゾーン)と違うとき。
-        public static string CtxClearHereZoneFormat => IsJapanese ? "ここの「{0}」のマスクを消す" : "Clear the \"{0}\" mask here";
-        public static string CtxChangeZone => IsJapanese ? "直すゾーンを変える" : "Change the zone to fix";
-        public static string CtxCommonTargetItem => IsJapanese ? "全部のゾーンに共通（塗らないだけ）" : "All zones (don't-paint only)";
+        public static string CtxClearHereZoneFormat => IsJapanese ? "ここの「{0}」のマスクを消す" : "Clear the \"{0}\" Mask Here";
+        public static string CtxChangeZone => IsJapanese ? "直すゾーンを変える" : "Change the Zone to Fix";
+        public static string CtxCommonTargetItem => IsJapanese ? "全部のゾーンに共通（塗らないだけ）" : "All Zones (Don't-Paint Only)";
         // AI の部分の大きさを、その 1 回だけ変えるサブメニュー(中身は「ここも塗る」などと同じ)。
-        public static string CtxAiFineRoot => IsJapanese ? "小さめの部分で" : "As a smaller part";
-        public static string CtxAiCoarseRoot => IsJapanese ? "大きめの部分で" : "As a larger part";
+        public static string CtxAiFineRoot => IsJapanese ? "小さめの部分で" : "As a Smaller Part";
+        public static string CtxAiCoarseRoot => IsJapanese ? "大きめの部分で" : "As a Larger Part";
         // AI(Sentis かモデル)が無いときの項目。押すと導入・ダウンロードのダイアログを出す。
-        public static string CtxAiSetup => IsJapanese ? "AI を導入する…" : "Set up the AI…";
+        public static string CtxAiSetup => IsJapanese ? "AI を導入する…" : "Set Up the AI…";
         public static string CtxAiSetupTooltip => IsJapanese
             ? "AI で部分を見分ける項目と自動調整に要る準備（Unity Sentis の導入か AI モデルのダウンロード）を始めます。メッシュの形の項目は AI が無くても使えます"
             : "Starts the setup needed by the AI part items and auto-tune (installing Unity Sentis or downloading the AI models). The mesh shape items work without the AI.";
         // 導入・ダウンロードの途中(終わるまで押せない)。
-        public static string CtxAiSetupInProgress => IsJapanese ? "AI を導入しています…" : "Setting up the AI…";
+        public static string CtxAiSetupInProgress => IsJapanese ? "AI を導入しています…" : "Setting Up the AI…";
         // メッシュの形(UV の島)で当てるサブメニュー。{0} = ここも塗る 等、{1} = メッシュ名。
-        public static string CtxMeshRoot => IsJapanese ? "メッシュの形で" : "By mesh shape";
-        public static string CtxMeshIslandFormat => IsJapanese ? "{0}（{1} のこの島）" : "{0} (this island of {1})";
-        public static string CtxMeshOthersFormat => IsJapanese ? "{0} 以外のメッシュは塗らない" : "Don't paint meshes other than {0}";
+        public static string CtxMeshRoot => IsJapanese ? "メッシュの形で" : "By Mesh Shape";
+        public static string CtxMeshIslandFormat => IsJapanese ? "{0}（{1} のこの島）" : "{0} (This Island of {1})";
+        public static string CtxMeshOthersFormat => IsJapanese ? "{0} 以外のメッシュは塗らない" : "Don't Paint Meshes Other Than {0}";
         public static string CtxPartNoIsland => IsJapanese
-            ? "メッシュの形で: この場所はどのメッシュの島にも乗っていません" : "By mesh shape: no mesh island at this spot";
+            ? "メッシュの形で: この場所はどのメッシュの島にも乗っていません" : "By Mesh Shape: no mesh island at this spot";
         public static string CtxPartNoMesh => IsJapanese
-            ? "メッシュの形で: このテクスチャを使うメッシュが見つかりません" : "By mesh shape: no mesh using this texture was found";
+            ? "メッシュの形で: このテクスチャを使うメッシュが見つかりません" : "By Mesh Shape: no mesh using this texture was found";
         public static string CtxPartUnreadableFormat => IsJapanese
             ? "メッシュの形で: メッシュを読めません（{0} 個。FBX の Read/Write を有効にして探し直してください）"
-            : "By mesh shape: cannot read the meshes ({0}; enable Read/Write on the FBX and rescan)";
+            : "By Mesh Shape: cannot read the meshes ({0}; enable Read/Write on the FBX and rescan)";
         public static string CtxPartUseSelectionFormat => IsJapanese
-            ? "選択中の「{0}」のメッシュを使う" : "Use the meshes of the selected \"{0}\"";
+            ? "選択中の「{0}」のメッシュを使う" : "Use the Meshes of the Selected \"{0}\"";
         public static string CtxPartUseSelectionNone => IsJapanese
             ? "メッシュはマスク欄の「メッシュ」で指定できます（FBX・Prefab をドラッグ）"
             : "Choose meshes in the \"Mesh\" field of the mask section (drag an FBX or prefab)";
-        public static string CtxPartResearch => IsJapanese ? "メッシュを探し直す" : "Rescan for meshes";
+        public static string CtxPartResearch => IsJapanese ? "メッシュを探し直す" : "Rescan for Meshes";
         // 右クリックの操作の結果(MaskPaintView.DescribeRegionEdit)。{0} = ゾーン名。
         public static string NotifyPaintHereFormat => IsJapanese
             ? "「{0}」で、ここも塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints here too (Ctrl+Z to undo)";
@@ -468,10 +468,10 @@ namespace Iroca {
         // 「この部分だけ塗る」の部分の内側にはマスクが無い(外側だけが「塗らない」)。外側の「塗らない」を消したい人への案内。
         public static string NotifyClearHereOutsideHint => IsJapanese
             ? "このゾーンの「塗らない」は別の所（「この部分だけ塗る」の後なら、部分の外側）にあります。その場所を右クリックして消してください"
-            : "This zone's \"don't paint\" is elsewhere (after \"Paint only this part\", outside the part). Right-click there to clear it";
+            : "This zone's \"don't paint\" is elsewhere (after \"Paint Only This Part\", outside the part). Right-click there to clear it";
         public static string NotifyOnlyThisPartAnotherHint => IsJapanese
             ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）"
-            : "To paint another part too, right-click it and choose \"Paint here too\" (using \"Paint only this part\" again replaces the part)";
+            : "To paint another part too, right-click it and choose \"Paint Here Too\" (using \"Paint Only This Part\" again replaces the part)";
         public static string NotifyZoneDisabledHint => IsJapanese
             ? "このゾーンは無効なので、チェックを入れるまで見た目は変わりません"
             : "This zone is disabled, so nothing changes until you check it";
@@ -497,12 +497,12 @@ namespace Iroca {
         // 「ここも塗る」が右クリックした所の色に近い所だけを足した結果、足す所が無かったとき(色の違う所は足していない)。
         public static string NotifyPaintHereNearColorDone => IsJapanese
             ? "右クリックした所と近い色の所は、もう塗られています（色の違う所は足していません。足すときは右クリックの「小さめの部分で」「大きめの部分で」から「ここも塗る」を選んでください）"
-            : "The colors near where you right-clicked are already painted (other colors were not added; to add them, choose \"Paint here too\" under \"As a smaller part\" or \"As a larger part\" in the right-click menu)";
+            : "The colors near where you right-clicked are already painted (other colors were not added; to add them, choose \"Paint Here Too\" under \"As a Smaller Part\" or \"As a Larger Part\" in the right-click menu)";
         // 「ここも塗る」をまだ塗れていない所で押したが、押した所の色がその部分のごく一部だったので、近い色の所だけを足したとき
         // (知らせの 2 行目に添える)。
         public static string NotifyPaintHereNearColorOnly => IsJapanese
             ? "右クリックした所と近い色の所だけを足しました（その部分のごく一部の色だったため。色の違う所も足すときは、右クリックの「小さめの部分で」「大きめの部分で」から「ここも塗る」を選んでください）"
-            : "Only the colors near where you right-clicked were added (that color is only a small part of it; to add the other colors too, choose \"Paint here too\" under \"As a smaller part\" or \"As a larger part\" in the right-click menu)";
+            : "Only the colors near where you right-clicked were added (that color is only a small part of it; to add the other colors too, choose \"Paint Here Too\" under \"As a Smaller Part\" or \"As a Larger Part\" in the right-click menu)";
         // ブラシを使っている間に、カードを開いて直すゾーン(ブラシの塗り先)が替わったときの知らせ。{0} = ゾーン名、{1} = 除外 / 含める。
         public static string NotifyBrushTargetFormat => IsJapanese
             ? "ブラシの塗り先: {0}（{1}）"
@@ -524,14 +524,14 @@ namespace Iroca {
               + "開いているシーン → テクスチャと同じ素材フォルダの Prefab の順に自動で探します。\n"
               + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへドラッグするか、◎ で選びます。\n"
               + "欄を空にする（選んで Delete）と自動に戻ります"
-            : "The meshes (FBX or prefab) that use this texture. Used by the \"By mesh shape\" items of the right-click menu and to show the UV islands.\n"
+            : "The meshes (FBX or prefab) that use this texture. Used by the \"By Mesh Shape\" items of the right-click menu and to show the UV islands.\n"
               + "Searched automatically in the open scene, then in prefabs in the texture's asset folder.\n"
               + "If nothing is found or the wrong one is picked, drag an FBX or prefab here from the Project or Hierarchy, or pick one with ◎.\n"
-              + "Clearing the field (select it and press Delete) goes back to automatic";
+              + "Clearing the field (select it and press Delete) goes back to automatic.";
         public static string MeshResearch => IsJapanese ? "探し直す" : "Rescan";
         public static string MeshResearchTooltip => IsJapanese
             ? "メッシュを自動で探し直します（アバターをシーンに置いた・FBX の Read/Write を変えたあと。シーンを開き直したときは自動で探し直します）。手動の指定は外れます"
-            : "Search for meshes again (after placing the avatar in the scene or changing Read/Write on the FBX; reopening a scene searches again automatically). Clears a manual choice";
+            : "Search for meshes again (after placing the avatar in the scene or changing Read/Write on the FBX; reopening a scene searches again automatically). Clears a manual choice.";
         public static string MeshStatusSceneFormat => IsJapanese
             ? "自動（シーンから）: メッシュ {0} 個" : "Automatic (from the scene): {0} mesh(es)";
         public static string MeshStatusProjectFormat => IsJapanese
@@ -553,24 +553,24 @@ namespace Iroca {
             ? "メッシュを読めません（{0} 個）。FBX の Read/Write を有効にして「探し直す」"
             : "Cannot read the meshes ({0}). Enable Read/Write on the FBX, then \"Rescan\"";
         public static string MeshListTooltipHeader => IsJapanese ? "使っているメッシュ:" : "Meshes in use:";
-        public static string MeshShowIslands => IsJapanese ? "UV の島をプレビューに表示" : "Show UV islands on the preview";
+        public static string MeshShowIslands => IsJapanese ? "UV の島をプレビューに表示" : "Show UV Islands on the Preview";
         public static string MeshShowIslandsTooltip => IsJapanese
             ? "メッシュの UV の島の輪郭をプレビューに重ねます。右クリックの「メッシュの形で」で当てる範囲が、この線で囲まれた島（と線のすぐ外のにじみ）です。表示だけで、色替えの結果は変わりません"
-            : "Overlay the outlines of the mesh's UV islands on the preview. The right-click \"By mesh shape\" items apply to the island enclosed by these lines (plus the bleed just outside them). Display only; the recolor result does not change";
+            : "Overlay the outlines of the mesh's UV islands on the preview. The right-click \"By Mesh Shape\" items apply to the island enclosed by these lines (plus the bleed just outside them). Display only; the recolor result does not change.";
         // UV の詳しい表示(開発者向け。「開発者向けの設定を表示」のときだけ出る)
-        public static string UvDetailFill => IsJapanese ? "島を塗り分ける" : "Color each island";
+        public static string UvDetailFill => IsJapanese ? "島を塗り分ける" : "Color Each Island";
         public static string UvDetailFillTooltip => IsJapanese
             ? "UV の島ごとに別の色で塗ります（開発者向け）。島の分かれ方を確かめられます。表示だけで、色替えの結果は変わりません"
             : "Fill each UV island with its own color (developer option). Shows how the islands are split. Display only.";
-        public static string UvDetailWire => IsJapanese ? "三角形の線" : "Triangle wireframe";
+        public static string UvDetailWire => IsJapanese ? "三角形の線" : "Triangle Wireframe";
         public static string UvDetailWireTooltip => IsJapanese
             ? "メッシュの三角形の辺を線で重ねます（開発者向け）。表示だけで、色替えの結果は変わりません"
             : "Overlay the edges of the mesh triangles (developer option). Display only.";
-        public static string UvDetailOverlap => IsJapanese ? "UV の重なり" : "UV overlaps";
+        public static string UvDetailOverlap => IsJapanese ? "UV の重なり" : "UV Overlaps";
         public static string UvDetailOverlapTooltip => IsJapanese
             ? "2 つ以上の三角形が同じ場所を使っている所を、紫の縞で示します（開発者向け）。左右対称のパーツが UV を共有している所などです。表示だけで、色替えの結果は変わりません"
             : "Mark texels used by two or more triangles with purple stripes (developer option), such as mirrored parts sharing UVs. Display only.";
-        public static string UvDetailHoverInfo => IsJapanese ? "カーソルの下の島を表示" : "Show island under cursor";
+        public static string UvDetailHoverInfo => IsJapanese ? "カーソルの下の島を表示" : "Show Island Under Cursor";
         public static string UvDetailHoverInfoTooltip => IsJapanese
             ? "プレビューの上のカーソルの位置にあるメッシュの名前・島の番号・重なっている三角形の数を、カーソルのそばに出します（開発者向け）"
             : "Show the mesh name, island number, and number of overlapping triangles at the cursor on the preview (developer option).";
@@ -598,10 +598,10 @@ namespace Iroca {
         public static string PreviewWindowTitle => IsJapanese ? "いろか プレビュー" : "Iroca Preview";
         public static string OpenPreviewWindow => IsJapanese
             ? "プレビューを別ウィンドウで開く"
-            : "Open preview in a separate window";
+            : "Open Preview in a Separate Window";
         public static string FocusPreviewWindow => IsJapanese
             ? "プレビューウィンドウを前面に表示"
-            : "Bring the preview window to front";
+            : "Bring the Preview Window to Front";
         public static string OpenPreviewWindowTooltip => IsJapanese
             ? "プレビューを独立したウィンドウで開きます\nズーム・比較/差分・スポイト・マスクのブラシ/AI 操作はそのウィンドウ上で行えます\n開いている間は同じプレビューの二重表示を避けるため、本体ウィンドウ側には表示しません"
             : "Opens the preview in its own window.\nZoom, comparison/diff, the eyedropper, and brush/AI mask editing all work there.\nWhile it is open the main window does not draw the preview, to avoid showing the same preview twice.";
@@ -613,10 +613,10 @@ namespace Iroca {
             : "The preview is currently shown in a separate window.";
         public static string ReattachPreview => IsJapanese
             ? "プレビューを本体に戻す"
-            : "Show the preview in the main window";
+            : "Show the Preview in the Main Window";
         public static string ReattachPreviewTooltip => IsJapanese
             ? "プレビューウィンドウを閉じて、本体ウィンドウ内の表示に戻します"
-            : "Closes the preview window and shows the preview inside the main window again";
+            : "Closes the preview window and shows the preview inside the main window again.";
 
         public static string Export => IsJapanese ? "エクスポート" : "Export";
         public static string NoEnabledZones => IsJapanese
@@ -641,7 +641,7 @@ namespace Iroca {
         public static string ExportSourceUndecodable => IsJapanese
             ? "元の画像ファイルが壊れているか、扱えない形式なので読めません。画像を編集ソフトで開いて PNG で保存し直してください。Unity がこのテクスチャを取り込めているなら、インポート設定で Read/Write を有効にすると、取り込み済みの画素から書き出せます。"
             : "The source image file is broken or in a format that cannot be read. Open it in an image editor and save it again as PNG. If Unity has imported this texture, turning on Read/Write in the import settings lets the export use the imported pixels.";
-        public static string SaveAsNewFile => IsJapanese ? "新規ファイルとして保存" : "Save as new file";
+        public static string SaveAsNewFile => IsJapanese ? "新規ファイルとして保存" : "Save as New File";
         public static string FileName => IsJapanese ? "ファイル名" : "File Name";
         // ファイル名の欄の下。入れた名前を作り替えて保存するときだけ出す。
         public static string SavedFileName(string fileName) => IsJapanese
@@ -650,13 +650,12 @@ namespace Iroca {
         // 「新規ファイルとして保存」の名前が元のテクスチャと同じになったとき(止めて、何もしない)。
         public static string ExportNewFileIsSource(string fileName) => IsJapanese
             ? $"「{fileName}」は元のテクスチャと同じ名前なので、保存しませんでした。元を残すなら別の名前にしてください。元を上書きするなら「新規ファイルとして保存」を外してください。"
-            : $"\"{fileName}\" is the same name as the source texture, so nothing was saved. To keep the original, use another name. To overwrite the original, turn off \"Save as new file\".";
+            : $"\"{fileName}\" is the same name as the source texture, so nothing was saved. To keep the original, use another name. To overwrite the original, turn off \"Save as New File\".";
         public static string ApplyAndSave => IsJapanese ? "適用して保存" : "Apply & Save";
         public static string ExportPngEncodeEmpty => IsJapanese
             ? "PNG への変換結果が空でした" : "PNG encoding returned no data";
         public static string OpenFolder => IsJapanese ? "フォルダを開く" : "Open Folder";
 
-        public static string Error => IsJapanese ? "エラー" : "Error";
         public static string Confirm => IsJapanese ? "確認" : "Confirm";
         public static string Complete => IsJapanese ? "完了" : "Complete";
         public static string ExportCompleteWithTime(string fileName, double seconds) => IsJapanese
@@ -681,7 +680,7 @@ namespace Iroca {
         // レシピのあるテクスチャ(非破壊で登録したことがある)では、元の PNG への上書きを断る。
         public static string OverwriteRefusedRecipe => IsJapanese
             ? "このテクスチャにはレシピがあります（アバターに非破壊で登録したことがあります）。元の画像を上書きすると、アバターのビルドのときに色替えがもう一度かかるので、上書きしませんでした。書き出すなら「新規ファイルとして保存」で別のファイルにしてください。"
-            : "This texture has a recipe (it has been registered to an avatar non-destructively). Overwriting the original image would recolor it once more when the avatar is built, so it was not overwritten. To export, use \"Save as new file\" to write another file.";
+            : "This texture has a recipe (it has been registered to an avatar non-destructively). Overwriting the original image would recolor it once more when the avatar is built, so it was not overwritten. To export, use \"Save as New File\" to write another file.";
         // ソースが PNG でない（.jpg/.tga 等）ときの上書きは、元ファイルを上書きせず隣に .png を
         // 新規作成する挙動になる。マテリアルは自動で切り替わらない旨を明示して誤解を防ぐ。
         public static string OverwriteNonPngConfirm(string newFileName) => IsJapanese
@@ -752,7 +751,7 @@ namespace Iroca {
             ? "OS のユーザーフォルダにあるプリセットです。この PC のどのプロジェクトでも使えます"
             : "Presets in the OS user folder. Available in every project on this PC.";
         public static string PresetGroupEmpty => IsJapanese ? "なし" : "None";
-        public static string PresetForThisTexture => IsJapanese ? "このテクスチャ" : "This texture";
+        public static string PresetForThisTexture => IsJapanese ? "このテクスチャ" : "This Texture";
         public static string PresetForThisTextureTooltip => IsJapanese
             ? "いま開いているテクスチャで作ったプリセットです。マスクも同じ場所にそのまま合います"
             : "Made on the texture that is open now. Its masks fit this texture as they are.";
@@ -813,7 +812,7 @@ namespace Iroca {
             : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
         public static string FileNameDisabledTooltip => IsJapanese
             ? "「新規ファイルとして保存」がオフなので、元のテクスチャに上書きします。名前を付けて保存するときは、左のチェックを入れてください。"
-            : "\"Save as new file\" is off, so the original texture is overwritten. To save under a name, turn on the checkbox on the left.";
+            : "\"Save as New File\" is off, so the original texture is overwritten. To save under a name, turn on the checkbox on the left.";
         public static string RevealInProjectDisabledTooltip => IsJapanese
             ? "まだ保存していないので、表示するテクスチャがありません。「適用して保存」で保存すると使えます。"
             : "Nothing has been saved yet, so there is no texture to show. Save with \"Apply & Save\" to use this.";
@@ -844,32 +843,32 @@ namespace Iroca {
 
         public static string ZoneEnabledTooltip => IsJapanese
             ? "このゾーンを有効/無効にします"
-            : "Enable or disable this zone";
+            : "Enable or disable this zone.";
         public static string ZoneNameTooltip => IsJapanese
             ? "ゾーンの識別名（処理には影響しません）"
-            : "Zone name for identification (does not affect processing)";
+            : "Zone name for identification (does not affect processing).";
         public static string RemoveZoneTooltip => IsJapanese
             ? "このゾーンを削除します"
-            : "Remove this zone";
+            : "Remove this zone.";
         public static string SampleColorTooltip => IsJapanese
             ? "選択する基準色。右の「スポイト」を押してプレビューをクリックすると、テクスチャの色を正確に取れます"
-            : "Reference color for selection. Press Eyedropper next to it and click the preview to sample the exact texture color";
+            : "Reference color for selection. Press Eyedropper next to it and click the preview to sample the exact texture color.";
         public static string ToleranceTooltip => IsJapanese
             ? "色の許容範囲。値が大きいほど基準色から離れた色も選択されます（0〜1）"
-            : "Color matching tolerance. Higher values select colors further from the sample (0-1)";
+            : "Color matching tolerance. Higher values select colors further from the sample (0-1).";
         public static string TargetColorTooltip => IsJapanese
             ? "色替え後の色。選んだ部分がこの色になります"
-            : "The new color. The selected area is recolored to this color";
+            : "The new color. The selected area is recolored to this color.";
 
         public static string BrushSizeTooltip => IsJapanese
             ? "ブラシの半径。画面上の大きさは拡大しても変わらないので、細かく塗るときはプレビューを拡大します（拡大して小さいブラシにすると 1 画素ずつ塗れます）。"
             : "Brush radius. It keeps its size on screen when you zoom, so zoom in to paint finer detail (zoom in with a small brush to paint single pixels).";
         public static string ExcludeTooltip => IsJapanese
             ? "除外マスクを編集対象にします（赤系の表示）\n塗った領域は色が合っていても色替えされません"
-            : "Edit the exclusion mask (shown in red)\nPainted areas are never recolored, even if their color matches";
+            : "Edit the exclusion mask (shown in red)\nPainted areas are never recolored, even if their color matches.";
         public static string IncludeLayerTooltip => IsJapanese
             ? "「含める」マスクを編集します（緑で表示）\n塗った所は、色が合わなくても必ず色替えされます（色で拾えなかった所を足すとき）\n共通マスクには「含める」はありません（どのゾーンの色にするか決まらないため）"
-            : "Edit the Include mask (shown in green)\nPainted areas are always recolored, even if the color does not match (use it to add areas the color match missed)\nThe common mask has no Include (there would be no way to know which zone's color to use)";
+            : "Edit the Include mask (shown in green)\nPainted areas are always recolored, even if the color does not match (use it to add areas the color match missed)\nThe common mask has no Include (there would be no way to know which zone's color to use).";
         // 「含める」を押せないとき(編集対象が全ゾーン共通のマスク)。
         public static string IncludeLayerDisabledCommon => IsJapanese
             ? "全ゾーン共通のマスクには「含める」がありません（どのゾーンの色にするか決まらないため）。上の「編集対象」でゾーンを選ぶと使えます。"
@@ -881,32 +880,32 @@ namespace Iroca {
             ? "直前の操作を 1 ステップ前に戻します（Unity 標準の Ctrl+Z と同じ）。"
               + "マスク専用ではないため、直前がマスク以外の操作ならそちらが戻ります"
             : "Undo the last action, same as Unity's Ctrl+Z. This is not mask-specific: "
-              + "if your last action was not a mask edit, that action is undone instead";
+              + "if your last action was not a mask edit, that action is undone instead.";
 
         public static string MaskEditOpen => IsJapanese ? "マスクを編集…" : "Edit Masks...";
         public static string MaskEditOpenTooltip => IsJapanese
             ? "マスク編集ウィンドウを開いて、塗れる状態にします\n編集するゾーン・マスクの種類（除外/含める）・塗る/消すは、そのウィンドウで切り替えます\nウィンドウを閉じると編集は終わります"
-            : "Opens the mask editing window, ready to paint\nSwitch the zone, the mask type (Exclude/Include) and Paint/Erase in that window\nClosing the window ends mask editing";
+            : "Opens the mask editing window, ready to paint\nSwitch the zone, the mask type (Exclude/Include) and Paint/Erase in that window\nClosing the window ends mask editing.";
         public static string MaskEditWindowTitle => IsJapanese ? "いろか マスク編集" : "Iroca Masks";
         public static string MaskCurrentTargetFormat => IsJapanese
             ? "編集対象: {0} / {1}" : "Edit target: {0} / {1}";
         public static string MaskCurrentTargetTooltip => IsJapanese
             ? "「マスクを編集…」で開くウィンドウが、いまどのマスクを対象にしているかの表示です\n切り替えはそのウィンドウの「編集対象」「マスクの種類」で行います"
-            : "Shows which mask the editing window currently targets\nSwitch it with \"Edit Target\" and \"Mask Type\" in that window";
+            : "Shows which mask the editing window currently targets\nSwitch it with \"Edit Target\" and \"Mask Type\" in that window.";
         public static string ClearMaskTargetFormat => IsJapanese
-            ? "このマスクをクリア（{0} / {1}）" : "Clear this mask ({0} / {1})";
+            ? "このマスクをクリア（{0} / {1}）" : "Clear This Mask ({0} / {1})";
         public static string BrushPaletteNoHost => IsJapanese
             ? "いろかウィンドウが開いていません。"
             : "The Iroca window is not open.";
         public static string OpenIrocaWindow => IsJapanese ? "いろかを開く" : "Open Iroca";
         public static string OpenIrocaWindowTooltip => IsJapanese
             ? "いろか本体ウィンドウを開きます"
-            : "Opens the main Iroca window";
+            : "Opens the main Iroca window.";
 
         public static string AiSuggest => IsJapanese ? "AI マスク提案（実験的）" : "AI Mask Suggestion (Experimental)";
-        public static string AiSuggestInstallSentis => IsJapanese ? "AI 機能を有効化（Sentis を導入）" : "Enable AI feature (install Sentis)";
+        public static string AiSuggestInstallSentis => IsJapanese ? "AI 機能を有効化（Sentis を導入）" : "Enable AI Feature (Install Sentis)";
         // AI の準備を求めるダイアログ(MaskSuggestSetupPrompt。自動調整を押したのに AI が無いときに出る)。
-        public static string AiSetupTitle => IsJapanese ? "いろか — AI の準備" : "Iroca — AI setup";
+        public static string AiSetupTitle => IsJapanese ? "いろか — AI の準備" : "Iroca — AI Setup";
         public static string AiSetupSentisBody => IsJapanese
             ? "自動調整と AI マスク提案には、Unity Sentis {0} と AI モデル（約 44 MB）が必要です。\n\n今すぐ Sentis を Package Manager から導入しますか？\n導入後に Unity が再コンパイルし、続けて AI モデルのダウンロードを案内します。\nSentis と一緒に、VRChat SDK も使う Burst と Collections が新しい版に上がります。Unity から再起動の案内が出たら、再起動してください。\n\n「あとで」を選ぶと自動調整は使えません（ウィンドウ上部の案内からいつでも導入できます）。"
             : "Auto-tune and AI Mask Suggestion require Unity Sentis {0} and the AI models (about 44 MB).\n\nInstall Sentis via the Package Manager now?\nUnity will recompile, then you will be asked to download the models.\nBurst and Collections, which the VRChat SDK also uses, are updated to newer versions along with Sentis. If Unity asks you to restart, please do.\n\nIf you choose \u201cLater\u201d, Auto-tune stays unavailable (you can install any time from the notice at the top of the window).";
@@ -925,7 +924,7 @@ namespace Iroca {
         public static string AiSuggestSentisVersionReplace => IsJapanese
             ? "このプロジェクトには Sentis {0} が導入済みですが、AI マスク提案は {1} でのみ動作確認しています。\n下のボタンを押すと {1} に差し替わります。他のツールが Sentis {0} を使っている場合は、そちらへの影響をご確認ください。"
             : "Sentis {0} is already installed in this project, but AI mask suggestion is verified only with {1}.\nThe button below will replace it with {1}. If another tool depends on Sentis {0}, please check the impact on it first.";
-        public static string AiSuggestReplaceSentis => IsJapanese ? "AI 機能を有効化（Sentis を {0} に差し替え）" : "Enable AI feature (replace Sentis with {0})";
+        public static string AiSuggestReplaceSentis => IsJapanese ? "AI 機能を有効化（Sentis を {0} に差し替え）" : "Enable AI Feature (Replace Sentis with {0})";
         // .onnx を取り込む別のパッケージ（Barracuda など）が入っているとき。Unity は 1 つの拡張子を受け持つ取り込みが
         // 2 つあると両方とも使わなくなるので、Sentis を足すと両方の AI が動かなくなる（MaskSuggestInstall.OnnxImporterConflicts）。
         public static string AiSuggestOnnxConflict => IsJapanese
@@ -939,8 +938,8 @@ namespace Iroca {
         public static string AiSuggestOnnxConflictBlocksModel => IsJapanese
             ? "このプロジェクトには、.onnx ファイルを取り込むパッケージが 2 つ以上入っています（Sentis のほかに {0}）。Unity はこのとき .onnx をどのパッケージでも取り込まなくなるので、いろかは AI のモデルを読み込めません（モデルのファイルは壊れていません。取り直しても直りません）。\n{0} を使っていなければ、Package Manager で外してください。使っている場合は、いろかの AI（自動調整・AI マスク提案）と同時には使えません。"
             : "This project has more than one package that imports .onnx files (Sentis and {0}). Unity then imports .onnx files with none of them, so Iroca cannot load its AI models (the model files are not broken, and downloading them again does not help).\nIf you do not use {0}, remove it in the Package Manager. If you do, it cannot be used together with Iroca's AI (auto-tune and AI Mask Suggestion).";
-        public static string AiSetupDontInstall => IsJapanese ? "導入しない" : "Don't install";
-        public static string AiSetupInstallAnyway => IsJapanese ? "それでも導入する" : "Install anyway";
+        public static string AiSetupDontInstall => IsJapanese ? "導入しない" : "Don't Install";
+        public static string AiSetupInstallAnyway => IsJapanese ? "それでも導入する" : "Install Anyway";
         public static string AiOnnxConflictSeparator => IsJapanese ? "、" : ", ";
         public static string AiSuggestInstallFailed => IsJapanese
             ? "Sentis の導入に失敗しました: {0}\nPackage Manager から手動で「com.unity.sentis」を追加することもできます（手順はマニュアル参照）。"
@@ -962,11 +961,11 @@ namespace Iroca {
         public static string AiSuggestPendingClicksFormat => IsJapanese
             ? "処理待ちクリック {0} 件（順に反映されます）"
             : "{0} click(s) queued (applied in order)";
-        public static string AiSuggestOpenModelFolder => IsJapanese ? "モデルフォルダを開く" : "Open model folder";
+        public static string AiSuggestOpenModelFolder => IsJapanese ? "モデルフォルダを開く" : "Open Model Folder";
         public static string AiSuggestOpenModelFolderTooltip => IsJapanese
             ? "モデルファイル（.onnx）を配置するフォルダをエクスプローラーで開きます"
             : "Open the folder where the model files (.onnx) should be placed.";
-        public static string AiSuggestDownload => IsJapanese ? "モデルをダウンロード" : "Download models";
+        public static string AiSuggestDownload => IsJapanese ? "モデルをダウンロード" : "Download Models";
         public static string AiSuggestDownloadTooltip => IsJapanese
             ? "MobileSAM の AI モデル 2 ファイル（合計約 44 MB、Apache-2.0 ライセンス）を\n{0}\nからダウンロードし、モデルフォルダへ自動配置します（sha256 検証つき。ライセンスの全文と NOTICE も一緒に置きます）"
             : "Download the two MobileSAM model files (about 44 MB total, Apache-2.0 license) from\n{0}\nand place them into the model folder automatically (with sha256 verification, together with the license text and NOTICE).";
@@ -980,13 +979,13 @@ namespace Iroca {
             : "Download failed: {0}\nYou can also download manually and place the files into the model folder (see the manual).";
         public static string AiSuggestAreaWarning => IsJapanese
             ? "直前のクリックが背景まで広がった可能性があります。Ctrl+Z で戻して、右クリックの「小さめの部分で」から選び直すか、パーツのより内側を右クリックし直してください。"
-            : "The last click may have spread into the background. Undo with Ctrl+Z, then choose from \"As a smaller part\" in the right-click menu, or right-click again further inside the part.";
+            : "The last click may have spread into the background. Undo with Ctrl+Z, then choose from \"As a Smaller Part\" in the right-click menu, or right-click again further inside the part.";
         public static string AiSuggestEmptyCommit => IsJapanese
             ? "直前のクリックではマスクが変わりませんでした（その部分はすでにそうなっています）。"
             : "The last click did not change the mask (that part was already that way).";
         public static string AiSuggestEmptyProposal => IsJapanese
             ? "AI が領域を返しませんでした。別の場所を右クリックするか、右クリックの「小さめの部分で」「大きめの部分で」も試してください。\nどこを右クリックしても同じ場合は、内部コンパイル（Burst）の初期化に失敗している可能性があります。Unity を再起動すると直ります。"
-            : "The AI returned no region. Try right-clicking elsewhere, or try \"As a smaller part\" / \"As a larger part\" in the right-click menu.\nIf every click behaves this way, the internal compiler (Burst) may have failed to initialize — restarting Unity fixes it.";
+            : "The AI returned no region. Try right-clicking elsewhere, or try \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.\nIf every click behaves this way, the internal compiler (Burst) may have failed to initialize — restarting Unity fixes it.";
         // 右クリックの AI 提案の結果を窓の通知で知らせる(マスク編集の窓を閉じていても気づけるように)。英語の例外の文は入れない。
         public static string NotifyAiSuggestFailed => IsJapanese
             ? "AI 提案に失敗しました（マスクは変わっていません）。右クリックからもう一度選ぶとやり直します。直らないときは Unity を再起動してください（詳しくはマスク編集の窓）"
@@ -996,7 +995,7 @@ namespace Iroca {
             : "The AI suggestion did not arrive (the mask is unchanged). Choose it again from the right-click menu.";
         public static string NotifyAiSuggestEmpty => IsJapanese
             ? "AI がこの場所で部分を見つけられませんでした（マスクは変わっていません）。別の場所か、右クリックの「小さめの部分で」「大きめの部分で」を試してください"
-            : "The AI found no part at this spot (the mask is unchanged). Try another spot, or \"As a smaller part\" / \"As a larger part\" in the right-click menu.";
+            : "The AI found no part at this spot (the mask is unchanged). Try another spot, or \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.";
         public static string AiSuggestBurstFailed => IsJapanese
             ? "この Unity では内部コンパイル（Burst）が失敗しているため、AI が部分を見分けられず、右クリックしてもマスクが変わりません。Unity を再起動すると直ります。"
             : "The internal compiler (Burst) failed in this Unity session, so the AI cannot find regions and right-clicks won't change the mask. Restarting Unity fixes it.";
@@ -1007,20 +1006,20 @@ namespace Iroca {
         // 再起動の案内(AiSuggestErrorRestartHint)は出さず、取り直しだけを案内する。
         public static string AiSuggestModelFileErrorHint => IsJapanese
             ? "AI モデルのファイルを読めませんでした。「モデルを確認して取り直す」を押すと、ファイルを確かめて、壊れていれば取り直します。"
-            : "The AI model files could not be read. Click \"Check and re-download models\" to check the files and download them again if they are broken.";
+            : "The AI model files could not be read. Click \"Check and Re-download Models\" to check the files and download them again if they are broken.";
         // 理由が返ってこなかった失敗(Package Manager・推論)。
         public static string AiUnknownError => IsJapanese ? "不明なエラー" : "unknown error";
-        public static string AiSuggestRecheckModels => IsJapanese ? "モデルを確認して取り直す" : "Check and re-download models";
+        public static string AiSuggestRecheckModels => IsJapanese ? "モデルを確認して取り直す" : "Check and Re-download Models";
         public static string AiSuggestRecheckModelsTooltip => IsJapanese
             ? "置いてあるモデル 2 ファイルを配布物と照合し（sha256）、壊れていたり別物だったりしたら取り直します\n一致していれば取り直さず、その旨を表示します"
-            : "Compare the two model files with the released ones (sha256) and re-download them if they are broken or different\nIf they match, nothing is downloaded and a note is shown";
+            : "Compare the two model files with the released ones (sha256) and re-download them if they are broken or different\nIf they match, nothing is downloaded and a note is shown.";
         public static string AiSuggestModelsVerifiedOk => IsJapanese
             ? "モデルファイルは配布物と一致しています。原因はモデル以外です（多くは Unity の再起動で直ります）。"
             : "The model files match the released ones, so the cause is elsewhere (restarting Unity usually fixes it).";
         public static string AiSuggestGranularity => IsJapanese ? "提案の粒度" : "Granularity";
         public static string AiSuggestGranularityTooltip => IsJapanese
             ? "AI はクリック 1 点に対して粒度の違う候補（模様・パーツ・全体）を同時に推定します\n右クリックの「ここも塗る」などがどの候補を使うかを、ここで選びます（次のクリックから適用）\n1 回だけ変えるときは、右クリックの「小さめの部分で」「大きめの部分で」から選べます"
-            : "The AI estimates candidates of different granularity (pattern / part / whole) for one click.\nChoose which candidate \"Paint here too\" and the other right-click items use (applies from the next click).\nTo change it for one click only, use \"As a smaller part\" / \"As a larger part\" in the right-click menu.";
+            : "The AI estimates candidates of different granularity (pattern / part / whole) for one click.\nChoose which candidate \"Paint Here Too\" and the other right-click items use (applies from the next click).\nTo change it for one click only, use \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.";
         public static string AiSuggestGranularityAuto => IsJapanese ? "自動" : "Auto";
         public static string AiSuggestGranularityAutoTooltip => IsJapanese
             ? "輪郭がはっきりした候補のうち、最も大きいものを採用します（既定）"
@@ -1035,7 +1034,7 @@ namespace Iroca {
             : "Use the largest candidate regardless of outline crispness. When Auto is not enough (may spill into surroundings).";
         public static string AiSuggestNoZoneWarning => IsJapanese
             ? "有効なゾーンがまだありません。マスクはゾーンの色替え範囲を直すものなので、先に「スポイトで変えたい色を選ぶ」で色を選んでください。"
-            : "There is no enabled zone yet. Masks adjust where a zone recolors, so first pick a color with \"Pick the color to change\".";
+            : "There is no enabled zone yet. Masks adjust where a zone recolors, so first pick a color with \"Pick the Color to Change\".";
 
         // ─────────────────────────────────────────────────────────────
         // AI まわりのエラー文。帯・マスク編集ウィンドウの HelpBox にそのまま出るので、
@@ -1094,28 +1093,28 @@ namespace Iroca {
             : "Reading back from the GPU timed out";
 
         public static string MaskTarget => IsJapanese ? "編集対象" : "Edit Target";
-        public static string MaskTargetCommon => IsJapanese ? "共通マスク（全ゾーン）" : "Common Mask (all zones)";
+        public static string MaskTargetCommon => IsJapanese ? "共通マスク（全ゾーン）" : "Common Mask (All Zones)";
         public static string MaskTargetTooltip => IsJapanese
             ? "編集するマスクを選びます\n・共通マスク: どのゾーンでも塗らない所\n・各ゾーン: そのゾーンだけの「除外」と「含める」\n「含める」はゾーンを選んだときだけ編集できます\n「塗る／消す」とプレビューの右クリック操作は、ここで選んだマスクに働きます"
-            : "Choose which mask to edit\n- Common: areas no zone paints\n- Per-zone: that zone's Exclude and Include areas\nInclude can only be edited when a zone is selected\nPaint / Erase and the preview's right-click actions apply to the mask selected here";
+            : "Choose which mask to edit\n- Common: areas no zone paints\n- Per-zone: that zone's Exclude and Include areas\nInclude can only be edited when a zone is selected\nPaint / Erase and the preview's right-click actions apply to the mask selected here.";
         public static string PresetIncludeMasks => IsJapanese
             ? "マスクも保存する"
-            : "Include masks when saving";
+            : "Include Masks When Saving";
         public static string PresetIncludeMasksTooltip => IsJapanese
             ? "ON にすると、現在描かれている共通マスク・ゾーン別マスクもプリセットに同梱して保存します"
-            : "When ON, currently painted common and per-zone masks are also saved into the preset";
+            : "When ON, currently painted common and per-zone masks are also saved into the preset.";
         public static string PresetApplyMasks => IsJapanese
             ? "マスクも読み込む"
-            : "Apply masks when loading";
+            : "Apply Masks When Loading";
         public static string PresetApplyMasksTooltip => IsJapanese
             ? "ON にすると、プリセットに同梱されたマスクを読み込み時に適用します\nOFF の場合はマスクを無視して他のパラメータのみ読み込みます"
-            : "When ON, masks embedded in the preset are applied on load\nWhen OFF, masks are ignored and only other parameters are loaded";
+            : "When ON, masks embedded in the preset are applied on load\nWhen OFF, masks are ignored and only other parameters are loaded.";
         public static string PresetAdvanced => IsJapanese
             ? "詳細（マスク・JSON 入出力）"
-            : "Advanced (masks / JSON)";
+            : "Advanced (Masks / JSON)";
         public static string PresetAdvancedTooltip => IsJapanese
             ? "マスクの保存/適用オプションと、設定を JSON ファイルとして書き出し/読み込みする機能です"
-            : "Mask save/apply options and JSON export/import of settings";
+            : "Mask save/apply options and JSON export/import of settings.";
 
         public static string SaveAsNewFileTooltip => IsJapanese
             ? "オンにすると、元のファイルを残して新しいファイルに保存します。オフにすると、元のテクスチャに上書きします。"
@@ -1125,10 +1124,10 @@ namespace Iroca {
             : "The name of the new file (without extension).";
         public static string ApplyAndSaveTooltip => IsJapanese
             ? "色替えをテクスチャに書き込んで保存します（新しいファイルにするか上書きするかは上の設定で決まります）"
-            : "Writes the recolor into the texture and saves it (as a new file or over the original, per the setting above)";
+            : "Writes the recolor into the texture and saves it (as a new file or over the original, per the setting above).";
         public static string OpenFolderTooltip => IsJapanese
             ? "元テクスチャのあるフォルダをエクスプローラーで開きます"
-            : "Open the folder containing the source texture in Explorer";
+            : "Open the folder containing the source texture in Explorer.";
         public static string InheritImportSettings => IsJapanese
             ? "インポート設定を引き継ぐ"
             : "Inherit Import Settings";
@@ -1138,10 +1137,10 @@ namespace Iroca {
 
         public static string ComparisonModeTooltip => IsJapanese
             ? "変更前と変更後を横並びで比較表示します。拡大しているときも、両方とも同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で細部まで表示します"
-            : "Show before and after side by side. When zoomed in, both are shown in full detail at the same resolution (the import Max Size by default, or the original resolution when \"Full res\" is on)";
+            : "Show before and after side by side. When zoomed in, both are shown in full detail at the same resolution (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
         public static string DiffModeTooltip => IsJapanese
             ? "変更前後の差分（変化したピクセル）を強調表示します。変わっていない所を暗い灰色にし、変わった所は塗った色のまま見せます"
-            : "Highlight pixels that changed between before and after. Unchanged areas are dimmed to dark gray; changed areas keep their new colors";
+            : "Highlight pixels that changed between before and after. Unchanged areas are dimmed to dark gray; changed areas keep their new colors.";
 
         public static string PresetStorageProjectTooltip => IsJapanese
             ? "プリセットを Project の Assets フォルダ内に保存します。Git などでチームと共有できます"
@@ -1151,46 +1150,46 @@ namespace Iroca {
             : "Save presets in the OS user folder. Shared across all projects on this machine.";
         public static string PresetNameTooltip => IsJapanese
             ? "保存するプリセットの名前を入力してください"
-            : "Enter a name for the preset to save";
+            : "Enter a name for the preset to save.";
         public static string SavePresetTooltip => IsJapanese
             ? "現在のゾーン設定と加工設定をプリセットとして保存します"
-            : "Save current zone and processing settings as a preset";
+            : "Save current zone and processing settings as a preset.";
         public static string ExportJsonTooltip => IsJapanese
             ? "現在のゾーン設定と加工設定を JSON ファイルに書き出します"
-            : "Export the current zone and processing settings to a JSON file";
+            : "Export the current zone and processing settings to a JSON file.";
         public static string ImportJsonTooltip => IsJapanese
             ? "JSON ファイルを読み込み、現在のゾーン設定と加工設定を上書きします"
-            : "Load a JSON file and overwrite the current zone and processing settings";
+            : "Load a JSON file and overwrite the current zone and processing settings.";
         public static string LoadPresetTooltip => IsJapanese
             ? "このプリセットを読み込み、現在のゾーン設定と加工設定を上書きします"
-            : "Load this preset and overwrite the current zone and processing settings";
+            : "Load this preset and overwrite the current zone and processing settings.";
         public static string DeletePresetTooltip => IsJapanese
             ? "このプリセットを削除します"
-            : "Delete this preset";
+            : "Delete this preset.";
 
         public static string EnableReadWriteTooltip => IsJapanese
             ? "元テクスチャのインポート設定で Read/Write を有効化します。プレビューと色替えに必要です"
-            : "Enable Read/Write in the source texture's import settings. Required for preview and recoloring";
+            : "Enable Read/Write in the source texture's import settings. Required for preview and recoloring.";
         public static string AddZoneTooltip => IsJapanese
             ? "色を決めていない空のカラーゾーンを追加します（色はあとからゾーンの「スポイト」か色の欄で入れます）。\nふつうは左の「スポイトで…」ボタンで、色を選びながらゾーンを作るほうが手早くできます。"
             : "Add an empty color zone with no colors yet (set them later with the zone's \"Eyedropper\" or color fields).\nUsually the button on the left is quicker: it creates the zone as you pick the color.";
         // ゾーンが無いときの開始ボタン（押す → プレビューをクリック でゾーンができる）。
         public static string StartWithEyedropper => IsJapanese
             ? "スポイトで変えたい色を選ぶ"
-            : "Pick the color to change";
+            : "Pick the Color to Change";
         // ゾーンがあるときの同じボタン（2 色目以降も 1 色目と同じ「押す → クリック」で足す）。
         public static string AddColorWithEyedropper => IsJapanese
             ? "スポイトで別の色を追加"
-            : "Add a color (eyedropper)";
+            : "Add a Color (Eyedropper)";
         public static string StartWithEyedropperActive => IsJapanese
             ? "■ プレビューで変えたい色をクリック"
-            : "■ Click a color on the preview";
+            : "■ Click a Color on the Preview";
         public static string StartWithEyedropperTooltip => IsJapanese
             ? "押してからプレビュー上の変えたい色をクリックすると、カラーゾーンを作ってその色をサンプルカラーに入れ、自動調整までかけます（自動調整は Preferences の「いろか」でオフにできます）。\nもう一度押すか Esc で解除します。"
             : "Press, then click the color you want to change on the preview: a color zone is created with that color as its Sample Color and auto-tuned (auto-tune can be turned off under Preferences > Iroca).\nPress again or hit Esc to cancel.";
         public static string CancelActionTooltip => IsJapanese
             ? "実行中の処理を中止します"
-            : "Cancel the running operation";
+            : "Cancel the running operation.";
         public static string ManualTooltip => IsJapanese
             ? "使い方のマニュアル（オンライン版）をブラウザで開きます。"
             : "Open the online user manual in your browser.";
@@ -1205,15 +1204,15 @@ namespace Iroca {
         public static string UseFloodFillTooltip => IsJapanese
             ? "色が合った所のうち、確実に合っている芯を含む、つながった塊だけを色替えします。\n離れた所にある同じ色のパーツや、背景へのにじみを自動で外します。\nふだんはシードは要りません。塊がいくつかあって 1 つだけ残したいときは、Shift+クリックでシードを置けます。"
             : "Restrict recoloring to connected regions that contain a high-confidence core.\nAutomatically removes bleed into physically separate same-color parts or the background.\nNo seed needed by default. To keep only one specific region, Shift+click the preview to set a seed.";
-        public static string FloodFillSeedPoint => IsJapanese ? "シード（任意）" : "Seed (optional)";
-        public static string FloodFillSeedNotSet => IsJapanese ? "自動（シードなし）" : "Auto (no seed)";
+        public static string FloodFillSeedPoint => IsJapanese ? "シード（任意）" : "Seed (Optional)";
+        public static string FloodFillSeedNotSet => IsJapanese ? "自動（シードなし）" : "Auto (No Seed)";
         public static string FloodFillSeedHint => IsJapanese
             ? "Shift+クリックでシードを指定すると、その塊だけを残します（任意）"
             : "Shift+click to set a seed and keep only that region (optional)";
         public static string FloodFillClear => IsJapanese ? "自動へ" : "Clear";
         public static string FloodFillClearTooltip => IsJapanese
             ? "シードを外して自動に戻します"
-            : "Clear the seed and go back to automatic";
+            : "Clear the seed and go back to automatic.";
 
         public static string AutoTune => IsJapanese ? "自動調整" : "Auto-tune";
         // 完了通知に使う。ボタン名と同じ「自動調整」だけを出すと、開始・完了・失敗の区別がつかない。
@@ -1227,7 +1226,7 @@ namespace Iroca {
         // 2 行目に足す。{0} = か所の数。
         public static string AutoTuneLeakExcludedFormat => IsJapanese
             ? "別の部品の一部 {0} か所を、塗らない範囲にしました（「ここのマスクを消す」で戻せます）"
-            : "Set {0} spot(s) on other parts not to be painted (\"Clear the mask here\" undoes it)";
+            : "Set {0} spot(s) on other parts not to be painted (\"Clear the Mask Here\" undoes it)";
         // 漏れの確かめで外した部品の中の、サンプルと同じ色の線を「ここも塗る」にしたとき(上の行の次に出す)。
         public static string AutoTuneLeakLinesKept => IsJapanese
             ? "その中の同じ色の線は、塗る範囲にしました"
@@ -1236,7 +1235,7 @@ namespace Iroca {
         // 代わりに 1 行で出す(「その中の」が指す前の行が無いので)。
         public static string AutoTuneLeakLinesOnly => IsJapanese
             ? "色の近い別の部品の中の、同じ色の線を塗る範囲にしました（「ここのマスクを消す」で戻せます）"
-            : "Same-colored lines inside nearby parts of similar color are now painted (\"Clear the mask here\" undoes it)";
+            : "Same-colored lines inside nearby parts of similar color are now painted (\"Clear the Mask Here\" undoes it)";
         // 証拠（AI 提案セグメント）を待っている間の進捗表示。
         public static string AutoTuneEvidenceFetching => IsJapanese
             ? "AI 提案を取得中…"
@@ -1248,7 +1247,11 @@ namespace Iroca {
         // 自動調整は AI 提案を証拠にする。AI が無いときは従来導出へ落とさず中止して案内する。
         public static string AutoTuneNeedsAi => IsJapanese
             ? "自動調整には AI モデルが必要です。プレビューの右クリックの「AI を導入する…」から導入してください"
-            : "Auto-tune requires the AI models. To set them up, right-click the preview and choose \"Set up the AI…\"";
+            : "Auto-tune requires the AI models. To set them up, right-click the preview and choose \"Set Up the AI…\"";
+        // 文面は「問題 → 原因 → 解決」で、頭に「エラー」を付けない(Editor Design System)。
+        public static string AutoTuneAnalysisFailedFormat => IsJapanese
+            ? "テクスチャの解析に失敗したため、自動調整を止めました（{0}）。もう一度押すか、許容範囲を手で合わせてください"
+            : "Auto-tune stopped because analyzing the texture failed ({0}). Try again, or set Tolerance by hand";
         public static string AutoTuneAiError => IsJapanese
             ? "AI を利用できないため自動調整を中止しました: {0}"
             : "Auto-tune aborted because the AI is unavailable: {0}";
@@ -1270,7 +1273,7 @@ namespace Iroca {
         // スポイトのクリックで、AI が無いので自動調整しなかったとき(Unity を開いている間に 1 回だけ出す)。
         public static string PickAutoTuneNeedsAi => IsJapanese
             ? "AI が無いため、スポイトでは自動調整せずに塗ります（このお知らせは Unity を閉じるまで出しません。AI の導入はプレビューの右クリックの「AI を導入する…」から）"
-            : "The AI is not set up, so picking a color paints without auto-tune (this notice is not shown again until Unity restarts; to set up the AI, right-click the preview and choose \"Set up the AI…\")";
+            : "The AI is not set up, so picking a color paints without auto-tune (this notice is not shown again until Unity restarts; to set up the AI, right-click the preview and choose \"Set Up the AI…\")";
         // スポイトのクリックで自動調整できなかったとき(AI が無い・エラー・期限切れなど)、理由の次の行に足す。
         // 新しいゾーンは許容範囲の初期値で塗る。{0} = 許容範囲。
         public static string PickAutoTuneSkippedFormat => IsJapanese
@@ -1285,17 +1288,17 @@ namespace Iroca {
             ? "編集内容が戻った・切り替わったので、スポイトで取った色を当てずに中止しました"
             : "Stopped without applying the picked color because the edit was undone or replaced";
         // スポイトのクリックの自動調整を待っている間の進み具合のボタン(「キャンセル」の代わり)。
-        public static string PaintWithoutTune => IsJapanese ? "調整せずに塗る" : "Paint without tuning";
+        public static string PaintWithoutTune => IsJapanese ? "調整せずに塗る" : "Paint Without Tuning";
         public static string PaintWithoutTuneTooltip => IsJapanese
             ? "自動調整を待たずに、クリックした色で今すぐ塗ります（許容範囲は 0.20。あとでゾーンの「自動調整」を押せます）。塗りたくなかったときは Ctrl+Z で戻せます"
             : "Paint the clicked color right away without waiting for auto-tune (tolerance 0.20; you can press the zone's \"Auto-tune\" later). Press Ctrl+Z if you did not want it.";
         // Preferences の「いろか」の項目。
         public static string AutoTuneOnPickToggle => IsJapanese
             ? "スポイトで色を選んだら自動調整する"
-            : "Auto-tune when picking a color";
+            : "Auto-tune When Picking a Color";
         public static string AutoTuneOnPickToggleTooltip => IsJapanese
             ? "オンにすると、スポイトでプレビューをクリックしたとき、AI でそのパーツを見分けて許容範囲などを合わせてから塗ります（数秒かかります。待つ間に「調整せずに塗る」を押すと、待たずに許容範囲 0.20 で塗ります）。\n既にあるゾーンで色を取り直したときも、調整の値を手で変えていなければ合わせ直します。\nオフにすると、クリックしてすぐ許容範囲 0.20 で塗ります。どちらでも、ゾーンの「自動調整」でやり直せます。\nAI が使えないときは、オンでも自動調整せずに塗ります。"
-            : "When on, clicking the preview with the eyedropper lets the AI find that part and fits the tolerance and related settings before painting (takes a few seconds; press \"Paint without tuning\" while waiting to paint right away with tolerance 0.20).\nRe-picking the color of an existing zone fits it again, unless you have changed its settings by hand.\nWhen off, the color is painted right away with tolerance 0.20. Either way, the zone's \"Auto-tune\" redoes the fitting.\nIf the AI is unavailable, the color is painted without auto-tune even when this is on.";
+            : "When on, clicking the preview with the eyedropper lets the AI find that part and fits the tolerance and related settings before painting (takes a few seconds; press \"Paint Without Tuning\" while waiting to paint right away with tolerance 0.20).\nRe-picking the color of an existing zone fits it again, unless you have changed its settings by hand.\nWhen off, the color is painted right away with tolerance 0.20. Either way, the zone's \"Auto-tune\" redoes the fitting.\nIf the AI is unavailable, the color is painted without auto-tune even when this is on.";
         public static string AnalyzingTexture => IsJapanese ? "テクスチャを解析中…" : "Analyzing texture…";
         public static string AutoTuneTooltip => IsJapanese
             ? "サンプルカラーと変更先カラーから、テクスチャを解析して許容範囲・彩度制限などのパラメータを自動的に決定します。\nスポイトで色を選んだときにも自動でかかります（Preferences の「いろか」でオフにできます）。調整し直したいときに押してください。下の項目が結果で上書きされます。"
@@ -1346,7 +1349,7 @@ namespace Iroca {
         public static string StepDoneMark => " ✓";
         public static string NextStepAddZone => IsJapanese
             ? "次の手順: 「スポイトで変えたい色を選ぶ」を押して、プレビュー上の変えたい色をクリックします。"
-            : "Next: press \"Pick the color to change\", then click that color on the preview.";
+            : "Next: press \"Pick the Color to Change\", then click that color on the preview.";
         // 以下 3 つの {0} はゾーン名。2 色目を足したときに、どのゾーンの話かが分かるようにする。
         public static string NextStepPickColorFormat => IsJapanese
             ? "次の手順: 「{0}」の「スポイト」を押してから、プレビュー上の変えたい色をクリックします。"
@@ -1376,10 +1379,10 @@ namespace Iroca {
         public static string AiBannerDismissTooltip => IsJapanese
             ? "この案内をこの Unity セッション中は表示しません。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this Unity session. It comes back the next time you open Unity.";
-        public static string AiBannerHide => IsJapanese ? "今後表示しない" : "Don't show again";
+        public static string AiBannerHide => IsJapanese ? "今後表示しない" : "Don't Show Again";
         public static string AiBannerHideTooltip => IsJapanese
             ? "この案内を今後は表示しません。AI はあとからでも、プレビューの右クリックの「AI を導入する…」か、ゾーンの「自動調整」から導入できます。"
-            : "Never show this notice again. You can still set up the AI later from \"Set up the AI…\" in the preview's right-click menu, or from the zone's \"Auto-tune\".";
+            : "Never show this notice again. You can still set up the AI later from \"Set Up the AI…\" in the preview's right-click menu, or from the zone's \"Auto-tune\".";
 
         // ─────────────────────────────────────────────────────────────
         // プレビューの操作モード表示（1 行）
@@ -1428,7 +1431,7 @@ namespace Iroca {
         public static string SceneClickOpen => IsJapanese ? "開く" : "Open";
         public static string SceneClickOpenTooltip => IsJapanese
             ? "このテクスチャをいろかで開き、クリックした場所を表示します（今のテクスチャの編集内容は保存されます）"
-            : "Open this texture in Iroca and show the clicked spot (your edits to the current texture are saved)";
+            : "Open this texture in Iroca and show the clicked spot (your edits to the current texture are saved).";
         public static string NotifySceneClickOpenedFormat => IsJapanese ? "「{0}」を開きました" : "Opened \"{0}\"";
         // ─── 右クリックの使い方(色替えが済んでから、右クリックメニューを一度開くまで操作モード行に出す) ───
         public static string ContextMenuHint => IsJapanese
@@ -1437,7 +1440,7 @@ namespace Iroca {
         public static string ContextMenuHintTooltip => IsJapanese
             ? "プレビューの直したい場所を右クリックすると、「ここも塗る」「ここは塗らない」「この部分だけ塗る」から選べます（Ctrl+Z で戻せます）。\n"
               + "右クリックのメニューを一度開くと、このヒントは出なくなります。"
-            : "Right-click the spot you want to fix in the preview and choose \"Paint here too\", \"Don't paint here\" or \"Paint only this part\" (Ctrl+Z undoes it).\n"
+            : "Right-click the spot you want to fix in the preview and choose \"Paint Here Too\", \"Don't Paint Here\" or \"Paint Only This Part\" (Ctrl+Z undoes it).\n"
               + "This tip goes away once you have opened the right-click menu.";
 
         public static string PreviewSoloFormat => IsJapanese
@@ -1455,23 +1458,23 @@ namespace Iroca {
         public static string SmoothMagnifyTooltip => IsJapanese
             ? "オン: 拡大したとき、画素の間をなめらかにつないで表示します（ゲームの中で近くから見たときの見え方に近くなります）。\nオフ: 1 画素ずつ四角く表示します（画素単位で確かめたいとき）。\n表示だけの設定で、色替えの結果は変わりません。"
             : "On: when zoomed in, pixels are blended smoothly (closer to how the texture looks up close in game).\nOff: each pixel is shown as a square (to check individual pixels).\nThis only changes the display, not the recolor result.";
-        public static string DetailFullResolution => IsJapanese ? "元の解像度" : "Full res";
+        public static string DetailFullResolution => IsJapanese ? "元の解像度" : "Full Res";
         public static string DetailFullResolutionTooltip => IsJapanese
             ? "オン: 拡大したとき、色替えを計算している解像度（元の画像の解像度。辺が 8192 を超える画像はインポート後の大きさ）で表示します。\nオフ: インポート設定の Max Size の大きさ（ゲームに出る大きさ）に縮めて表示します。\n表示だけの設定で、色替えの結果・書き出し・アバターへの反映は変わりません。"
             : "On: when zoomed in, show the texture at the resolution the recolor is computed at (the original image resolution; images with a side over 8192 use the imported size).\nOff: show it shrunk to the import Max Size (the size used in game).\nThis only changes the display, not the recolor result, export, or what is applied to the avatar.";
         public static string ZoomResetTooltip => IsJapanese
             ? "ズームを 100%（テクスチャ全体が収まる大きさ）に戻し、表示位置も先頭に戻します（ズームは Ctrl+スクロールで変えられます）"
-            : "Reset the zoom to 100% (the whole texture fits) and the scroll position to the top-left (zoom with Ctrl+Scroll)";
+            : "Reset the zoom to 100% (the whole texture fits) and the scroll position to the top-left (zoom with Ctrl+Scroll).";
 
         public static string PeekOriginal => IsJapanese ? "元を表示" : "Original";
         public static string PeekOriginalTooltip => IsJapanese
             ? "押している間だけ変更前のテクスチャを表示します（離すと変更後に戻ります）。\n拡大しているときも、変更後と同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で表示します。"
-            : "Shows the original texture while the button is held (release it to return to the result).\nWhen zoomed in, the original is shown at the same resolution as the result (the import Max Size by default, or the original resolution when \"Full res\" is on).";
+            : "Shows the original texture while the button is held (release it to return to the result).\nWhen zoomed in, the original is shown at the same resolution as the result (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
 
         // ─────────────────────────────────────────────────────────────
         // マテリアルの色の設定（メインカラー・色調補正・重ね描きなど）とアバター上の色
         // ─────────────────────────────────────────────────────────────
-        public static string AppearanceMode => IsJapanese ? "アバターの色" : "On avatar";
+        public static string AppearanceMode => IsJapanese ? "アバターの色" : "On Avatar";
         public static string AppearanceModeTooltip => IsJapanese
             ? "マテリアルの色の設定（メインカラー・色調補正・重ね描きなど）を掛けた、アバター上の色で表示します。光や影は入りません。\nオフにするとテクスチャそのものの色で表示します。表示だけの切り替えで、色替えの結果は変わりません。\nスポイトで拾う色と変更先カラーは、どちらの表示でもテクスチャの色です。"
             : "Shows the colors as they appear on the avatar, with the material's color settings (Main Color, color adjustment, layers, etc.) applied. Lighting and shadows are not included.\nTurn it off to show the texture's own colors. This only changes the display, not the recolor result.\nThe eyedropper and the target color always use the texture's colors.";
@@ -1486,13 +1489,13 @@ namespace Iroca {
             : "This texture is drawn over the main texture as the {1} of material \"{0}\".";
         public static string MaterialColorShownInPreview => IsJapanese
             ? "プレビューはこれを掛けた色で表示しています（「アバターの色」で切り替えられます）。"
-            : "The preview shows the colors with these applied (toggle with \"On avatar\").";
+            : "The preview shows the colors with these applied (toggle with \"On Avatar\").";
         public static string MaterialColorShownInPreviewLayer => IsJapanese
             ? "プレビューはこの層の色を掛けた色で表示しています（下のメインテクスチャは入っていません）。"
             : "The preview shows the colors with this layer's color applied (the main texture underneath is not included).";
         public static string MaterialColorPreviewOff => IsJapanese
             ? "「アバターの色」を押すと、これを掛けた色でプレビューできます。"
-            : "Press \"On avatar\" to preview the colors with these applied.";
+            : "Press \"On Avatar\" to preview the colors with these applied.";
         // {0} = プレビューに入っていない設定の並び。
         public static string MaterialColorNotPreviewedFormat => IsJapanese
             ? "{0}はプレビューに入っていません。シーンのアバターで確かめてください。"
@@ -1504,7 +1507,7 @@ namespace Iroca {
         public static string MaterialColorDarkTintFormat => IsJapanese
             ? "メインカラーが暗め（{0}%）なので、明るい色にしても {0}% ほどの明るさまでにしかなりません。"
             : "The Main Color is dark ({0}%), so even bright colors only reach about {0}% brightness.";
-        public static string MaterialColorChoice => IsJapanese ? "表示に使うマテリアル" : "Material for preview";
+        public static string MaterialColorChoice => IsJapanese ? "表示に使うマテリアル" : "Material for Preview";
         public static string MaterialColorChoiceTooltip => IsJapanese
             ? "このテクスチャを使うマテリアルで色の設定が違います。プレビューに使うものを選びます（色替えの結果は変わりません）。"
             : "Materials using this texture have different color settings. Choose the one used for the preview (the recolor result does not change).";
@@ -1512,7 +1515,7 @@ namespace Iroca {
         public static string MaterialColorChoiceManyFormat => IsJapanese ? "{0} ほか {1} 個" : "{0} and {1} more";
         public static string MaterialColorDismissTooltip => IsJapanese
             ? "このテクスチャではこの案内を表示しません（プレビューの切り替えは「アバターの色」でできます）。次に Unity を開いたときにまた出ます。"
-            : "Hide this notice for this texture (you can still toggle the preview with \"On avatar\"). It comes back the next time you open Unity.";
+            : "Hide this notice for this texture (you can still toggle the preview with \"On Avatar\"). It comes back the next time you open Unity.";
         public static string MaterialColorTint => IsJapanese ? "メインカラー" : "Main Color";
         public static string MaterialColorToneCorrection => IsJapanese ? "色調補正" : "color adjustment (HSVG)";
         public static string MaterialColorGradation => IsJapanese ? "グラデーションマップ" : "Gradation Map";
@@ -1558,12 +1561,12 @@ namespace Iroca {
         // ─────────────────────────────────────────────────────────────
         // 詳細パラメータの小見出し（同じ「彩度」でも役割の違うものが平坦に並んでいた）
         // ─────────────────────────────────────────────────────────────
-        public static string ZoneGroupSelection => IsJapanese ? "選択の範囲" : "Selection range";
+        public static string ZoneGroupSelection => IsJapanese ? "選択の範囲" : "Selection Range";
         public static string ZoneGroupHighlight => IsJapanese ? "ハイライト（光沢・明部）" : "Highlights";
-        public static string ZoneGroupRecolor => IsJapanese ? "色の写り方" : "Color mapping";
-        public static string ZoneGroupMatching => IsJapanese ? "マッチング距離の重み" : "Matching distance weights";
+        public static string ZoneGroupRecolor => IsJapanese ? "色の写り方" : "Color Mapping";
+        public static string ZoneGroupMatching => IsJapanese ? "マッチング距離の重み" : "Matching Distance Weights";
         // ウィンドウのタブの「⋮」メニュー。白寄せ合成とマッチング距離の重みを詳細設定に出す。
-        public static string ShowDeveloperSettings => IsJapanese ? "開発者向けの設定を表示" : "Show developer settings";
+        public static string ShowDeveloperSettings => IsJapanese ? "開発者向けの設定を表示" : "Show Developer Settings";
         // 同じメニューから Preferences の「いろか」の頁を開く項目。開くだけで追加の入力は要らないので「…」を付けない
         // (Editor Design System の設定のパターン)。
         public static string OpenIrocaPreferences => IsJapanese ? "Preferences の「いろか」" : "Preferences";
@@ -1583,7 +1586,7 @@ namespace Iroca {
         public static string DismissError => IsJapanese ? "閉じる" : "Dismiss";
         public static string DismissErrorTooltip => IsJapanese
             ? "このエラー表示を消します（内容は Console にも残ります）"
-            : "Hide this error message (it is also logged to the Console)";
+            : "Hide this error message (it is also logged to the Console).";
 
         // 新規ゾーンの既定名。同名が並ぶとマスク編集ウィンドウの「編集対象」で区別できない。
         public static string NewZoneNameFormat => IsJapanese ? "ゾーン {0}" : "Zone {0}";
@@ -1591,12 +1594,12 @@ namespace Iroca {
         // ─────────────────────────────────────────────────────────────
         // 非破壊(NDMF)
         // ─────────────────────────────────────────────────────────────
-        public static string RegisterNonDestructive => IsJapanese ? "アバターに非破壊で登録" : "Register to avatar (non-destructive)";
+        public static string RegisterNonDestructive => IsJapanese ? "アバターに非破壊で登録" : "Register to Avatar (Non-Destructive)";
         public static string ApplyToAvatar => IsJapanese ? "アバターに反映" : "Apply to Avatar";
-        public static string ExportAsTexture => IsJapanese ? "テクスチャとして書き出す" : "Export as a texture";
+        public static string ExportAsTexture => IsJapanese ? "テクスチャとして書き出す" : "Export as a Texture";
         public static string ExportAsTextureTooltip => IsJapanese
             ? "色替えを書き込んだ画像ファイル（PNG）を作ります。配布・販売する衣装のように、受け取る側にいろかや NDMF が無い場合に使います。自分のアバターには「アバターに非破壊で登録」がおすすめです（元のテクスチャを残したまま、何度でも直せます）。"
-            : "Creates an image file (PNG) with the recolor written into it. Use it when the people who receive the result may not have Iroca or NDMF, such as outfits you distribute or sell. For your own avatar, \"Register to avatar (non-destructive)\" is recommended (the original texture stays as is and you can change it any time).";
+            : "Creates an image file (PNG) with the recolor written into it. Use it when the people who receive the result may not have Iroca or NDMF, such as outfits you distribute or sell. For your own avatar, \"Register to Avatar (Non-Destructive)\" is recommended (the original texture stays as is and you can change it any time).";
         public static string RegisterNonDestructiveTooltip => IsJapanese
             ? "元のテクスチャとマテリアルを書き換えずに色替えします。Hierarchy で選んだ衣装やアバター（未選択なら、このテクスチャを使っている所の共通の親）に「Iroca Recolor」を付け、再生・アップロードのときだけ色替えしたテクスチャに差し替えます。コンポーネントを外せば元に戻ります。"
             : "Recolors without changing the original texture or materials. Adds \"Iroca Recolor\" to the outfit or avatar selected in the Hierarchy (or, if nothing is selected, the common parent of the objects using this texture) and swaps in the recolored texture only when entering Play mode or uploading. Remove the component to go back.";
@@ -1638,7 +1641,7 @@ namespace Iroca {
         public static string RegisterSharedExportsFormat => IsJapanese
             ? "このうち {0} 個は、開いているシーンで登録先の外の {1} か所でも使われていて、そちらも元の色に戻ります。戻さないときは「{2}」を押してください（そのマテリアルには非破壊の色替えが効きません）。"
             : "{0} of them are also used in {1} place(s) outside the target in the open scenes, which also go back to the original colors. To leave them as they are, press \"{2}\" (the non-destructive recolor does not apply to those materials).";
-        public static string RegisterKeepShared => IsJapanese ? "共有の分は戻さずに登録" : "Register, keep shared";
+        public static string RegisterKeepShared => IsJapanese ? "共有の分は戻さずに登録" : "Register, Keep Shared";
         // {0} = 登録先の「Iroca Recolor」にある、消えたレシピ(Missing)の欄の数。
         public static string RegisterLostSlotsFormat => IsJapanese
             ? "このオブジェクトの「Iroca Recolor」に、消えたレシピ（Missing）の欄が {0} 個あります。登録すると外します（残すとアップロードが止まり続けます）。Git などでレシピを戻すときは、キャンセルしてください。"
@@ -1665,8 +1668,8 @@ namespace Iroca {
         public static string RegisterAnotherAvatarFormat => IsJapanese
             ? "このテクスチャのレシピ（{0}）は、ほかのアバターの{1}で使われています。\n\n「{2}」: レシピを共有します。登録したあとの編集は、両方の色を変えます。\n\n「{3}」: 今の色で別のレシピを作って登録します。これからの編集はこのアバターだけに効きます（いろかウィンドウは新しいレシピに切り替わります）。"
             : "The recipe for this texture ({0}) is used by {1} on another avatar.\n\n\"{2}\": share the recipe. Edits after registering change the colors of both.\n\n\"{3}\": make a separate recipe with the current colors and register it. From now on, edits apply only to this avatar (the Iroca window switches to the new recipe).";
-        public static string RegisterSameRecipe => IsJapanese ? "同じ色で登録" : "Register with the same colors";
-        public static string RegisterNewRecipeForAvatar => IsJapanese ? "このアバター用に新しいレシピを作る" : "Make a new recipe for this avatar";
+        public static string RegisterSameRecipe => IsJapanese ? "同じ色で登録" : "Register with the Same Colors";
+        public static string RegisterNewRecipeForAvatar => IsJapanese ? "このアバター用に新しいレシピを作る" : "Make a New Recipe for This Avatar";
         public static string NameQuoteFormat => IsJapanese ? "「{0}」" : "\"{0}\"";
         public static string NameListSeparator => IsJapanese ? "" : ", ";
         // {0} = 並べた名前、{1} = 残りの数。
@@ -1676,7 +1679,7 @@ namespace Iroca {
             : "{0} material(s) that use an exported image are in places that cannot be changed (inside an FBX or a package), so they are left as they are.";
         public static string ExportUsersHintFormat => IsJapanese
             ? "シーンに、このテクスチャを書き出した画像を使っているマテリアルが {0} 個あります。非破壊で色替えするには、「アバターに非破壊で登録」で元のテクスチャに戻してください（登録のときにまとめて戻せます）。"
-            : "{0} material(s) in the scene use an image exported from this texture. To recolor non-destructively, switch them back to the original texture with \"Register to avatar (non-destructive)\" (it does this for you when registering).";
+            : "{0} material(s) in the scene use an image exported from this texture. To recolor non-destructively, switch them back to the original texture with \"Register to Avatar (Non-Destructive)\" (it does this for you when registering).";
         public static string RegisterRecipeNew => IsJapanese ? "{0}（新しく作ります）" : "{0} (new)";
         // 結び付いていない窓から、登録先などにある同じテクスチャのレシピを流用するとき、その中身が窓と違えば出す。{0} = レシピのパス。
         public static string RegisterRecipeOverwriteFormat => IsJapanese
@@ -1730,7 +1733,7 @@ namespace Iroca {
                     : "Add \"Non-Destructive Modular Framework\" in VCC / ALCOM from the same repository as Iroca.";
             }
         }
-        public static string UploadBlockedTitle => IsJapanese ? "いろか: アップロードを止めました" : "Iroca: Upload stopped";
+        public static string UploadBlockedTitle => IsJapanese ? "いろか: アップロードを止めました" : "Iroca: Upload Stopped";
         internal static string UploadBlocked(NdmfSupportState state) => IsJapanese
             ? "「Iroca Recolor」で色替えできないので、アップロードを止めました（色替えされないまま上がらないように）。"
               + NdmfCause(state) + "ためです。" + NdmfFix(state)
@@ -1787,7 +1790,7 @@ namespace Iroca {
             : "Materials on this object and its children that use each recipe's source texture are recolored only when entering Play mode or uploading. There is one recipe per texture. The original assets are not changed.";
         public static string RecolorNoRecipe => IsJapanese
             ? "レシピが設定されていません。いろかウィンドウの「アバターに非破壊で登録」で作れます。"
-            : "No recipe is set. Create one with \"Register to avatar (non-destructive)\" in the Iroca window.";
+            : "No recipe is set. Create one with \"Register to Avatar (Non-Destructive)\" in the Iroca window.";
         public static string RecolorOutsideAvatar => IsJapanese
             ? "このオブジェクトはアバターの中にないので、アップロードでもシーンのプレビューでも色替えされません。アバター（VRChat の Avatar Descriptor が付いたオブジェクト）か、その下の衣装へ付け直してください。"
             : "This object is not inside an avatar, so it is recolored neither in the upload nor in the scene preview. Put the component on the avatar (the object with the VRChat Avatar Descriptor) or an outfit under it.";
@@ -1807,12 +1810,12 @@ namespace Iroca {
         public static string RecipeOutdatedNoticeFormat => IsJapanese
             ? "このレシピは、いろかの {0} の版で作られました。今の版では仕上がりが変わることがあります"
             : "This recipe was made with a version of Iroca {0}. The result can look different in this version";
-        public static string OutdatedUploadTitle => IsJapanese ? "いろか: 前の版で作ったレシピ" : "Iroca: Recipes from an earlier version";
+        public static string OutdatedUploadTitle => IsJapanese ? "いろか: 前の版で作ったレシピ" : "Iroca: Recipes from an Earlier Version";
         // {0} = レシピの数、{1} = いちばん古いものを作ったいろかのリリースの範囲、{2} = レシピの名前の並び(NameQuoteFormat)。
         public static string OutdatedUploadFormat => IsJapanese
             ? "このアバターの色替えのレシピ {0} 個（{2}）は、いろかの {1} の版で作られました。今の版では仕上がりが変わることがあります（シーンのプレビューは今の版の仕上がりです）。\n\nこのままアップロードすると、確かめたことにして、次からは聞きません。"
             : "{0} recolor recipe(s) on this avatar ({2}) were made with a version of Iroca {1}. The result can look different in this version (the scene preview shows this version's result).\n\nIf you upload now, they are marked as checked and you will not be asked again.";
-        public static string OutdatedUploadContinue => IsJapanese ? "このままアップロード（確かめたことにする）" : "Upload (mark as checked)";
+        public static string OutdatedUploadContinue => IsJapanese ? "このままアップロード（確かめたことにする）" : "Upload (Mark as Checked)";
         public static string OutdatedUploadStop => IsJapanese ? "やめる" : "Stop";
         public static string OutdatedUploadStopped => IsJapanese
             ? "前の版で作ったレシピを確かめるため、アップロードをやめました。シーンのプレビューで色を確かめてから、もう一度アップロードしてください。"
@@ -1840,7 +1843,7 @@ namespace Iroca {
         public static string RecipeField => IsJapanese ? "レシピ" : "Recipes";
         public static string RecipeFieldTooltip => IsJapanese
             ? "色替えの内容（元テクスチャ・色・マスク）。テクスチャごとに 1 つ。いろかウィンドウの「アバターに非破壊で登録」で足されます。同じテクスチャのレシピが重なったら上のものが使われます。"
-            : "What to recolor (source texture, colors, masks), one per texture. Added by \"Register to avatar (non-destructive)\" in the Iroca window. If two recipes use the same texture, the upper one is used.";
+            : "What to recolor (source texture, colors, masks), one per texture. Added by \"Register to Avatar (Non-Destructive)\" in the Iroca window. If two recipes use the same texture, the upper one is used.";
         public static string ShadowColorNoticeFormat => IsJapanese
             ? "マテリアル「{0}」の影の色は元の色に合わせた色のままです。アバターの影の部分に、元の色味が残って見えることがあります。"
             : "The shadow color of material \"{0}\" still matches the original color. The original tint can show in the shaded parts of the avatar.";
@@ -1848,14 +1851,14 @@ namespace Iroca {
         public static string ShadowColorTextureNoticeFormat => IsJapanese
             ? "マテリアル「{0}」の影色テクスチャ「{1}」は色替えされないので、影の部分はその色のまま残ります。そのテクスチャも、いろかで同じ色へ塗ってください。"
             : "The shadow color texture \"{1}\" of material \"{0}\" is not recolored, so the shaded parts keep its colors. Recolor that texture to the same color in Iroca too.";
-        public static string ShadowColorMatchButton => IsJapanese ? "影の色も合わせる" : "Match shadow color";
+        public static string ShadowColorMatchButton => IsJapanese ? "影の色も合わせる" : "Match Shadow Color";
         public static string ShadowColorMatchButtonTooltip => IsJapanese
             ? "影の色を変更先カラーに合わせる設定を「Iroca Recolor」に足します。シーンのプレビューと再生・アップロードにだけ効き、マテリアルそのものは変わりません。まだ登録していなければ、登録するまではシーンのプレビューにだけ効き、「アバターに非破壊で登録」したときに設定に入ります。\n足した後は、「アバターに反映」の「影の色を変更先カラーに合わせる」で切り替えられます。"
-            : "Adds a setting to \"Iroca Recolor\" that matches the shadow color to the target color. It only affects the scene preview and play/upload; the material itself is not changed. If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to avatar (non-destructive)\".\nAfterwards, you can switch it with \"Match shadow color to target color\" under \"Apply to Avatar\".";
+            : "Adds a setting to \"Iroca Recolor\" that matches the shadow color to the target color. It only affects the scene preview and play/upload; the material itself is not changed. If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to Avatar (Non-Destructive)\".\nAfterwards, you can switch it with \"Match Shadow Color to Target Color\" under \"Apply to Avatar\".";
         public static string ShadowColorDismissTooltip => IsJapanese
             ? "このテクスチャではこの案内を表示しません。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this texture. It comes back the next time you open Unity.";
-        public static string ShadowMatchHeader => IsJapanese ? "影の色を変更先カラーに合わせる" : "Match shadow color to target color";
+        public static string ShadowMatchHeader => IsJapanese ? "影の色を変更先カラーに合わせる" : "Match Shadow Color to Target Color";
         public static string ShadowMatchToggleTooltip => IsJapanese
             ? "オンにすると、シーンのプレビューと再生・アップロードで、このマテリアルの影の色を変更先カラーに合わせます。マテリアルそのものは変わりません。合わせる色は、このマテリアルが映す所を一番多く塗っているゾーンの色です（パーツごとにマテリアルを分けていれば、パーツごとの色になります）。色替えしていない所の方が広いとき、影の色がそのパーツの元の色に合わせた色でないとき（画風の紫・灰の影や、白・黒・灰のパーツの影）は、影の色は変えません。見本は左が元の 1 影の色、右が合わせた色です。"
             : "When on, the shadow color of this material follows the target color in the scene preview and in play/upload. The material itself is not changed. The color comes from the zone that paints the most of what this material shows (so materials split by part each follow their own part). If most of it is not recolored, or the shadow color was not made for the part's original color (a stylistic purple or gray shadow, or a shadow on a white, black, or gray part), the shadow color is kept. The swatches show the original first shadow color (left) and the matched color (right).";
@@ -1868,21 +1871,21 @@ namespace Iroca {
         // いろかウィンドウの「アバターに反映」の切り替え。{0} = 対象のマテリアルの名前の並び。
         public static string ShadowMatchWindowTooltipFormat => IsJapanese
             ? "オンにすると、シーンのプレビューと再生・アップロードで、このテクスチャをメインに使う lilToon のマテリアル（{0}）の影の色を、変更先カラーに合わせます。マテリアルそのものは変わりません。\n合わせる色はマテリアルごとに、そのマテリアルが映す所を一番多く塗っているゾーンの色です（パーツごとにマテリアルを分けていれば、パーツごとの色になります）。色替えしていないパーツのマテリアルと、影の色がそのパーツの元の色に合わせた色でないもの（画風の紫・灰の影や、白・黒・灰のパーツの影）は対象に入りません。\n設定は「Iroca Recolor」に入ります。まだ登録していなければ、登録するまではシーンのプレビューにだけ効き、「アバターに非破壊で登録」したときに設定に入ります。\nマテリアルごとの切り替えと、合わせた後の色の見本は、「Iroca Recolor」のインスペクタにあります。"
-            : "When on, the shadow color of the lilToon materials that use this texture as the main texture ({0}) follows the target color in the scene preview and in play/upload. The materials themselves are not changed.\nEach material follows the zone that paints the most of what it shows (so materials split by part each follow their own part). Materials of parts that are not recolored, and materials whose shadow color was not made for the part's original color (a stylistic purple or gray shadow, or a shadow on a white, black, or gray part), are not included.\nThe setting is stored in \"Iroca Recolor\". If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to avatar (non-destructive)\".\nTo switch each material separately and to see the matched colors, use the \"Iroca Recolor\" inspector.";
+            : "When on, the shadow color of the lilToon materials that use this texture as the main texture ({0}) follows the target color in the scene preview and in play/upload. The materials themselves are not changed.\nEach material follows the zone that paints the most of what it shows (so materials split by part each follow their own part). Materials of parts that are not recolored, and materials whose shadow color was not made for the part's original color (a stylistic purple or gray shadow, or a shadow on a white, black, or gray part), are not included.\nThe setting is stored in \"Iroca Recolor\". If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to Avatar (Non-Destructive)\".\nTo switch each material separately and to see the matched colors, use the \"Iroca Recolor\" inspector.";
 
         public static string RecolorEmptyEntry => IsJapanese
             ? "空の欄があります。レシピを設定するか、欄を消してください。"
             : "There is an empty entry. Set a recipe or remove the entry.";
         public static string RecolorLostEntry => IsJapanese
             ? "レシピが見つからない欄（Missing）があります。この欄があると、再生とアップロードのときの色替えがエラーで止まります。レシピを元に戻す（Git など）か、いろかのウィンドウで色替えし直して、同じオブジェクトへ「アバターに非破壊で登録」してください（消えた欄は外れます）。この色替えなしでアップロードするときは、欄を消してください。"
-            : "An entry points to a recipe that no longer exists (Missing). With it, recoloring on play and upload stops with an error. Restore the recipe (for example with Git), or recolor the texture again in the Iroca window and use \"Register to avatar (non-destructive)\" on the same object (the missing entries are removed). To upload without this recolor, remove the entry.";
+            : "An entry points to a recipe that no longer exists (Missing). With it, recoloring on play and upload stops with an error. Restore the recipe (for example with Git), or recolor the texture again in the Iroca window and use \"Register to Avatar (Non-Destructive)\" on the same object (the missing entries are removed). To upload without this recolor, remove the entry.";
         public static string RecolorDuplicateSourceFormat => IsJapanese
             ? "「{0}」のレシピが複数あります。使われるのは上のものだけです。"
             : "There are several recipes for \"{0}\". Only the upper one is used.";
         public static string RecolorMergeFormat => IsJapanese
             ? "このオブジェクトに「Iroca Recolor」が {0} 個付いています。1 つにまとめられます。"
             : "This object has {0} \"Iroca Recolor\" components. They can be merged into one.";
-        public static string RecolorMergeButton => IsJapanese ? "1 つにまとめる" : "Merge into one";
+        public static string RecolorMergeButton => IsJapanese ? "1 つにまとめる" : "Merge into One";
         public static string RecolorMergeButtonTooltip => IsJapanese
             ? "このオブジェクトの「Iroca Recolor」を先頭の 1 つにまとめます。レシピは付いていた順に並べ、同じテクスチャのレシピは先のもの（ビルドで使われていた方）だけ残すので、色替えの結果は変わりません。Undo で戻せます。"
             : "Merges the \"Iroca Recolor\" components on this object into the first one. Recipes keep their order, and for the same texture only the earlier one (the one the build used) is kept, so the result does not change. Undo restores it.";
@@ -1895,11 +1898,11 @@ namespace Iroca {
         public static string UpdateNoticeFormat => IsJapanese
             ? "いろか {0} が出ています（入っているのは {1}）。VCC / ALCOM で、このプロジェクトの管理画面から更新できます。"
             : "Iroca {0} is available (installed: {1}). You can update it from this project's management page in VCC / ALCOM.";
-        public static string UpdateNoticeChanges => IsJapanese ? "変更点" : "What's new";
+        public static string UpdateNoticeChanges => IsJapanese ? "変更点" : "What's New";
         public static string UpdateNoticeChangesTooltip => IsJapanese
             ? "いろかの変更履歴をブラウザで開きます。"
             : "Opens the Iroca changelog in your browser.";
-        public static string UpdateNoticeHowTo => IsJapanese ? "更新のしかた" : "How to update";
+        public static string UpdateNoticeHowTo => IsJapanese ? "更新のしかた" : "How to Update";
         public static string UpdateNoticeHowToTooltip => IsJapanese
             ? "マニュアルの更新の手順をブラウザで開きます。"
             : "Opens the update steps in the manual in your browser.";
@@ -1908,7 +1911,7 @@ namespace Iroca {
             ? "この版のお知らせを閉じます。もっと新しい版が出たら、また知らせます。お知らせそのものは Preferences の「いろか」で止められます。"
             : "Hides the notice for this version. You will be notified again when a newer version comes out. To turn off these notices, use Preferences > Iroca.";
         public static string PreferencesLabel => IsJapanese ? "いろか" : "Iroca";
-        public static string UpdateCheckToggle => IsJapanese ? "新しい版を知らせる" : "Notify me of new versions";
+        public static string UpdateCheckToggle => IsJapanese ? "新しい版を知らせる" : "Notify Me of New Versions";
         public static string UpdateCheckToggleTooltip => IsJapanese
             ? "いろかのウィンドウを開いたときに（1 日 1 回まで）新しい版があるかを調べ、あればウィンドウの上部で知らせます。"
             : "When you open the Iroca window (at most once a day), checks for a new version and shows a notice at the top of the window if there is one.";

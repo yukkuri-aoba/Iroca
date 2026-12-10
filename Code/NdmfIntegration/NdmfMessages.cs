@@ -44,7 +44,7 @@ namespace Iroca.NdmfIntegration {
 
             ["iroca.build_failed.lost_recipe"] = "Iroca: The recipe is missing",
             ["iroca.build_failed.lost_recipe:description"] = "{0} points to a recipe that no longer exists, so it could not be recolored.",
-            ["iroca.build_failed.lost_recipe:hint"] = "Restore the recipe (for example with Git), or recolor the texture again in the Iroca window and use \"Register to avatar (non-destructive)\" on the same object (as the confirmation says, the missing entries are removed). To upload without this recolor, remove the missing entry from the component.",
+            ["iroca.build_failed.lost_recipe:hint"] = "Restore the recipe (for example with Git), or recolor the texture again in the Iroca window and use \"Register to Avatar (Non-Destructive)\" on the same object (as the confirmation says, the missing entries are removed). To upload without this recolor, remove the missing entry from the component.",
 
             ["iroca.build_failed.no_source"] = "Iroca: The recipe has no source texture",
             ["iroca.build_failed.no_source:description"] = "Recipe {1} of {0} has no source texture, so it could not be recolored.",

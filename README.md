@@ -187,8 +187,8 @@ Typical processing times (measured on the author's PC):
 
 1. Download `Iroca_v<version>.zip` from [Releases](https://github.com/yukkuri-aoba/Iroca/releases), extract it, drag and drop `Iroca_Installer.unitypackage` into the Project window of the Unity Editor, click "Import", and then click "Install" in the confirmation dialog (or add it via VCC / ALCOM; see [Installation](#installation))
 2. Open the window: `Tools > いろか`
-3. Select a texture, press "Pick the color to change" and click that color on the preview, then choose the new color in "Target Color"
-4. Click `Register to avatar (non-destructive)` (the original texture is kept; the recoloring happens only when entering Play mode or uploading). To save an image file instead, open `Export as a texture` and click `Apply & Save`
+3. Select a texture, press "Pick the Color to Change" and click that color on the preview, then choose the new color in "Target Color"
+4. Click `Register to Avatar (Non-Destructive)` (the original texture is kept; the recoloring happens only when entering Play mode or uploading). To save an image file instead, open `Export as a Texture` and click `Apply & Save`
 
 See the **[online manual](https://yukkuri-aoba.github.io/Iroca/manual/)** for detailed instructions
 (the `Manual` button at the top of the Iroca window opens it in your browser).
@@ -216,7 +216,7 @@ The manual is in Japanese for now; an English version will follow.
 - Show the spot you click in the Scene: click the model in the Scene view to see where that part is on the texture (if no texture is open, the texture of that part is opened)
 
 #### Non-destructive recoloring (NDMF)
-- Recolor without changing the original texture or materials. "Register to avatar (non-destructive)" adds "Iroca Recolor" to the avatar or outfit, and the recolored texture is swapped in only when entering Play mode or uploading. Remove it to go back
+- Recolor without changing the original texture or materials. "Register to Avatar (Non-Destructive)" adds "Iroca Recolor" to the avatar or outfit, and the recolored texture is swapped in only when entering Play mode or uploading. Remove it to go back
 - See the recoloring on the avatar in the Scene without entering Play mode (NDMF preview). The avatar follows as you change settings in Iroca, even for textures not registered yet
 
 #### Other

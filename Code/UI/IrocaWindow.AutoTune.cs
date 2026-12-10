@@ -432,7 +432,7 @@ namespace Iroca {
                 case AutoTuneService.Failure.Timeout:
                     return Localization.AutoTuneEvidenceTimeout;
                 case AutoTuneService.Failure.AnalysisFailed:
-                    return $"{Localization.Error}: {run.Error?.Message}";
+                    return string.Format(Localization.AutoTuneAnalysisFailedFormat, run.Error?.Message);
                 default:
                     return Localization.AutoTuneEvidenceCancelled;
             }
@@ -697,7 +697,7 @@ namespace Iroca {
                 case AutoTuneService.Failure.AnalysisFailed: {
                         var ex = run.Error;
                         Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}", SourceTexture);
-                        ShowNotification(new GUIContent($"{Localization.Error}: {ex?.Message}"));
+                        ShowNotification(new GUIContent(string.Format(Localization.AutoTuneAnalysisFailedFormat, ex?.Message)));
                         break;
                     }
                 case AutoTuneService.Failure.Cancelled:

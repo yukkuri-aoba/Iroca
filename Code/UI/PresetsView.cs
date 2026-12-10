@@ -285,7 +285,7 @@ namespace Iroca {
                         Localization.DeletePresetConfirm(pname), Localization.OK, Localization.Cancel)) {
                         bool ok = PresetStore.Delete(file);
                         InvalidatePresetList();
-                        Notify(ok ? Localization.PresetDeleted : $"{Localization.Error}: {Localization.PresetDeleteFailed}");
+                        Notify(ok ? Localization.PresetDeleted : Localization.PresetDeleteFailed);
                     }
                 }
                 EditorGUILayout.EndHorizontal();
@@ -309,7 +309,7 @@ namespace Iroca {
                 ? PresetStore.SaveToProject(name, data)
                 : PresetStore.SaveToUser(name, data);
             InvalidatePresetList();
-            Notify(ok ? Localization.PresetSaved : $"{Localization.Error}: {Localization.PresetSaveFailed}");
+            Notify(ok ? Localization.PresetSaved : Localization.PresetSaveFailed);
         }
 
         // ウィンドウ右下に非モーダル通知を出す（EditorUtility.DisplayDialog は Editor 全体を
@@ -354,7 +354,7 @@ namespace Iroca {
         internal void LoadPreset(string filePath) {
             var data = PresetStore.Load(filePath);
             if (data == null) {
-                Notify($"{Localization.Error}: {Localization.PresetLoadFailed}");
+                Notify(Localization.PresetLoadFailed);
                 return;
             }
 
@@ -389,7 +389,7 @@ namespace Iroca {
             var data = BuildPresetData(Path.GetFileNameWithoutExtension(path));
             bool ok = PresetStore.SaveToPath(path, data);
             InvalidatePresetList();   // 書き出し先がプリセットのフォルダのこともある
-            Notify(ok ? Localization.PresetSaved : $"{Localization.Error}: {Localization.PresetSaveFailed}");
+            Notify(ok ? Localization.PresetSaved : Localization.PresetSaveFailed);
         }
 
         private void ImportPresetJson() {
