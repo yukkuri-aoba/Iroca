@@ -23,6 +23,10 @@
 ## UI 実装方針
 - Unity Editor UI に新しい操作要素（ボタン・スライダー・トグル・入力フィールド等）を追加するときは、**必ずツールチップを付ける**（`GUIContent(..., tooltip)` など）。操作の意味と効果が UI だけで伝わるようにするため。
 - 既存要素の文言・レイアウトを変えるだけのときは対象外。
+- 操作要素を無効にするときは、**なぜ使えないか・どうすれば使えるか**をその要素のツールチップに出す（2022.3 でも無効の要素にツールチップが出る。2026-12-10 に確かめた）。
+- UI Toolkit で作る・直すときの書き方（USS は BEM で接頭辞 `iroca-`・色は Unity の変数・標準の部品は標準の見た目のまま・
+  状態から写すのは `SetValueWithoutNotify`・`Bind` を使わない）は `docs/ui-toolkit-migration.md` の 4.2 が正。
+  Unity の推奨との突き合わせ（出典つき）は dev_safe の `docs/unity_best_practices_2026-12-10.md`。
 - **UI の変更を Unity で確かめるときは、軽いホスト `Avatar_Projects/Iroca_Lite` を使う**（いろか・Sentis・MCP for Unity だけ。
   コードを直した後のリロードが Iroca_Dev の約 5 秒に対して約 1.5 秒）。Iroca_Dev を使うのは、VRChat SDK・NDMF・lilToon・
   アバターが要る確認だけ。EditMode テストの回し方はこれまでどおり（Lite にはテストを繋いでいない）。作り方と実測は
