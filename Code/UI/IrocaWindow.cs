@@ -215,11 +215,46 @@ namespace Iroca {
             if (type != EventType.KeyDown || key != KeyCode.Escape) {
                 return;
             }
-            // 入力欄の Esc は打ちかけの取り消し。
-            if (EditorGUIUtility.editingTextField) {
+            // 入力欄の Esc は打ちかけの取り消し。IMGUI の欄は editingTextField で分かるが、UI Toolkit の欄(マスク編集の窓の
+            // ブラシサイズの数値欄・書き出し欄のファイル名など)はそれに出ないので、フォーカスのある窓の要素を見る。
+            if (EditorGUIUtility.editingTextField || UitkTextInputFocused(EditorWindow.focusedWindow)) {
                 return;
             }
             ClearPreviewInteractionModes(cancelAiWait: irocaFocused);
+        }
+
+        // 入力のフォーカスの末端(数値欄なら中の文字の要素)。FocusController.focusedElement は欄をまとめた要素(SliderInt など)に
+        // 付け替えて返すので、文字を打っている所か、つまみを動かしている所かを見分けられない。公開されていない API なので、
+        // 見つからない(将来の Unity で変わった)ときは focusedElement で代える(数値欄の Esc で武装が外れる、前の動きに戻るだけ)。
+        private static readonly System.Reflection.MethodInfo s_leafFocusedElement =
+            typeof(UnityEngine.UIElements.FocusController).GetMethod("GetLeafFocusedElement",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, System.Type.EmptyTypes, null);
+
+        /// <summary>窓の UI Toolkit の文字の入力欄(TextField・数値欄・スライダーの数値欄)に入力のフォーカスがあるか。</summary>
+        internal static bool UitkTextInputFocused(EditorWindow window) {
+            if (window == null) {
+                return false;
+            }
+            var controller = window.rootVisualElement?.focusController;
+            if (controller == null) {
+                return false;
+            }
+            UnityEngine.UIElements.Focusable focused = null;
+            try {
+                focused = s_leafFocusedElement?.Invoke(controller, null) as UnityEngine.UIElements.Focusable;
+            } catch (System.Exception) {
+                focused = null;
+            }
+            focused ??= controller.focusedElement;
+            for (var e = focused as UnityEngine.UIElements.VisualElement; e != null; e = e.hierarchy.parent) {
+                for (var t = e.GetType(); t != null; t = t.BaseType) {
+                    if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(UnityEngine.UIElements.TextInputBaseField<>)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>
