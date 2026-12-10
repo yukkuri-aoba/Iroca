@@ -117,8 +117,24 @@ IrocaWindow.CreateGUI()
   `MaskSection`・`PresetsSection`・`ExportSection`）。独自の UXML 要素にはしない。
 - 欄は「状態を読んで要素を合わせる」`Refresh()` を持つ（今の「毎フレーム状態を読む」をそのまま、要素へ写す形にする。
   MVVM にはしない）。値を書くのは要素の変更イベントから、今の書き込みの入口を呼ぶ。
-- 見た目は USS（`Code/UI/Uss/*.uss`）。色は Unity の変数（`--unity-colors-*`）を使い、ダーク・ライトの両方に合わせる。
-  `IrocaColors` の色は USS の変数へ移す。
+  - `Refresh()` は値を `SetValueWithoutNotify` で写す（`value =` で写すと変更のコールバックが走り、写しただけで書き込みの入口が
+    呼ばれる）。前と同じ値・文言・ツールチップなら触らない（触るたびに描き直しと配置の計算が走る）。
+  - 書くのは `RegisterValueChangedCallback` から今の書き込みの入口（`RequestRepaint` などを含む）へ。`Bind`（SerializedObject への
+    結び付け）は使わない（状態は窓のフィールドと `EditingSession` にあり、Undo の入口も別にある）。
+  - 標準の部品（`Toolbar`・`ToolbarButton`・`ToolbarMenu`・`HelpBox`・`Foldout`・`ObjectField` ほか）は標準の見た目のまま使う。
+    見た目を合わせるのは、いろかに特有の部品（案内とボタンの列・テクスチャを開く前の案内など）だけ。`TwoPaneSplitView` は使わない
+    （設定列の幅は殻が決める）。
+- 見た目は USS（`Code/UI/Uss/*.uss`）。色は Unity の変数（`--unity-colors-*`）を使い、ダーク・ライトの両方に合わせる
+  （スキンを切り替えると変数の値が替わることを 2026-12-10 に確かめた）。`IrocaColors` の色は USS の変数へ移す。
+  - 読み込みは `IrocaStyles.AddWindowSheet`。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも
+    `Packages/com.yukkuri-aoba.iroca/...`）。見つからなければ Console に 1 回だけ知らせ、既定の見た目で動く。
+  - 書き方:
+    - クラス名は BEM で接頭辞 `iroca-`（`iroca-export__row`・`iroca-window__job--shown`）。`name` は探すためだけに使い、
+      USS のセレクタには使わない。
+    - セレクタは短く（クラス 1 つか 2 つ）、子孫より子（`>`）。型名・要素名（`Button`・`.unity-button`）をセレクタに書かない
+      （Unity の版で中の作りが変わると外れる）。
+    - 子の多い要素に `:hover` を付けない（ホバーのたびに子のスタイルを全部解き直す）。
+    - 固定の見た目（余白・並び・色）は USS のクラスに、実行時に決まる値（設定列の幅など）だけ C# のインラインに書く。
 
 ### 4.3 更新のきっかけ（いちばんの分かれ目）
 
@@ -169,6 +185,19 @@ contentRect から）。更新のきっかけ（4.3）は `TickRepaintWatch` か
 ホバー: 欄に分けた後は、プレビューの外での移動がプレビューの欄に届かないので、スポイトの見本・ブラシのカーソルを消すきっかけを
 欄の `MouseLeaveEvent` にした（`PreviewView.OnPointerLeftPreviewElement`。本体の殻と別窓のプレビューの両方）。
 
+**段 2 で済んだこと（2026-12-10）**: ツールバー（`IrocaWindow.Toolbar`。標準の `Toolbar`・`ToolbarToggle`・`ToolbarButton`、狭い窓では
+言語を `ToolbarMenu` 1 つに）・上部（`IrocaWindow.TopSection`。テクスチャ欄・テクスチャを開く前の案内・上部の帯）・書き出し欄
+（`ExportView.Section`。`Foldout`・`HelpBox`）を UITK にした。帯は `NoticeView`（標準の `HelpBox` の右にボタンの列）。見た目は
+`Code/UI/Uss/iroca-window.uss`（読み込みは `IrocaStyles`）で、段 1 の殻のインラインの固定の値もクラスへ移した。消えたもの:
+`DrawHeader` と言語のボタンの幅の手計算・`DrawTextureField`・`DrawTextureNotice`・`DrawClosableNotices`・`NoticeBox.Height`／
+`TextLines`／`HelpBoxHeight`／`ButtonLineHeight`・`UpdateNotice.BannerHeight`／`DrawBanner`・`MaskSuggestSection.SetupBannerHeight`・
+`ExportView.DrawExportSection` と NDMF の案内を短くするかの行数の見積もり（縦並びの窓で短くする）・`MiddleAreaMinHeight`（USS の
+min-height）。閉じられるお知らせをまとめるかは、全部出したときの高さを、隠している間も場所を取らずに並べて測る形にした。
+残したもの: AI の準備の帯と AI の知らせ（`MaskSuggestSection.DrawSetupBanner`／`DrawSetupAlerts`）は段 5 まで上部の中の
+IMGUIContainer。ジョブの帯は IMGUIContainer のまま。書き出しに失敗したときの窓の通知は、頭の「Error:」を外した。
+テクスチャを開く前は、窓が何をするかの一文と手順の枠を上に出す（以前は手順だけの HelpBox）。無効のボタンには、なぜ使えないか・
+どうすれば使えるかをツールチップで出す（2022.3 で無効の要素にもツールチップが出ることを確かめた）。
+
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。
 
@@ -188,6 +217,9 @@ Code/UI はハーネスにも視覚レビューのゲートにも入らないの
    ゾーンの並べ替え（窓の外で離す）・ジョブ中のキャンセル・別窓のプレビュー・言語の切り替え・スクリプトの再読み込みの後・
    Play モードの出入り・ライトのスキン・表示倍率 125%。
 5. **source_checks**: `python -m pytest scripts/source_checks`（ソースを読む検査が UI の書き換えで落ちないか）。
+6. **入力が届かない・見た目が当たらないとき**: Window > UI Toolkit > Debugger で要素の木・当たったクラスと USS の値を見る。
+   入力が届かないときは UI Toolkit の Event Debugger（Window のメニューの、版で置き場が違う）で、どの要素がイベントを受けたかを見る（IMGUIContainer の欄は、
+   欄の外の移動を受けない。段 1 のホバーの直しの元）。
 
 ## 7. 着手するときの手順
 

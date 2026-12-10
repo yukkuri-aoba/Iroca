@@ -1,0 +1,217 @@
+/*
+ * いろかウィンドウの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
+ * - クラス名は BEM(block__element--modifier)で、接頭辞 iroca-。name は検索用で、見た目はクラスに付ける。
+ * - セレクタは短く、子孫より子(>)。型名・要素名をセレクタに入れない。子の多い要素に :hover を付けない。
+ * - 色と寸法は Unity の組み込みの変数(--unity-colors-* / --unity-metrics-*)を使う(ライト・ダークで切り替わる)。
+ * - Unity の標準の部品(Toolbar・HelpBox・Foldout・ボタン・欄)は標準の見た目のまま使う。ここで整えるのは並びと、
+ *   いろか独自の部品(お知らせの帯・空の状態・書き出し欄の見出しの行)だけ。
+ * - 実行時に計算する値(設定列の幅など)は C# のインラインの style に残す。
+ */
+
+/* ───── 窓の殻(IrocaWindow.Shell) ───── */
+
+.iroca-window {
+    flex-direction: column;
+    flex-grow: 1;
+}
+
+.iroca-window__header,
+.iroca-window__top,
+.iroca-window__export {
+    flex-shrink: 0;
+}
+
+/* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低い窓でも少しは残す)。 */
+.iroca-window__body {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-height: 120px;
+}
+
+.iroca-window__settings {
+    flex-shrink: 0;
+}
+
+/* 縦並び(狭い窓)では設定列が窓いっぱい。 */
+.iroca-window__settings--stacked {
+    flex-grow: 1;
+}
+
+.iroca-window__preview {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+/* ジョブの帯。下端に重ねる(下の欄を押し上げない)。 */
+.iroca-window__job {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-bottom: 2px;
+    background-color: var(--unity-colors-window-background);
+    display: none;
+}
+
+.iroca-window__job--shown {
+    display: flex;
+}
+
+/* ───── ツールバー(IrocaWindow.Toolbar) ───── */
+
+.iroca-toolbar__spacer {
+    flex-grow: 1;
+}
+
+/* 編集内容を消すリセットを、よく押すマニュアルと隣り合わせにしない。 */
+.iroca-toolbar__reset {
+    margin-right: 16px;
+}
+
+.iroca-toolbar__languages {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+/* ───── 上部(IrocaWindow.TopSection) ───── */
+
+.iroca-top {
+    padding: 4px 3px;
+}
+
+.iroca-texture-row {
+    flex-direction: row;
+    align-items: center;
+}
+
+.iroca-texture-row__field {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.iroca-texture-row__heading {
+    -unity-font-style: bold;
+    /* 書き出し欄の左の列と同じ幅にそろえる(欄の左端が上下でそろう)。 */
+    width: 150px;
+    flex-shrink: 0;
+}
+
+/* 何も開いていない窓(空の状態)。何をする窓かと、最初の操作を先に見せる。 */
+.iroca-empty {
+    margin: 6px 3px 2px 3px;
+    padding: 8px 10px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: var(--unity-colors-helpbox-border);
+    background-color: var(--unity-colors-helpbox-background);
+}
+
+.iroca-empty__title {
+    -unity-font-style: bold;
+    white-space: normal;
+    margin-bottom: 4px;
+}
+
+.iroca-empty__steps {
+    white-space: normal;
+}
+
+.iroca-next-step {
+    white-space: normal;
+    font-size: 10px;
+    margin: 2px 3px 0 3px;
+}
+
+/* 帯(HelpBox)の右に、ボタンを縦に並べる。 */
+.iroca-notice {
+    flex-direction: row;
+    align-items: stretch;
+}
+
+.iroca-notice__box {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.iroca-notice__buttons {
+    flex-direction: column;
+    flex-shrink: 0;
+    margin: 1px 0;
+}
+
+.iroca-notice__button {
+    flex-grow: 1;
+}
+
+/* 狭い窓: ボタンを本文の下に横に並べる。 */
+.iroca-notice--stacked {
+    flex-direction: column;
+}
+
+.iroca-notice--stacked > .iroca-notice__buttons {
+    flex-direction: row;
+}
+
+.iroca-notice__extra {
+    margin-left: 3px;
+}
+
+/* 閉じられるお知らせを 1 行にまとめたときの行(押すと全部出す)。 */
+.iroca-notices__row {
+    -unity-text-align: middle-left;
+}
+
+/* まとめて隠している間も、全部出したときの高さを測れるように、場所を取らずに並べておく。 */
+.iroca-notices__list--measure {
+    position: absolute;
+    left: 0;
+    right: 0;
+    visibility: hidden;
+}
+
+/* ───── 書き出し欄(ExportView) ───── */
+
+.iroca-export {
+    padding: 2px 3px 3px 3px;
+}
+
+.iroca-export__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+/* 見出しと主の操作のボタンの行。ボタンはふつうより少し高くして目立たせる。 */
+.iroca-export__primary-row {
+    height: 24px;
+}
+
+.iroca-export__heading {
+    -unity-font-style: bold;
+    -unity-text-align: middle-left;
+}
+
+/* 左の列(見出し・トグル)。設定行のラベルの列と同じ幅にそろえる。 */
+.iroca-export__label-column {
+    width: 150px;
+    flex-shrink: 0;
+    margin-left: 0;
+}
+
+.iroca-export__grow {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.iroca-export__primary {
+    flex-grow: 1;
+    flex-shrink: 1;
+    height: 22px;
+}
+
+.iroca-export__saved-name {
+    font-size: 10px;
+    margin-left: 150px;
+}

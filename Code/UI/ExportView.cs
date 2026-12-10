@@ -8,11 +8,11 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// 書き出し(「適用して保存」)の UI 描画と PNG 書き出しを担当する。
+    /// 書き出し(「適用して保存」)の欄と PNG 書き出しを担当する(欄の要素は ExportView.Section)。
     /// プレビュー生成・プリセット管理・マスク編集には関与しない。
     /// </summary>
     [System.Serializable]
-    internal class ExportView {
+    internal partial class ExportView {
         public bool saveAsNewFile = true;
         public string newFileName = "";
         public bool inheritImportSettings = true;
@@ -24,7 +24,6 @@ namespace Iroca {
         // シーンで「このテクスチャを書き出した画像」を使っているマテリアルの数(非破壊へ移る案内に使う)。
         // 数えるのはシーンの全 Renderer の走査なので、テクスチャ・書き出し物の顔ぶれ・シーンの Renderer が変わったときと、
         // 2 秒ごと(マテリアルの中身の差し替えは通知に出ないため)に数え直す。書き出し物が 1 つも無ければ数えない。
-        // 数え直すのは Layout のときだけ(同じ描画の Layout と Repaint で表示が食い違うと GUILayout が崩れる)。
         [System.NonSerialized] private Texture2D _exportUsersFor;
         [System.NonSerialized] private HashSet<Texture> _exportUsersTargets;
         [System.NonSerialized] private int _exportUsersScene;
@@ -91,61 +90,6 @@ namespace Iroca {
             PreviewJobMainThread.Drain();
         }
 
-        // 欄の高さは中身なり(窓の殻の IMGUIContainer が測る。以前は高さの見積もりを描画と対で保っていた)。
-        //
-        // この欄はウィンドウの下端に固定で出続けるので、行を少なくする(2026-11-18)。見出しは実行ボタンの行のラベルにし
-        // (以前は見出しの行と大きなボタンの行で 2 行)、書き出しの設定は 2 行にまとめる(以前は 4〜5 行)。
-        public void DrawExportSection() {
-#if IROCA_NDMF_PRESENT
-            // 非破壊(NDMF)が主: 元のテクスチャを書き換えず、アバターのビルド時にだけ差し替える。
-            // テクスチャへの書き出しは、配布する衣装や NDMF を使わない場面のために畳んで残す。
-            EditorGUI.BeginDisabledGroup(_host.SourceTexture == null);
-            if (HeadingButtonRow(Localization.StepPrefixExport + Localization.ApplyToAvatar, RegisterContent)) {
-                _host.RegisterToAvatar();
-            }
-            DrawRegisterDetails();
-            textureExportFoldout = EditorGUILayout.Foldout(textureExportFoldout,
-                TempContent.Of(Localization.ExportAsTexture, Localization.ExportAsTextureTooltip), true);
-            if (textureExportFoldout) {
-                DrawTextureExportOptions();
-                if (GUILayout.Button(ApplyAndSaveContent)) {
-                    ApplyRecolor();
-                }
-            }
-#else
-            // 外側の DisabledScope（窓の殻の書き出し欄で囲まれる）を壊さないよう、
-            // GUI.enabled の直接代入ではなく BeginDisabledGroup を使う。
-            EditorGUI.BeginDisabledGroup(_host.SourceTexture == null);
-            if (HeadingButtonRow(Localization.StepPrefixExport + Localization.Export, ApplyAndSaveContent)) {
-                ApplyRecolor();
-            }
-            DrawTextureExportOptions();
-            // NDMF が無いので非破壊の登録は使えない。理由の案内の右に登録のボタンを置く(押すと、使えない理由と直し方を出す)。
-            if (NdmfNoticeCompact()) {
-                // 狭い窓: 全文を横並びで出すと細い欄で何行にも折り返し、窓の半分ほどを取っていた(2026-11-27)。短い文を全幅で
-                // 出し、全文はツールチップに回す(枠の上に、イベントを取らない透明なラベルを重ねる)。ボタンは下の行に置く。
-                EditorGUILayout.HelpBox(Localization.NdmfUnavailableShort, MessageType.Warning);
-                GUI.Label(GUILayoutUtility.GetLastRect(), TempContent.Of("", NdmfUnavailableText), GUIStyle.none);
-                if (GUILayout.Button(RegisterContent)) {
-                    _host.RegisterToAvatar();
-                }
-            } else if (NoticeBox.Draw(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(), RegisterContent) == 0) {
-                _host.RegisterToAvatar();
-            }
-            DrawRegisterDetails();
-#endif
-            EditorGUI.EndDisabledGroup();
-
-            // 直近のエラー（消えない表示）。書き出し欄を畳んでも見えるよう外に置く。テクスチャを閉じた後も「閉じる」を押せるよう、
-            // テクスチャが無いときの無効の範囲にも入れない。
-            if (!string.IsNullOrEmpty(_lastError)) {
-                EditorGUILayout.HelpBox(_lastError, MessageType.Error);
-                if (GUILayout.Button(TempContent.Of(Localization.DismissError, Localization.DismissErrorTooltip))) {
-                    _lastError = null;
-                }
-            }
-        }
-
         /// <summary>
         /// 編集するテクスチャが替わった(切り替え・閉じる・Undo で戻った)ときに呼ぶ。直近のエラーと「Project で表示」の行き先は
         /// 前のテクスチャの書き出しのものなので捨てる(残すと、別のテクスチャを開いても前のエラーが出続ける)。
@@ -153,119 +97,6 @@ namespace Iroca {
         internal void OnSourceTextureChanged() {
             _lastError = null;
             _lastSavedAssetPath = null;
-        }
-
-        private static GUIContent RegisterContent =>
-            TempContent.Of(Localization.RegisterNonDestructive, Localization.RegisterNonDestructiveTooltip);
-
-        private static GUIContent ApplyAndSaveContent =>
-            TempContent.Of(Localization.ApplyAndSave, Localization.ApplyAndSaveTooltip);
-
-        [System.NonSerialized] private static GUIStyle s_headingStyle;
-
-        // 見出しの文字(太字)を行の高さの中ほどに置く。
-        private static GUIStyle HeadingStyle {
-            get {
-                if (s_headingStyle == null) {
-                    s_headingStyle = new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleLeft };
-                }
-                return s_headingStyle;
-            }
-        }
-
-        /// <summary>
-        /// 「④ …」の見出しを左のラベルの列に、主の操作のボタンを残りの幅に置いた 1 行。ボタンが押されたら true。
-        /// ラベルの列は設定行と同じ幅(見出しが入りきらなければ見出しの幅)なので、下の設定行と左右の端がそろう。
-        /// </summary>
-        private static bool HeadingButtonRow(string heading, GUIContent button) {
-            var row = EditorGUILayout.GetControlRect(false, PrimaryButtonHeight);
-            var headingContent = TempContent.Of(heading);
-            float labelW = HeadingLabelWidth(headingContent);
-            GUI.Label(new Rect(row.x, row.y, labelW, row.height), headingContent, HeadingStyle);
-            return GUI.Button(new Rect(row.x + labelW, row.y, Mathf.Max(0f, row.width - labelW), row.height), button);
-        }
-
-        private static float HeadingLabelWidth(GUIContent heading) =>
-            Mathf.Max(EditorGUIUtility.labelWidth, Mathf.Ceil(HeadingStyle.CalcSize(heading).x) + 4f);
-
-        /// <summary>
-        /// テクスチャへの書き出しの設定を 2 行で描く。1 行目は「新規ファイルとして保存」とファイル名、2 行目は
-        /// 「インポート設定を引き継ぐ」と書き出し先を開くボタン。ファイル名の欄は新規ファイルにしないときも消さずに
-        /// 無効にする(出し入れで欄の高さが変わると、上の設定列とプレビューが上下に跳ねる)。
-        /// </summary>
-        private void DrawTextureExportOptions() {
-            var saveAsNewContent = TempContent.Of(Localization.SaveAsNewFile, Localization.SaveAsNewFileTooltip);
-            var inheritContent = TempContent.Of(Localization.InheritImportSettings, Localization.InheritImportSettingsTooltip);
-            // トグルの列はラベルの列と同じ幅で、文言が入りきらなければ文言の幅まで広げる。
-            float toggleW = Mathf.Max(EditorGUIUtility.labelWidth, Mathf.Ceil(Mathf.Max(
-                EditorStyles.label.CalcSize(saveAsNewContent).x,
-                EditorStyles.label.CalcSize(inheritContent).x)) + ToggleBoxWidth);
-
-            var row = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
-            saveAsNewFile = EditorGUI.ToggleLeft(new Rect(row.x, row.y, toggleW, row.height), saveAsNewContent, saveAsNewFile);
-            var nameRect = new Rect(row.x + toggleW, row.y, Mathf.Max(0f, row.width - toggleW), row.height);
-            using (new EditorGUI.DisabledScope(!saveAsNewFile)) {
-                newFileName = EditorGUI.TextField(nameRect, newFileName);
-            }
-            // 欄の名前(「ファイル名」)は書かず、説明はツールチップで出す(欄の上に、イベントを取らない透明なラベルを重ねる)。
-            GUI.Label(nameRect, TempContent.Of("", Localization.FileNameTooltip), GUIStyle.none);
-            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す。
-            string savedName = SavedNameHint();
-            if (savedName != null) {
-                var hintRow = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
-                EditorGUI.LabelField(new Rect(hintRow.x + toggleW, hintRow.y, Mathf.Max(0f, hintRow.width - toggleW), hintRow.height),
-                    Localization.SavedFileName(savedName), EditorStyles.miniLabel);
-            }
-
-            EditorGUILayout.BeginHorizontal();
-            inheritImportSettings = EditorGUILayout.ToggleLeft(inheritContent, inheritImportSettings, GUILayout.Width(toggleW));
-            if (GUILayout.Button(TempContent.Of(Localization.OpenFolder, Localization.OpenFolderTooltip))) {
-                string path = AssetDatabase.GetAssetPath(_host.SourceTexture);
-                if (!string.IsNullOrEmpty(path)) {
-                    EditorUtility.RevealInFinder(path);
-                }
-            }
-            // 保存後に Unity 内で書き出し先へ辿り着く導線。「フォルダを開く」は OS の
-            // ファイルマネージャを開くだけで、マテリアルへ差し替える作業には使えなかった。
-            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(_lastSavedAssetPath))) {
-                if (GUILayout.Button(TempContent.Of(Localization.RevealInProject, Localization.RevealInProjectTooltip))) {
-                    RevealLastSavedInProject();
-                }
-            }
-            EditorGUILayout.EndHorizontal();
-
-            // ソロ表示はプレビュー専用。保存すると全ゾーンが適用されるので、
-            // 「見えているもの＝保存されるもの」でないことをここで明示する。
-            if (_host.SoloZone != null) {
-                EditorGUILayout.HelpBox(Localization.ExportSoloWarning, MessageType.Info);
-            }
-        }
-
-        // ToggleLeft のチェックの箱と文言の間の分(文言の幅に足す)。
-        private const float ToggleBoxWidth = 20f;
-
-        /// <summary>非破壊(NDMF)の登録の付属: 保存先のレシピ・影の色の設定・書き出した画像を使うマテリアルの案内。</summary>
-        private void DrawRegisterDetails() {
-            var bound = _host.BoundRecipe;
-            if (bound != null) {
-                // 表示だけ(差し替えは「いろかで開く」で行う。ここでドロップされても結び付けない)。
-                using (new EditorGUI.DisabledScope(true)) {
-                    EditorGUILayout.ObjectField(TempContent.Of(Localization.BoundRecipe, Localization.BoundRecipeTooltip),
-                        bound, typeof(IrocaRecipe), false);
-                }
-                // 読めないレシピ(新しい版のいろかで作られた・壊れた)には保存も登録もしないので、そう知らせる。
-                if (BoundRecipeUnreadable(bound)) {
-                    EditorGUILayout.HelpBox(Localization.BoundRecipeUnreadable, MessageType.Warning);
-                }
-            }
-            // lilToon の影の色を変更先カラーに合わせるか(合わせられるマテリアルがあるときだけ出る)。設定は登録先の
-            // 「Iroca Recolor」が持つので、登録のボタンの下に置く。
-            _host.DrawShadowMatchToggle();
-            // 以前書き出した画像をマテリアルに差していると非破壊が効かないので、登録で戻せることを知らせる。
-            int exportUsers = ExportUsersCount();
-            if (exportUsers > 0) {
-                EditorGUILayout.HelpBox(string.Format(Localization.ExportUsersHintFormat, exportUsers), MessageType.Info);
-            }
         }
 
         /// <summary>直近に書き出したテクスチャを Project ウィンドウで選択・表示する。</summary>
@@ -287,10 +118,6 @@ namespace Iroca {
             newFileName = baseNameWithoutExtension + PathUtils.RecoloredSuffix;
         }
 
-        // 主の操作(登録・適用して保存)のボタンの高さ。見出しと同じ行に置くので、ふつうのボタンより少しだけ高くして目立たせる
-        // (以前は見出しの下に 32 の高さで置いていた)。
-        private const float PrimaryButtonHeight = 24f;
-
         // 新規ファイルの名前を作り替える(拡張子を外す・使えない文字を直す・空なら既定の名前)ときの、保存される名前。そのままなら null。
         private string SavedNameHint() {
             if (!saveAsNewFile) {
@@ -310,17 +137,6 @@ namespace Iroca {
 #if !IROCA_NDMF_PRESENT
         private static string NdmfUnavailableText => Localization.NdmfUnavailable(NdmfSupport.State);
 
-        // NDMF が無いときの案内の右に置く登録のボタンの列の幅(文言が入りきる幅)。上部の案内の列の幅
-        // (NoticeBox.ColumnWidth)には入れない。あちらはテクスチャ欄の下の案内どうしで幅をそろえるためのもの。
-        private static float RegisterColumnWidth() => Mathf.Ceil(GUI.skin.button.CalcSize(RegisterContent).x);
-
-        // NDMF の案内を短い文にする境の行数。既定の窓(728pt)では日英とも 3 行で、全文のまま出す。
-        private const float NdmfNoticeMaxFullLines = 3.5f;
-
-        // 案内を登録のボタンと横に並べると本文が何行にも折り返す(狭い窓)か。描くときと高さの見積もりで同じ幅を使う。
-        private static bool NdmfNoticeCompact() =>
-            NoticeBox.TextLines(NdmfUnavailableText, MessageType.Warning, RegisterColumnWidth(),
-                EditorGUIUtility.currentViewWidth) > NdmfNoticeMaxFullLines;
 #endif
 
         // 保存先のレシピを読めるか。描画のたびに JSON(マスク込み)を読まないよう、中身が変わったときだけ読み直す。
@@ -700,7 +516,7 @@ namespace Iroca {
         /// </summary>
         private void NotifyError(string message) {
             Debug.LogError($"[Iroca] {message}");
-            _host?.ShowNotification(new GUIContent($"{Localization.Error}: {message}"));
+            _host?.ShowNotification(new GUIContent(message));
             // 通知は数秒で消えるので、欄内にも残す（「閉じる」まで消えない）。
             _lastError = message;
         }

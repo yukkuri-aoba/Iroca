@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// いろかウィンドウの上部(テクスチャ欄の下)に出す案内 1 つ。ボタン(閉じる など)は本文の右の列に縦に積む。
+    /// IMGUI で描く案内 1 つ(段 5 まで IMGUI のまま残る AI の準備の帯と、マスク欄の再起動の案内。上部のほかの案内は
+    /// UI Toolkit の <see cref="NoticeView"/>)。ボタン(閉じる など)は本文の右の列に縦に積む。
     /// 本文の下の行に置いていた頃は、案内 1 つにつき 1 行ぶん上部の高さを使い、横並びでは設定列とプレビューの
     /// 両方が縮んでいた(2026-11-12)。
     /// ボタンの列の幅は、この場所に出る案内のボタンすべてで同じにする(<see cref="ColumnWidth"/>)。案内ごとに
@@ -109,50 +110,6 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <see cref="Draw(string, MessageType, float, GUIContent[])"/> が使う高さの見積もり(上下の余白を含む)。
-        /// 描く前に高さを決める欄(閉じられるお知らせをまとめるかの判断)が使う。
-        /// <paramref name="totalWidth"/> は案内を置く行の幅。
-        /// </summary>
-        public static float Height(string text, MessageType type, float columnW, int buttonCount, float totalWidth) {
-            var helpBox = EditorStyles.helpBox;
-            var buttonStyle = GUI.skin.button;
-            var m = buttonStyle.margin;
-            float buttonH = buttonStyle.CalcSize(TempContent.Of("A")).y;
-            float gap = Mathf.Max(m.top, m.bottom);
-            float stackH = buttonCount * buttonH + Mathf.Max(0, buttonCount - 1) * gap;
-            float boxW = Mathf.Max(60f, totalWidth - (columnW + m.left + m.right) - helpBox.margin.horizontal);
-            float textH = helpBox.CalcHeight(new GUIContent(text, Icon(type)), boxW);
-            return Mathf.Max(textH, stackH) + helpBox.margin.vertical;
-        }
-
-        /// <summary>
-        /// <see cref="Draw(string, MessageType, float, GUIContent[])"/> で描いたとき、本文が折り返す行の数の見積もり。
-        /// 狭い窓で案内が何行にも伸びるかを決めるのに使う(絵の高さぶんの行も数えに入る)。
-        /// </summary>
-        public static float TextLines(string text, MessageType type, float columnW, float totalWidth) {
-            var helpBox = EditorStyles.helpBox;
-            var m = GUI.skin.button.margin;
-            float boxW = Mathf.Max(60f, totalWidth - (columnW + m.left + m.right) - helpBox.margin.horizontal);
-            float textH = helpBox.CalcHeight(new GUIContent(text, Icon(type)), boxW) - helpBox.padding.vertical;
-            return textH / Mathf.Max(1f, helpBox.lineHeight);
-        }
-
-        /// <summary>
-        /// ボタンの無い全幅の案内(EditorGUILayout.HelpBox)の高さの見積もり(上下の余白を含む)。
-        /// </summary>
-        public static float HelpBoxHeight(string text, MessageType type, float totalWidth) {
-            var helpBox = EditorStyles.helpBox;
-            float boxW = Mathf.Max(60f, totalWidth - helpBox.margin.horizontal);
-            return helpBox.CalcHeight(new GUIContent(text, Icon(type)), boxW) + helpBox.margin.vertical;
-        }
-
-        /// <summary>ふつうの高さのボタン 1 行の高さの見積もり(行の間の余白を含む)。</summary>
-        public static float ButtonLineHeight() {
-            var style = GUI.skin.button;
-            return style.CalcSize(TempContent.Of("A")).y + Mathf.Max(style.margin.top, style.margin.bottom);
-        }
-
-        /// <summary>
         /// 閉じられるお知らせを 1 行にまとめるか。お知らせが 2 つ以上あり、全部出すとプレビューの枠がお知らせ無しのときより
         /// 小さくなるときだけまとめる(縦に余裕があれば全部出す。ゾーンのカードを畳むのと同じ考え)。
         /// 枠は正方形の画像を全体表示したときの辺で比べる。辺は、カラムの高さで決まる辺と幅で決まる辺の小さい方。
@@ -169,7 +126,7 @@ namespace Iroca {
             return with < without - 0.5f;
         }
 
-        // 案内の絵(EditorGUI.HelpBox が描くものと同じ。高さの見積もりに使う)。
+        // 案内の絵(EditorGUI.HelpBox が描くものと同じ。本文の領域を取るのに使う)。
         static Texture Icon(MessageType type) {
             switch (type) {
                 case MessageType.Info:

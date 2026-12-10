@@ -31,9 +31,6 @@ namespace Iroca {
             // (EyedropperIdle/Active)が JA/EN とも収まり、左カラム下限(LeftColumnMin)でも
             // カラーフィールドの操作幅を残せる値。
             public const float EyedropperButtonWidth = 96f;
-            // 中ほどの領域(設定列とプレビューの列)に確保する最低高さ(窓の殻の min-height)。
-            // ウィンドウが極端に低い時もこの高さは確保され、内部スクロールで残りを閲覧する。
-            public const float MiddleAreaMinHeight = 120f;
         }
     }
 }

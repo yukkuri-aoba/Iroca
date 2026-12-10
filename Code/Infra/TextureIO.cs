@@ -28,7 +28,7 @@ namespace Iroca {
             // isReadable は CPU 側からピクセル読み取り可能かを示すネイティブプロパティ。
             // 旧実装の GetPixel(0,0)+例外捕捉(Read/Write 無効テクスチャで UnityException を
             // 投げる)と等価で、Read/Write 無効アセット=false、LoadImage 生成の一時テクスチャ=
-            // true を正しく返す。PreviewView.Draw / DrawTextureField / ゾーンごとの canTune 判定から
+            // true を正しく返す。PreviewView.Draw / テクスチャ欄 / ゾーンごとの canTune 判定から
             // 毎フレーム複数回呼ばれるため、例外コストとネイティブ往復を 1 プロパティ読みに削減する。
             return tex != null && tex.isReadable;
         }

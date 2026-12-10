@@ -5,6 +5,7 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using Effect = Iroca.MaterialColorSettings.Effect;
+using Toggle = UnityEngine.UIElements.Toggle;
 
 namespace Iroca {
     /// <summary>
@@ -79,8 +80,10 @@ namespace Iroca {
         /// 本体が裏のタブだと本体の欄が描かれないので、別窓のプレビューが前のテクスチャのマテリアルの色で描いていた。
         /// 同じフレームに 2 回呼ばれても、探し直し・読み直しは間隔をあけるので 2 回目は何もしない。
         /// </summary>
-        internal void RefreshMaterialColors() {
-            if (Event.current.type != EventType.Layout) {
+        /// <param name="outsideGui">IMGUI の描画の外から呼ぶ(UI Toolkit の欄へ写すとき)。そろえる相手の Repaint が無いので、
+        /// いつでも動く。描画の外では Event.current は無いか、前のイベントの残りなので見ない。</param>
+        internal void RefreshMaterialColors(bool outsideGui = false) {
+            if (!outsideGui && (Event.current == null || Event.current.type != EventType.Layout)) {
                 return;
             }
             var tex = SourceTexture;
@@ -145,33 +148,22 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// テクスチャ欄の下の案内。テクスチャを使うマテリアルに色の設定があるときだけ出す。何をしているか・
-        /// プレビューに入っているか・入っていないものと、色を変えても見た目に出にくい設定を知らせる。
-        /// 閉じると、そのテクスチャでは Unity を閉じるまで出さない。
+        /// テクスチャ欄の下の案内(上部の <see cref="_nMaterialColor"/> へ写す)。テクスチャを使うマテリアルに色の設定があるときだけ出す。
+        /// 何をしているか・プレビューに入っているか・入っていないものと、色を変えても見た目に出にくい設定を知らせる。
+        /// 閉じると、そのテクスチャでは Unity を閉じるまで出さない。どのマテリアルの設定で見るかは、組が 2 つ以上あるときだけ
+        /// 本文の下の選択肢(<see cref="_materialChoice"/>)で選ぶ。
         /// </summary>
-        private void DrawMaterialColorNotice() {
-            RefreshMaterialColors();
+        private void RefreshMaterialColorNotice() {
+            bool shown = MaterialColorNoticeShown();
+            _nMaterialColor.Show(shown);
             var groups = _materialColorGroups;
+            bool choice = shown && groups.Count > 1;
+            NoticeView.SetDisplay(_materialChoice, choice);
+            if (!shown) {
+                return;
+            }
             var r = AppearanceReport;
-            if (SourceTexture == null || groups == null || r == null) {
-                return;
-            }
-            bool any = false;
-            foreach (var g in groups) {
-                any |= g[0].AffectsColor;
-            }
-            if (!any) {
-                return;
-            }
-            if (TextureNoticeDismissed(MaterialColorDismissedKeyPrefix)) {
-                return;
-            }
-
-            // テクスチャ欄は変更の検出(プレビューの作り直し)に囲まれているので、ここの操作では立てない
-            // (「アバターの色」は表示用の画像だけを作り直す)。
-            bool changed = GUI.changed;
-            // 文面と選択肢は、読み取り結果が替わったとき(読み直しは 0.5 秒ごと)・「アバターの色」の入切・言語の切り替えでだけ
-            // 作り直す(以前はイベントごとに文を組み立て、選択肢の GUIContent を作っていた)。
+            // 文面と選択肢は、読み取り結果が替わったとき(読み直しは 0.5 秒ごと)・「アバターの色」の入切・言語の切り替えでだけ作り直す。
             var lang = Localization.CurrentLanguage;
             bool appearanceOn = _previewView != null && _previewView.appearanceMode;
             if (!ReferenceEquals(_materialNoticeFor, r) || _materialNoticeAppearance != appearanceOn || _materialNoticeLang != lang) {
@@ -180,34 +172,43 @@ namespace Iroca {
                 _materialNoticeAppearance = appearanceOn;
                 _materialNoticeLang = lang;
             }
-            DrawTextureNotice(MaterialColorDismissedKeyPrefix, _materialNoticeText,
-                _materialNoticeWarn ? MessageType.Warning : MessageType.Info, Localization.MaterialColorDismissTooltip);
-            // どのマテリアルの設定で見るかは、組が 2 つ以上あるときだけ本文の下に出す。
-            if (groups.Count > 1) {
-                if (!ReferenceEquals(_materialChoiceLabelsFor, groups) || _materialChoiceLabelsLang != lang) {
-                    var built = new GUIContent[groups.Count];
-                    for (int i = 0; i < groups.Count; i++) {
-                        var g = groups[i];
-                        string name = g[0].material.name;
-                        built[i] = new GUIContent(g.Count > 1
-                            ? string.Format(Localization.MaterialColorChoiceManyFormat, name, g.Count - 1)
-                            : name);
-                    }
-                    _materialChoiceLabels = built;
-                    _materialChoiceLabelsFor = groups;
-                    _materialChoiceLabelsLang = lang;
-                }
-                var labels = _materialChoiceLabels;
-                int choice = EditorGUILayout.Popup(
-                    TempContent.Of(Localization.MaterialColorChoice, Localization.MaterialColorChoiceTooltip),
-                    _materialColorChoice, labels);
-                if (choice != _materialColorChoice) {
-                    _materialColorChoice = choice;
-                    AppearanceReport = groups[choice][0];
-                    RequestRepaint();
-                }
+            _nMaterialColor.Set(_materialNoticeText, _materialNoticeWarn ? MessageType.Warning : MessageType.Info,
+                (Localization.LargeSourceDismiss, Localization.MaterialColorDismissTooltip));
+            if (!choice) {
+                return;
             }
-            GUI.changed = changed;
+            if (!ReferenceEquals(_materialChoiceLabelsFor, groups) || _materialChoiceLabelsLang != lang) {
+                var built = new List<string>(groups.Count);
+                for (int i = 0; i < groups.Count; i++) {
+                    var g = groups[i];
+                    string name = g[0].material.name;
+                    built.Add(g.Count > 1 ? string.Format(Localization.MaterialColorChoiceManyFormat, name, g.Count - 1) : name);
+                }
+                _materialChoice.choices = built;
+                _materialChoiceLabelsFor = groups;
+                _materialChoiceLabelsLang = lang;
+                _materialChoice.label = Localization.MaterialColorChoice;
+                _materialChoice.tooltip = Localization.MaterialColorChoiceTooltip;
+            }
+            var labels = _materialChoice.choices;
+            int index = Mathf.Clamp(_materialColorChoice, 0, labels.Count - 1);
+            if (_materialChoice.index != index) {
+                _materialChoice.SetValueWithoutNotify(labels[index]);
+            }
+        }
+
+        // マテリアルの色の案内を出すか(色の設定を読み直してから見る)。
+        private bool MaterialColorNoticeShown() {
+            RefreshMaterialColors(outsideGui: true);
+            var groups = _materialColorGroups;
+            if (SourceTexture == null || groups == null || AppearanceReport == null) {
+                return false;
+            }
+            bool any = false;
+            foreach (var g in groups) {
+                any |= g[0].AffectsColor;
+            }
+            return any && !TextureNoticeDismissed(MaterialColorDismissedKeyPrefix);
         }
 
         // 案内の文面と選択肢の覚え(何から作ったか)。
@@ -216,7 +217,6 @@ namespace Iroca {
         [System.NonSerialized] private LanguageMode _materialNoticeLang, _materialChoiceLabelsLang;
         [System.NonSerialized] private string _materialNoticeText;
         [System.NonSerialized] private List<List<MaterialColorSettings.Report>> _materialChoiceLabelsFor;
-        [System.NonSerialized] private GUIContent[] _materialChoiceLabels;
 
         // ───────────── 影の色を塗り先に合わせる ─────────────
 
@@ -360,14 +360,11 @@ namespace Iroca {
             return _sceneRenderersByMaterial.TryGetValue(material, out var found) ? found : null;
         }
 
-        // Layout のときだけ読み直す(同じフレームの Repaint と並ぶ要素をそろえる)。シーンの部品を探すので毎フレームは読まない。
-        // 案内(テクスチャ欄の下)と切り替え(「アバターに反映」欄)の両方から呼ぶ。同じフレームの 2 回目は何もしない。
+        // シーンの部品を探すので、毎回は読まない(下の間隔)。案内(テクスチャ欄の下)と切り替え(「アバターに反映」欄)の両方から
+        // 呼ぶ。どちらも UI Toolkit の欄へ写すとき(IMGUI の描画の外)なので、Event.current は見ない(以前 Layout のときだけ
+        // 読んでいたのは、同じフレームの Repaint と並ぶ要素をそろえるため。UI Toolkit にはその縛りが無い)。
         private void RefreshShadowState() {
-            if (Event.current == null || Event.current.type != EventType.Layout) {
-                return;
-            }
-            // 切り替えの高さは案内より先に(書き出し欄の高さの見積もりで)求めるので、読み取り結果もここで新しくする。
-            RefreshMaterialColors();
+            RefreshMaterialColors(outsideGui: true);
             var groups = _materialColorGroups;
             var source = SourceTexture;
             // どのゾーンがどこを塗るか(プレビューの確定段が知らせる。まだ無ければ、どのマテリアルも選べない)。
@@ -455,13 +452,15 @@ namespace Iroca {
         [System.NonSerialized] private LanguageMode _shadowToggleTooltipLang;
 
         /// <summary>
-        /// 「アバターに反映」欄の「影の色を変更先カラーに合わせる」。このテクスチャをメインに使う lilToon のマテリアルを
-        /// まとめて切り替える(一部だけ合わせているときは混在の表示)。マテリアルごとの切り替えは「Iroca Recolor」のインスペクタ。
-        /// 設定は「Iroca Recolor」が持つ(登録前は窓の保留。登録したら書き移す)。テクスチャ欄の下の案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、
-        /// 合わせた後に外したいときもここで切り替えられる。
+        /// 「アバターに反映」欄の「影の色を変更先カラーに合わせる」(書き出し欄の <paramref name="toggle"/> へ写す)。このテクスチャを
+        /// メインに使う lilToon のマテリアルをまとめて切り替える(一部だけ合わせているときは混在の表示)。マテリアルごとの切り替えは
+        /// 「Iroca Recolor」のインスペクタ。設定は「Iroca Recolor」が持つ(登録前は窓の保留。登録したら書き移す)。テクスチャ欄の下の
+        /// 案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、合わせた後に外したいときもここで切り替えられる。
         /// </summary>
-        internal void DrawShadowMatchToggle() {
-            if (!HasShadowMatchToggle()) {
+        internal void RefreshShadowMatchToggle(Toggle toggle) {
+            bool shown = HasShadowMatchToggle();
+            NoticeView.SetDisplay(toggle, shown);
+            if (!shown) {
                 return;
             }
             var eligible = _shadowEligible;
@@ -476,19 +475,29 @@ namespace Iroca {
                 _shadowToggleTooltipFor = eligible;
                 _shadowToggleTooltipLang = lang;
             }
+            if (toggle.text != Localization.ShadowMatchHeader) {
+                toggle.text = Localization.ShadowMatchHeader;
+            }
+            if (toggle.tooltip != _shadowToggleTooltip) {
+                toggle.tooltip = _shadowToggleTooltip;
+            }
             bool all = _shadowMatchedCount >= eligible.Count;
             bool mixed = _shadowMatchedCount > 0 && !all;
-            bool changed = GUI.changed;
-            EditorGUI.showMixedValue = mixed;
-            bool next = EditorGUILayout.ToggleLeft(TempContent.Of(Localization.ShadowMatchHeader, _shadowToggleTooltip), all);
-            EditorGUI.showMixedValue = false;
-            // 表示の作り直し(ゾーンの変更の検出)は起こさない。設定はコンポーネントにあり、色替えの計算とは関係ない。
-            GUI.changed = changed;
-            if (next == all) {
+            if (toggle.showMixedValue != mixed) {
+                toggle.showMixedValue = mixed;
+            }
+            if (toggle.value != all) {
+                toggle.SetValueWithoutNotify(all);
+            }
+        }
+
+        /// <summary>「影の色を変更先カラーに合わせる」を切り替えた(書き出し欄のトグルの変更のコールバックから)。</summary>
+        internal void OnShadowMatchToggled(bool next) {
+            if (!HasShadowMatchToggle()) {
                 return;
             }
-            var chosen = new List<Material>(eligible);
-            // 設定(コンポーネント・保留)は描画の途中で書き換えず、次のエディタの更新で行う。
+            var chosen = new List<Material>(_shadowEligible);
+            // 設定(コンポーネント・保留)は次のエディタの更新で書き換える。
             EditorApplication.delayCall += () => {
                 if (this == null) {
                     return;
@@ -502,14 +511,16 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 影の色の案内。マテリアルの影の色は色替えしてもそのままで、元の布に合わせた色だと白に近い所に色が残って見える。
-        /// ボタンで Iroca Recolor に設定を足す(登録前なら窓の保留に入れ、登録のときに足す。マテリアルそのものは変えない)。閉じると、そのテクスチャでは Unity を閉じるまで出さない。
-        /// 足した後の切り替えは「アバターに反映」欄(<see cref="DrawShadowMatchToggle"/>)。
+        /// 影の色の案内(上部の <see cref="_nShadowColor"/> へ写す)。マテリアルの影の色は色替えしてもそのままで、元の布に合わせた色
+        /// だと白に近い所に色が残って見える。ボタンで Iroca Recolor に設定を足す(登録前なら窓の保留に入れ、登録のときに足す。
+        /// マテリアルそのものは変えない)。閉じると、そのテクスチャでは Unity を閉じるまで出さない。
+        /// 足した後の切り替えは「アバターに反映」欄(<see cref="RefreshShadowMatchToggle"/>)。
         /// </summary>
-        private void DrawShadowColorNotice() {
-            // 閉じてある案内のためには読み直さない(読み直しはシーンの「Iroca Recolor」の全探索を含み、0.5 秒ごとに走る。
-            // 「アバターに反映」欄の切り替えが出ているときは、そちらが読み直す)。
+        private void RefreshShadowColorNotice() {
+            _shadowNoticeMaterials = null;
+            // 閉じてある案内のためには読み直さない(読み直しはシーンの「Iroca Recolor」の全探索を含み、0.5 秒ごとに走る)。
             if (SourceTexture == null || TextureNoticeDismissed(IrocaPrefs.ShadowColorDismissedPrefix)) {
+                _nShadowColor.Show(false);
                 return;
             }
             RefreshShadowState();
@@ -517,11 +528,11 @@ namespace Iroca {
             var textures = _shadowTextures;
             bool mismatch = materials != null && materials.Count > 0;
             bool separate = textures != null && textures.Count > 0;
+            _nShadowColor.Show(mismatch || separate);
             if (!mismatch && !separate) {
                 return;
             }
-
-            // 2 つの案内は 1 つの枠にまとめる(枠ごとに余白と絵の高さを使うため)。
+            // 2 つの案内は 1 つの枠にまとめる。
             string text = null;
             if (mismatch) {
                 text = string.Format(Localization.ShadowColorNoticeFormat, materials[0].name);
@@ -532,20 +543,14 @@ namespace Iroca {
                     textures[0].texture.name);
                 text = text == null ? more : text + "\n" + more;
             }
+            var dismiss = (Localization.LargeSourceDismiss, Localization.ShadowColorDismissTooltip);
             // 「影の色も合わせる」は、合わせられるマテリアルがあるときだけ「閉じる」の前に出す。
-            int pressed = mismatch
-                ? DrawTextureNotice(IrocaPrefs.ShadowColorDismissedPrefix, text, MessageType.Info, Localization.ShadowColorDismissTooltip,
-                    TempContent.Of(Localization.ShadowColorMatchButton, Localization.ShadowColorMatchButtonTooltip))
-                : DrawTextureNotice(IrocaPrefs.ShadowColorDismissedPrefix, text, MessageType.Info, Localization.ShadowColorDismissTooltip);
-            bool match = mismatch && pressed == 0;
-            // 設定は描画の途中で書き換えず、次のエディタの更新で行う。
-            if (match) {
-                var chosen = new List<Material>(materials);
-                EditorApplication.delayCall += () => {
-                    if (this != null) {
-                        MatchShadowColors(chosen);
-                    }
-                };
+            if (mismatch) {
+                _shadowNoticeMaterials = materials;
+                _nShadowColor.Set(text, MessageType.Info,
+                    (Localization.ShadowColorMatchButton, Localization.ShadowColorMatchButtonTooltip), dismiss);
+            } else {
+                _nShadowColor.Set(text, MessageType.Info, dismiss);
             }
         }
 

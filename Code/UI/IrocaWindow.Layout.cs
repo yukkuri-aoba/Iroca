@@ -33,7 +33,7 @@ namespace Iroca {
         /// 設定とプレビューを横に並べるか(狭い窓は縦に並べ、本体にプレビューを描かない)。窓の殻(IrocaWindow.Shell)を
         /// 組んだ後は、殻が実際に並べている形を返す(幅が変わった直後の 1 回も、描く中身と並びを食い違わせない)。
         /// </summary>
-        private bool IsSideBySideLayout =>
+        internal bool IsSideBySideLayout =>
             _shellBuilt ? !_stacked : position.width >= IrocaUiConsts.Layout.SideBySideMinWidth;
 
         /// <summary>
@@ -262,124 +262,6 @@ namespace Iroca {
                 ? Localization.ResetSessionConfirm
                 : Localization.ResetSessionConfirm + "\n\n" + string.Format(Localization.ResetSessionBoundRecipeFormat, bound.name);
 
-        /// <param name="jobBlocking">
-        /// ジョブ実行中か。ヘッダー自体は DisabledScope の外に置く（言語切替・クレジットは
-        /// ジョブ中でも安全で、むしろ待ち時間に触れて困らない）が、セッション状態を破壊的に
-        /// 書き換えるリセットだけはここで無効化する。
-        /// </param>
-        private void DrawHeader(bool jobBlocking) {
-            EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-
-            EnsureZoneListCache();
-            int current = (int)Localization.CurrentLanguage;
-            // 3 つ並べると右のボタン(リセット・マニュアル・クレジット)が窓の外へ押し出される狭い窓では、言語を 1 つのボタンの
-            // 選択肢にする(2026-11-27。340pt の窓で「クレジット」が押せなかった)。
-            bool compact = position.width < LanguageToolbarWidth() + HeaderRightButtonsWidth();
-            int next = compact
-                ? EditorGUILayout.Popup(current, s_languageLabels, EditorStyles.toolbarPopup,
-                    GUILayout.Width(LanguagePopupWidth()))
-                : GUILayout.Toolbar(current, s_languageLabels, EditorStyles.toolbarButton,
-                    GUILayout.Width(LanguageToolbarWidth()));
-            if (compact) {
-                // 選択肢のボタンにもツールチップを付ける(イベントを取らない透明なラベルを重ねる)。
-                GUI.Label(GUILayoutUtility.GetLastRect(), TempContent.Of("", Localization.LanguageToolbarTooltip), GUIStyle.none);
-            }
-            if (next != current) {
-                Localization.CurrentLanguage = (LanguageMode)next;
-                Localization.SaveLanguagePreference();
-                // 言語の切り替えも UI の版を進める(殻と別ウィンドウが描き直す)。
-                RequestRepaint();
-            }
-
-            GUILayout.FlexibleSpace();
-
-            // 現在のテクスチャの編集内容（ゾーン・色・処理設定・マスク）を初期状態へ戻す逃げ道。
-            // 確認ダイアログを挟み、Undo 登録するので誤操作しても「元に戻す」で復元できる。
-            // ジョブ実行中は無効化する: エクスポート/自動調整の完了時 apply がリセット後の
-            // セッションへ書き戻し、状態不整合を生み得るため。
-            using (new EditorGUI.DisabledScope(SourceTexture == null || jobBlocking)) {
-                if (GUILayout.Button(TempContent.Of(Localization.ResetSession, Localization.ResetSessionTooltip),
-                        EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) {
-                    if (EditorUtility.DisplayDialog(
-                            Localization.Confirm, ResetConfirmMessage(BoundRecipe), Localization.ResetSession, Localization.Cancel)) {
-                        // ゾーンの数が変わるので、追加・削除と同じく次の Layout で行う(ProcessPendingZoneChanges)。この場で
-                        // 行うと、同じイベントの残りが Layout と違う数のカードを描く。
-                        _pendingReset = true;
-                        Repaint();
-                    }
-                }
-            }
-            // 編集内容を消すリセットを、よく押すマニュアルと隣り合わせにしない(押し間違えを減らす。2026-11-18)。
-            GUILayout.Space(ResetButtonGap);
-
-            if (GUILayout.Button(TempContent.Of(Localization.Manual, Localization.ManualTooltip), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) {
-                IrocaManual.Open();
-            }
-
-            if (GUILayout.Button(TempContent.Of(Localization.Credit, Localization.CreditTooltip), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) {
-                if (EditorUtility.DisplayDialog(Localization.CreditTitle, Localization.CreditBody,
-                        Localization.CreditOpenList, Localization.CreditClose)) {
-                    Application.OpenURL(Localization.CreditsUrl);
-                }
-            }
-
-            EditorGUILayout.EndHorizontal();
-        }
-
-        // ツールバーのリセットと、その右のマニュアルとの間隔。ボタンの間隔(数 px)より十分広く、離れたまとまりに見える幅。
-        private const float ResetButtonGap = 16f;
-
-        private static float s_languageToolbarWidth;
-
-        /// <summary>
-        /// 言語の切り替えボタン(3 つ)の幅。GUILayout.Toolbar はボタンを「いちばん長い文言」の幅でそろえるので、
-        /// 表示中の言語の文言だけで測ると、日本語(「自動 (Auto)」が最長)と英語(「English」が最長)で
-        /// ボタンの大きさと右に並ぶボタンの位置が変わっていた。両方の言語の文言のうち最長のものでそろえる。
-        /// 書体は変わらないので 1 回だけ測る。OnGUI の中で呼ぶ。
-        /// </summary>
-        private static float LanguageToolbarWidth() {
-            if (s_languageToolbarWidth > 0f) {
-                return s_languageToolbarWidth;
-            }
-            var style = EditorStyles.toolbarButton;
-            float button = 0f;
-            foreach (var label in new[] {
-                         Localization.LangAutoJapanese, Localization.LangAutoEnglish,
-                         Localization.LangJapanese, Localization.LangEnglish }) {
-                button = Mathf.Max(button, Mathf.Ceil(style.CalcSize(TempContent.Of(label)).x));
-            }
-            // ボタンの間の余白は GUILayout.Toolbar の測り方と同じ(隣り合う余白の大きい方。最後は右の余白)。
-            float margins = Mathf.Max(style.margin.right, style.margin.left) * 2f + style.margin.right;
-            s_languageToolbarWidth = button * 3f + margins;
-            return s_languageToolbarWidth;
-        }
-
-        /// <summary>
-        /// 狭い窓で言語を選ぶボタン(選択肢)の幅。両方の言語の文言のうち最長のものと、開く印の分。OnGUI の中で呼ぶ。
-        /// </summary>
-        private static float LanguagePopupWidth() {
-            var style = EditorStyles.toolbarPopup;
-            float w = 0f;
-            foreach (var label in new[] {
-                         Localization.LangAutoJapanese, Localization.LangAutoEnglish,
-                         Localization.LangJapanese, Localization.LangEnglish }) {
-                w = Mathf.Max(w, Mathf.Ceil(style.CalcSize(TempContent.Of(label)).x));
-            }
-            return w;
-        }
-
-        /// <summary>
-        /// ツールバーの右のボタン(リセット・マニュアル・クレジット)と間の空きの幅。表示中の言語の文言で測る。
-        /// </summary>
-        private static float HeaderRightButtonsWidth() {
-            var style = EditorStyles.toolbarButton;
-            float w = ResetButtonGap + style.margin.horizontal * 3f + EditorStyles.toolbar.padding.horizontal;
-            foreach (var label in new[] { Localization.ResetSession, Localization.Manual, Localization.Credit }) {
-                w += Mathf.Ceil(style.CalcSize(TempContent.Of(label)).x);
-            }
-            return w;
-        }
-
         /// <summary>
         /// 元テクスチャが選ばれ、かつ画素を読める状態か（＝手順①が済んでいるか）。
         /// </summary>
@@ -434,19 +316,6 @@ namespace Iroca {
         /// 自動調整は変更先の明るさも入力に取る（模様保持の導出）ので、変更先の後に案内する。
         /// null なら何も描かない。
         /// </summary>
-        // DrawTextureField が描いている案内の文面（NextStepHint の結果を Layout ごとに取り直す）。
-        [System.NonSerialized] private string _nextStepHint;
-        // DrawTextureField がマスクを戻せなかった帯を出しているか（Layout ごとに取り直す）。
-        [System.NonSerialized] private bool _showMaskUndoTooOld;
-        // Read/Write の案内と、辺が 8192 を超える元画像の案内を出すか(文面)。どちらも原本を読めたかで決まり、読み込みは
-        // どのイベントでも進む。Layout のときに決めて覚え、同じフレームのほかのイベントはそれで描く。
-        [System.NonSerialized] private bool _showReadWriteError;
-        [System.NonSerialized] private string _largeSourceNoticeText;
-        // 元ファイルを開けない(ほかのアプリがつかんでいる)案内を出すかと、取り込み済みテクスチャの画素で代えられているか(文面)。
-        // これも原本の読み込みで決まるので、Layout のときに決めて覚える。
-        [System.NonSerialized] private bool _showSourceLocked;
-        [System.NonSerialized] private bool _sourceLockedHasPixels;
-
         /// <summary>
         /// マスクを戻せない版まで Undo して、ゾーンと設定だけが戻り、マスクは新しいままか(窓の帯で知らせる)。
         /// internal は WindowUndoTests が見るため。
@@ -496,26 +365,6 @@ namespace Iroca {
                 return false;
             }
             return Mathf.Approximately(z.tolerance, EditingSession.NewZoneInitialTolerance);
-        }
-
-        // 英語表示の AI 翻訳のお知らせを出すか。Layout のときに決め、同じフレームの Repaint もそれで描く
-        // (ヘッダーで言語を切り替えたフレームに、Layout と Repaint で並ぶ要素が食い違わないように)。
-        [System.NonSerialized] private bool _showTranslationNotice;
-
-        // 英語表示の AI 翻訳のお知らせ(閉じるまで出す。Localization.ShowEnglishTranslationNotice)。
-        // エディタを止めるダイアログはやめ、ウィンドウの上部に閉じられる帯で出す。出すかどうかは DrawClosableNotices が決める。
-        private void DrawTranslationNotice() {
-            EditorGUILayout.HelpBox(Localization.EnglishTranslationNotice, MessageType.Info);
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            // テクスチャ欄は変更の検出(プレビューの作り直し)に囲まれているので、閉じるだけでは立てない。
-            bool changed = GUI.changed;
-            if (GUILayout.Button(TempContent.Of(Localization.EnglishTranslationNoticeClose,
-                    Localization.EnglishTranslationNoticeCloseTooltip), GUILayout.ExpandWidth(false))) {
-                Localization.CloseEnglishTranslationNotice();
-            }
-            GUI.changed = changed;
-            EditorGUILayout.EndHorizontal();
         }
 
         // 設定列の開閉だけの折りたたみ。開閉は保存する内容(レシピの JSON)を変えないので、立った GUI.changed を戻す。設定列は
@@ -574,192 +423,22 @@ namespace Iroca {
             }
         }
 
-        private void DrawTextureField() {
-            EditorGUILayout.Space(4);
-            // 見出し「① 元テクスチャ」をテクスチャ欄のラベルにして 1 行にする(2026-11-18。以前は見出しの行と
-            // 「テクスチャ」の欄で 2 行使い、設定列とプレビューの高さを 1 行ぶん奪っていた)。
-            // 済んだ手順に ✓ を付ける。番号だけでは「どこまで進んだか」が分からず、
-            // テクスチャを入れた瞬間に導入ヒントが消えて案内が途切れていた。
-            var heading = TempContent.Of(
-                Localization.StepPrefixTexture + Localization.SourceTexture
-                + (StepTextureDone ? Localization.StepDoneMark : ""),
-                Localization.TextureTooltip);
-            // 1 行高に固定する。Texture2D の ObjectField は既定で 64px のサムネイル枠になり、
-            // 右端の小さな枠のために行の左側が 3 行ぶん空いて、下の設定列とプレビューの
-            // 高さを恒常的に奪っていた。絵はプレビューで見えるのでここでは名前だけで足りる。
-            var row = EditorGUILayout.GetControlRect(true, EditorGUIUtility.singleLineHeight);
-            // ラベルの列は見出しが入りきる幅まで広げる(英語の見出しは既定のラベル幅より長いことがある)。
-            float prevLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = Mathf.Max(prevLabelWidth,
-                Mathf.Ceil(EditorStyles.boldLabel.CalcSize(heading).x) + 4f);
-            var field = EditorGUI.PrefixLabel(row, heading, EditorStyles.boldLabel);
-            EditorGUIUtility.labelWidth = prevLabelWidth;
-
-            // 開いているときは右端に「閉じる」を置く。何も開いていない状態へ戻すと、Scene でモデルをクリックするだけで
-            // 次のテクスチャが開く(2026-11-23。以前は欄を選んで Delete を押すか、ピッカーで None を選ぶしかなかった)。
-            var shownTex = _pendingSourceTextureSet ? _pendingSourceTexture : SourceTexture;
-            var closeRect = default(Rect);
-            if (shownTex != null) {
-                var closeContent = TempContent.Of(Localization.CloseTexture, Localization.CloseTextureTooltip);
-                float closeW = Mathf.Ceil(EditorStyles.miniButton.CalcSize(closeContent).x);
-                closeRect = new Rect(field.xMax - closeW, field.y, closeW, field.height);
-                field.xMax -= closeW + 2f;
-            }
-
-            bool changedBefore = GUI.changed;
-            var newTex = (Texture2D)EditorGUI.ObjectField(field, shownTex, typeof(Texture2D), false);
-            if (shownTex != null
-                && GUI.Button(closeRect, TempContent.Of(Localization.CloseTexture, Localization.CloseTextureTooltip),
-                              EditorStyles.miniButton)) {
-                newTex = null;
-            }
-
-            // 開始点が分かりにくいので、テクスチャ未設定時だけ一連の流れを案内する。
-            if (SourceTexture == null) {
-                EditorGUILayout.HelpBox(Localization.WorkflowHint, MessageType.Info);
-            }
-            if (newTex != (_pendingSourceTextureSet ? _pendingSourceTexture : SourceTexture)) {
-                RequestSourceTextureSwitch(newTex);
-                // 切り替えは次の Layout。今の編集の変更ではないので、プレビューの作り直しと保存の合図を出さない。
-                GUI.changed = changedBefore;
-            }
-
-            // 保存と読み込みの失敗は Console だけでは気づけないので、直るまで出す。
-            if (_lastSaveFailed) {
-                EditorGUILayout.HelpBox(Localization.EditSaveFailedBanner, MessageType.Error);
-            }
-            if (SessionLoadFailed || (_maskView != null && _maskView.MaskLoadFailed)) {
-                EditorGUILayout.HelpBox(Localization.EditLoadFailedBanner, MessageType.Warning);
-            }
-            // マスクを戻せない版まで Undo した(ゾーンと設定だけが戻った)。通知は数秒で消え、その状態が自動保存されるので、マスクを
-            // 新しい版にする(塗る・読み込む)か、戻せる版へ Redo するまで出す。出すかどうかは Layout のときに決める(同じフレームの
-            // ほかのイベントと高さをそろえる)。
-            if (Event.current.type == EventType.Layout) {
-                _showMaskUndoTooOld = MaskUndoTooOld;
-            }
-            if (_showMaskUndoTooOld) {
-                EditorGUILayout.HelpBox(Localization.MaskUndoTooOldBanner, MessageType.Warning);
-            }
-
-            // どのレシピにも結び付いていないと、編集はレシピ(シーンのプレビューとアップロード)に入らない。
-            if (_unboundRecipeCount >= 2) {
-                EditorGUILayout.HelpBox(string.Format(Localization.UnboundRecipesFormat, _unboundRecipeCount), MessageType.Warning);
-            } else if (_unboundRecipeCount == 1 && _unboundSingleRecipe != null) {
-                // 1 つだけなのに結び付いていない = 結び付いていたレシピが消えたなど。ひとりでには結び付けず、選んでもらう。
-                if (NoticeBox.Draw(string.Format(Localization.UnboundSingleRecipeFormat, _unboundSingleRecipe.name), MessageType.Warning,
-                        TempContent.Of(Localization.BindToRecipe, Localization.BindToRecipeTooltip)) == 0) {
-                    _pendingRecipeBind = _unboundSingleRecipe;
-                    Repaint();
-                }
-            }
-
-            // Read/Write を求めるのは、原本ファイルからも画素を取れないときだけ（PSD/TGA 等）。
-            // PNG/JPG は原本を直接読めるので、インポート設定を書き換える必要はない。
-            // 出すかどうかは Layout のときに決める。読めるかの答えは、別スレッドの読み込みが終わった所で変わる(PSD は
-            // 「読み込み中」→「読めない」)。Layout と Repaint の間で変わると、同じフレームでコントロールの数が食い違い、
-            // IMGUI のエラー(Getting control N's position…)になる。ほかのイベントで答えが変わっていたら、描き直しを頼む
-            // (読み込みの結果をここで受け取ると、読み終えた知らせ(再描画の依頼)は出ない)。
-            bool unreadable = SourceTexture != null && !CanReadSource(SourceTexture);
-            // 元ファイルを開けずにいる(ほかのアプリがつかんでいるなど)。読めないのは Read/Write のせいではないので、Read/Write の
-            // 案内の代わりに、開けないことを知らせる(開けるようになれば自分で読み直す)。読んだ後でないと分からないので、
-            // 上の CanReadSource の後で聞く。
-            bool sourceLocked = SourceTexture != null && _previewView != null && _previewView.SourceFileLocked(SourceTexture);
-            bool readWriteError = unreadable && !sourceLocked;
-            if (Event.current.type == EventType.Layout) {
-                _showReadWriteError = readWriteError;
-                _showSourceLocked = sourceLocked;
-                _sourceLockedHasPixels = !unreadable;
-            } else if (_showReadWriteError != readWriteError || _showSourceLocked != sourceLocked) {
-                Repaint();
-            }
-            if (_showSourceLocked) {
-                if (NoticeBox.Draw(_sourceLockedHasPixels ? Localization.SourceFileLockedUsingImported : Localization.SourceFileLockedNoPixels,
-                        MessageType.Warning,
-                        TempContent.Of(Localization.SourceFileReload, Localization.SourceFileReloadTooltip)) == 0) {
-                    // 読み直しは、描画が終わってから(下の Read/Write のボタンと同じ理由。案内の出入りが Layout と食い違わないように)。
-                    var texture = SourceTexture;
-                    EditorApplication.delayCall += () => {
-                        if (this == null || texture == null || _previewView == null) {
-                            return;
-                        }
-                        if (!_previewView.RetryLockedSource(texture)) {
-                            ShowNotification(new GUIContent(Localization.SourceFileStillLocked));
-                        }
-                        Repaint();
-                    };
-                }
-            }
-            if (_showReadWriteError) {
-                if (NoticeBox.Draw(Localization.ReadWriteError, MessageType.Error,
-                        TempContent.Of(Localization.EnableReadWrite, Localization.EnableReadWriteTooltip)) == 0) {
-                    // 確認画面と取り込み直しは、描画が終わってから行う。この場で取り込み直すと、同じイベントの残りの描画が
-                    // 取り込みの通知(原本の読み直し)の後の状態で走り、案内の出入りが Layout と食い違う。
-                    var texture = SourceTexture;
-                    EditorApplication.delayCall += () => {
-                        if (texture != null) {
-                            TextureIO.EnableReadWrite(texture);
-                        }
-                    };
-                }
-            }
-
-            // マテリアルの色の設定(メインカラー・色調補正・重ね描きなど)で、アバター上の色がテクスチャと違うとき。
-            DrawMaterialColorNotice();
-            DrawShadowColorNotice();
-
-            // 次の一手。HelpBox でなく miniLabel なのは、常設の帯がプレビュー列の
-            // 高さを恒常的に奪わないようにするため。手順が済めば消える。
-            // 折り返しあり: ゾーン名が入って長くなり、狭いウィンドウや英語表示では 1 行に収まらない
-            // （EditorGUILayout.LabelField は 1 行固定高で、折り返した 2 行目が隠れる）。
-            // 上部の欄の高さは UI Toolkit が中身から決めるので、行数が変わってもレイアウトは崩れない。
-            // ドラッグ中は前の文面のまま据え置く。許容範囲のスライダーを動かした瞬間に案内が消えると、
-            // つまんでいるスライダーごと設定列が上へずれる。文面は Layout のときだけ決め、同じフレームの
-            // Repaint と行数を揃える。
-            if (Event.current.type == EventType.Layout && GUIUtility.hotControl == 0) {
-                _nextStepHint = NextStepHint();
-            }
-            string next = _nextStepHint;
-            if (!string.IsNullOrEmpty(next)) {
-                GUILayout.Label(next, EditorStyles.wordWrappedMiniLabel);
-            }
-
-            // AI(Sentis + モデル)が動かない状態の知らせ。導入の案内(閉じられる)は下のお知らせの方。
-            MaskSuggestSection.DrawSetupAlerts();
-
-            DrawClosableNotices();
-
-            EditorGUILayout.Space(4);
-        }
-
         // ───────────── 閉じられるお知らせ(縦が足りなければ 1 行にまとめる) ─────────────
         // 対処の要る帯(保存・読み込みの失敗、レシピ未登録、Read/Write、元ファイルを開けない、マスクを戻せない、マテリアルの色・
         // 影の色)はいつも出す。急がない、閉じられるお知らせ(英語の翻訳・大きい画像・PNG のガンマ・AI の導入・更新)は、
-        // 2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ「お知らせ N 件（…）▸」の 1 行にまとめ、押すと全部出す。
+        // 2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ「お知らせ N 件（…）▸」の 1 行にまとめ、押すと全部出す
+        // (描くのは IrocaWindow.TopSection)。
 
         // 上部と中ほどの領域で分ける高さ(窓の描画領域 − 書き出し欄)。殻の大きさが変わったときに入れる(IrocaWindow.Shell)。
         [System.NonSerialized] private float _topAndMiddleH;
-        // 閉じられるお知らせのどれを出すか。Layout のときに決め、同じフレームのほかのイベントもそれで描く。
-        [System.NonSerialized] private bool _showPngGammaNotice;
-        [System.NonSerialized] private bool _showAiSetupNotice;
-        [System.NonSerialized] private bool _showUpdateNotice;
-        // 閉じられるお知らせをまとめるか(Layout のときに決める)と、まとめた行の文言。
+        // 閉じられるお知らせをまとめるか(写すたびに決める)と、まとめた行の文言。
         [System.NonSerialized] private bool _closableNoticesFolded;
         [System.NonSerialized] private string _closableNoticesRowText;
-        // 閉じられるお知らせを全部出したときの高さの見積もり(Layout のときに決める)。実機で高さを見るときの欄。
-        [System.NonSerialized] private float _closableNoticesAllShownH;
-        // この描画で閉じられるお知らせ(まとめた行を含む)が使った高さ(Repaint のときに測る)と、上部の高さ(_topMeasuredH)と
-        // 同じ描画で測った値。
-        [System.NonSerialized] private float _closableNoticesDrawnH;
-        [System.NonSerialized] private float _sideBySideClosableNoticesH;
         // 判断に使うプレビューの枠より上の UI の高さ。枠より上の見出しは列の幅で 1 行か 2 行になり、列の幅はお知らせを
         // まとめたかで変わる。そのときの値で決めると、まとめる → 列が広がって見出しが 1 行 → 収まる → 開く…と行き来するので、
         // 窓の幅が同じ間は測った中で高い方を使う。
         [System.NonSerialized] private float _noticeChromeAbove;
         [System.NonSerialized] private float _noticeChromeForWidth;
-
-        // まとめた行のボタンの書体(左寄せ)。
-        private static GUIStyle s_noticesRowStyle;
-        private static GUIStyle s_noticesRowStyleFor;
 
         /// <summary>まとめているときに利用者が開いたか(Unity を閉じるまで覚える)。</summary>
         private static bool ClosableNoticesExpanded {
@@ -767,75 +446,9 @@ namespace Iroca {
             set => SessionState.SetBool(IrocaPrefs.TopNoticesExpanded, value);
         }
 
-        /// <summary>閉じられるお知らせを 1 行にまとめているか(Layout のときに決めた値)。internal はテストが見るため。</summary>
+        /// <summary>閉じられるお知らせを 1 行にまとめているか。internal はテストが見るため。</summary>
         internal bool ClosableNoticesFolded => _closableNoticesFolded;
 
-        private void DrawClosableNotices() {
-            // 大きい画像の文面は別スレッドの読み込みで変わるので、どのイベントでも見て、出す・出さないが変わったら描き直しを頼む。
-            string largeText = LargeSourceNoticeText();
-            if (Event.current.type == EventType.Layout) {
-                _showTranslationNotice = Localization.ShowEnglishTranslationNotice;
-                _largeSourceNoticeText = largeText;
-                _showPngGammaNotice = PngGammaNoticeShown();
-                _showAiSetupNotice = MaskSuggestSection.SetupBannerShown;
-                _showUpdateNotice = UpdateNotice.BannerShown();
-                DecideClosableNoticesFold();
-            } else if ((largeText == null) != (_largeSourceNoticeText == null)) {
-                Repaint();
-            }
-
-            bool folded = _closableNoticesFolded;
-            bool expanded = !folded || ClosableNoticesExpanded;
-            var group = EditorGUILayout.BeginVertical();
-            if (folded) {
-                var skinButton = GUI.skin.button;
-                if (s_noticesRowStyle == null || s_noticesRowStyleFor != skinButton) {
-                    s_noticesRowStyle = new GUIStyle(skinButton) { alignment = TextAnchor.MiddleLeft };
-                    s_noticesRowStyleFor = skinButton;
-                }
-                string text = string.Format(_closableNoticesRowText, expanded ? "▾" : "▸");
-                // 開閉は編集内容を変えないので、立った GUI.changed を戻す(テクスチャ欄は変更の検出に囲まれている)。
-                bool changed = GUI.changed;
-                if (GUILayout.Button(TempContent.Of(text, Localization.TopNoticesRowTooltip), s_noticesRowStyle)) {
-                    ClosableNoticesExpanded = !expanded;
-                    Repaint();
-                }
-                GUI.changed = changed;
-            }
-            if (expanded) {
-                if (_showTranslationNotice) {
-                    DrawTranslationNotice();
-                }
-                if (_largeSourceNoticeText != null) {
-                    DrawTextureNotice(LargeSourceDismissedKeyPrefix, _largeSourceNoticeText, MessageType.Warning,
-                        Localization.LargeSourceDismissTooltip);
-                }
-                if (_showPngGammaNotice) {
-                    DrawTextureNotice(IrocaPrefs.PngGammaDismissedPrefix, string.Format(Localization.PngGammaNoticeFormat, _gammaValue),
-                        MessageType.Warning, Localization.PngGammaDismissTooltip);
-                }
-                // AI(Sentis + モデル)の準備状況。未準備のときだけ非モーダルの帯で案内する
-                // （起動時モーダルの置き換え。導入・ダウンロードの導線をここへ集約した）。
-                if (_showAiSetupNotice) {
-                    MaskSuggestSection.DrawSetupBanner();
-                }
-                // 新しい版のお知らせ。更新は VCC / ALCOM に任せ、ここでは知らせて手順へ案内するだけ。
-                if (_showUpdateNotice) {
-                    UpdateNotice.DrawBanner();
-                }
-            }
-            EditorGUILayout.EndVertical();
-            if (Event.current.type == EventType.Repaint) {
-                _closableNoticesDrawnH = group.height;
-            }
-        }
-
-        /// <summary>
-        /// 閉じられるお知らせを 1 行にまとめるかを決める(Layout のときだけ呼ぶ)。全部出したと仮定した高さで、横並びのプレビューの枠が
-        /// お知らせ無しのときより小さくなるかを見る(<see cref="NoticeBox.ShouldCollapse"/>)。今まとめているかに依らないよう、
-        /// お知らせ無しの上部の高さは「測った上部の高さ − 同じ描画でお知らせが使った高さ」、全部出した高さは見積もりで出す。
-        /// プレビューを本体に描かないとき(縦並び・切り出し中・テクスチャ無し)はまとめない。
-        /// </summary>
         /// <summary>
         /// 閉じられるお知らせを 1 つも出さないときの、横並びの中ほどの領域(プレビューのカラム)の高さ。
         /// <paramref name="topAndMiddleH"/> = 窓の描画領域 − 書き出し欄、<paramref name="measuredTop"/> = 測った上部の高さ、
@@ -846,45 +459,26 @@ namespace Iroca {
         internal static float ColumnHeightWithoutClosableNotices(float topAndMiddleH, float measuredTop, float measuredNoticesH)
             => topAndMiddleH - (measuredTop - measuredNoticesH);
 
-        private void DecideClosableNoticesFold() {
+        /// <summary>
+        /// 閉じられるお知らせを 1 行にまとめるかを決める(上部へ写すたびに呼ぶ。<paramref name="names"/> = 出すお知らせの名前)。
+        /// 全部出したときの高さ(まとめて隠している間も、場所を取らずに並べて測っている)で、横並びのプレビューの枠がお知らせ無しの
+        /// ときより小さくなるかを見る(<see cref="NoticeBox.ShouldCollapse"/>)。今まとめているかに依らないよう、お知らせ無しの上部の
+        /// 高さは「測った上部の高さ − 同じ時に測ったお知らせの高さ」で出す。プレビューを本体に描かないとき(縦並び・切り出し中・
+        /// テクスチャ無し)はまとめない。
+        /// </summary>
+        private void DecideClosableNoticesFold(System.Collections.Generic.List<string> names) {
             _closableNoticesFolded = false;
             _closableNoticesRowText = null;
-            _closableNoticesAllShownH = 0f;
-            int count = (_showTranslationNotice ? 1 : 0) + (_largeSourceNoticeText != null ? 1 : 0) + (_showPngGammaNotice ? 1 : 0)
-                        + (_showAiSetupNotice ? 1 : 0) + (_showUpdateNotice ? 1 : 0);
-            // 1 つだけならまとめない(見積もりも要らない。Layout ごとに通るので、ほとんどの描画はここで終わる)。
+            int count = names.Count;
+            // 1 つだけならまとめない。
             if (count < 2) {
                 return;
             }
-            float w = position.width;
-            float colW = NoticeBox.ColumnWidth();
-            float allH = 0f;
-            var names = new System.Collections.Generic.List<string>(count);
-            if (_showTranslationNotice) {
-                names.Add(Localization.TopNoticeNameTranslation);
-                allH += NoticeBox.HelpBoxHeight(Localization.EnglishTranslationNotice, MessageType.Info, w) + NoticeBox.ButtonLineHeight();
-            }
-            if (_largeSourceNoticeText != null) {
-                names.Add(Localization.TopNoticeNameLargeSource);
-                allH += NoticeBox.Height(_largeSourceNoticeText, MessageType.Warning, colW, 1, w);
-            }
-            if (_showPngGammaNotice) {
-                names.Add(Localization.TopNoticeNamePngGamma);
-                allH += NoticeBox.Height(string.Format(Localization.PngGammaNoticeFormat, _gammaValue), MessageType.Warning, colW, 1, w);
-            }
-            if (_showAiSetupNotice) {
-                names.Add(Localization.TopNoticeNameAiSetup);
-                allH += MaskSuggestSection.SetupBannerHeight(w);
-            }
-            if (_showUpdateNotice) {
-                names.Add(Localization.TopNoticeNameUpdate);
-                allH += UpdateNotice.BannerHeight(w);
-            }
-            _closableNoticesAllShownH = allH;
-
+            float allH = _closableList != null ? _closableList.layout.height : float.NaN;
             bool fold = false;
-            if (DrawsPreviewInWindow && SourceTexture != null && _topMeasuredH > 1f
+            if (!float.IsNaN(allH) && allH > 0f && DrawsPreviewInWindow && SourceTexture != null && _topMeasuredH > 1f
                 && _previewView != null && _previewView.ChromeAboveViewport > 0f) {
+                float w = position.width;
                 if (!Mathf.Approximately(_noticeChromeForWidth, w)) {
                     _noticeChromeForWidth = w;
                     _noticeChromeAbove = 0f;
@@ -896,7 +490,7 @@ namespace Iroca {
                 fold = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);
             }
             _closableNoticesFolded = fold;
-            // {2}(▸ か ▾)は描くときに入れる。
+            // {2}(▸ か ▾)は写すときに入れる。
             _closableNoticesRowText = fold
                 ? string.Format(Localization.TopNoticesRowFormat, count, string.Join(Localization.TopNoticesNameSeparator, names), "{0}")
                 : null;
@@ -909,29 +503,12 @@ namespace Iroca {
 
         // ───────────── 「閉じる」付きの、テクスチャごとの案内 ─────────────
         // 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。覚えは SessionState で、
-        // 鍵は案内ごとの接頭辞 + テクスチャのパス。大きな画像・PNG のガンマ・マテリアルの色・影の色の 4 つが使う。
+        // 鍵は案内ごとの接頭辞 + テクスチャのパス。大きな画像・PNG のガンマ・マテリアルの色・影の色の 4 つが使う
+        // (閉じるのは IrocaWindow.TopSection の DismissTextureNotice)。
 
         /// <summary>この案内を、いまのテクスチャで閉じてあるか。</summary>
         private bool TextureNoticeDismissed(string keyPrefix)
             => SessionState.GetBool(keyPrefix + CurrentTexturePath(SourceTexture), false);
-
-        /// <summary>
-        /// 「閉じる」付きの案内を描く(閉じてあるかは、呼ぶ側が <see cref="TextureNoticeDismissed"/> で先に見る)。
-        /// 「閉じる」を押したら覚える。追加のボタン(<paramref name="extra"/>)は「閉じる」の前に並べ、押されたらその番号を返す
-        /// (押されていない・「閉じる」を押したときは -1)。
-        /// </summary>
-        private int DrawTextureNotice(string keyPrefix, string text, MessageType type, string dismissTooltip,
-            params GUIContent[] extra) {
-            var buttons = new GUIContent[extra.Length + 1];
-            extra.CopyTo(buttons, 0);
-            buttons[extra.Length] = TempContent.Of(Localization.LargeSourceDismiss, dismissTooltip);
-            int pressed = NoticeBox.Draw(text, type, buttons);
-            if (pressed != extra.Length) {
-                return pressed;
-            }
-            SessionState.SetBool(keyPrefix + CurrentTexturePath(SourceTexture), true);
-            return -1;
-        }
 
         /// <summary>
         /// 辺が 8192 を超える元画像を開いたときの案内(<see cref="WorkingResolution.ExceedsLimit"/>)の文面(出さないなら null)。
@@ -940,8 +517,6 @@ namespace Iroca {
         /// (Max Size が元以上)なら編集中から元の解像度で処理する。16K では PC の搭載量を超え得るため、使う量の
         /// 目安と搭載量を並べて開いた時点で知らせる。
         /// 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。
-        /// 出すかどうかと文面は DrawClosableNotices が Layout のときに決める(別スレッドの読み込みが Layout と Repaint の間に
-        /// 終わると、同じフレームでコントロールの数が食い違う)。
         /// </summary>
         private string LargeSourceNoticeText() {
             if (SourceTexture == null || _previewView == null) {
@@ -990,7 +565,7 @@ namespace Iroca {
         /// 原本の PNG に gAMA があり(1/2.2 以外)、sRGB の印が無く、取り込みの Ignore PNG file gamma が切れているときの案内。
         /// Unity の取り込みはこのとき gAMA でアバターの色を補正するが、いろかが読むファイルの色(LoadImage も同じ)は補正前なので、
         /// 色替えの結果がアバターで見える色と少し違う。補正そのものは真似しない。
-        /// ここは出すかどうかだけを返す(文面は <see cref="_gammaValue"/> から。描くのは DrawClosableNotices)。
+        /// ここは出すかどうかだけを返す(文面は <see cref="_gammaValue"/> から。描くのは IrocaWindow.TopSection)。
         /// </summary>
         private bool PngGammaNoticeShown() {
             if (SourceTexture == null) {

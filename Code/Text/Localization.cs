@@ -83,7 +83,7 @@ namespace Iroca {
         public static string WindowTitle => "いろか";
 
         // かっこは半角: 中身が英字の語なので、表記ルール(文中のかっこは全角)の例外にした(2026-11-12 ユーザー決定)。
-        // 言語の切り替えボタンは両方の言語の文言で幅を決めるので(IrocaWindow.LanguageToolbarWidth)、
+        // 言語の切り替えボタンは両方の言語の文言で幅を決めるので(IrocaWindow.Toolbar が両方の言語で 3 つ並べた幅を測る)、
         // 片方の言語でしか表示しない文言もここから読めるようにしておく。
         public static string LangAutoJapanese => "自動 (Auto)";
         public static string LangAutoEnglish => "Auto";
@@ -801,6 +801,30 @@ namespace Iroca {
         public static string ResetSessionTooltip => IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します（Ctrl+Z で戻せます）。"
             : "Clear all zones, colors, processing settings and masks for the current texture and return to the initial state (undoable with Ctrl+Z).";
+        // 押せないときのツールチップ(押せない理由と、押せるようにする方法)。
+        public static string ResetSessionDisabledNoTexture => IsJapanese
+            ? "テクスチャを開いていないので、戻す設定がありません。テクスチャを選ぶと使えます。"
+            : "No texture is open, so there is nothing to reset. Pick a texture to use this.";
+        public static string DisabledDuringJob => IsJapanese
+            ? "処理の途中なので使えません。終わるまで待つか、下の帯の「キャンセル」で止めてください。"
+            : "Not available while processing. Wait until it finishes, or stop it with \"Cancel\" in the bar at the bottom.";
+        public static string ExportDisabledNoTexture => IsJapanese
+            ? "テクスチャを開いていないので使えません。上の「元テクスチャ」でテクスチャを選んでください。"
+            : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
+        public static string FileNameDisabledTooltip => IsJapanese
+            ? "「新規ファイルとして保存」がオフなので、元のテクスチャに上書きします。名前を付けて保存するときは、左のチェックを入れてください。"
+            : "\"Save as new file\" is off, so the original texture is overwritten. To save under a name, turn on the checkbox on the left.";
+        public static string RevealInProjectDisabledTooltip => IsJapanese
+            ? "まだ保存していないので、表示するテクスチャがありません。「適用して保存」で保存すると使えます。"
+            : "Nothing has been saved yet, so there is no texture to show. Save with \"Apply & Save\" to use this.";
+        // テクスチャを開く前の窓の見出し(その下に WorkflowHint の手順を出す)。
+        public static string EmptyStateTitle => IsJapanese
+            ? "いろかは、アバターのテクスチャの色を、塗った陰影を残したまま替えます。まず、色を替えたいテクスチャを選んでください。"
+            : "Iroca changes the colors of an avatar texture while keeping its shading. Start by picking the texture to recolor.";
+        // 窓の見た目(USS)のファイルが見つからないとき(Console に 1 回だけ出す)。
+        internal static string StyleSheetMissing(string file) => IsJapanese
+            ? $"いろかの窓の見た目のファイル（{file}）が見つからないため、既定の見た目で表示しています。いろかの入れ方が崩れているかもしれません。VCC か ALCOM でいろかを入れ直してください。"
+            : $"The Iroca window style file ({file}) was not found, so the window uses the default look. The Iroca installation may be broken. Reinstall Iroca with VCC or ALCOM.";
         public static string ResetSessionConfirm => IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します。よろしいですか？\n（Ctrl+Z で戻せます）"
             : "This clears all zones, colors, processing settings and masks for the current texture. Continue?\n(You can undo this.)";
@@ -1090,11 +1114,11 @@ namespace Iroca {
             : "Mask save/apply options and JSON export/import of settings";
 
         public static string SaveAsNewFileTooltip => IsJapanese
-            ? "ON: 元のファイルを保持して新規ファイルに保存\nOFF: 元のテクスチャを上書き保存"
-            : "ON: Save as a new file while keeping the original\nOFF: Overwrite the original texture";
+            ? "オンにすると、元のファイルを残して新しいファイルに保存します。オフにすると、元のテクスチャに上書きします。"
+            : "When on, saves to a new file and keeps the original. When off, overwrites the original texture.";
         public static string FileNameTooltip => IsJapanese
-            ? "新規保存するファイルの名前（拡張子なし）"
-            : "File name for the new file (without extension)";
+            ? "新規保存するファイルの名前です（拡張子なし）。"
+            : "The name of the new file (without extension).";
         public static string ApplyAndSaveTooltip => IsJapanese
             ? "色替えをテクスチャに書き込んで保存します（新しいファイルにするか上書きするかは上の設定で決まります）"
             : "Writes the recolor into the texture and saves it (as a new file or over the original, per the setting above)";
@@ -1164,14 +1188,14 @@ namespace Iroca {
             ? "実行中の処理を中止します"
             : "Cancel the running operation";
         public static string ManualTooltip => IsJapanese
-            ? "使い方のマニュアル（オンライン版）をブラウザで開きます"
-            : "Open the online user manual in your browser";
+            ? "使い方のマニュアル（オンライン版）をブラウザで開きます。"
+            : "Open the online user manual in your browser.";
         public static string CreditTooltip => IsJapanese
-            ? "作者とライセンスを表示します。開発に使わせていただいたモデルの一覧も、そこから開けます"
-            : "Shows the author and license. The list of models used in development opens from there too";
+            ? "作者とライセンスを表示します。開発に使わせていただいたモデルの一覧も、そこから開けます。"
+            : "Shows the author and license. The list of models used in development opens from there too.";
         public static string LanguageToolbarTooltip => IsJapanese
-            ? "UI の表示言語を切り替えます（自動 / 日本語 / English）"
-            : "Switch the UI display language (Auto / Japanese / English)";
+            ? "UI の表示言語を切り替えます（自動 / 日本語 / English）。"
+            : "Switch the UI display language (Auto / Japanese / English).";
 
         public static string UseFloodFill => IsJapanese ? "連続領域モード" : "Connected Region";
         public static string UseFloodFillTooltip => IsJapanese
@@ -1547,8 +1571,8 @@ namespace Iroca {
         // ─────────────────────────────────────────────────────────────
         public static string RevealInProject => IsJapanese ? "Project で表示" : "Show in Project";
         public static string RevealInProjectTooltip => IsJapanese
-            ? "直前に保存したテクスチャを Unity の Project ウィンドウで選択して表示します"
-            : "Select and reveal the texture you just saved in Unity's Project window";
+            ? "直前に保存したテクスチャを Unity の Project ウィンドウで選択して表示します。"
+            : "Select and reveal the texture you just saved in Unity's Project window.";
         public static string DismissError => IsJapanese ? "閉じる" : "Dismiss";
         public static string DismissErrorTooltip => IsJapanese
             ? "このエラー表示を消します（内容は Console にも残ります）"

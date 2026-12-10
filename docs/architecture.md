@@ -131,13 +131,16 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
 | `AutoTuneService`・`AiSuggestBroker`・`ExportService`・`RegistrationService`・`PresetApplier` | 自動調整・AI 提案の待ち行列・書き出し・登録・プリセットの読み込みを、それぞれ 1 本にする。4-3 で `PresetApplier`（プリセット → 編集状態の規則）と `RegistrationService`（使うレシピの選び方と登録の計画。ウィンドウは確認画面に、自動化は警告にする）、`ExportService`（書き出しの画素と PNG をヒープの外に置く）、`AiSuggestBroker`（サービスを購読する唯一の所。求めた順に受け取り先へ返す。右クリックのコントローラも使うので `Code/MaskSuggest` に置いた）、`AutoTuneService`（1 つのゾーンの証拠の待ち・解析・当て方。ウィンドウは確認・通知・Undo、自動化は警告）を作った。段の順番と分岐（段取り）は 2026-11-20〜21 から Core の `AutoTuneFlow`（AI 提案 1 件分の段取りは Ops の `SamProposalFlow`）にあり、`AutoTuneService` と `SentisMaskSuggestService` は宿主として提案・期限・取り消し・背景の計算を受け持つ。ハーネスの `--oneshot`・`--script` も同じ段取りを回す（`docs/testing-architecture.md` の「ハーネスの口と推論」）。自動調整の最後の段「漏れの確かめ」（証拠の外に塗られた塊ごとに AI の提案を取り直し、別の部品の一部だけが塗られた所を外す範囲にする。判定は Core の `ZoneAutoTuner.Leak.cs`）も `AutoTuneService` が回し、外す範囲はウィンドウ・自動化がゾーンの値と同じ記録（ウィンドウは同じ Undo の 1 回分）で、右クリックの「ここは塗らない」と同じ入口（`MaskWorkspace.ApplyRegion`）から書く |
 
 - いろかウィンドウの殻（窓全体の並び）は UI Toolkit（`IrocaWindow.Shell.cs` の `CreateGUI`）。要素の木は C# で組み、
-  中の欄（ツールバー・テクスチャ欄・設定列・プレビューの列・書き出し欄・ジョブの帯）は今の描画関数を呼ぶ
-  IMGUIContainer。欄の高さは中身から UI Toolkit が決め、中ほどの領域が残りを取る（高さの手計算と前の描画の実測は
-  使わない）。木は `CreateGUI` で作り直されるので、状態は窓とビューのフィールドに持ち、木には持たせない。
+  ツールバー・上部（テクスチャ欄と案内）・書き出し欄は UI Toolkit の要素（`IrocaWindow.Toolbar`・`.TopSection`・
+  `ExportView.Section`）、設定列・プレビューの列・ジョブの帯は今の描画関数を呼ぶ IMGUIContainer。見た目は USS
+  （`Code/UI/Uss/`。読み込みは `IrocaStyles`、書き方は `docs/ui-toolkit-migration.md` の 4.2）。欄の高さは中身から
+  UI Toolkit が決め、中ほどの領域が残りを取る（高さの手計算と前の描画の実測は使わない）。木は `CreateGUI` で作り直されるので、状態は窓とビューのフィールドに持ち、木には持たせない。
   テストは `CreateInstance` で窓を作り `CreateGUI` を呼ばないので、殻が無くても窓の内部の入口は動く。
 - 更新のきっかけは「UI の版」（`IrocaWindow.BumpUiState`）。`RequestRepaint`・窓への入力・編集の合図（`Changed`。Undo の
   書き戻しも通る）・言語の切り替えが版を進め、殻はエディタの更新で版を見て、変わったら殻の形（縦並びか・ジョブの帯）を
-  合わせて欄を描き直す。別ウィンドウ（`IrocaPreviewWindow`・`MaskBrushWindow`）も同じ版を見る（`DrawStamp`/`HostWatch`）。
+  合わせ、UI Toolkit の欄へ状態を写し（`Refresh`。値は `SetValueWithoutNotify`、前と同じなら触らない。版を進めずに
+  変わる状態のために一定の間隔でも写す）、IMGUI の欄を描き直す。要素の変更のコールバックは今の書き込みの入口を呼ぶ
+  （`Bind` は使わない）。別ウィンドウ（`IrocaPreviewWindow`・`MaskBrushWindow`）も同じ版を見る（`DrawStamp`/`HostWatch`）。
 - IMGUI の欄は毎フレーム状態を読む（MVVM にはしない）。`Changed` を購読するのは、非同期に動くもの（プレビューの
   再計算・自動保存・UI の版・シーンへの反映・マスクの重ね表示）だけ。欄を UI Toolkit へ移す残りの段は
   `docs/ui-toolkit-migration.md`（欄は「状態を読んで要素を合わせる」`Refresh()` を持つ形へ移す）。

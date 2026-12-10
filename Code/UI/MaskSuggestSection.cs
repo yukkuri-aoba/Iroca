@@ -100,44 +100,6 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <see cref="DrawSetupBanner"/> が使う高さの見積もり(窓の上のお知らせを 1 行にまとめるかの判断に使う)。
-        /// 描く物を変えたら、ここも合わせる。
-        /// </summary>
-        public static float SetupBannerHeight(float totalWidth) {
-            bool needsSentis = MaskSuggestBridge.Service == null;
-            float h = 2f + NoticeBox.Height(needsSentis ? Localization.AiBannerSentis : Localization.AiBannerModel, MessageType.Info,
-                NoticeBox.ColumnWidth(), 2, totalWidth);
-            if (needsSentis) {
-                if (MaskSuggestInstall.InProgress) {
-                    return h + NoticeBox.HelpBoxHeight(Localization.AiSuggestInstalling, MessageType.Info, totalWidth);
-                }
-                if (MaskSuggestInstall.Error != null) {
-                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestInstallFailed, MaskSuggestInstall.Error),
-                        MessageType.Warning, totalWidth);
-                }
-                string replaced = MaskSuggestInstall.VersionThatWouldBeReplaced();
-                if (replaced != null) {
-                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestSentisVersionReplace,
-                        replaced, MaskSuggestInstall.SentisPackageVersion), MessageType.Warning, totalWidth);
-                }
-                var conflicts = MaskSuggestInstall.OnnxImporterConflicts();
-                if (conflicts.Count > 0) {
-                    h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestOnnxConflict,
-                        string.Join(Localization.AiOnnxConflictSeparator, conflicts)), MessageType.Warning, totalWidth);
-                }
-                return h + NoticeBox.ButtonLineHeight();
-            }
-            if (MaskSuggestModelDownload.InProgress) {
-                return h + NoticeBox.ButtonLineHeight();
-            }
-            if (MaskSuggestModelDownload.Error != null) {
-                h += NoticeBox.HelpBoxHeight(string.Format(Localization.AiSuggestDownloadFailed, MaskSuggestModelDownload.Error),
-                    MessageType.Warning, totalWidth);
-            }
-            return h + NoticeBox.ButtonLineHeight();
-        }
-
-        /// <summary>
         /// AI の導入の案内を描く。出すかどうかは呼ぶ側が <see cref="SetupBannerShown"/> で決める(Layout のときに決めて覚える)。
         /// </summary>
         public static void DrawSetupBanner() {
