@@ -293,15 +293,15 @@ namespace Iroca {
                 // 従来の導出は正規化した色(normalizedSample。正規化しなければクリックの色)の彩度で有彩・無彩を分け、
                 // 照合は適用後のサンプル(同じ色)で分ける。
                 Color tuned = fallback.hasNormalizedSample ? fallback.normalizedSample : zone.sampleColor;
-                Color.RGBToHSV(tuned, out _, out float tunedS, out _);
+                Color.RGBToHSV(tuned, out _, out float tunedS, out float tunedV);
                 fallback.evidenceDiag = fallbackDiag
-                    + GrayModeDiag(tunedS >= AchromaSampleSatMax, tuned, fallback.chromaThreshold);
+                    + GrayModeDiag(IsChromaSample(tunedS, tunedV), tuned, fallback.chromaThreshold);
             }
             return fallback;
         }
 
         /// <summary>
-        /// 診断(点検 D-17 段 1): 自動調整が有彩として導いたか(<c>tuneChroma</c>。地色の彩度 ≥ AchromaSampleSatMax)と、
+        /// 診断(点検 D-17 段 1): 自動調整が有彩として導いたか(<c>tuneChroma</c>。IsChromaSample)と、
         /// 照合が適用後のサンプルをグレーモードで扱うか(<c>matchGray</c>。<see cref="ColorZone.GrayModeEffectiveChromaThreshold"/>)。
         /// 両方 1 のゾーンは、有彩として許容範囲・トーンの代表色・partHueBand を入れたのに照合はグレーモードで
         /// partHueBand も捨てる(両方 0 は逆向きの食い違い)。食い違うのは明度 0.2 未満の暗い色味だけの見込みで、
@@ -390,8 +390,8 @@ namespace Iroca {
             bool snapped = false;
             // 色味の乗ったグレーのクリック(有彩素材のツヤ・陰かもしれない)。ここまでの手順で証拠が使えなかった
             // ときだけ、元のクリックを有彩の手順で寄せ直す(Normalize.cs の NormTintedChromaticPopFrac を参照)。
-            Color.RGBToHSV(zone.sampleColor, out _, out float clickSat, out _);
-            bool tintedClick = clickSat > ColorZone.ChromaGateActivateSat && clickSat < AchromaSampleSatMax;
+            Color.RGBToHSV(zone.sampleColor, out _, out float clickSat, out float clickVal);
+            bool tintedClick = clickSat > ColorZone.ChromaGateActivateSat && IsAchromaSample(clickSat, clickVal);
             bool tintRetry = false;
             bool firstOnFringe = false;   // 元のクリック(1 周目)の素材がセグメントの裾か
             string retryDiag = "";
@@ -413,7 +413,7 @@ namespace Iroca {
                 domain = BuildEvidenceDomain(hsv, coreList, repH, repS, repV,
                     out sheenCount, out hlCandidates, out domLoBin, out domHiBin);
                 materialFrac = (domain.Count + sheenCount) / (float)coreList.Count;
-                chromatic = repS >= AchromaSampleSatMax;
+                chromatic = IsChromaSample(repS, repV);
                 contaminated = materialFrac
                     < (chromatic ? EvMinMaterialFracChromatic : EvMinMaterialFrac);
                 bool usable = domain.Count >= EvMinDomainPixels && !contaminated;
@@ -755,7 +755,7 @@ namespace Iroca {
             sheenCount = 0;
             hlCandidates = 0;
             loBinOut = hiBinOut = -1;
-            bool chromatic = repS >= AchromaSampleSatMax;
+            bool chromatic = IsChromaSample(repS, repV);
             float sheenSatCap = repS * EvSheenSatFrac;
             float sheenValMin = repV + EvSheenValMargin;
             float satFloor = repS * AutoToneSatFrac;

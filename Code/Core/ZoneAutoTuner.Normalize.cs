@@ -127,7 +127,7 @@ namespace Iroca {
                     out normalized, out clickT, points: points, pointCount: pointCount);
             }
 
-            if (sS < AchromaSampleSatMax) {
+            if (IsAchromaSample(sS, sV)) {
                 if (!tintedChromatic) {
                     return false; // 色味の乗ったグレー: 従来どおりクリック色のまま
                 }

@@ -503,16 +503,16 @@ namespace Iroca {
                 Progress(0.50f);
 
                 // tolerance とトーン代表色(導出の中身と理由は DeriveToleranceAndTones)。
-                Color.RGBToHSV(aZone.sampleColor, out _, out float sampleS, out _);
+                Color.RGBToHSV(aZone.sampleColor, out _, out float sampleS, out float sampleV);
                 DeriveToleranceAndTones(pixels, width, height, aZone, clusterMask, maskW, maskH, hsv,
-                    sampleS < AchromaSampleSatMax, ct, report, 0.62f, ref result,
+                    IsAchromaSample(sampleS, sampleV), ct, report, 0.62f, ref result,
                     out bool foreignCapped, out int vConnHiBin);
 
                 Progress(0.75f);
 
                 // ── 閉ループ検証: 導出パラメータを実マッチャーに通し、有害な設定を安全側へ倒す ──
                 RunClosedLoopVerification(pixels, width, height, aZone, excluded, maskW, maskH, hsv,
-                    sampleS >= AchromaSampleSatMax, foreignCapped, vConnHiBin, ct, report,
+                    IsChromaSample(sampleS, sampleV), foreignCapped, vConnHiBin, ct, report,
                     0.85f, 0.92f, null, 0, 0, ref result);
 
                 Progress(0.98f);
@@ -547,8 +547,8 @@ namespace Iroca {
         /// とは独立に拾うので、tolerance を膨らませない。
         /// </summary>
         /// <param name="achromatic">
-        /// true=無彩サンプル。判定式(サンプル S と AchromaSampleSatMax の比較)は呼び出し側に置き、
-        /// 各入口の比較の向きをそのまま渡す(向きを変えると S が NaN のときの分岐が変わる)。
+        /// true=無彩サンプル。判定(IsAchromaSample・IsChromaSample)は呼び出し側に置き、
+        /// 各入口の向きをそのまま渡す(向きを変えると S が NaN のときの分岐が変わる)。
         /// </param>
         /// <param name="progressAfterTones">トーン抽出の直後に報告する進捗(有彩のみ)。<see cref="NoProgress"/> なら報告しない。</param>
         /// <param name="foreignCapped">
@@ -839,9 +839,9 @@ namespace Iroca {
 
             // chromaThreshold: サンプル彩度がしきい値以下のときグレースケールモードに入る仕様
             // （ColorZone.BuildSampleCache の isGrayMode = GrayModeEffectiveChromaThreshold 参照）。
-            // 低彩度サンプル(sS < 0.15)はしきい値を sS + 0.05 に引き上げて確実にグレーモード化、
+            // 無彩として導く地色(IsAchromaSample)はしきい値を sS + 0.05 に引き上げて確実にグレーモード化、
             // 有彩色サンプルは既定値 0.05 を維持して通常の HSV マッチに任せる。
-            float chromaThreshold = (s.sS < 0.15f)
+            float chromaThreshold = IsAchromaSample(s.sS, s.sV)
                 ? Mathf.Min(0.20f, s.sS + 0.05f)
                 : DefaultChromaThreshold;
 
