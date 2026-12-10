@@ -102,7 +102,7 @@ namespace Iroca {
                 }
             }
             // Session をまるごと差し替えるため、深い Undo (RegisterCompleteObjectUndo) を使う。
-            Editing.RecordMaskEdit("Change Source Texture");
+            Editing.RecordMaskEdit(Localization.UndoChangeSourceTexture);
             // AI 提案の待ちは前のテクスチャのもの。マスクを読み直す道(RestoreFromSession)はテクスチャが無いと取り消さないので、
             // 「×」で閉じたときも残らないようにここで手放す。
             _maskView?.SuggestControllerIfCreated?.OnSourceChangedOrClosing();
@@ -453,8 +453,8 @@ namespace Iroca {
             }
             // 外の変更を拾うのは後から(delayCall)なので、利用者が直前にした操作と同じ「元に戻す」にまとめない
             // (まとめると、Ctrl+Z 1 回で読み直しと一緒に直前の操作まで戻る)。
-            SeparateUndo.Record("Iroca: Reload Recipe", () => {
-                Editing.RecordMaskEdit("Iroca: Reload Recipe");
+            SeparateUndo.Record(Localization.UndoReloadRecipe, () => {
+                Editing.RecordMaskEdit(Localization.UndoReloadRecipe);
                 LoadPersistedSessionForCurrentTexture();
                 _maskView?.ResetActiveTarget();
             });
@@ -667,13 +667,13 @@ namespace Iroca {
             // マテリアルを戻すのとコンポーネントの登録を 1 回の Undo にまとめる。
             Undo.IncrementCurrentGroup();
             int undoGroup = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName(Localization.RegisterNonDestructive);
+            Undo.SetCurrentGroupName(Localization.UndoRegister);
             if (reuse) {
                 // 流用するレシピの書く前の中身と、窓の結び付き(文書)を同じまとまりに記録する(RecipeStore.Save は Undo に積まない)。
                 // Ctrl+Z 1 回でコンポーネント・レシピの中身・結び付きがそろって戻る。結び付きだけ残すと、戻ったレシピを外での書き換えと
                 // 取り違えて読み直し、窓の内容が消える。印は付けない(戻したら結び付きも外す)。
-                Undo.RegisterCompleteObjectUndo(recipe, Localization.RegisterNonDestructive);
-                Undo.RegisterCompleteObjectUndo(UndoTarget, Localization.RegisterNonDestructive);
+                Undo.RegisterCompleteObjectUndo(recipe, Localization.UndoRegister);
+                Undo.RegisterCompleteObjectUndo(UndoTarget, Localization.UndoRegister);
                 RecipeStore.Save(recipe, saved);
                 BindRecipe(recipe);
             }

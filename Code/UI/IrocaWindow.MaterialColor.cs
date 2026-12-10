@@ -568,7 +568,7 @@ namespace Iroca {
             }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName(Localization.ShadowColorMatchButton);
+            Undo.SetCurrentGroupName(Localization.UndoMatchShadowColor);
             foreach (var c in components) {
                 RecipeRegistration.AddShadowMatch(c, materials);
             }
@@ -590,7 +590,7 @@ namespace Iroca {
             var components = Object.FindObjectsByType<IrocaRecolor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName(Localization.ShadowMatchHeader);
+            Undo.SetCurrentGroupName(Localization.UndoUnmatchShadowColor);
             RecipeRegistration.RemoveShadowMatch(components, materials, source);
             Undo.CollapseUndoOperations(group);
             _shadowMismatchReadAt = 0;

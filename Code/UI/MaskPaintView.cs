@@ -314,7 +314,7 @@ namespace Iroca {
         /// </summary>
         internal void ClearActiveMaskWithUndo() {
             EnforceLayerConsistency();
-            _host.Editing.RecordMaskEdit("Clear Mask");
+            _host.Editing.RecordMaskEdit(Localization.UndoClearMask);
             ClearActiveMask();
             _host.Editing.CommitMaskEdit();
             _host.Editing.NotifyChanged(EditChange.Masks);
@@ -900,7 +900,7 @@ namespace Iroca {
                 return;
             }
             _strokeHadDirectOverlayWrite = false;
-            _host.Editing.RecordMaskEdit("Paint Mask Stroke");
+            _host.Editing.RecordMaskEdit(Localization.UndoPaintMask);
             _maskStrokeStarted = true;
         }
 

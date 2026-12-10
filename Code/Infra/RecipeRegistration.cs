@@ -263,12 +263,12 @@ namespace Iroca {
         /// </summary>
         public static IrocaRecolor Attach(GameObject target, IrocaRecipe recipe, bool replaceLost = false) {
             int group = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName("Iroca: Register Recolor");
+            Undo.SetCurrentGroupName(Localization.UndoRegister);
             var c = MergeComponents(target);
             if (c == null) {
                 c = Undo.AddComponent<IrocaRecolor>(target);
             }
-            Undo.RecordObject(c, "Iroca: Register Recolor");
+            Undo.RecordObject(c, Localization.UndoRegister);
             c.recipes ??= new List<IrocaRecipe>();
             var lost = replaceLost ? LostIndices(c) : new List<int>();
             if (!c.recipes.Contains(recipe)) {
@@ -353,7 +353,7 @@ namespace Iroca {
                 }
             }
 
-            Undo.RecordObject(keep, "Iroca: Merge Recolor");
+            Undo.RecordObject(keep, Localization.UndoMergeRecolor);
             keep.recipes = slots.ConvertAll(s => s.recipe);
             keep.shadowMatchMaterials = shadow;
             for (int i = 1; i < components.Length; i++) {
@@ -375,7 +375,7 @@ namespace Iroca {
                     continue;
                 }
                 if (added == 0) {
-                    Undo.RecordObject(component, "Iroca: Match Shadow Color");
+                    Undo.RecordObject(component, Localization.UndoMatchShadowColor);
                 }
                 component.shadowMatchMaterials ??= new List<Material>();
                 component.shadowMatchMaterials.Add(m);
@@ -442,7 +442,7 @@ namespace Iroca {
                         continue;
                     }
                     if (!recorded) {
-                        Undo.RecordObject(c, "Iroca: Match Shadow Color");
+                        Undo.RecordObject(c, Localization.UndoUnmatchShadowColor);
                         recorded = true;
                     }
                     removed += c.shadowMatchMaterials.RemoveAll(x => x == m);
@@ -588,7 +588,7 @@ namespace Iroca {
                 if (!IsEditableMaterial(m)) {
                     continue;
                 }
-                Undo.RecordObject(m, "Iroca: Switch To Source Texture");
+                Undo.RecordObject(m, Localization.UndoSwitchToSource);
                 foreach (int id in m.GetTexturePropertyNameIDs()) {
                     if (exports.Contains(m.GetTexture(id))) {
                         m.SetTexture(id, source);

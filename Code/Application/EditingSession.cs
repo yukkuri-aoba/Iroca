@@ -234,7 +234,7 @@ namespace Iroca {
         /// <summary>新しいゾーンを末尾に足す。足した位置を返す。</summary>
         internal int AddZone() {
             var zones = State.zones;
-            Undo.RegisterCompleteObjectUndo(Document, "Add Zone");
+            Undo.RegisterCompleteObjectUndo(Document, Localization.UndoAddZone);
             zones.Add(NewZone(zones));
             NotifyChanged(EditChange.Content);
             return zones.Count - 1;
@@ -246,7 +246,7 @@ namespace Iroca {
         /// </summary>
         internal int AddZoneFromSample(Color picked, Vector2 uv) {
             var zones = State.zones;
-            Undo.RegisterCompleteObjectUndo(Document, "Add Zone");
+            Undo.RegisterCompleteObjectUndo(Document, Localization.UndoAddZone);
             zones.Add(NewZoneFromSample(picked, uv));
             NotifyChanged(EditChange.Content);
             return zones.Count - 1;
@@ -289,7 +289,7 @@ namespace Iroca {
             if (zones == null || index < 0 || index >= zones.Count) {
                 return false;
             }
-            RecordMaskEdit("Remove Zone");
+            RecordMaskEdit(Localization.UndoRemoveZone);
             string id = zones[index]?.id;
             if (!string.IsNullOrEmpty(id)) {
                 Masks.RemoveZone(id);
@@ -309,7 +309,7 @@ namespace Iroca {
             if (zones == null || from == to || from < 0 || from >= zones.Count || to < 0 || to >= zones.Count) {
                 return false;
             }
-            Undo.RegisterCompleteObjectUndo(Document, "Reorder Zone");
+            Undo.RegisterCompleteObjectUndo(Document, Localization.UndoReorderZones);
             var moved = zones[from];
             zones.RemoveAt(from);
             zones.Insert(to, moved);
@@ -331,7 +331,7 @@ namespace Iroca {
             if (!colorChanged && zone.sampleUV == uv) {
                 return false;
             }
-            Undo.RecordObject(Document, "Sample Color");
+            Undo.RecordObject(Document, Localization.UndoSampleColor);
             // 色が変われば、前の島から導いた値を捨てる(規則は Core の ZoneEdits.ApplySample)。
             ZoneEdits.ApplySample(zone, picked, uv, colorChanged);
             if (!colorChanged && !zone.SelectionUsesSampleUV) {
@@ -355,7 +355,7 @@ namespace Iroca {
             if (!ZoneEdits.FloodFillSeedChanges(zone, uv)) {
                 return false;
             }
-            Undo.RecordObject(Document, "Set Flood Fill Seed");
+            Undo.RecordObject(Document, Localization.UndoSetSeed);
             ZoneEdits.SetFloodFillSeed(zone, uv);   // 規則は Core の ZoneEdits(--script の seed も同じ)
             NotifyChanged(EditChange.Content);
             return true;
@@ -363,7 +363,7 @@ namespace Iroca {
 
         /// <summary>連続領域の起点を外す。</summary>
         internal void ClearFloodFillSeed(ColorZone zone) {
-            Undo.RecordObject(Document, "Clear Flood Fill Seed");
+            Undo.RecordObject(Document, Localization.UndoClearSeed);
             ZoneEdits.ClearFloodFillSeed(zone);
             NotifyChanged(EditChange.Content);
         }
@@ -374,7 +374,7 @@ namespace Iroca {
         /// マスクを読み込まないときは、今のマスクを残す(プリセットに無いゾーンのマスクは外す)。マスクを読み込んだら true。
         /// </summary>
         internal bool ApplyPreset(IrocaPresetData preset, bool applyMasks) {
-            RecordMaskEdit("Load Preset");
+            RecordMaskEdit(Localization.UndoLoadPreset);
             PresetApplier.ApplyZonesAndSettings(preset, State, SessionPersistence.GuidOf(Document.sourceTexture));
             bool masks = applyMasks && PresetApplier.HasMasks(preset);
             if (masks) {
@@ -391,7 +391,7 @@ namespace Iroca {
 
         /// <summary>ゾーンの詳細の調整値を既定へ戻す(色・許容範囲・名前などの利用者の選択は残す。ColorZone.ResetTuningToDefault)。</summary>
         internal void ResetZoneTuning(ColorZone zone) {
-            Undo.RegisterCompleteObjectUndo(Document, "Reset Zone Tuning");
+            Undo.RegisterCompleteObjectUndo(Document, Localization.UndoResetZoneTuning);
             zone.ResetTuningToDefault();
             NotifyChanged(EditChange.Content);
         }

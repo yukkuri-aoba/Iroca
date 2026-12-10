@@ -292,7 +292,7 @@ namespace Iroca {
                 bool ok = false;
                 MaskRegionEditResult result = default;
                 // 提案は推論を待ってから届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする。
-                SeparateUndo.Record("AI Mask Suggestion",
+                SeparateUndo.Record(Localization.UndoAiMaskSuggestion,
                     () => ok = _maskView.ApplyRegion(region, dest, out result));
                 applyMs = MaskSuggestPerf.MsSince(t);
                 LastCommitNearColorDone = ok && nearColorDone;

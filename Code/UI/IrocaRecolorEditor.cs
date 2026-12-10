@@ -467,7 +467,7 @@ namespace Iroca {
             if (current == on) {
                 return;
             }
-            Undo.RecordObject(component, Localization.ShadowMatchHeader);
+            Undo.RecordObject(component, Localization.UndoToggleShadowMatch);
             component.shadowMatchMaterials ??= new List<Material>();
             if (on) {
                 component.shadowMatchMaterials.Add(m);
@@ -545,7 +545,7 @@ namespace Iroca {
             var view = new NoticeView(name);
             view.SetStacked(true);
             view.Pressed += _ => {
-                if (RecipeStore.MarkOutputChecked(recipe(), Localization.OutputCheckedButton)) {
+                if (RecipeStore.MarkOutputChecked(recipe(), Localization.UndoOutputChecked)) {
                     changed?.Invoke();
                 }
             };

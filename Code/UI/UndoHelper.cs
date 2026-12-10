@@ -14,9 +14,11 @@ namespace Iroca {
     /// 1 ステップで戻せる。
     /// </summary>
     internal static class UndoHelper {
-        private const string DefaultUndoName = "Iroca Edit";
+        // 名前は Edit メニューに出るので言語の設定に合わせる(Localization.UndoEdit)。同じ言語のあいだは毎回同じ文字列なので、
+        // 合流のしかたは変わらない。
+        private static string DefaultUndoName => Localization.UndoEdit;
 
-        public static float Slider(Object host, GUIContent content, float value, float min, float max, string undoName = DefaultUndoName) {
+        public static float Slider(Object host, GUIContent content, float value, float min, float max, string undoName = null) {
             // 数値欄には小数 3 桁へ丸めた値を見せる。自動調整が書く値は 0.80859375 のように
             // 桁が長く、既定幅(50px)の数値欄では末尾が欠けて読めなかった。丸めるのは表示だけで、
             // ユーザーが触らない限り保存値（＝処理結果）は 1 ビットも変えない。
@@ -25,14 +27,14 @@ namespace Iroca {
             if (n == shown) {
                 return value;
             }
-            Undo.RecordObject(host, undoName);
+            Undo.RecordObject(host, undoName ?? DefaultUndoName);
             return n;
         }
 
-        public static int IntSlider(Object host, GUIContent content, int value, int min, int max, string undoName = DefaultUndoName) {
+        public static int IntSlider(Object host, GUIContent content, int value, int min, int max, string undoName = null) {
             int n = EditorGUILayout.IntSlider(content, value, min, max);
             if (n != value) {
-                Undo.RecordObject(host, undoName);
+                Undo.RecordObject(host, undoName ?? DefaultUndoName);
             }
             return n;
         }

@@ -274,6 +274,6 @@ namespace Iroca {
             } finally { export.DisposePng(); }
         }
 
-        private const string UndoName = "Iroca: Recolor (automation)";
+        private static string UndoName => Localization.UndoAutomationRecolor;
     }
 }

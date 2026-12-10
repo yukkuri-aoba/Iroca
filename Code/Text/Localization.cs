@@ -1915,5 +1915,36 @@ namespace Iroca {
         public static string UpdateCheckPrivacy => IsJapanese
             ? "調べるときは、VCC / ALCOM が読むのと同じ公開リストを読むだけです。通信の仕組み上 GitHub に届く接続元の情報（IP アドレス・Unity の版）のほかは、何も送りません。更新は VCC / ALCOM で行います。\n読むリスト: " + UpdateCheck.ListingUrl
             : "The check only reads the same public listing that VCC / ALCOM reads. Apart from the connection details that reach GitHub with any request (your IP address and the Unity version), nothing is sent. Updating is done in VCC / ALCOM.\nListing: " + UpdateCheck.ListingUrl;
+
+        // ─────────────────────────────────────────────────────────────
+        // Undo の名前（Unity の Edit メニューの「元に戻す」「やり直し」に出る）。どれも頭に製品名を付け、ほかの
+        // ツールの操作と見分けられるようにする。名前は表示だけで、Undo のまとまり（CollapseUndoOperations）は
+        // グループの番号で決まるので、言語を切り替えても動きは変わらない。
+        // ─────────────────────────────────────────────────────────────
+        private static string UndoLabel(string ja, string en) => IsJapanese ? "いろか: " + ja : "Iroca: " + en;
+        public static string UndoEdit => UndoLabel("設定を変更", "Change Setting");
+        public static string UndoAddZone => UndoLabel("ゾーンを追加", "Add Zone");
+        public static string UndoRemoveZone => UndoLabel("ゾーンを削除", "Remove Zone");
+        public static string UndoReorderZones => UndoLabel("ゾーンを並べ替え", "Reorder Zones");
+        public static string UndoSampleColor => UndoLabel("サンプルカラーを取る", "Sample Color");
+        public static string UndoSetSeed => UndoLabel("シードを指定", "Set Seed");
+        public static string UndoClearSeed => UndoLabel("シードを自動へ", "Clear Seed");
+        public static string UndoLoadPreset => UndoLabel("プリセットを読み込む", "Load Preset");
+        public static string UndoResetZoneTuning => UndoLabel("詳細を既定値に戻す", "Reset Details to Default");
+        public static string UndoAutoTune => UndoLabel("自動調整", "Auto-tune Zone");
+        public static string UndoResetSession => UndoLabel("編集をリセット", "Reset Edits");
+        public static string UndoChangeSourceTexture => UndoLabel("元テクスチャを切り替え", "Change Source Texture");
+        public static string UndoReloadRecipe => UndoLabel("レシピを読み直す", "Reload Recipe");
+        public static string UndoClearMask => UndoLabel("マスクを消す", "Clear Mask");
+        public static string UndoPaintMask => UndoLabel("マスクを塗る", "Paint Mask");
+        public static string UndoAiMaskSuggestion => UndoLabel("AI マスク提案を当てる", "Apply AI Mask Suggestion");
+        public static string UndoRegister => UndoLabel("アバターに非破壊で登録", "Register to Avatar");
+        public static string UndoMergeRecolor => UndoLabel("Iroca Recolor をまとめる", "Merge Iroca Recolor");
+        public static string UndoMatchShadowColor => UndoLabel("影の色を合わせる", "Match Shadow Color");
+        public static string UndoUnmatchShadowColor => UndoLabel("影の色を合わせるのをやめる", "Stop Matching Shadow Color");
+        public static string UndoToggleShadowMatch => UndoLabel("影の色を合わせる設定を切り替え", "Toggle Shadow Color Matching");
+        public static string UndoSwitchToSource => UndoLabel("元テクスチャに戻す", "Switch to Source Texture");
+        public static string UndoOutputChecked => UndoLabel("仕上がりを確かめた", "Mark Output as Checked");
+        public static string UndoAutomationRecolor => UndoLabel("AI エージェントの色替え", "Recolor by AI Agent");
     }
 }

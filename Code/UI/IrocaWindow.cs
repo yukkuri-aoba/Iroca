@@ -900,7 +900,7 @@ namespace Iroca {
         /// ヘッダーの「リセット」ボタンから確認ダイアログを経て呼ばれる。
         /// </summary>
         private void ResetCurrentSession() {
-            Editing.RecordMaskEdit("Reset Iroca Session");
+            Editing.RecordMaskEdit(Localization.UndoResetSession);
             ForgetAutoTuneRecords();
 
             Session = IrocaSessionState.CreateDefault();

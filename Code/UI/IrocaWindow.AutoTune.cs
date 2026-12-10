@@ -342,7 +342,7 @@ namespace Iroca {
             MaskRegionEditResult leakResult = default;
             int linesChanged = 0;
             int index = -1;
-            string undoName = add ? "Add Zone" : "Sample Color";
+            string undoName = add ? Localization.UndoAddZone : Localization.UndoSampleColor;
             try {
                 // 結果は押してから数秒後に届くので、待っている間の別の操作とは別の「元に戻す」1 回分にする(SeparateUndo)。
                 // 先にマスクの今の中身を版にしてから文書を記録する(後で同じ 1 回分の中にゾーンの「塗らない」を書くため。
@@ -406,7 +406,7 @@ namespace Iroca {
         private bool PaintPickAsIs(PickTune pick) {
             bool repick = pick.newZone == null;
             // 待っている間の別の操作とは別の「元に戻す」1 回分にする。
-            SeparateUndo.Record(repick ? "Sample Color" : "Add Zone", () => {
+            SeparateUndo.Record(repick ? Localization.UndoSampleColor : Localization.UndoAddZone, () => {
                 if (repick) {
                     var zone = FindZoneById(pick.zoneId);
                     if (zone != null) {
@@ -598,9 +598,9 @@ namespace Iroca {
                 // 右クリックの「ここは塗らない」と同じ入口から書く(塗った範囲の記録が残り、「ここのマスクを消す」で戻せる)。
                 // マスクを先に書く: その記録(RecordMaskEdit)が今のマスクを版にしてから文書を記録するので、後のゾーンの値の記録と
                 // 合わせて、Undo で値とマスクの両方が押す前へ戻る(逆の順だと、先に記録した文書の版がマスクの履歴に無い)。
-                SeparateUndo.Record("Auto-tune Zone", () => {
+                SeparateUndo.Record(Localization.UndoAutoTune, () => {
                     leakApplied = WriteLeakRegions(targetZone.id, leak, lines, out leakResult, out linesChanged);
-                    Undo.RegisterCompleteObjectUndo(UndoTarget, "Auto-tune Zone");
+                    Undo.RegisterCompleteObjectUndo(UndoTarget, Localization.UndoAutoTune);
                     run.ApplyTo(targetZone);
                 });
             } finally {
