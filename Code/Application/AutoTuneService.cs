@@ -322,6 +322,8 @@ namespace Iroca {
             private bool _awaiting;
             private int _ticket;
             private double _leakDeadline;
+            // 漏れの確かめの提案を頼んでいる最中か(頼んだその場で届いた知らせから、続けて頼み直さないため)。
+            private bool _requestingLeak;
 
             internal Run(ColorZone zone, NativePixels pixels, string sourceKey,
                 NativeBools excluded, int maskW, int maskH, in RecolorSettings settings, MaskSnapshot masks,
@@ -750,8 +752,14 @@ namespace Iroca {
                 }
                 int ticket = ++_ticket;
                 _awaiting = true;
-                var r = AiSuggestBroker.RequestWhenIdle(this, _sourceKey, _flow.Pixels, ask.U, ask.V,
-                    p => OnLeakProposal(ticket, p), GranularityOf(ask), MaskSuggestUse.Evidence);
+                AiSuggestBroker.Request r;
+                _requestingLeak = true;
+                try {
+                    r = AiSuggestBroker.RequestWhenIdle(this, _sourceKey, _flow.Pixels, ask.U, ask.V,
+                        p => OnLeakProposal(ticket, p), GranularityOf(ask), MaskSuggestUse.Evidence);
+                } finally {
+                    _requestingLeak = false;
+                }
                 if (r == AiSuggestBroker.Request.Started) {
                     return;   // (その場で届いたら、受け取り先が進めてある)
                 }
@@ -797,6 +805,12 @@ namespace Iroca {
                         : _flow.LeakFinePhase
                         ? LeakMeasuredAt + LeakFineSpan * _flow.LeakReceived / Math.Max(1, _flow.LeakFineCount)
                         : LeakProbedAt + LeakCoarseSpan * _flow.LeakReceived / _flow.LeakBlobs);
+                    // 次の tick を待たずに、その場で次を頼む(または背景の段を始める。点検 B18)。1 件ごとに 1 tick の待ちが消える
+                    // (背面の Unity では tick が間引かれて長い)。頼んだその場で届いたとき(頼む呼び出しの中)は、入れ子にせず
+                    // 次の tick に任せる(今までどおり)。
+                    if (!_requestingLeak) {
+                        AdvanceLeaks();
+                    }
                 } catch (Exception e) {
                     SkipLeaks(LeakSkipError + ": " + e.Message);
                 }
