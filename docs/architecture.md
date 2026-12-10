@@ -106,7 +106,8 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   効くので、移すときに変えない。
 - 再着色の段は、塗り先を読まない判定（`Analyze`）と塗り先で決まる塗り（`Paint`・`Run`）に分け、判定の結果は段の控え
   `StageMemo` に書く（0.5.0 の E1〜E3。`docs/pipeline-stages.md` の 5 章の初め）。判定が新しい入力を読むようにしたら、控えの鍵
-  （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。
+  （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。足し忘れは回帰の契約テスト
+  `test_stagememo_key_audit.py` が捕まえる。
 - **選択と再着色の境目は `SelectionResult`。** 再着色が選択から読むもの（強度。内部は 1、縁は被覆率。混色帯の判定に
   要るもの）だけを持つ。
 - 時間計測とデバッグ記録は、段の境目で呼ぶ観察者にする。既定は何もしない。
