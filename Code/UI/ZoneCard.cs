@@ -423,13 +423,12 @@ namespace Iroca {
             slider.AddToClassList(UssClass + "__field");
             // 数値欄の高さを USS で詰めるための印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
             slider.Q(className: BaseSlider<float>.textFieldClassName)?.AddToClassList(UssClass + "__slider-input");
-            slider.RegisterValueChangedCallback(e => {
-                if (e.target != slider) {
-                    return;
-                }
+            // ドラッグなどは 3 桁に丸めて書き、打ち込みは打ったまま書く。見せるのは 3 桁(自動調整が書く桁の長い値も、利用者が
+            // 触らない限り変えない。RoundedSliderInput)。
+            var input = new RoundedSliderInput(slider, v => {
                 var z = Zone;
                 if (z != null) {
-                    set(z, e.newValue);
+                    set(z, v);
                 }
             });
             parent.Add(slider);
@@ -437,12 +436,7 @@ namespace Iroca {
             _refreshers.Add(z => {
                 SetLabel(slider, label());
                 SetTooltip(slider, tooltip(z));
-                // 数値欄には小数 3 桁へ丸めた値を見せる(自動調整が書く値は桁が長く、欄の幅では末尾が欠けて読めなかった)。丸めるのは
-                // 表示だけで、利用者が触らない限り保存値(＝処理結果)は変えない。ドラッグの途中の値は丸めた値と同じに見えるなら触らない。
-                float shown = Mathf.Clamp(Mathf.Round(get(z) * 1000f) / 1000f, min, max);
-                if (Mathf.Abs(slider.value - shown) > 0.0005f) {
-                    slider.SetValueWithoutNotify(shown);
-                }
+                input.Show(get(z));
                 SetEnabled(slider, enabled == null || enabled(z));
             });
         }

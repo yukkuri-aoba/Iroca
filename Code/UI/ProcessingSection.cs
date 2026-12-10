@@ -152,20 +152,12 @@ namespace Iroca {
             System.Func<string> label, System.Func<IrocaSessionState, string> tooltip, bool indent = false) {
             var slider = new Slider("-", min, max) { name = elementName, showInputField = true };
             AddField(parent, slider, indent);
-            slider.RegisterValueChangedCallback(e => {
-                if (e.target == slider) {
-                    Host.WriteProcessing(s => set(s, e.newValue));
-                }
-            });
+            // ドラッグなどは 3 桁に丸めて書き、打ち込みは打ったまま書く。見せるのは 3 桁(RoundedSliderInput)。
+            var input = new RoundedSliderInput(slider, v => Host.WriteProcessing(s => set(s, v)));
             _refreshers.Add(s => {
                 SetLabel(slider, label());
                 ZoneCard.SetTooltip(slider, tooltip(s));
-                // 数値欄には小数 3 桁へ丸めた値を見せる(桁の長い値は欄の幅では末尾が欠けて読めない)。丸めるのは表示だけで、
-                // 利用者が触らない限り保存値(＝処理結果)は変えない。ドラッグの途中の値は丸めた値と同じに見えるなら触らない。
-                float shown = Mathf.Clamp(Mathf.Round(get(s) * 1000f) / 1000f, min, max);
-                if (Mathf.Abs(slider.value - shown) > 0.0005f) {
-                    slider.SetValueWithoutNotify(shown);
-                }
+                input.Show(get(s));
             });
         }
 
