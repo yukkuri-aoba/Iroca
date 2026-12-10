@@ -255,9 +255,10 @@ namespace Iroca.EditorTests {
             long masksBefore = IrocaNativeMemory.LiveBytesOf(NativeUsage.Mask);
             var run = Start(Zone());
             LinesScene.DriveToLineAsk(run, _svc);
+            // 線の提案が届いたその場で、線の判定の段(背景)が始まる(点検 B18)。ここで Advance を挟まない: 段が先に終わっていた回には
+            // Advance が結果を受け取って確かめが済み(Done)、取り消しにならない(時機で落ちるテストになる)。
             _svc.Finish(LinesScene.Proposal(LinesScene.InLine));
-            run.Advance();   // 線の判定の段を始める
-            run.Cancel();
+            run.Cancel();   // 走っている間(か、終わった直後で受け取る前)
             Assert.AreEqual(AutoTuneService.Failure.Cancelled, run.Failure);
             var sw = Stopwatch.StartNew();
             while (_pixels.RefCount != 1 || IrocaNativeMemory.LiveBytesOf(NativeUsage.Mask) != masksBefore) {

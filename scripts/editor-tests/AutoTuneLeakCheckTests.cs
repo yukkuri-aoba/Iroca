@@ -326,8 +326,9 @@ namespace Iroca.EditorTests {
             LeakScene.WaitForRequest(run, _svc);
             _svc.Finish(LeakScene.Proposal(LeakScene.InB));
             LeakScene.WaitForRequest(run, _svc);
+            // 最後の提案が届いたその場で、判定の段(背景)が始まる(点検 B18)。ここで Advance を挟まない: 段が先に終わっていた回には
+            // Advance が結果を受け取って確かめが済み(Done)、取り消しにならない(時機で落ちるテストになる)。
             _svc.Finish(LeakScene.Proposal(LeakScene.InB));
-            run.Advance();  // 判定の段を始める
             run.Cancel();   // 走っている間(か、終わった直後で受け取る前)
             Assert.AreEqual(AutoTuneService.Failure.Cancelled, run.Failure);
             Assert.IsFalse(run.HasLeakExclusion);
