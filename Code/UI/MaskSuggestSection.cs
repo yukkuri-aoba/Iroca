@@ -7,7 +7,7 @@ namespace Iroca {
     /// <summary>
     /// 「AI マスク提案」の UI。置き場は役割で 2 つに分かれる:
     ///
-    ///   <see cref="DrawSetup"/>        … メインウィンドウのマスク欄。**一度きりの有効化**
+    ///   <see cref="DrawSetupBanner"/>  … メインウィンドウの上部の案内(と <see cref="DrawSetupAlerts"/>)。**一度きりの有効化**
     ///                                    (Sentis 導入・モデル取得・要再起動の案内)だけを持つ。
     ///                                    ここに無いと、Sentis を手動導入した環境でしか AI 機能に
     ///                                    到達できず、機能の存在にも気づけない。
