@@ -1,50 +1,37 @@
 # 基本ルール
 
 ## 他のセッションとの連絡（作業開始時）
-- このプロジェクトでは複数の Claude セッションが並行して動いていることが多い。**作業に取りかかる前に `ListAgents` で動いているセッションを確かめ、関係しそうな相手には `SendMessage` で連絡する**。ユーザーに言われるまで待たない。
-- 関係しそうな相手: 同じファイル・同じ worktree・同じブランチを触る、重いテスト（品質ゲート・abcheck など）で CPU やメモリを取り合う、`visual_review.py` の snapshot/approve を使う、相手の結果（採否・計測値）に依存する、など。
-- 伝えること: 何をどこで（ブランチ・worktree・主なファイル）始めるか、相手とぶつかりそうな点、相手に聞きたいこと。短く、日本語で。
-- 関係する相手がいなければ連絡は不要（確かめたことだけ一言報告すればよい）。作業中に衝突しそうになったときや、相手に影響する結果が出たときも連絡する。
+- 複数の Claude セッションが並行して動くことが多い。作業の前に `ListAgents` で動いているセッションを確かめ、関係する相手には、ユーザーに言われるのを待たずに `SendMessage` で連絡する。
+- 関係する相手: 同じファイル・worktree・ブランチを触る／重いテスト（品質ゲート・abcheck など）で CPU やメモリを取り合う／`visual_review.py` の snapshot・approve を使う／相手の結果（採否・計測値）に依存する。
+- 伝えること: 何をどこで（ブランチ・worktree・主なファイル）始めるか、ぶつかりそうな点、聞きたいこと。短く、日本語で。
+- 関係する相手がいなければ連絡は要らない（確かめたことだけ報告する）。作業中に衝突しそうになったとき、相手に影響する結果が出たときも連絡する。
 
 ## 一時ファイルの後始末
-- セッションの scratchpad（`%TEMP%\claude\...\<セッション>\scratchpad`）は誰も掃除しない。中間の画像・raw・npy・
-  出力の山は、結果を dev_safe に残したら**そのセッションのうちに消す**（2026-10-22 に 21GB 溜まっていた）。
-- 後で使い回す環境（一時 Unity プロジェクトなど）は **`%TEMP%` の外へ移してから**、どこに残したかをメモに書く。
-  この PC はストレージセンサーが有効で、`%TEMP%` の中の 7 日以上更新されていないファイルを消す。scratchpad も
-  `%TEMP%` の中なので、残したつもりの Unity プロジェクトが Assets・ProjectSettings を失って Library だけになっていた
-  （2026-10-22 に確認）。コピーで元の日時が残るファイル（写した DLL・展開した素材）は作った直後でも消されうる。
-- `%TEMP%` 直下に作った一時フォルダ（`iroca-*` など）も同じ。worktree の片付けは git モジュールに書いた。
+- セッションの scratchpad と、`%TEMP%` 直下に作った一時フォルダ（`iroca-*` など）は誰も掃除しない。中間の画像・raw・npy・出力は、結果を dev_safe に残したらそのセッションのうちに消す。
+- 後で使い回す環境（一時 Unity プロジェクトなど）は `%TEMP%` の外へ移し、置き場所をメモに書く。この PC のストレージセンサーは、`%TEMP%`（scratchpad を含む）の中の 7 日以上更新されていないファイルを消す。コピーしても元の日時が残るファイル（写した DLL・展開した素材）は、作った直後でも消されうる。
+- worktree の片付けは git モジュールに従う。
 
 ## C# の書き方
 - **1TBS** で書く。開き波かっこ `{` は行末に置き（名前空間・クラス・メソッドも同じ）、`} else {`・`} catch {`・`} finally {` のように閉じかっこと同じ行に続ける。
-- `if`・`else`・`for`・`foreach`・`while`・`do` の本体は、1 行でも**必ず波かっこで囲む**（`if (x) return;` と書かない）。
-- 設定はリポジトリ直下の `.editorconfig`。確かめ方もそこに書いてある。
+- `if`・`else`・`for`・`foreach`・`while`・`do` の本体は、1 行でも波かっこで囲む（`if (x) return;` と書かない）。
+- 設定と確かめ方はリポジトリ直下の `.editorconfig`。
 
 ## UI 実装方針
-- Unity Editor UI に新しい操作要素（ボタン・スライダー・トグル・入力フィールド等）を追加するときは、**必ずツールチップを付ける**（`GUIContent(..., tooltip)` など）。操作の意味と効果が UI だけで伝わるようにするため。
-- 既存要素の文言・レイアウトを変えるだけのときは対象外。
-- 操作要素を無効にするときは、**なぜ使えないか・どうすれば使えるか**をその要素のツールチップに出す（2022.3 でも無効の要素にツールチップが出る。2026-12-10 に確かめた）。
-- UI Toolkit で作る・直すときの書き方（USS は BEM で接頭辞 `iroca-`・色は Unity の変数・標準の部品は標準の見た目のまま・
-  状態から写すのは `SetValueWithoutNotify`・`Bind` を使わない）は `docs/ui-toolkit-migration.md` の 4.2 が正。
-  Unity の推奨との突き合わせ（出典つき）は dev_safe の `docs/unity_best_practices_2026-12-10.md`。
-- **UI の変更を Unity で確かめるときは、軽いホスト `Avatar_Projects/Iroca_Lite` を使う**（いろか・Sentis・MCP for Unity だけ。
-  コードを直した後のリロードが Iroca_Dev の約 5 秒に対して約 1.5 秒）。Iroca_Dev を使うのは、VRChat SDK・NDMF・lilToon・
-  アバターが要る確認だけ。EditMode テストの回し方はこれまでどおり（Lite にはテストを繋いでいない）。作り方と実測は
-  `docs/development-setup.md` の 5 章。
-  - Iroca_Lite がまだ開いていなければ（Unity.exe のコマンドラインに `Iroca_Lite` があるかで見る）、自分で起動する
-    （`Start-Process <Unity.exe> -ArgumentList '-projectPath "<Iroca_Lite>"'`）。Unity は `-WindowStyle Minimized` を無視するが、
-    2026-11-12 の確認では、起動しても前面には来なかった。ユーザーの入力を奪わないよう、前面化（SetForegroundWindow）はしない。
-    開いたままで終えてよいが、開いたことは報告に書く。
-  - Iroca_Dev も開いていると、MCP のサーバーに Unity が 2 台つながる。このとき、操作先を選んでいないセッションのツールはエラーになる
-    （サーバーが勝手に切り替えることは無い）。`mcpforunity://instances` で名前を見て、`set_active_instance` で `Iroca_Lite@<hash>` を選ぶ。
-    選んだ先はセッションごとに覚えられるので、ほかのセッションには影響しない。
+- 新しい操作要素（ボタン・スライダー・トグル・入力フィールドなど）には必ずツールチップを付け、操作の意味と効果が UI だけで伝わるようにする。既存要素の文言・レイアウトを変えるだけなら対象外。
+- 操作要素を無効にするときは、なぜ使えないか・どうすれば使えるかをその要素のツールチップに出す（無効の要素にもツールチップは出る）。
+- UI Toolkit の書き方（USS は BEM で接頭辞 `iroca-`・色は Unity の変数・標準の部品は標準の見た目のまま・状態から写すのは `SetValueWithoutNotify`・`Bind` を使わない）は `docs/ui-toolkit-migration.md` の 4.2 が正。Unity の推奨との突き合わせは dev_safe の `docs/unity_best_practices_2026-12-10.md`。
+
+### Unity での確認
+- UI の変更は軽いホスト `Avatar_Projects/Iroca_Lite`（いろか・Sentis・MCP for Unity だけ。リロードが速い）で確かめる。`Iroca_Dev` を使うのは、VRChat SDK・NDMF・lilToon・アバターが要る確認だけ。EditMode テストは Lite では回さない。作り方は `docs/development-setup.md` の 5 章。
+- Iroca_Lite が開いていなければ（Unity.exe のコマンドラインに `Iroca_Lite` があるかで見る）、自分で起動する（`Start-Process <Unity.exe> -ArgumentList '-projectPath "<Iroca_Lite>"'`）。ユーザーの入力を奪わないよう、前面化（SetForegroundWindow）はしない。開いたままで終えてよいが、開いたことは報告に書く。
+- Iroca_Dev も開いていると MCP に Unity が 2 台つながり、操作先を選んでいないセッションのツールはエラーになる。`mcpforunity://instances` で名前を見て、`set_active_instance` で `Iroca_Lite@<hash>` を選ぶ（選んだ先はセッションごとで、ほかのセッションに影響しない）。
 
 ## 公開リポに被写体名を書かない
 - 本体リポは公開されている。テストに使う被写体（アバター名・`<avatar>-<part>` 形式の被写体 ID）を、コードコメント・`tools/`・`docs/`（販促とマニュアルを除く）・コミットメッセージに書かない。「白い布」「アトラス被写体」のように素材や性質で書く。
-- 被写体の一覧は `dev_safe/Tests/subjects.json` が正。計測の根拠を被写体名つきで残したいときは dev_safe 側に書く。
+- 被写体の一覧は `dev_safe/Tests/subjects.json` が正。被写体名つきの記録は dev_safe 側に書く。
 
-## 方針（サブエージェントの使い方）
-- 実装・調査など量の多い作業は、どのモデルで動いていてもサブエージェントに任せ、出力を受け取ってレビューする（Fable はコストが特に重いので必ず）。
-- サブエージェントのモデルは Opus・Sonnet・Haiku から仕事に合わせて選ぶ（検索・機械的な書き換えは Haiku でよい）。Opus を使ってよいが、**Opus でも effort は medium で十分**なので、Opus にするなら基本は medium にする。
-- effort は **medium を既定**にする。high は難しいタスクのみに絞り、xhigh 以上は基本使わない。
+## サブエージェントの使い方
+- 実装・調査など量の多い作業は、親がどのモデルでもサブエージェントに任せ、出力を受け取ってレビューする（Fable はコストが特に重いので必ず）。仕事のやり方と方針は親が決める。
+- モデルは **Sonnet を基本**にする（迷ったら Sonnet）。検索・機械的な書き換えは Haiku でよい。Opus は複雑で難しい仕事だけに使う。
+- effort はどのモデルでも **medium を既定**にする。high は難しいタスクだけに絞り、xhigh 以上は基本使わない。
 - 「間違うと危ない作業だから強いモデル・高い effort」にはしない。危なさは、合格の条件（変更前後の出力の一致など）と親のレビューで受け止める。
