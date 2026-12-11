@@ -33,6 +33,8 @@ namespace Iroca {
         // プレビューの見出しの欄(UI Toolkit。題名・比較・ズームとモードの行)と、最後に写したときのプレビューの描画の数。
         [System.NonSerialized] private PreviewHeader _previewHeader;
         [System.NonSerialized] private int _previewHeaderStamp;
+        // 前の見回りで、マウスのボタンを押したままだったか(PointerHeld)。離したことを拾って描き直しを頼むためだけに使う。
+        [System.NonSerialized] private bool _pointerHeldSeen;
         // 設定列のラベルの文字の幅を測る見えない欄(標準の欄と同じ書体・余白。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。
         [System.NonSerialized] private TextField _labelProbe;
         // 殻が最後に合わせた UI の版とジョブ中か。
@@ -258,6 +260,14 @@ namespace Iroca {
                 return;
             }
             ApplySettingsColumnWidth();
+            // 押したまま(UI Toolkit のスライダーのドラッグなど)から離したら、描き直しを頼んで版を進める。押している間に待たせた
+            // プレビューの確定段と、欄の読み直し(次の一手の案内・素材の色・書き出し物の数え直し)をすぐ走らせる。UI Toolkit の
+            // つまみを離しても値は変わらず、窓へ描き直しの合図が来ないことがある。
+            bool held = PointerHeld;
+            if (_pointerHeldSeen && !held) {
+                RequestRepaint();
+            }
+            _pointerHeldSeen = held;
             double now = EditorApplication.timeSinceStartup;
             bool blocking = IsJobBlockingUI;
             if (_shellVersion == _uiStateVersion && _shellBlocking == blocking) {

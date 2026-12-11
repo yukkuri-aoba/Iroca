@@ -102,7 +102,7 @@ namespace Iroca {
                             || !ReferenceEquals(targets, _materialColorTargets);
             // 時間で決まる探し直し・読み直しは、マウスを押していない(スライダーのドラッグ中でない)ときだけ。
             // シーンの走査と素材の読み直しがドラッグ中の 1 フレームを止める。素材の値はドラッグでは変わらない。
-            bool idle = GUIUtility.hotControl == 0;
+            bool idle = !PointerHeld;
             List<MaterialColorSettings.Report> reports;
             // シーンで見つけていたら、Renderer が変わったかもしれないという通知(SceneRendererChanges)が来たときだけ
             // 探し直す(通知が続いても間隔はあける)。
@@ -373,7 +373,7 @@ namespace Iroca {
             // シーンの全「Iroca Recolor」を探すので、マウスを押している間(スライダーのドラッグ中)は読み直さない。
             // 読み取り結果・塗る所が替わったとき(テクスチャを替えた・マテリアルを読み直した・確定段が届いた)は待たない。
             if (ReferenceEquals(groups, _shadowStateGroups) && ReferenceEquals(shares, _shadowStateShares)
-                && (now - _shadowMismatchReadAt < MaterialColorRereadSeconds || GUIUtility.hotControl != 0)) {
+                && (now - _shadowMismatchReadAt < MaterialColorRereadSeconds || PointerHeld)) {
                 return;
             }
             _shadowStateGroups = groups;

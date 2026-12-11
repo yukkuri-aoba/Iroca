@@ -250,6 +250,9 @@ namespace Iroca {
         [System.NonSerialized] private PreviewPipeline _pipeline;
         internal PreviewPipeline Pipeline => _pipeline;
 
+        // マウスのボタンを押したままか(ホストの窓の PointerHeld。IMGUI の hotControl と UI Toolkit の捕捉の両方を見る)。
+        private bool PointerHeld => _host != null ? _host.PointerHeld : GUIUtility.hotControl != 0;
+
         /// <summary>
         /// プレビューの作り直しの要求。立てた時刻を体感速度の起点(操作の時刻)として控える(PreviewLatency)。
         /// 編集はウィンドウが EditingSession.Changed を受けて立てる(IrocaWindow.OnEditChanged)。
@@ -491,7 +494,7 @@ namespace Iroca {
             if (sourceTexture == null || SourceLoadDeferred || PollSource(sourceTexture) != SourceState.Ready) {
                 return;
             }
-            _pipeline.Tick(pointerHeld: GUIUtility.hotControl != 0);
+            _pipeline.Tick(pointerHeld: PointerHeld);
         }
 
         /// <summary>
@@ -549,7 +552,7 @@ namespace Iroca {
             // 「元の解像度」を切り替えた直後なら、拡大表示の土台を合わせる(このフレームの拡大表示の寸法を決める前に)。
             SyncDetailResolution();
             // 作り直しの状態機械(ドラッグ中はプロキシで追従し、手を止めるか離したら確定する)。
-            _pipeline.Tick(pointerHeld: GUIUtility.hotControl != 0);
+            _pipeline.Tick(pointerHeld: PointerHeld);
 
             var maskView = _host._maskView;
             TickMaskOverlay(maskView);

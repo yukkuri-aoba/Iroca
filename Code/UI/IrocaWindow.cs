@@ -293,6 +293,34 @@ namespace Iroca {
 
         internal void BumpUiState() { unchecked { _uiStateVersion++; } }
 
+        /// <summary>
+        /// マウスのボタンを押したままか(スライダーのドラッグ中など)。プレビューの作り直しはこの間を概要段で追従させ、
+        /// シーンの走査などの重い読み直しはこの間を待つ。IMGUI の操作(プレビューの枠・色の窓など)は
+        /// <see cref="GUIUtility.hotControl"/> を立てるが、UI Toolkit の操作要素(スライダー・数値欄のドラッグ・並べ替えなど)は
+        /// 立てず、窓のパネルのポインタを捕捉する(2022.3・Unity 6 で確かめた。2026-12-11)ので、両方を見る。状態を持たずに
+        /// その場で問い合わせるので、窓の外で離した・要素が外れた・窓が閉じたときに「押したまま」が残らない
+        /// (捕捉は Unity が解く。パネルが無ければ偽)。別ウィンドウで描くプレビューも、ホストのこの値を見る。
+        /// 押したままから離したことは、殻の見回り(<c>PollShellVersion</c>)が拾って描き直しを頼む(待たせた処理を走らせる)。
+        /// </summary>
+        internal bool PointerHeld => IsPointerHeld(rootVisualElement != null ? rootVisualElement.panel : null);
+
+        /// <summary>
+        /// <see cref="PointerHeld"/> の中身(テストが窓を使わずに呼ぶ)。<paramref name="panel"/> でマウスのポインタを捕捉している
+        /// 要素が、まだそのパネルに付いているかまで見る。捕捉したまま要素が外れると、Unity は次のイベントを配るまで捕捉を解かず、
+        /// 外れた要素を返し続ける(2022.3 で確かめた)。そのまま見ると、つまんでいたカードが作り直されたときなどに「押したまま」が残る。
+        /// </summary>
+        internal static bool IsPointerHeld(UnityEngine.UIElements.IPanel panel) {
+            if (GUIUtility.hotControl != 0) {
+                return true;
+            }
+            if (panel == null) {
+                return false;
+            }
+            var capturing = UnityEngine.UIElements.PointerCaptureHelper.GetCapturingElement(panel,
+                UnityEngine.UIElements.PointerId.mousePointerId) as UnityEngine.UIElements.VisualElement;
+            return capturing != null && capturing.panel == panel;
+        }
+
         /// <summary>状態を変えうる入力か(描画とレイアウト・マウスの移動だけのイベントは除く)。</summary>
         internal static bool MayChangeState(EventType t) =>
             t != EventType.Layout && t != EventType.Repaint && t != EventType.Used && t != EventType.Ignore

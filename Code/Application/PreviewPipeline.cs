@@ -855,7 +855,7 @@ namespace Iroca {
         /// プレビュー再生成の状態機械。作り直しの要求を受けて打刻し、ドラッグ中はプロキシだけで追従、
         /// 手を止めて PreviewDebounceSeconds 経つか離したらフル段で確定する。
         /// 表示が毎フレーム(描画のたびに)呼ぶ。<paramref name="pointerHeld"/> はマウスのボタンを押したまま
-        /// (スライダーのドラッグ中など。GUIUtility.hotControl)か。
+        /// (スライダーのドラッグ中など。IrocaWindow.PointerHeld)か。
         /// </summary>
         internal void Tick(bool pointerHeld) {
             if (_dirty) {

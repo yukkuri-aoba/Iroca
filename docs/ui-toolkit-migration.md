@@ -124,6 +124,9 @@ IrocaWindow.CreateGUI()
   - 標準の部品（`Toolbar`・`ToolbarButton`・`ToolbarMenu`・`HelpBox`・`Foldout`・`ObjectField` ほか）は標準の見た目のまま使う。
     見た目を合わせるのは、いろかに特有の部品（案内とボタンの列・テクスチャを開く前の案内など）だけ。`TwoPaneSplitView` は使わない
     （設定列の幅は殻が決める）。
+  - UI Toolkit の操作要素（スライダー・数値欄のドラッグ・並べ替えなど）は、ドラッグ中に IMGUI の `GUIUtility.hotControl` を立てず、
+    パネルのポインタを捕捉する。「マウスを押したまま（ドラッグ中）か」は `hotControl` で見ず、窓の `PointerHeld`（`hotControl` と
+    パネルの捕捉の両方を見る）で見る（スライダーを UI Toolkit にした後、ドラッグ中のプレビューが追従しなくなった。2026-12-11）。
 - 見た目は USS（`Code/UI/Uss/*.uss`）。色は Unity の変数（`--unity-colors-*`）を使い、ダーク・ライトの両方に合わせる
   （スキンを切り替えると変数の値が替わることを 2026-12-10 に確かめた）。`IrocaColors` の色は USS の変数へ移す。
   - 読み込みは `IrocaStyles.AddWindowSheet`。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも

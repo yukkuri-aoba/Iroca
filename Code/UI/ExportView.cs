@@ -176,7 +176,7 @@ namespace Iroca {
                 int scene = SceneRendererChanges.Version;
                 // シーンの変化と時間で数え直すのは、マウスを押していない(スライダーのドラッグ中でない)ときだけ。数え直しは
                 // シーンの全 Renderer の走査で、ドラッグ中の 1 フレームを止める。テクスチャが替わったときはすぐ数え直す。
-                bool due = anyExports && GUIUtility.hotControl == 0
+                bool due = anyExports && !_host.PointerHeld
                            && (scene != _exportUsersScene || now - _exportUsersAt > 2.0);
                 if (source != _exportUsersFor || !ReferenceEquals(targets, _exportUsersTargets) || due) {
                     _exportUsersFor = source;

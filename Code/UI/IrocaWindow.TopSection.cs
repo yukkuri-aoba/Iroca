@@ -284,7 +284,7 @@ namespace Iroca {
             RefreshShadowColorNotice();
 
             // 次の一手。スライダーのドラッグ中は前の文面のまま据え置く(案内が消えると、つまんでいるスライダーごと設定列がずれる)。
-            if (GUIUtility.hotControl == 0) {
+            if (!PointerHeld) {
                 string next = NextStepHint();
                 NoticeView.SetDisplay(_nextStepLabel, !string.IsNullOrEmpty(next));
                 if (!string.IsNullOrEmpty(next)) {
