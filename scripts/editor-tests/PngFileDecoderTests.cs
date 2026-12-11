@@ -383,7 +383,9 @@ namespace Iroca.EditorTests {
         [Test]
         public void BrokenCrc_IdatChunk_IsNotDecoded() {
             string path = WritePng("crc-idat", 8, 6, Rows(W * 4), 4);
-            Assert.IsNotNull(PngFileDecoder.TryDecode(path), "テストの前提: 壊す前は読める");
+            var before = PngFileDecoder.TryDecode(path);
+            Assert.IsNotNull(before, "テストの前提: 壊す前は読める");
+            before.Release();
             BreakChunkCrc(path, "IDAT");
             Assert.IsNull(PngFileDecoder.TryDecode(path));
         }
@@ -392,7 +394,9 @@ namespace Iroca.EditorTests {
         [Test]
         public void BrokenCrc_LastIdatChunk_IsNotDecoded() {
             string path = WritePng("crc-last", 8, 6, Rows(W * 4), 4, splitIdat: true);
-            Assert.IsNotNull(PngFileDecoder.TryDecode(path), "テストの前提: 壊す前は読める");
+            var before = PngFileDecoder.TryDecode(path);
+            Assert.IsNotNull(before, "テストの前提: 壊す前は読める");
+            before.Release();
             BreakChunkCrc(path, "IDAT", -1);
             Assert.IsNull(PngFileDecoder.TryDecode(path));
         }

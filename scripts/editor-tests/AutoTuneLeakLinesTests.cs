@@ -155,8 +155,19 @@ namespace Iroca.EditorTests {
             var ws = new MaskWorkspace();
             try {
                 ws.Reset(W, H);
-                var inc = run.LeakInclusionRegionFor(ws, null).ToArray();
-                var exc = run.LeakRegionFor(ws, null).ToArray();
+                bool[] inc, exc;
+                var incRegion = run.LeakInclusionRegionFor(ws, null);
+                try {
+                    inc = incRegion.ToArray();
+                } finally {
+                    incRegion.Release();
+                }
+                var excRegion = run.LeakRegionFor(ws, null);
+                try {
+                    exc = excRegion.ToArray();
+                } finally {
+                    excRegion.Release();
+                }
                 for (int i = 0; i < W * H; i++) {
                     Assert.IsFalse(inc[i] && exc[i], "外す範囲と含める範囲が重なる");
                     Assert.AreEqual(b[i], inc[i] || exc[i], "外す範囲 ∪ 含める範囲 が B でない");
@@ -168,7 +179,12 @@ namespace Iroca.EditorTests {
                 // 利用者が「塗らない」にした所は、含める範囲から外す。
                 int kept = 200 * W + 104;
                 ws.WritableLayer(false, run.ZoneId).Set(kept, true);
-                Assert.IsFalse(run.LeakInclusionRegionFor(ws, null).ToArray()[kept], "利用者が「塗らない」にした所を塗る側へ戻した");
+                var incAfter = run.LeakInclusionRegionFor(ws, null);
+                try {
+                    Assert.IsFalse(incAfter.ToArray()[kept], "利用者が「塗らない」にした所を塗る側へ戻した");
+                } finally {
+                    incAfter.Release();
+                }
             } finally {
                 ws.Clear();
             }
