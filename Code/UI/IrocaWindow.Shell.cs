@@ -8,10 +8,10 @@ namespace Iroca {
     // 窓の殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
     // 窓全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
-    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列のゾーンの列と加工設定とマスク・プレビューを本体に描かない間の
-    // 案内は UI Toolkit の要素(段 2・4・5a・5b。IrocaWindow.Toolbar・.TopSection・ExportView.Section・ZoneListSection・
-    // ProcessingSection・MaskSection・PreviewDetachedView)、設定列の残り(プリセット・開発用の欄)・プレビューの列・ジョブの帯は
-    // 今の描画関数(IMGUI)を呼ぶ IMGUIContainer。各欄の高さは中身から
+    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列の欄(ゾーンの列・加工設定・マスク・プリセット)・プレビューを
+    // 本体に描かない間の案内は UI Toolkit の要素(段 2・4・5a・5b・5c。IrocaWindow.Toolbar・.TopSection・ExportView.Section・
+    // ZoneListSection・ProcessingSection・MaskSection・PresetsSection・PreviewDetachedView)、設定列の最後の開発用の欄・プレビューの列・
+    // ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer(計画の 4.4 で残すもの)。各欄の高さは中身から
     // UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-window.uss。IrocaStyles が読む)。
     //
     // 木は CreateGUI で作り直される(再読み込みのたび)。状態は窓のフィールドに持ち、木には持たせない。テストは
@@ -29,7 +29,9 @@ namespace Iroca {
         [System.NonSerialized] private ScrollView _settingsScroll;
         [System.NonSerialized] private VisualElement _exportSection;
         [System.NonSerialized] private VisualElement _previewColumn;
-        [System.NonSerialized] private IMGUIContainer _settingsGui, _debugGui, _previewGui, _jobGui;
+        [System.NonSerialized] private IMGUIContainer _debugGui, _previewGui, _jobGui;
+        // 設定列のラベルの文字の幅を測る見えない欄(標準の欄と同じ書体・余白。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。
+        [System.NonSerialized] private TextField _labelProbe;
         // 殻が最後に合わせた UI の版とジョブ中か。
         [System.NonSerialized] private int _shellVersion;
         [System.NonSerialized] private bool _shellBlocking;
@@ -65,21 +67,33 @@ namespace Iroca {
             _settingsScroll.AddToClassList("iroca-window__settings");
             _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
             _settingsScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            // ゾーンの列(段 4)・加工設定(段 5a)・マスク(段 5b)。プリセットは IMGUI の欄のまま、その下に並ぶ。
+            // ゾーンの列(段 4)・加工設定(段 5a)・マスク(段 5b)・プリセット(段 5c)。
             _zoneSection = new ZoneListSection(this);
             _settingsScroll.Add(_zoneSection);
             _processingSection = new ProcessingSection(this);
             _settingsScroll.Add(_processingSection);
             _maskSection = new MaskSection(this);
             _settingsScroll.Add(_maskSection);
-            _settingsGui = new IMGUIContainer(DrawSettingsGUI) { name = "iroca-settings-gui" };
-            _settingsScroll.Add(_settingsGui);
+            _presetsSection = new PresetsSection(this);
+            _settingsScroll.Add(_presetsSection);
+            // ラベルの文字の幅を測る見えない欄(場所を取らない)。列の幅が変わったらラベルの幅を決め直す。
+            _labelProbe = new TextField("-") { name = "iroca-label-probe" };
+            _labelProbe.AddToClassList("iroca-window__label-probe");
+            // 押せない・フォーカスが来ない(見えない欄に Tab で入らない)。書体と余白は有効の欄と同じ。
+            _labelProbe.SetEnabled(false);
+            _settingsScroll.Add(_labelProbe);
+            _settingsScroll.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => {
+                if (UpdateSettingsLabelWidth()) {
+                    RefreshLabelWidthSections();
+                }
+            });
             // 縦並び(＝狭幅)ではプレビューを本体に描かない。設定列の下へ積まれると、プレビューに割ける高さも幅も足りず検分に
             // 使えないため、別ウィンドウへ切り出す導線だけを置く。ウィンドウを広げれば従来どおり本体内に戻る。
             _previewDetachedStacked = new PreviewDetachedView(this, canReattach: false);
             _settingsScroll.Add(_previewDetachedStacked);
             // パイプライン透明化（Debug View）の描画フック。Code/Debug/ asmdef がない or 未登録なら何も描かない(高さ 0)。
-            // 設定列のスクロールの中に置き、書き出し欄と競合せず、スクロールで届くようにする。
+            // 設定列のスクロールの中に置き、書き出し欄と競合せず、スクロールで届くようにする。縦並びの窓では、設定列に残る
+            // IMGUI の欄はこれだけなので、殻の描画の頭(BeginShellGUI)とプレビューの計算を進めるのもここ(DrawDebugGUI)。
             _debugGui = new IMGUIContainer(DrawDebugGUI) { name = "iroca-settings-debug" };
             _settingsScroll.Add(_debugGui);
             _body.Add(_settingsScroll);
@@ -162,6 +176,7 @@ namespace Iroca {
             EnableUnlessBlocking(_zoneSection, blocking);
             EnableUnlessBlocking(_processingSection, blocking);
             EnableUnlessBlocking(_maskSection, blocking);
+            EnableUnlessBlocking(_presetsSection, blocking);
             EnableUnlessBlocking(_previewDetachedStacked, blocking);
             EnableUnlessBlocking(_previewDetachedColumn, blocking);
             ApplySettingsColumnWidth();
@@ -199,7 +214,7 @@ namespace Iroca {
             }
             // 案内のどちらを出すかは並びで決まるので、並びを替えたその場で写す(次の写し直しまで古い方が残らないように)。
             RefreshPreviewDetached();
-            _settingsGui.MarkDirtyRepaint();
+            _debugGui.MarkDirtyRepaint();
         }
 
         // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の頭。
@@ -229,7 +244,6 @@ namespace Iroca {
             _shellBlocking = blocking;
             RefreshShell();
             RefreshSections();
-            _settingsGui.MarkDirtyRepaint();
             _debugGui.MarkDirtyRepaint();
             _previewGui.MarkDirtyRepaint();
             _jobGui.MarkDirtyRepaint();
@@ -240,14 +254,21 @@ namespace Iroca {
             _sectionsPollAt = EditorApplication.timeSinceStartup + TopSectionPollInterval;
             RefreshToolbar();
             RefreshTopSection();
-            _zoneSection?.Refresh();
-            RefreshProcessingSection();
-            RefreshMaskSection();
+            UpdateSettingsLabelWidth();
+            RefreshLabelWidthSections();
             RefreshPreviewDetached();
             _exportView.RefreshSection();
         }
 
-        // 加工設定の欄へ写す(ラベルの幅はゾーンの列と同じ。測るのは IMGUI の欄の描画の中)。
+        // 設定列の欄のうち、ラベルの幅をそろえる欄へ写す(ゾーンの列・加工設定・マスク・プリセット)。
+        private void RefreshLabelWidthSections() {
+            _zoneSection?.Refresh();
+            RefreshProcessingSection();
+            RefreshMaskSection();
+            RefreshPresetsSection();
+        }
+
+        // 加工設定の欄へ写す(ラベルの幅はゾーンの列と同じ)。
         private void RefreshProcessingSection() {
             if (_processingSection == null) {
                 return;
@@ -267,45 +288,30 @@ namespace Iroca {
             _maskSection.Refresh();
         }
 
+        // プリセットの欄へ写す(ラベルの幅は加工設定と同じ)。
+        private void RefreshPresetsSection() {
+            if (_presetsSection == null) {
+                return;
+            }
+            float w = _presetsSection.layout.width;
+            _presetsSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w));
+            _presetsSection.Refresh();
+        }
+
         // ───────────── 欄(IMGUIContainer)の描画 ─────────────
 
-        // 設定列の IMGUI の欄(プリセット)。
-        private void DrawSettingsGUI() {
+        // 開発用の欄(Code/Debug の PerfView など。IMGUI で描く。登録が無ければ何も描かない)。縦並び(＝狭幅)ではプレビューを
+        // 本体に描かない(案内は PreviewDetachedView)が、シーンのアバターの色のために計算は進める。縦並びの設定列に残る IMGUI の
+        // 欄はこれだけなので、ここで進める(段 5c まではプリセットの IMGUI の欄が進めていた)。
+        private void DrawDebugGUI() {
             BeginShellGUI();
-            EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
-            float w = _settingsGui.contentRect.width;
-            if (!float.IsNaN(w) && w > 1f) {
-                _settingsContentWidth = w;
-            }
-            // 設定列の内容幅に合わせてラベル幅を縮め、行の右端（数値フィールド・ボタン）が切れないようにする。
-            float prevLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
-            // UI Toolkit の欄(ゾーンの列・加工設定・マスク)のラベルも同じ幅にそろえる(測るのは IMGUI の文字の大きさ。描画の中で
-            // 測って控える)。
-            if (!Mathf.Approximately(_settingsLabelWidth, EditorGUIUtility.labelWidth)) {
-                _settingsLabelWidth = EditorGUIUtility.labelWidth;
-                _zoneSection?.Refresh();
-                RefreshProcessingSection();
-                RefreshMaskSection();
-            }
-
-            _presetsView.Draw();
-
-            // 縦並び(＝狭幅)ではプレビューを本体に描かない(案内は PreviewDetachedView)。シーンのアバターの色のために計算は進める。
             if (_stacked) {
                 _previewView.TickWithoutDrawing();
             }
-
-            EditorGUIUtility.labelWidth = prevLabelWidth;
-            EditorGUI.EndDisabledGroup();
-        }
-
-        // 開発用の欄(Code/Debug の PerfView など。IMGUI で描く。登録が無ければ何も描かない)。
-        private void DrawDebugGUI() {
-            BeginShellGUI();
             EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
             float prevLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = SettingsLabelWidth(_settingsContentWidth);
+            float w = _debugGui.contentRect.width;
+            EditorGUIUtility.labelWidth = ZoneLabelWidth(float.IsNaN(w) ? 0f : w);
             DebugWindowHooks.RaiseDrawFoldout(this);
             EditorGUIUtility.labelWidth = prevLabelWidth;
             EditorGUI.EndDisabledGroup();

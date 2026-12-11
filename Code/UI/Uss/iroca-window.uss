@@ -66,6 +66,14 @@
     display: flex;
 }
 
+/* 設定列のラベルの文字の幅を測る見えない欄(場所を取らない。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。 */
+.iroca-window__label-probe {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+}
+
 /* ───── ツールバー(IrocaWindow.Toolbar) ───── */
 
 .iroca-toolbar__spacer {
@@ -726,6 +734,121 @@
     margin-left: 15px;
 }
 
+/* ───── プリセット(PresetsSection。マスクの下) ───── */
+
+.iroca-presets {
+    flex-shrink: 0;
+}
+
+/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
+.iroca-presets--open {
+    margin-bottom: 4px;
+}
+
+.iroca-presets__title {
+    -unity-font-style: bold;
+}
+
+/* 折りたたみの中身の左の字下げを外す(「詳細」の中の印だけ .iroca-presets__check で字下げする)。 */
+.iroca-presets__content {
+    margin-left: 0;
+}
+
+.iroca-presets__row {
+    flex-direction: row;
+    align-items: center;
+}
+
+/* 保存名の欄は残りの幅を取り、「保存」は IMGUI の小さいボタンと同じ幅。 */
+.iroca-presets__name-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-top: 0;
+    margin-bottom: 2px;
+}
+
+.iroca-presets__save {
+    width: 48px;
+    flex-shrink: 0;
+    margin-bottom: 2px;
+}
+
+/* 保存先の 2 つのボタン(どちらか 1 つを選ぶ。選んでいる側は押したボタンの色)。 */
+.iroca-presets__storage {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+/* 文字は IMGUI の小さいボタン(miniButton)と同じ大きさ(狭い列でも「全プロジェクト共通」が入る)。 */
+.iroca-presets__segment {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+    font-size: 10px;
+}
+
+.iroca-presets__segment.iroca-presets__segment--on {
+    background-color: var(--unity-colors-button-background-pressed);
+}
+
+/* 「詳細」の中の印は 1 段字下げする(IMGUI の EditorGUI.indentLevel 1 段)。 */
+.iroca-presets__check {
+    margin-left: 18px;
+    margin-top: 0;
+    margin-bottom: 2px;
+}
+
+.iroca-presets__half-button {
+    flex-grow: 1;
+    flex-basis: 0;
+}
+
+.iroca-presets__none {
+    margin-top: 2px;
+}
+
+.iroca-presets__group {
+    margin-top: 2px;
+}
+
+.iroca-presets__group-title {
+    -unity-font-style: bold;
+    font-size: 10px;
+    margin: 4px 3px 0 3px;
+}
+
+/* 小さい文字(このテクスチャの印・「なし」)。 */
+.iroca-presets__mini {
+    font-size: 10px;
+    flex-shrink: 0;
+    margin: 0 3px;
+}
+
+/* 長い名前は名前のほうを欠けさせる(行が設定列より広くなって、列の右端が切れないように)。 */
+.iroca-presets__item-name {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    margin-left: 3px;
+}
+
+.iroca-presets__load {
+    min-width: 40px;
+    flex-shrink: 0;
+}
+
+.iroca-presets__delete {
+    width: 22px;
+    flex-shrink: 0;
+}
+
 /* ───── AI の知らせと導入の案内(AiAlertsView・AiSetupView。窓の上部) ───── */
 
 .iroca-ai-alerts__notice {
@@ -786,6 +909,8 @@
 .iroca-zone-card__group,
 .iroca-processing__title,
 .iroca-mask__title,
+.iroca-presets__title,
+.iroca-presets__group-title,
 .iroca-preview-detached__title {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }

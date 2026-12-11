@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-10）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）・段 5b（マスク欄と AI の帯）が済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-11）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）・段 5b（マスク欄と AI の帯）・段 5c（プリセットと設定列の IMGUI の欄の片付け）が済んだ。残りは段 6（任意）。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -310,6 +310,40 @@ UV の詳しい表示 4 つ）に、窓の上部の AI の知らせ（導入直�
 （開発者向けの表示を出すと 50px ほど）低い（IMGUI の行間より詰まる）。「探し直す」は小さい文字の標準のボタン。AI の帯の右のボタンの
 列が上部のほかの帯と同じ幅になった（変更前は AI の帯だけ広かった）。
 残したもの: プリセットの欄と、ラベルの幅を測る IMGUI の欄（`DrawSettingsGUI`）は段 5c。`FitButtonWidth` はプリセットだけが使う。
+
+**段 5c で済んだこと（2026-12-11）**: プリセットの欄を UI Toolkit の `PresetsSection`（見出しの `Foldout`・保存名の `TextField` と「保存」・
+保存先の 2 つのボタン・「詳細」の `Foldout` の中のマスクの印 2 つと JSON の書き出し／取り込み・保存先ごとの一覧の行（名前・このテクスチャの印・
+「読込」・「×」）・プリセットが無いときの `HelpBox`）にし、設定列の IMGUI の欄（`DrawSettingsGUI` と `_settingsGui`）を無くした。状態は
+今どおり窓の `PresetsView`（保存名は変えない）にあり、欄は写すだけで、書くのは `PresetsView` の入口（`SetFoldout`・`SetSaveName`・
+`SetStorageProject`・`SetAdvancedFoldout`・`SetIncludeMasks`・`SetApplyMasks`・`Save`・`Delete`・`LoadPreset`・`ExportPresetJson`・
+`ImportPresetJson`）。どれも窓の表示の設定で文書ではないので、変更前と同じく Undo に載せず、編集も知らせない（`RequestRepaint` で
+UI の版を進める）。一覧の行は、一覧の中身か言語が変わったときだけ作り直す。一覧を読み直す時機は、IMGUI の Layout の門を外して
+「控えを捨てた・テクスチャが替わった・前に読んでから 2 秒」にした。ゾーンが無いときに自動で開いて見せる判断は、欄の高さを
+`GeometryChangedEvent` で覚えて（`PresetsView.NoteHeight`）、写すたびに決め直す（`UpdateAutoOpen`）。ジョブ中は殻が欄を止める。
+IMGUI の欄でしていたことの置き場:
+- ラベルの幅（`SettingsLabelWidth`）: 文字の大きさを IMGUI の `EditorStyles.label.CalcSize` でなく、設定列に置いた見えない
+  `TextField`（`_labelProbe`。場所を取らない・押せない）のラベルの `MeasureTextSize` で測り、ラベルの左右の余白を足す（言語ごとに控える）。
+  決めるのは欄へ写す前と設定列の中身の大きさが変わったとき（`UpdateSettingsLabelWidth`）。ゾーンの列・加工設定・マスク・プリセット・
+  開発用の欄が同じ幅（`ZoneLabelWidth`）を使う。`_settingsContentWidth` は要らなくなった。
+- 縦並びのときの `TickWithoutDrawing` と殻の描画の頭（`BeginShellGUI`。テクスチャの切り替えを IMGUI の Layout で行うなど）: 縦並びの設定列に
+  残る IMGUI の欄は開発用の欄（`DrawDebugGUI`。登録が無ければ高さ 0）だけなので、そこで行う。高さ 0 の欄でも描画が回り、テクスチャの切り替えが
+  効くことを 2022.3・Unity 6 の両方で確かめた（入力の台本の `stacked_shell`）。
+消えたもの: `PresetsView.Draw`・`DrawBody`・`DrawPresetGroup`、`DrawSettingsGUI`・`_settingsGui`、`MeasuredSettingsLabelWidth` の IMGUI の
+測り方と静的な控え、`_settingsContentWidth`、`FitButtonWidth`（2 つ。使う所が 0 になった）。`IrocaUiConsts.Layout.SmallButtonWidth`・
+`RemoveButtonWidth` はほかの欄も使うので残る（プリセットの「保存」「×」の幅は USS の同じ値）。
+計画と違えた判断: 保存先の行とプリセットが空の保存先の行は、Unity の欄の名前の定数（`BaseField<bool>.ussClassName`・`labelUssClassName`）を
+自分の要素に付け、ほかの欄のラベルと同じ並びと余白にした（USS のセレクタには書かない）。保存先の 2 つのボタンは IMGUI の小さいボタンと同じ
+10px の文字（標準の大きさでは狭い列で「全プロジェクト共通」が入らない）で、選んでいる側は Unity の押したボタンの色
+（`--unity-colors-button-background-pressed`。ダークで変更前と同じ #46607C）。削除の確かめは、テストが画面を出さずに答える
+`PresetsView.DeleteConfirmForTests` を足した。保存名の欄は、ラベルの文字を付け直したときにも同じ種類の合図（`ChangeEvent<string>`）が
+届き、そのまま受けると保存名がラベルの文字で上書きされた（作っている途中に撮影で見つけた）ので、合図の値が欄の値と同じものだけを受ける。
+新しい操作要素は無い（どれも変更前の要素の置き換えで、ツールチップは変更前と同じ文言）。押せない要素も無い（ジョブ中を除く）。
+見た目の違い（dev_safe の `docs/uitk_migration/capture/stage5c_before`・`stage5c_after`・`stage5c_compare`）: プリセットの見出しがほかの欄と
+同じ `Foldout` になり、IMGUI の見出しの帯の地の色が無くなった。「詳細」の三角が数 px 右。保存先のボタンの文字が少し小さい。欄の行の間が
+IMGUI より少し詰まり、一覧が数 px 上がる。ラベルの幅は、測った文字の幅が IMGUI より英語で −0.2px・日本語で +2.6px（2022.3。Unity 6 は
+英語 +1.8px・日本語 +1.9px）違う。日本語は列の幅の比（上限 150）の方が広いことが多く、撮った 4 つの窓の大きさではラベルの列の幅は変わらなかった
+（畳んだ形の比較で変わった画素はプリセットの見出しのほかにほぼ無い）。設定列が 320pt 近くまで狭いときだけ、日本語のラベルの列が 2〜3px 広くなりうる。
+残したもの: 開発用の欄（Code/Debug が IMGUI で描く）・プレビューの列・ジョブの帯は IMGUIContainer のまま（4.4）。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

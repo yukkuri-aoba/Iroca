@@ -6,7 +6,9 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// プリセット一覧 UI、保存 / 読込 / JSON 入出力を担当する。
+    /// プリセットの状態(欄の開閉・保存名・保存先・マスクの扱い)と、一覧・保存 / 読込 / 削除 / JSON 入出力を担当する。
+    /// 欄の要素は <see cref="PresetsSection"/>(UI Toolkit。docs/ui-toolkit-migration.md の段 5c)で、ここは要素を持たない。
+    /// 欄はここを写すだけで、書くのはここの入口(Set*・<see cref="Save"/>・<see cref="Delete"/> ほか)を通す。
     /// マスクペイント・プレビュー生成・エクスポートには関与しない。
     /// </summary>
     [System.Serializable]
@@ -21,10 +23,9 @@ namespace Iroca {
 
         [System.NonSerialized] private IrocaWindow _host;
 
-        // プリセットの一覧の控え。欄が開いている間、OnGUI のイベントごと(マウスが動くたび)にフォルダを列挙していた。
-        // 読み直すのは、保存・削除・取り込み・保存先の切り替えの直後と、Layout で前に読んでから ListRefreshSeconds 経ったとき
-        // (ほかの道具が置いたプリセットは、その分だけ遅れて見える)。Layout でだけ読み直すので、同じフレームの
-        // Layout と Repaint で一覧の行の数が食い違わない。
+        // プリセットの一覧の控え(欄へ写すたびにフォルダを列挙しない)。読み直すのは、保存・削除・取り込みの直後と、
+        // テクスチャが替わったとき、前に読んでから ListRefreshSeconds 経ったとき(ほかの道具が置いたプリセットは、その分だけ
+        // 遅れて見える)。
         //
         // 一覧は保存先ごとに分けて両方出す(2026-11-12)。以前は保存先の切り替えが「一覧に出すもの」も兼ねていて、
         // 反対側に保存したプリセットが見えず、2 つが何の違いなのかも分かりにくかった。
@@ -47,24 +48,21 @@ namespace Iroca {
         private string ActivePresetFolder
             => presetStorageProject ? PresetStore.ProjectPresetFolder : PresetStore.UserPresetFolder;
 
-        private void InvalidatePresetList() {
+        // 一覧の控えを捨てる(次に写すときに読み直す)。欄へ写し直す合図も出す。internal は撮影の台本が呼ぶため。
+        internal void InvalidatePresetList() {
             _projectFiles = null;
             _userFiles = null;
+            _host?.RequestRepaint();
         }
 
         /// <summary>
-        /// 一覧を読み直す。保存・削除などの直後と、Layout のときに、テクスチャが替わっていたか前に読んでから
-        /// ListRefreshSeconds 経っていたとき。時間とテクスチャでは Layout でだけ読み直すので、同じイベントの
-        /// Layout とその後の描画で行の数が食い違わない(テクスチャは欄の操作のイベントの途中で替わりうる)。
+        /// 一覧を読み直す: まだ読んでいない・控えを捨てた・テクスチャが替わった・前に読んでから ListRefreshSeconds 経ったとき。
         /// </summary>
         private void RefreshPresetLists() {
             double now = EditorApplication.timeSinceStartup;
-            bool layout = Event.current != null && Event.current.type == EventType.Layout;
-            string textureGuid = layout || _projectFiles == null
-                ? SessionPersistence.GuidOf(_host != null ? _host.SourceTexture : null)
-                : _listedForGuid;
+            string textureGuid = SessionPersistence.GuidOf(_host != null ? _host.SourceTexture : null);
             bool stale = _projectFiles == null || _userFiles == null
-                || (layout && (_listedForGuid != textureGuid || now - _listedAt >= ListRefreshSeconds));
+                || _listedForGuid != textureGuid || now - _listedAt >= ListRefreshSeconds;
             if (!stale) {
                 return;
             }
@@ -74,6 +72,19 @@ namespace Iroca {
                 out _projectFiles, out _projectForTexture);
             SortForTexture(PresetStore.ListJson(PresetStore.UserPresetFolder), textureGuid,
                 out _userFiles, out _userForTexture);
+        }
+
+        /// <summary>
+        /// 保存先ごとの一覧(このテクスチャで作ったものが先)と、それぞれがこのテクスチャで作ったものか。欄が写すときに呼ぶ
+        /// (古ければ読み直す)。返す配列は読み直すまで同じものなので、写す側は書き換えない。
+        /// </summary>
+        internal void GetLists(out string[] projectFiles, out bool[] projectForTexture,
+            out string[] userFiles, out bool[] userForTexture) {
+            RefreshPresetLists();
+            projectFiles = _projectFiles;
+            projectForTexture = _projectForTexture;
+            userFiles = _userFiles;
+            userForTexture = _userForTexture;
         }
 
         // このテクスチャで作ったものを先に、それぞれの中は名前の順に並べる。
@@ -125,12 +136,31 @@ namespace Iroca {
         // ユーザー要望)。ただし、保存したプリセットがあり、開いても設定列の見えている高さに収まるときだけ(縦幅は
         // プレビューと取り合うので、収まらないなら畳んだまま。ゾーンのカードと同じ考え方)。開閉の保存値 presetsFoldout は
         // 書き換えないので、ゾーンを作れば利用者が選んだ開閉に戻る。見せている間に閉じたら、このウィンドウを開いている
-        // 間はもう自動では開かない。決めるのは Layout のときだけ(同じイベントの描画で行の数が食い違わないように)。
+        // 間はもう自動では開かない。決めるのは欄へ写すとき(UpdateAutoOpen)。
         [System.NonSerialized] private bool _autoOpen;
         [System.NonSerialized] private bool _autoOpenDismissed;
-        // この欄を最後に描いた高さ(前の Repaint のもの)と、開いて描いたときの高さ。
+        // この欄の今の高さと、開いていたときの高さ(欄の大きさが変わったときに欄が知らせる。NoteHeight)。
         [System.NonSerialized] private float _shownHeight;
         [System.NonSerialized] private float _openHeight;
+
+        /// <summary>欄を開いて見せるか(利用者が開いたか、ゾーンが無いので自動で開いているか)。</summary>
+        internal bool ShownOpen => presetsFoldout || _autoOpen;
+
+        /// <summary>自動で開いて見せるかを決め直す(欄へ写す前に呼ぶ)。</summary>
+        internal void UpdateAutoOpen() {
+            _autoOpen = DecideAutoOpen();
+        }
+
+        /// <summary>欄の高さを覚える(欄の大きさが変わったときに欄が呼ぶ。<paramref name="open"/> = 開いて見せていたか)。</summary>
+        internal void NoteHeight(float height, bool open) {
+            if (float.IsNaN(height) || height <= 0f) {
+                return;
+            }
+            _shownHeight = height;
+            if (open) {
+                _openHeight = height;
+            }
+        }
 
         private bool DecideAutoOpen() {
             if (presetsFoldout || _autoOpenDismissed || _host == null || _host.SourceTexture == null) {
@@ -147,7 +177,7 @@ namespace Iroca {
             float visible = _host.SettingsVisibleHeight;
             float contentEnd = _host.SettingsContentEnd;
             if (visible <= 0f || contentEnd <= 0f || _shownHeight <= 0f) {
-                return false;   // まだ測っていない(次の描き直しで決める)
+                return false;   // まだ測っていない(欄の大きさが決まったら決め直す)
             }
             float open = _openHeight > 0f ? _openHeight : EstimateOpenHeight();
             return contentEnd - _shownHeight + open <= visible;
@@ -159,138 +189,85 @@ namespace Iroca {
             return line * (6 + _projectFiles.Length + _userFiles.Length) + 8f;
         }
 
-        public void Draw() {
-            if (Event.current.type == EventType.Layout) {
-                _autoOpen = DecideAutoOpen();
-            }
-            float startY = GUILayoutUtility.GetRect(0f, 0f).y;
+        // ───────────── 欄の入口(PresetsSection の要素のコールバックから) ─────────────
+        // どれも窓の表示の設定で、文書(Undo の対象)ではない。変えたら UI の版を進める(欄が写し直す)。
 
-            bool shownOpen = presetsFoldout || _autoOpen;
-            bool open = EditorGUILayout.BeginFoldoutHeaderGroup(shownOpen,
-                TempContent.Of(Localization.Presets, Localization.PresetsTooltip));
-            if (open != shownOpen) {
-                presetsFoldout = open;
-                if (!open && _autoOpen) {
-                    _autoOpenDismissed = true;
-                }
-            }
-            if (open && !shownOpen) {
-                InvalidatePresetList();   // 閉じている間に増えた・消えたプリセットを、開いたときに読み直す
-            }
-            if (open) {
-                DrawBody();
-            }
-            EditorGUILayout.EndFoldoutHeaderGroup();
-            if (open) {
-                EditorGUILayout.Space(4);
-            }
-
-            float endY = GUILayoutUtility.GetRect(0f, 0f).y;
-            if (Event.current.type == EventType.Repaint) {
-                _shownHeight = endY - startY;
-                if (open) {
-                    _openHeight = _shownHeight;
-                }
-            }
-        }
-
-        private void DrawBody() {
-
-            // 使い方の説明は各コントロールのツールチップに委ね、常時表示の HelpBox は置かない。
-
-            EditorGUILayout.BeginHorizontal();
-            presetSaveName = EditorGUILayout.TextField(
-                TempContent.Of(Localization.PresetName, Localization.PresetNameTooltip),
-                presetSaveName);
-            if (GUILayout.Button(TempContent.Of(Localization.SavePreset, Localization.SavePresetTooltip), GUILayout.Width(IrocaUiConsts.Layout.SmallButtonWidth))) {
-                SavePreset(presetSaveName);
-            }
-            EditorGUILayout.EndHorizontal();
-
-            // 保存先は保存の行のすぐ下に置く(一覧は保存先ごとに分けて両方出すので、これは保存だけに効く)。
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.PrefixLabel(TempContent.Of(Localization.PresetSaveDestination, Localization.PresetSaveDestinationTooltip));
-            if (GUILayout.Toggle(presetStorageProject, TempContent.Of(Localization.PresetStorageProject, Localization.PresetStorageProjectTooltip), EditorStyles.miniButtonLeft) && !presetStorageProject) {
-                presetStorageProject = true;
-            }
-            if (GUILayout.Toggle(!presetStorageProject, TempContent.Of(Localization.PresetStorageUser, Localization.PresetStorageUserTooltip), EditorStyles.miniButtonRight) && presetStorageProject) {
-                presetStorageProject = false;
-            }
-            EditorGUILayout.EndHorizontal();
-
-            // 低頻度のオプション（マスク同梱/適用・JSON 入出力）は折りたたみへ。
-            presetAdvancedFoldout = EditorGUILayout.Foldout(presetAdvancedFoldout,
-                TempContent.Of(Localization.PresetAdvanced, Localization.PresetAdvancedTooltip), true);
-            if (presetAdvancedFoldout) {
-                using (new EditorGUI.IndentLevelScope()) {
-                    presetIncludeMasks = EditorGUILayout.ToggleLeft(
-                        TempContent.Of(Localization.PresetIncludeMasks, Localization.PresetIncludeMasksTooltip),
-                        presetIncludeMasks);
-                    presetApplyMasks = EditorGUILayout.ToggleLeft(
-                        TempContent.Of(Localization.PresetApplyMasks, Localization.PresetApplyMasksTooltip),
-                        presetApplyMasks);
-
-                    EditorGUILayout.BeginHorizontal();
-                    if (GUILayout.Button(TempContent.Of(Localization.ExportJson, Localization.ExportJsonTooltip))) {
-                        ExportPresetJson();
-                    }
-                    if (GUILayout.Button(TempContent.Of(Localization.ImportJson, Localization.ImportJsonTooltip))) {
-                        ImportPresetJson();
-                    }
-                    EditorGUILayout.EndHorizontal();
-                }
-            }
-
-            RefreshPresetLists();
-            // 行の操作(削除)で一覧が読み直されても、このイベントの残りは読む前の配列で描く(行の数を変えない)。
-            string[] projectFiles = _projectFiles, userFiles = _userFiles;
-            bool[] projectForTexture = _projectForTexture, userForTexture = _userForTexture;
-
-            if (projectFiles.Length == 0 && userFiles.Length == 0) {
-                EditorGUILayout.HelpBox(Localization.NoPresets, MessageType.None);
-            } else {
-                DrawPresetGroup(Localization.PresetGroupProject, Localization.PresetGroupProjectTooltip,
-                    projectFiles, projectForTexture);
-                DrawPresetGroup(Localization.PresetGroupUser, Localization.PresetGroupUserTooltip,
-                    userFiles, userForTexture);
-            }
-        }
-
-        /// <summary>保存先 1 つ分の一覧(見出しと行)。空なら見出しの行に「なし」とだけ出す。</summary>
-        private void DrawPresetGroup(string title, string tooltip, string[] files, bool[] forTexture) {
-            EditorGUILayout.Space(2);
-            if (files.Length == 0) {
-                EditorGUILayout.LabelField(TempContent.Of(title, tooltip),
-                    TempContent.Of(Localization.PresetGroupEmpty, tooltip), EditorStyles.miniLabel);
+        /// <summary>欄の見出しで開く／畳む。自動で開いている間に畳んだら、この窓ではもう自動で開かない。</summary>
+        internal void SetFoldout(bool open) {
+            bool shownOpen = ShownOpen;
+            if (open == shownOpen) {
                 return;
             }
-            EditorGUILayout.LabelField(TempContent.Of(title, tooltip), EditorStyles.miniBoldLabel);
-            for (int i = 0; i < files.Length; i++) {
-                string file = files[i];
-                string pname = Path.GetFileNameWithoutExtension(file);
-                EditorGUILayout.BeginHorizontal();
-                // MinWidth(0): 長い名前で行が設定列より広くなって、列全体の右端が切れないように(名前のほうを欠けさせる)。
-                EditorGUILayout.LabelField(TempContent.Of(pname, pname), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
-                if (forTexture[i]) {
-                    var mark = TempContent.Of(Localization.PresetForThisTexture, Localization.PresetForThisTextureTooltip);
-                    GUILayout.Label(mark, EditorStyles.miniLabel,
-                        GUILayout.Width(EditorStyles.miniLabel.CalcSize(mark).x));
-                }
-                if (GUILayout.Button(TempContent.Of(Localization.LoadPreset, Localization.LoadPresetTooltip),
-                        GUILayout.Width(IrocaWindow.FitButtonWidth(40f, Localization.LoadPreset)))) {
-                    LoadPreset(file);
-                }
-                if (GUILayout.Button(TempContent.Of("×", Localization.DeletePresetTooltip), GUILayout.Width(IrocaUiConsts.Layout.RemoveButtonWidth))) {
-                    if (EditorUtility.DisplayDialog(Localization.Confirm,
-                        Localization.DeletePresetConfirm(pname), Localization.OK, Localization.Cancel)) {
-                        bool ok = PresetStore.Delete(file);
-                        InvalidatePresetList();
-                        Notify(ok ? Localization.PresetDeleted : Localization.PresetDeleteFailed);
-                    }
-                }
-                EditorGUILayout.EndHorizontal();
+            presetsFoldout = open;
+            if (!open && _autoOpen) {
+                _autoOpenDismissed = true;
+                _autoOpen = false;
+            }
+            if (open) {
+                InvalidatePresetList();   // 閉じている間に増えた・消えたプリセットを、開いたときに読み直す
+            } else {
+                _host?.RequestRepaint();
             }
         }
+
+        internal void SetSaveName(string value) {
+            if (presetSaveName == value) {
+                return;
+            }
+            presetSaveName = value;
+            _host?.RequestRepaint();
+        }
+
+        internal void SetStorageProject(bool project) {
+            if (presetStorageProject == project) {
+                return;
+            }
+            presetStorageProject = project;
+            _host?.RequestRepaint();
+        }
+
+        internal void SetAdvancedFoldout(bool open) {
+            if (presetAdvancedFoldout == open) {
+                return;
+            }
+            presetAdvancedFoldout = open;
+            _host?.RequestRepaint();
+        }
+
+        internal void SetIncludeMasks(bool on) {
+            if (presetIncludeMasks == on) {
+                return;
+            }
+            presetIncludeMasks = on;
+            _host?.RequestRepaint();
+        }
+
+        internal void SetApplyMasks(bool on) {
+            if (presetApplyMasks == on) {
+                return;
+            }
+            presetApplyMasks = on;
+            _host?.RequestRepaint();
+        }
+
+        /// <summary>「保存」: 今の名前で、選んでいる保存先へ保存する(同じ名前があれば上書きしてよいか確かめる)。</summary>
+        internal void Save() => SavePreset(presetSaveName);
+
+        /// <summary>行の「×」: 確かめてから消す。internal はテストが確認の画面を出さずに答えるため(<see cref="DeleteConfirmForTests"/>)。</summary>
+        internal void Delete(string file) {
+            string pname = Path.GetFileNameWithoutExtension(file);
+            bool yes = DeleteConfirmForTests?.Invoke() ?? EditorUtility.DisplayDialog(Localization.Confirm,
+                Localization.DeletePresetConfirm(pname), Localization.OK, Localization.Cancel);
+            if (!yes) {
+                return;
+            }
+            bool ok = PresetStore.Delete(file);
+            InvalidatePresetList();
+            Notify(ok ? Localization.PresetDeleted : Localization.PresetDeleteFailed);
+        }
+
+        // テストが削除の確認の画面を出さずに答える(true = 消す)。
+        internal static System.Func<bool> DeleteConfirmForTests;
 
         private void SavePreset(string name) {
             string existingPath = PresetStore.PresetFilePath(ActivePresetFolder, name);
@@ -380,7 +357,7 @@ namespace Iroca {
             Notify(Localization.PresetLoaded);
         }
 
-        private void ExportPresetJson() {
+        internal void ExportPresetJson() {
             string path = EditorUtility.SaveFilePanel(
                 Localization.ExportJson, "", "Iroca_preset", "json");
             if (string.IsNullOrEmpty(path)) {
@@ -392,7 +369,7 @@ namespace Iroca {
             Notify(ok ? Localization.PresetSaved : Localization.PresetSaveFailed);
         }
 
-        private void ImportPresetJson() {
+        internal void ImportPresetJson() {
             string path = EditorUtility.OpenFilePanel(
                 Localization.ImportJson, "", "json");
             if (string.IsNullOrEmpty(path)) {

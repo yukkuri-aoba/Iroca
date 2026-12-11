@@ -16,6 +16,8 @@ namespace Iroca {
         [System.NonSerialized] private ProcessingSection _processingSection;
         // マスクの欄(段 5b。CreateGUI を呼ばないテストでは null)。
         [System.NonSerialized] private MaskSection _maskSection;
+        // プリセットの欄(段 5c。CreateGUI を呼ばないテストでは null)。
+        [System.NonSerialized] private PresetsSection _presetsSection;
         [System.NonSerialized] private PreviewDetachedView _previewDetachedStacked, _previewDetachedColumn;
 
         // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む
@@ -102,9 +104,9 @@ namespace Iroca {
         // "Shadow Forgiveness Sat Min" など複数が欠けていた）。設定行のラベルを実測し、
         // その幅までは広げる。広げすぎるとスライダーが潰れるので、スライダー＋数値欄に
         // 最低限（SettingsFieldReserve）を残す範囲に限る。
-        private static float SettingsLabelWidth(float contentWidth) {
+        private static float SettingsLabelWidth(float contentWidth, float measuredLabelWidth) {
             float byRatio = LabelWidthByRatio(contentWidth);
-            float fit = Mathf.Min(MeasuredSettingsLabelWidth(), contentWidth - SettingsFieldReserve);
+            float fit = Mathf.Min(measuredLabelWidth, contentWidth - SettingsFieldReserve);
             return Mathf.Max(byRatio, fit);
         }
 
@@ -123,15 +125,12 @@ namespace Iroca {
         // ラベルを広げてもスライダー(~60)＋数値欄(50)＋カード余白が残るようにする幅。
         private const float SettingsFieldReserve = 125f;
 
-        // 設定列の実内容幅（設定列の欄の幅。UI Toolkit の ScrollView が縦バーを除いて決める）。行ごとにラベル幅を詰める判断に使う。
-        [System.NonSerialized] private float _settingsContentWidth;
-
-        // 設定列の IMGUI の欄が最後に使ったラベル幅(まだ描いていなければ 0)。
+        // 設定列のラベル幅(列の幅と、測ったラベルの文字の幅から決めた値。まだ測れていなければ 0)。
         [System.NonSerialized] private float _settingsLabelWidth;
 
         /// <summary>
-        /// 設定列のラベル幅(ゾーンの列も加工設定と同じ幅にそろえる)。IMGUI の欄が描いた幅を使い、まだ描いていなければ列の幅の比で
-        /// 決める(文字の大きさを測るのは IMGUI の描画の中だけにする)。
+        /// 設定列のラベル幅(ゾーンの列・加工設定・マスク・プリセット・開発用の欄で同じ幅にそろえる)。列の幅と言語が決まって測れた
+        /// 幅を使い、まだ測れていなければ列の幅の比で決める。
         /// </summary>
         internal float ZoneLabelWidth(float contentWidth) {
             if (_settingsLabelWidth > 0f) {
@@ -140,24 +139,56 @@ namespace Iroca {
             return LabelWidthByRatio(contentWidth);
         }
 
-        private static LanguageMode s_labelWidthLang = (LanguageMode)(-1);
-        private static float s_measuredLabelWidth;
-
-        // 設定列（ゾーンカード・加工設定）のプレフィックスラベルの最大実測幅。
-        // 文字列は Localization 由来なので言語切替時だけ測り直す。
-        private static float MeasuredSettingsLabelWidth() {
-            if (s_labelWidthLang == Localization.CurrentLanguage && s_measuredLabelWidth > 0f) {
-                return s_measuredLabelWidth;
+        /// <summary>
+        /// 設定列のラベル幅を、列の中の幅と測ったラベルの文字の幅から決め直す(欄へ写す前と、列の大きさが変わったときに呼ぶ)。
+        /// 変わったら true。殻を組む前・まだ測れないとき(列が配置される前)は何もしない。
+        /// </summary>
+        private bool UpdateSettingsLabelWidth() {
+            if (_settingsScroll == null) {
+                return false;
             }
-            s_labelWidthLang = Localization.CurrentLanguage;
+            float contentWidth = _settingsScroll.contentContainer.layout.width;
+            if (float.IsNaN(contentWidth) || contentWidth <= 1f) {
+                return false;
+            }
+            float measured = MeasuredSettingsLabelWidth();
+            if (measured <= 0f) {
+                return false;
+            }
+            float labelWidth = SettingsLabelWidth(contentWidth, measured);
+            if (Mathf.Approximately(_settingsLabelWidth, labelWidth)) {
+                return false;
+            }
+            _settingsLabelWidth = labelWidth;
+            return true;
+        }
 
-            var style = EditorStyles.label;
-            var tmp = new GUIContent();
+        // 測った幅の控え(言語ごと。文字列は Localization 由来なので言語を切り替えたときだけ測り直す)。
+        [System.NonSerialized] private LanguageMode _labelWidthLang = (LanguageMode)(-1);
+        [System.NonSerialized] private float _measuredLabelWidth;
+
+        // 設定列(ゾーンカード・加工設定・マスク・プリセット)のプレフィックスラベルの最大の幅。見えない欄(_labelProbe。標準の欄と
+        // 同じ書体・余白)のラベルで文字の幅を測り、ラベルの左右の余白を足す。まだ書体が決まっていない(パネルに付く前)ときは 0。
+        private float MeasuredSettingsLabelWidth() {
+            if (_labelWidthLang == Localization.CurrentLanguage && _measuredLabelWidth > 0f) {
+                return _measuredLabelWidth;
+            }
+            var label = _labelProbe?.labelElement;
+            if (label == null || label.panel == null) {
+                return 0f;
+            }
+            float padding = label.resolvedStyle.paddingLeft + label.resolvedStyle.paddingRight
+                + label.resolvedStyle.borderLeftWidth + label.resolvedStyle.borderRightWidth;
+            if (float.IsNaN(padding)) {
+                return 0f;
+            }
             float max = 0f;
             void Measure(float indent, params string[] labels) {
                 foreach (var s in labels) {
-                    tmp.text = s;
-                    max = Mathf.Max(max, style.CalcSize(tmp).x + indent);
+                    var size = label.MeasureTextSize(s, 0f, UnityEngine.UIElements.VisualElement.MeasureMode.Undefined, 0f, UnityEngine.UIElements.VisualElement.MeasureMode.Undefined);
+                    if (!float.IsNaN(size.x)) {
+                        max = Mathf.Max(max, Mathf.Ceil(size.x) + indent);
+                    }
                 }
             }
             Measure(0f,
@@ -171,16 +202,19 @@ namespace Iroca {
                 Localization.AutoRecolorAnchor, Localization.ValueWeight, Localization.SatDistWeight,
                 Localization.SatRampScale, Localization.EdgeFeather, Localization.AntiAliasCleanup,
                 Localization.UseDecontamination);
-            // IndentLevelScope 内の行は、インデント 1 段（15px）ぶんラベル領域が狭い。
-            Measure(15f,
+            // 字下げした行(詳細設定の中ほか)は、字下げ 1 段(15px)ぶんラベルの幅が狭い。
+            Measure(ProcessingSection.IndentWidth,
                 Localization.FloodFillSeedPoint, Localization.HighlightBandExpand,
                 Localization.AutoHighlightSample, Localization.HoleFillPasses,
                 Localization.HoleFillMinNeighbors, Localization.RelaxedSatMin,
                 Localization.DecontaminationRadius);
-
+            if (max <= 0f) {
+                return 0f;
+            }
+            _labelWidthLang = Localization.CurrentLanguage;
             // +4: ラベルとフィールドの間に詰まって見えない程度の余白。
-            s_measuredLabelWidth = max + 4f;
-            return s_measuredLabelWidth;
+            _measuredLabelWidth = max + padding + 4f;
+            return _measuredLabelWidth;
         }
 
         /// <summary>
@@ -227,18 +261,6 @@ namespace Iroca {
                 }
             }
         }
-
-        /// <summary>
-        /// 固定幅のボタンの幅。文言（状態で切り替わるものは全部）が既定のボタンの書体で入りきる幅と
-        /// minWidth の大きい方を返す。言語で長さが変わる文言を固定値の幅に入れると、片方の言語で末尾が欠ける。
-        /// OnGUI の中で呼ぶ。カードごと・イベントごとに呼ぶので、文言を配列で受けない(呼ぶたびに配列を作らない)。
-        /// </summary>
-        internal static float FitButtonWidth(float minWidth, string text) =>
-            Mathf.Max(minWidth, Mathf.Ceil(GUI.skin.button.CalcSize(TempContent.Of(text)).x));
-
-        /// <summary>状態で切り替わる 2 つの文言の、どちらも入りきる幅(<see cref="FitButtonWidth(float, string)"/>)。</summary>
-        internal static float FitButtonWidth(float minWidth, string text, string otherText) =>
-            FitButtonWidth(FitButtonWidth(minWidth, text), otherText);
 
         /// <summary>
         /// ジョブオーバーレイの 1 行（進捗バー＋キャンセルボタン）を描画し、キャンセルが押されたら true を返す。

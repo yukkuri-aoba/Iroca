@@ -10,7 +10,7 @@ namespace Iroca {
     /// 縦並び(狭い窓)では設定列の下に置く(<paramref name="canReattach"/> = false)。戻しても設定列の下に押し出されて実用に
     /// ならず、押した直後にまたこの案内へ戻るだけなので「本体に戻す」は出さない。横並びでは、プレビューを別ウィンドウへ切り出している
     /// 間だけプレビューの列の頭に出す(true)。窓を広げれば従来どおり本体内に戻る。
-    /// 描かない間もシーンのアバターの色のためにプレビューの計算は進める(PreviewView.TickWithoutDrawing。窓の IMGUI の欄が呼ぶ)。
+    /// 描かない間もシーンのアバターの色のためにプレビューの計算は進める(PreviewView.TickWithoutDrawing。縦並びでは設定列の開発用の欄、切り出している間はプレビューの列の IMGUI の欄が呼ぶ)。
     /// </summary>
     internal sealed class PreviewDetachedView : VisualElement {
         public const string UssClass = "iroca-preview-detached";
