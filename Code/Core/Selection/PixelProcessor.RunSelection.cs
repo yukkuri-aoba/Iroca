@@ -276,7 +276,7 @@ namespace Iroca {
                     }
                     // 別パーツの色相幅は有彩サンプルでだけ意味を持つ(グレーモードの色相は不定)。
                     float ffHueBand =
-                        sampS > ColorZone.GrayModeEffectiveChromaThreshold(sampV, zone.chromaThreshold)
+                        !ColorZone.IsGrayModeSample(sampS, sampV, zone.chromaThreshold)
                             ? zone.partHueBand : 0f;
                     // スポイト位置を含む成分は、色の包絡ゲートで落とさない(クリックした場所を残す)。
                     int anchorX = -1, anchorY = -1;

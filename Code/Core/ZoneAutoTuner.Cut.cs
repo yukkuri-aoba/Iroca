@@ -84,7 +84,7 @@ namespace Iroca {
             var top = BuildSimZone(aZone, result);
             Color.RGBToHSV(top.sampleColor, out _, out float topS, out float topV);
             // グレーモードでも境目の探し方は同じ(切った値を照合の上限距離に入れるのは呼び出し側。冒頭の説明)。
-            grayMode =topS <= ColorZone.GrayModeEffectiveChromaThreshold(topV, top.chromaThreshold);
+            grayMode = ColorZone.IsGrayModeSample(topS, topV, top.chromaThreshold);
             // 目盛り: 上端がいまの値、下へ等比。
             var ts = new float[m];
             ts[m - 1] = tol;

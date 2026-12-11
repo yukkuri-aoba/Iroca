@@ -127,13 +127,13 @@ namespace Iroca {
                     out normalized, out clickT, points: points, pointCount: pointCount);
             }
 
-            if (IsAchromaSample(sS, sV)) {
+            if (IsAchromaSample(sS)) {
                 if (!tintedChromatic) {
                     return false; // 色味の乗ったグレー: 従来どおりクリック色のまま
                 }
                 // 有彩素材のツヤ・陰として、同色相・有彩の母集団(セグメントの過半に限る)の地色へ寄せる。
                 return TryNormalizeFromPopulation(pixels, w, h, zone, excluded, maskW, maskH, hsv,
-                    sH, sS, sV, useHueBand: true, satFloor: AchromaSampleSatMax, satCeil: float.MaxValue,
+                    sH, sS, sV, useHueBand: true, satFloor: ColorZone.AchromaSampleSatMax, satCeil: float.MaxValue,
                     satBinSpan: 1f, satBins: NormSatBins, valBins: NormValBins, edgeBypass,
                     out normalized, out clickT, minPopFrac: NormTintedChromaticPopFrac,
                     points: points, pointCount: pointCount);
@@ -141,7 +141,7 @@ namespace Iroca {
 
             // 無彩画素は Unity の RGBToHSV が hue=0 へ丸めるため、暖色クリックへ大量に誤混入する。
             // クリック彩度の床（下記）は通常この無彩床より高いが、低彩度クリックでも下回らないようにする。
-            float satFloor = Mathf.Max(AchromaSampleSatMax, sS * NormSatFloorFrac);
+            float satFloor = Mathf.Max(ColorZone.AchromaSampleSatMax, sS * NormSatFloorFrac);
             return TryNormalizeFromPopulation(pixels, w, h, zone, excluded, maskW, maskH, hsv,
                 sH, sS, sV, useHueBand: true, satFloor: satFloor, satCeil: float.MaxValue,
                 satBinSpan: 1f, satBins: NormSatBins, valBins: NormValBins, edgeBypass,

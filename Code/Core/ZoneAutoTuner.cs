@@ -503,16 +503,16 @@ namespace Iroca {
                 Progress(0.50f);
 
                 // tolerance とトーン代表色(導出の中身と理由は DeriveToleranceAndTones)。
-                Color.RGBToHSV(aZone.sampleColor, out _, out float sampleS, out float sampleV);
+                Color.RGBToHSV(aZone.sampleColor, out _, out float sampleS, out _);
                 DeriveToleranceAndTones(pixels, width, height, aZone, clusterMask, maskW, maskH, hsv,
-                    IsAchromaSample(sampleS, sampleV), ct, report, 0.62f, ref result,
+                    IsAchromaSample(sampleS), ct, report, 0.62f, ref result,
                     out bool foreignCapped, out int vConnHiBin);
 
                 Progress(0.75f);
 
                 // ── 閉ループ検証: 導出パラメータを実マッチャーに通し、有害な設定を安全側へ倒す ──
                 RunClosedLoopVerification(pixels, width, height, aZone, excluded, maskW, maskH, hsv,
-                    IsChromaSample(sampleS, sampleV), foreignCapped, vConnHiBin, ct, report,
+                    IsChromaSample(sampleS), foreignCapped, vConnHiBin, ct, report,
                     0.85f, 0.92f, null, 0, 0, ref result);
 
                 Progress(0.98f);
@@ -838,10 +838,10 @@ namespace Iroca {
             }
 
             // chromaThreshold: サンプル彩度がしきい値以下のときグレースケールモードに入る仕様
-            // （ColorZone.BuildSampleCache の isGrayMode = GrayModeEffectiveChromaThreshold 参照）。
+            // （ColorZone.BuildSampleCache の isGrayMode = IsGrayModeSample 参照）。
             // 無彩として導く地色(IsAchromaSample)はしきい値を sS + 0.05 に引き上げて確実にグレーモード化、
             // 有彩色サンプルは既定値 0.05 を維持して通常の HSV マッチに任せる。
-            float chromaThreshold = IsAchromaSample(s.sS, s.sV)
+            float chromaThreshold = IsAchromaSample(s.sS)
                 ? Mathf.Min(0.20f, s.sS + 0.05f)
                 : DefaultChromaThreshold;
 

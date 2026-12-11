@@ -489,12 +489,12 @@ namespace Iroca {
 
         /// <summary>
         /// 縁の見分けられない塊を足して確かめるゾーンか(<see cref="FindLeakBlobs"/> の seamPixels。ファイルの冒頭の説明)。
-        /// 照合がサンプルを有彩として扱うとき(選択の別パーツの色相幅と同じ判定。<see cref="ColorZone.GrayModeEffectiveChromaThreshold"/>)。
+        /// 照合がサンプルを有彩として扱うとき(選択の別パーツの色相幅と同じ判定。<see cref="ColorZone.IsGrayModeSample"/>)。
         /// </summary>
         /// <param name="tuned">導いた値を当てた後のゾーン。</param>
         internal static bool AddsSeamLeakCandidates(ColorZone tuned) {
             Color.RGBToHSV(tuned.sampleColor, out _, out float s, out float v);
-            return s > ColorZone.GrayModeEffectiveChromaThreshold(v, tuned.chromaThreshold);
+            return !ColorZone.IsGrayModeSample(s, v, tuned.chromaThreshold);
         }
 
         /// <summary>

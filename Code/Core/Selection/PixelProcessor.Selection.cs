@@ -290,8 +290,7 @@ namespace Iroca {
             int w, int h, CancellationToken ct = default) {
             float* pixS = hsv.S; int* pixIdx = hsv.Index;
             // グレーモード判定は ColorZone.MatchOneSample / GetRelaxedMatchStrength と共有ヘルパー。
-            float effectiveChromaThreshold = ColorZone.GrayModeEffectiveChromaThreshold(sV, chromaThreshold);
-            if (sS > effectiveChromaThreshold) {
+            if (!ColorZone.IsGrayModeSample(sS, sV, chromaThreshold)) {
                 return;   // 有彩サンプル=グレーモードではない
             }
 
@@ -441,8 +440,7 @@ namespace Iroca {
             int w, int h, CancellationToken ct = default) {
             float* pixS = hsv.S; int* pixIdx = hsv.Index;
             // グレーモード判定は ColorZone.MatchOneSample / ApplyChromaCeilingGate と共有ヘルパー。
-            float effectiveChromaThreshold = ColorZone.GrayModeEffectiveChromaThreshold(sV, chromaThreshold);
-            if (sS > effectiveChromaThreshold) {
+            if (!ColorZone.IsGrayModeSample(sS, sV, chromaThreshold)) {
                 return;   // 有彩サンプル=グレーモードではない
             }
             // 彩度整合ゲートが作動しないサンプル(真の無彩)では打ち消す対象が無い。
@@ -836,19 +834,19 @@ namespace Iroca {
             float pR, float pG, float pB,
             float sR, float sG, float sB, float chromaConfidence,
             float chromaThreshold, float chromaCeiling) {
-            // ColorZone.MatchOneSample と共有ヘルパーによる動的しきい値（暗いサンプルほど範囲拡大）。
-            // 上端は zone.chromaThreshold(ユーザー可変)を使う。以前は既定値 0.05 を焼き込んでいたため、
+            // グレーモード判定は ColorZone.MatchOneSample と共有ヘルパー（暗いサンプルほど範囲拡大）。
+            // zone.chromaThreshold(ユーザー可変)を使う。以前は既定値 0.05 を焼き込んでいたため、
             // ユーザーが chromaThreshold を変えると主経路と穴埋め/境界回復でグレーモード判定が食い違っていた。
-            float effectiveChromaThreshold = ColorZone.GrayModeEffectiveChromaThreshold(sV, chromaThreshold);
+            bool grayMode = ColorZone.IsGrayModeSample(sS, sV, chromaThreshold);
 
             // 純白装飾はそのまま残す: relaxedSatMin 未満は弾く（ハードゲート）
             // ただしサンプル自体が高彩度の場合のみ適用（暗サンプルの低彩度ピクセルは通過させる）
-            if (pS < relaxedSatMin && sS > effectiveChromaThreshold) {
+            if (pS < relaxedSatMin && !grayMode) {
                 return 0f;
             }
 
             // サンプルが暗い型（指定出来ない彩度）の場合: 動的閾値を使って判定
-            if (sS <= effectiveChromaThreshold) {
+            if (grayMode) {
                 // 主経路(GetColorMatchScores グレーモード)と同じ RGB 距離で判定する。
                 // 旧実装は値距離 |pV-sV| のみで、明るいサンプルでは色に関係なく「明るい」だけで一致
                 // したため、対象と同じくらい明るい隣接の有彩色(布地の縁など)まで境界回復/穴埋めが

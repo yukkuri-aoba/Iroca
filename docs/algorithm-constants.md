@@ -239,8 +239,9 @@
 | `ForgivenessRangeFrac` | `0.6f` | 不明 | — | 陰影・ツヤ免除ランプの幅（使えるレンジに対する比）。初期実装からあり、計測記録なし |
 | `HueReliableSatFrac` | `0.35f` | 不明 | — | 色相を信用する彩度の下限比。自動トーン抽出の彩度帯から流用、値の掃引記録なし。2026-12 から塗る照合（`Matcher` の `paleForgivenNotCore`）が、明部の免除でしか選ばれない画素のうち彩度がサンプルのこの倍未満の淡い画素を確信できる芯にしない線にも使う（新しい定数を足さず、色相を信用しない淡い画素の線をそのまま当てた） |
 | `BrightDistanceForgivenessMin` | `0.3f` | 不明 | BF | 明部の距離短縮の下限（最大 70%）。廃止した暗部側 0.3 と対称に置いた |
-| `GrayModeBaseChromaThreshold` | `0.30f` | 不明 | — | 真っ暗なサンプルでグレーモードに入る彩度上限。初期実装からあり、記録なし |
-| `GrayModeChromaConfidenceRamp` | `0.20f` | 不明 | — | グレーモードしきい値が通常値へ戻るサンプル明度。初期実装からあり、記録なし。`GrayModeBaseChromaThreshold` と合わせて、自動調整の有彩/無彩の分岐（`ZoneAutoTuner.IsAchromaSample`）も同じしきい値を使う（2026-12-10） |
+| `AchromaSampleSatMax` | `0.15f` | 不明 | — | 有彩と無彩の境の源色彩度。由来の記録なし。照合はこれ以上の彩度のサンプルをグレーモードにせず（`IsGrayModeSample`）、自動調整はこれ未満を無彩の導出経路へ分ける（`ZoneAutoTuner.IsAchromaSample`・`IsChromaSample`。既定の chromaThreshold 以下も無彩。全段の有彩・無彩の分岐がこの 2 つを通る。`MergeAnalyzed` に直書きしていた同じ 0.15 も寄せた）。2026-12-11 に `ZoneAutoTuner.Tolerance.cs` からここへ移し、照合と自動調整の境を 1 本にした。以前は照合が暗いサンプルでグレーモードの上限を 0.30 − 1.25 × 明度 まで広げていたため、暗い色味（濃い紺など）で自動調整と照合が食い違い、黒・灰色の部分まで塗るか選択がほとんど空になった。開発側の状態 (a) 198 件は出力がバイト一致・状態 (b) の汎化レポートは基準と同じ値 |
+| `GrayModeBaseChromaThreshold` | `0.30f` | 不明 | — | 真っ暗なサンプルでグレーモードに入る彩度上限。初期実装からあり、記録なし。2026-12-11 から `AchromaSampleSatMax` 未満の中でだけ効く（境より上へは広げない） |
+| `GrayModeChromaConfidenceRamp` | `0.20f` | 不明 | — | グレーモードしきい値が通常値へ戻るサンプル明度。初期実装からあり、記録なし。自動調整の有彩/無彩の分岐はこれを使わない（2026-12-11。明度に依らず `AchromaSampleSatMax` で分ける） |
 | `GrayModeDarkSampleValue` | `0.3f` | 不明 | — | 暗いサンプルとみなす明度の上限。初期実装からあり、計測記録なし |
 | `GrayHighlightHeadroom` | `0.55f` | 不明 | — | 暗い無彩サンプルで罰しない明るさの余白。合成グラデで確かめただけ |
 | `GrayLumExcessWeight` | `1.2f` | 設計 | — | (1−0.55)×重み>0.40（無彩 tol 上限）で白を弾けるよう、式から決めた |
@@ -606,7 +607,6 @@
 |---|---|---|---|---|
 | `DistBins` | `600` | 近似 | — | 距離ヒストグラムの分割数（分解能 0.0025） |
 | `DistMax` | `1.5f` | 設計 | — | 距離ヒストグラムの値域の上限。無彩の RGB 距離（≤1）と近傍窓内の HSV 距離を覆う |
-| `AchromaSampleSatMax` | `0.15f` | 不明 | — | 無彩の導出経路へ分ける源色彩度。全段の有彩・無彩の分岐に使う。由来の記録なし。分岐は `IsAchromaSample`・`IsChromaSample` の 1 か所で、彩度がこの値未満か、照合が既定の chromaThreshold でグレーモードに扱う暗い色味（`GrayModeEffectiveChromaThreshold`。明度 0.2 未満で 0.30 − 1.25 × 明度 以下）なら無彩（2026-12-10）。`MergeAnalyzed` の chromaThreshold の分岐に直書きしていた同じ 0.15 もここへ寄せた。以前は暗い色味（明度 0.12 以下・彩度 0.15〜0.30 − 1.25 × 明度）で「自動調整は有彩・照合はグレーモード」の組ができ、選択がほとんど空になった。開発側の 198 件・入力を暗く／淡くした 132 件では出力は同じ（バイト一致） |
 | `AchromaClusterSatMax` | `0.20f` | 不明 | — | 無彩クラスタに入れる画素の彩度上限（有彩を除く）。由来の記録なし |
 | `AchromaVWindow` | `0.30f` | 設計 | — | 無彩クラスタの明度窓（想定シェーディング幅）。NearValDist と同じ 0.30 |
 | `AchromaPercentile` | `0.95f` | 設計 | — | 無彩 tolerance の距離パーセンタイル（P95）。有彩経路と同じ |

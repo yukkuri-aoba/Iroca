@@ -132,7 +132,7 @@ namespace Iroca {
                 return false;
             }
             Color.RGBToHSV(zone.sampleColor, out _, out float sS, out float sV);
-            if (sS <= ColorZone.GrayModeEffectiveChromaThreshold(sV, zone.chromaThreshold)) {
+            if (ColorZone.IsGrayModeSample(sS, sV, zone.chromaThreshold)) {
                 return false;
             }
             return ChromaSq(MostChromaticSample(zone)) * (255f * 255f) >= MixMinChroma * MixMinChroma;

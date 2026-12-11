@@ -138,11 +138,13 @@ namespace Iroca {
         // 1-0.3=70% まで距離を短縮する。シャドウ側距離短縮は廃止済み(暗部巻き込み防止)のため明部のみ
         // 非対称に温存している。
         private const float BrightDistanceForgivenessMin = 0.3f;
-        // グレー抽出モードの有効 chromaThreshold は源色 V で動的に決まる: sV=0 で BaseChromaThreshold、
-        // sV>=ChromaConfidenceRamp で zone.chromaThreshold に収束。暗い源色ほど色相/彩度が不安定なため
-        // グレーモード適用範囲を広げる。
-        // internal: 緩和マッチ経路(PixelProcessor.GetRelaxedMatchStrength)が主経路と同じ動的しきい値を
-        // 使うため共有する(以前は 0.30/0.20 を複製焼き込みしていた)。
+        // 有彩と無彩の境の彩度。これ以上の彩度のサンプルは、照合でもグレーモードにせず、自動調整でも有彩として導く
+        // (ZoneAutoTuner の IsAchromaSample / IsChromaSample)。境を 1 本にして、照合と自動調整が食い違わないようにする。
+        internal const float AchromaSampleSatMax = 0.15f;
+        // 暗いサンプルほど、グレーモードに入る彩度の上限を chromaThreshold から広げる: sV=0 で BaseChromaThreshold、
+        // sV>=ChromaConfidenceRamp で chromaThreshold に戻る(暗い源色ほど色相/彩度が不安定なため)。広げるのは
+        // AchromaSampleSatMax 未満の中だけ。以前はその上まで広げ、暗い色味のある色(濃い紺など)をグレーモードで
+        // 照合して、近くの黒・灰色の部分まで塗っていた(不変性の診断 2026-12-10)。
         internal const float GrayModeBaseChromaThreshold = 0.30f;
         internal const float GrayModeChromaConfidenceRamp = 0.20f;
         // グレー抽出モードで「暗い源色」とみなす V 上限。これ未満では無彩色の彩度(中立逸脱度)を距離
@@ -158,14 +160,15 @@ namespace Iroca {
         internal const float GrayLumExcessWeight = 1.2f;
 
         /// <summary>
-        /// グレーモード発動しきい値。暗いサンプルほどグレースケールモードの適用範囲を動的に広げる
-        /// (sV=0 で GrayModeBaseChromaThreshold、sV>=Ramp で chromaThreshold に収束)。
-        /// 主経路(MatchOneSample)・緩和経路(GetRelaxedMatchStrength)・後段ゲート
-        /// (ApplyChromaCeilingGate / RecoverEnclosedNeutral)の 4 箇所が同式をインライン複製して
-        /// いたため一本化(式・演算順は従来と同一=出力ビット不変)。
+        /// サンプル(彩度 sS・明度 sV)をグレーモードで照合するか。彩度が chromaThreshold 以下か、AchromaSampleSatMax 未満で
+        /// 明度に応じて広げた上限(sV=0 で GrayModeBaseChromaThreshold、sV>=Ramp で chromaThreshold)以下のとき。
+        /// 主経路(MatchOneSample)・緩和経路(GetRelaxedMatchStrength)・後段ゲート(ApplyChromaCeilingGate /
+        /// RecoverEnclosedNeutral)・混色帯・自動調整の確かめが同じ判定を使う。NaN のときは false。
         /// </summary>
-        internal static float GrayModeEffectiveChromaThreshold(float sV, float chromaThreshold)
-            => Mathf.Lerp(GrayModeBaseChromaThreshold, chromaThreshold, Mathf.Clamp01(sV / GrayModeChromaConfidenceRamp));
+        internal static bool IsGrayModeSample(float sS, float sV, float chromaThreshold)
+            => sS <= chromaThreshold
+               || (sS < AchromaSampleSatMax
+                   && sS <= Mathf.Lerp(GrayModeBaseChromaThreshold, chromaThreshold, Mathf.Clamp01(sV / GrayModeChromaConfidenceRamp)));
 
         /// <summary>
         /// 彩度天井(グレーモード専用)。ゾーンの chromaCeiling が正ならそれを、0(自動)なら
@@ -245,7 +248,7 @@ namespace Iroca {
                 // 6700 万回)なので、サンプル色にしか依存しない値をここへ畳む。式と演算順は元の
                 // インライン計算と一字一句同じで、除算は除算のまま残す(逆数化は丸めが変わる)ため
                 // 出力はビット不変。
-                public bool isGrayMode;       // sS <= GrayModeEffectiveChromaThreshold(sV, chromaThreshold)
+                public bool isGrayMode;       // IsGrayModeSample(sS, sV, chromaThreshold)
                 public bool isDarkGray;       // sV < GrayModeDarkSampleValue(暗サンプルの明側許容)
                 public float darknessFactor;   // Clamp01((GrayModeDarkSampleValue - sV) / GrayModeDarkSampleValue)
                 public bool grayGateActive;   // sS > ChromaGateActivateSat(彩度整合ゲートが作動するか)
@@ -336,7 +339,7 @@ namespace Iroca {
                 sc.chromaConfidence = Mathf.Min(baseChromaConf, valueConf);
 
                 // ── ホットループから追い出したサンプル定数(式・演算順は MatchOneSample と同一) ──
-                sc.isGrayMode = sc.sS <= GrayModeEffectiveChromaThreshold(sc.sV, chromaThreshold);
+                sc.isGrayMode = IsGrayModeSample(sc.sS, sc.sV, chromaThreshold);
                 sc.isDarkGray = sc.sV < GrayModeDarkSampleValue;
                 sc.darknessFactor = Mathf.Clamp01((GrayModeDarkSampleValue - sc.sV) / GrayModeDarkSampleValue);
                 sc.grayGateActive = sc.sS > ChromaGateActivateSat;

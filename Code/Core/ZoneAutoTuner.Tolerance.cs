@@ -100,24 +100,23 @@ namespace Iroca {
         // 黒や(RGB が近ければ)有彩色まで巻き込む。代わりにマスク認識型と同じく「サンプルからの
         // 実 RGB 距離分布の高パーセンタイル」で導出する。クラスタは『無彩寄り(低彩度)かつ
         // サンプルと明度が近い』画素に限定し、別パート(黒/白)や有彩を距離分布から排除する。
-        private const float AchromaSampleSatMax = 0.15f; // このサンプル彩度未満で無彩 tolerance を使う
 
         // ── 自動調整の有彩/無彩の分岐(地色を無彩として導くか) ──
         // 自動調整の分岐はすべて下の 2 つを通す(以前は各所が AchromaSampleSatMax と直に比べ、MergeAnalyzed は同じ 0.15 を直書きしていた)。
-        // 無彩: 彩度が AchromaSampleSatMax 未満か、照合が「有彩として導いたときに入れる chromaThreshold(既定値)」でグレーモードに
-        // 扱う色(<see cref="ColorZone.GrayModeEffectiveChromaThreshold"/>。明度 0.2 未満の暗い色ほど広い)。後者が無いと、暗い色味
-        // (明度 0.12 以下・彩度 0.15〜0.30 − 1.25 × 明度)で「自動調整は有彩として許容範囲・トーン・partHueBand を導き、照合は
-        // グレーモードで塗る」組ができ、選択がほとんど空になった(不変性の診断 2026-12-10。普段の入力では起きない)。無彩として導くと
-        // chromaThreshold は彩度 + 0.05(上限 0.20)で、照合も必ずグレーモードになる。
+        // 無彩: 彩度が ColorZone.AchromaSampleSatMax(このサンプル彩度未満で無彩 tolerance を使う。照合のグレーモードの境と同じ)
+        // 未満か、既定の chromaThreshold 以下(既定値が境より小さいうちは前者に含まれる。既定値が変わっても、自動調整は有彩・
+        // 照合はグレーモードという組を作らないための守り。その組では選択がほとんど空になった。不変性の診断 2026-12-10)。
+        // 明度は見ない: 照合は境より上の彩度を明度に依らずグレーモードにしないので、暗い色味のある色(濃い紺など)も有彩になる。
+        // 無彩として導くと chromaThreshold は彩度 + 0.05(上限 0.20)で、照合も必ずグレーモードになる。
         // 2 つは S が NaN でないとき互いの否定。NaN のときはどちらも false(以前の「S &lt; 値」「S &gt;= 値」の比べ方と同じ向き)。
 
-        /// <summary>地色(彩度 s・明度 v)を無彩として導くか。</summary>
-        private static bool IsAchromaSample(float s, float v)
-            => s < AchromaSampleSatMax || s <= ColorZone.GrayModeEffectiveChromaThreshold(v, DefaultChromaThreshold);
+        /// <summary>地色(彩度 s)を無彩として導くか。</summary>
+        private static bool IsAchromaSample(float s)
+            => s < ColorZone.AchromaSampleSatMax || s <= DefaultChromaThreshold;
 
-        /// <summary>地色(彩度 s・明度 v)を有彩として導くか(<see cref="IsAchromaSample"/> の否定。NaN のときは false)。</summary>
-        private static bool IsChromaSample(float s, float v)
-            => s >= AchromaSampleSatMax && s > ColorZone.GrayModeEffectiveChromaThreshold(v, DefaultChromaThreshold);
+        /// <summary>地色(彩度 s)を有彩として導くか(<see cref="IsAchromaSample"/> の否定。NaN のときは false)。</summary>
+        private static bool IsChromaSample(float s)
+            => s >= ColorZone.AchromaSampleSatMax && s > DefaultChromaThreshold;
         private const float AchromaClusterSatMax = 0.20f; // クラスタに入れる画素の彩度上限(有彩を除外)
         private const float AchromaVWindow = 0.30f;       // サンプル明度からの V 窓(想定シェーディング幅)
         private const float AchromaPercentile = 0.95f;
@@ -460,7 +459,7 @@ namespace Iroca {
             vConnHiBin = -1;
             var samples = new List<Color>();
             Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
-            if (IsAchromaSample(sS, sV)) {
+            if (IsAchromaSample(sS)) {
                 return samples; // 無彩は対象外
             }
 
@@ -664,7 +663,7 @@ namespace Iroca {
             // ── 事前パス: 各サンプルの core hue 広がり(P90)→ effHueGate を導出 ──
             for (int si = 0; si < samples.Length; si++) {
                 var sm = samples[si];
-                if (IsAchromaSample(sm.s, sm.v)) { samples[si].effHueGate = ForeignGateMin; continue; }
+                if (IsAchromaSample(sm.s)) { samples[si].effHueGate = ForeignGateMin; continue; }
                 samples[si].effHueGate = CoreHueGate(pixels, w, h, excluded, maskW, maskH, hsv, sm.h, sm.s, sm.v);
             }
 
