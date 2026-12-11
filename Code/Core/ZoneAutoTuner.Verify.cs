@@ -35,7 +35,6 @@ namespace Iroca {
         // 髪(パーツの 4 割がツヤ)のような大きなツヤを巻き込みと区別できず、ハイライト回復を切って
         // 白へ抜ける途中に硬い継ぎ目を作っていた(2026-10-08 合成シーン tips_white)。
         private const float HighlightGrowthMaxFrac = 0.15f;
-        private const int VerifyMinBaseSelected = 64;
 
         /// <summary>
         /// 導出 tolerance での基礎選択(グリッドのセルごとに strength > 0 か。不透明・除外マスクの外だけ)。
@@ -266,7 +265,7 @@ namespace Iroca {
             baseOut.tolerance = sim.tolerance;
             baseOut.sel = selGrid;
             baseOut.count = baseSel;
-            if (baseSel >= VerifyMinBaseSelected && hlOnly > baseSel * HighlightGrowthMaxFrac) {
+            if (baseSel >= MinNearSampleCount && hlOnly > baseSel * HighlightGrowthMaxFrac) {
                 result.highlightRecovery = false;
             }
         }
@@ -344,7 +343,7 @@ namespace Iroca {
 
             Eval(derived, out int selW0, out int selWo0, out int evCov0);
             int forgivenOnly = selW0 - selWo0;
-            if (selWo0 < VerifyMinBaseSelected) {
+            if (selWo0 < MinNearSampleCount) {
                 return;                    // 基礎選択が小さすぎる
             }
             if (forgivenOnly <= selWo0 * BrightForgiveMaxFrac) {
@@ -359,7 +358,7 @@ namespace Iroca {
                 if (evCov < evCov0 * EvidenceKeepFrac) {
                     break;              // これ以上はパーツを削る
                 }
-                if (selWo >= VerifyMinBaseSelected
+                if (selWo >= MinNearSampleCount
                     && (selW - selWo) <= selWo * BrightForgiveMaxFrac) {
                     result.tolerance = t;
                     return;
@@ -432,7 +431,7 @@ namespace Iroca {
                 }).a;
                 hsv.ReturnColorMemo(memo);
             }
-            if (baseCount < VerifyMinBaseSelected) {
+            if (baseCount < MinNearSampleCount) {
                 return;
             }
 

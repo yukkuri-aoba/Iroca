@@ -257,7 +257,6 @@ namespace Iroca {
         private const float ForeignGateFloor = 0.015f;
         private const float ForeignGateMin = 0.03f;  // ゲート下限(締まった core でもこの幅は同パーツ扱い)
         private const float ForeignRatioThresh = 0.25f;  // foreign/core 比がこれ超で隣接別パーツと判定
-        private const int ForeignMinCount = 30;     // foreign 画素数の下限(ノイズ無視)
         private const float ForeignLowFloor = 0.04f;  // 打ち切り時に許す tolerance 下限(通常床 0.08 より低い)
         private const float ForeignCapEps = 0.005f; // foreign 最小距離(P10)からのマージン
         private const float CoreSpreadDefault = 0.02f;  // core が少なく P90 を取れないときの hue 広がり
@@ -333,8 +332,7 @@ namespace Iroca {
             // ── foreign 打ち切り: 色相の近い隣接別パーツを検出したら、その手前で tolerance を止める ──
             // foreign 画素が core に対して十分多い(=隣に別パーツがある)ときのみ発火。foreign の最小側
             // 距離(P10)の直下まで下げ、別パーツの巻き込みを防ぐ。暗部の取りこぼしは本番のシャドウ免除が拾う。
-            if (coreCount > 0 && fgnCount >= ForeignMinCount
-                && fgnCount > coreCount * ForeignRatioThresh) {
+            if (coreCount > 0 && fgnCount > coreCount * ForeignRatioThresh) {
                 float fgnP10 = DistUpperEdgeAtPercentile(fgnBins, fgnCount, 0.10f);
                 float capped = Mathf.Clamp(Mathf.Min(tolerance, fgnP10 - ForeignCapEps),
                                            ForeignLowFloor, ChromaTolMax);
@@ -445,7 +443,6 @@ namespace Iroca {
         private const float AutoToneMidPct = 0.50f;  // 中間代表のパーセンタイル
         private const float AutoToneLightPct = 0.85f;  // 明部代表のパーセンタイル
         private const float AutoToneMinSep = 0.10f;  // サンプル/既存代表とこの距離未満は重複として除外
-        private const int AutoToneMinPixels = 200;    // 同色相画素がこれ未満なら抽出しない
         private const int AutoToneValueBins = 64;
         private const int AutoToneSatBins = 64;
         private const float AutoToneGapFloorFrac = 0.0005f; // V ヒストグラムの「空の谷」判定床(総数比)
@@ -563,7 +560,7 @@ namespace Iroca {
                     cnt[vb]++; sumR[vb] += r; sumG[vb] += g; sumB[vb] += b; total++;
                 }
             }
-            if (total < AutoToneMinPixels) {
+            if (total < MinNearSampleCount) {
                 return samples;
             }
 
@@ -579,7 +576,7 @@ namespace Iroca {
                 for (int i = loBin; i <= hiBin; i++) {
                     regionTotal += cnt[i];
                 }
-                if (regionTotal < AutoToneMinPixels) {
+                if (regionTotal < MinNearSampleCount) {
                     return samples;
                 }
                 for (int i = 0; i < loBin; i++) {

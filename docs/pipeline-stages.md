@@ -418,7 +418,7 @@
   汚染の門の限定は 2026-09-15。
 - **テスト**: 回帰 `test_autotune_evidence.py`（`test_contaminated_segment_falls_back`・`test_chromatic_contaminated_segment_uses_domain`）[物差し]。
   削除実験（B-1）で EV 全体は **1 体でだけ効く側**（効いたり悪化したりが被写体で割れた）。「外せない（機能の中核）が、効き方は被写体依存」。
-- **定数**: `EvErodeR`・`EvMinMaterialFracChromatic`・`EvMinDomainPixels`（設計）、`EvMinMaterialFrac`（実測）、`EvMinErodedPixels`（不明）。
+- **定数**: `EvErodeR`・`EvMinMaterialFracChromatic`・`EvMinDomainPixels`（設計）、`EvMinMaterialFrac`（実測）。
 - **前後**: A1 → A2 → A3。証拠が使えない経路は A4 以降が従来の導出として動く。
 
 ### A3 境界クリックの吸着
@@ -446,15 +446,15 @@
 - **テスト**: 回帰 `test_autotone_position.py` [契約]、`test_autotune_accuracy.py` [契約]（予備の経路）、`test_synth_autotune.py` [物差し]。削除実験: AS は B-1 の
   行に無い。MS（複数サンプルの和集合の照合側）は 1 体でだけ効く側。
 - **定数**: `ChromaTolMin`（実測）・`ChromaTolMax`（設計）・`AchromaTolMin`・`AchromaTolMax`（不明）、`AutoToneDarkPct`・`AutoToneLightPct`・`AutoToneMinSep`（不明）、
-  `ForeignRatioThresh`・`ForeignMinCount`・`ForeignCapEps`（不明）。
+  `ForeignRatioThresh`・`ForeignCapEps`（不明）。
 - **前後**: A1〜A3 の地色が入力。A5〜A8 が上書き・補完する。
 
 ### A5 ハイライト補助の発火（HE）
-- **名前**: `TryAnalyzeWithEvidenceInner` の「3. highlightRecovery = 従来判定 OR 証拠署名」（`Evidence.cs` 内、`EvSheenMinCount`・`EvSheenMinFrac` を使う）。
+- **名前**: `TryAnalyzeWithEvidenceInner` の「3. highlightRecovery = 従来判定 OR 証拠署名」（`Evidence.cs` 内、`EvSheenMinCount` を使う）。
 - **何を**: 証拠のセグメントの中にツヤの署名（淡く明るい画素）があれば `highlightRecovery` を点ける（従来の判定と OR）。
 - **なぜ**: `96603eae`（2026-08-25）証拠つき導出の 3 つの変更のうちの 1 つ。
 - **テスト**: 回帰 `test_gradient_seam.py` [契約]（白へ抜けるツヤのグラデに継ぎ目が出ない）。削除実験: 外すと同テストの 5 件で継ぎ目 0→37〜91。
-- **定数**: `EvSheenMinCount`（設計）・`EvSheenMinFrac`（実測）・`EvSheenSatFrac`・`EvSheenValMargin`（不明）。
+- **定数**: `EvSheenMinCount`（設計）・`EvSheenSatFrac`・`EvSheenValMargin`（不明）。
 - **前後**: A9 の閉ループ検証が、この発火を（有害なら）落とす。
 
 ### A6 証拠ゲート（EG）
@@ -473,7 +473,7 @@
 - **何を**: 導いたパラメータでセグメントの芯（ドメイン）を覆えないとき、覆えていない部分の代表色をサンプルに足す（明度レンジの広い素材の明端まで届かせる）。
 - **なぜ**: `96603eae`（2026-08-25）従来のトーン代表色が届かない素材の明端。
 - **テスト**: 専用のものは**見つからない**。削除実験（B-1）で XS は **1 体でだけ効く側**（外すと +0.052 と −0.032 に割れた）。過学習の疑いの段。
-- **定数**: `EvCoverTarget`・`EvUncoveredBinMinFrac`・`EvBleedK`・`EvDupSep`（実測）、`EvMaxExtraSamples`（近似）、`EvUncoveredBinMinCount`（不明）。
+- **定数**: `EvCoverTarget`・`EvUncoveredBinMinFrac`・`EvBleedK`・`EvDupSep`（実測）、`EvMaxExtraSamples`（近似）。
 - **前後**: A6 の後、A8 の前。
 
 ### A8 許容範囲の上限（TB）
@@ -493,7 +493,7 @@
 - **なぜ**: `c86069c5`（2026-07-02）導出が免除経路（ハイライト復元・帯拡張・明部距離免除）を再現しておらず、「導出値では拾わないはずの明るい同色相の別素材
   （服の隣の肌）」が本番で丸ごと選択されていた。ツヤの許容拡張は `b41bcaa6`（2026-07-18）。
 - **テスト**: 専用のものは**見つからない**（効果は `test_oneshot_floor` と `test_gradient_seam.py` を通して）。
-- **定数**: `HighlightGrowthMaxFrac`（実測）、`BrightForgiveMaxFrac`（設計）、`TolShrinkSteps`・`SheenTolGrowSteps`（近似）、`VerifyMinBaseSelected`・`SheenGrowMaxAddedFrac`・
+- **定数**: `HighlightGrowthMaxFrac`（実測）、`BrightForgiveMaxFrac`（設計）、`TolShrinkSteps`・`SheenTolGrowSteps`（近似）、`SheenGrowMaxAddedFrac`・
   `SheenSigMinFrac`・`SheenMinAddedCount`（不明）。
 - **前後**: A8 の後、A10 の前。**S1 の免除・S5 の帯成長を実マッチャーで再現している**ので、それらの変更は A9 の判断に影響する（`HlBandVFloor` の引き下げが
   A9 の試算に入る件は `8720c3ea` に記載）。

@@ -263,7 +263,7 @@ namespace Iroca {
                     }
                 }
             }
-            if (total < AutoToneMinPixels) {
+            if (total < MinNearSampleCount) {
                 return false;
             }
             // 色味の乗ったグレーの寄せ直し: クリックは母集団(彩度床より上)の外に居るので、明度のつながりを

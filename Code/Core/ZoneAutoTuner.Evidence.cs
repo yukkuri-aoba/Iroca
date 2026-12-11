@@ -53,8 +53,6 @@ namespace Iroca {
         // セグメント境界の AA/にじみ画素が統計を汚さないよう、統計は収縮した芯で取る。
         // 収縮量は残存島計測(dev_safe measure_residual ERODE_R)と同じ「境界 2px は視覚的に無害」の線。
         private const int EvErodeR = 2;
-        // 収縮後にこれ未満しか残らない証拠は芯が細すぎる(細いストラップ等)ので、収縮なしで使う。
-        private const int EvMinErodedPixels = 256;
         // 汚染セグメント(複数素材にまたがる提案)の扱い(2026-09-15 変更):
         // セグメント芯のうち「地色と同じ素材」(ドメイン ∪ ツヤ署名)の割合が EvMinMaterialFrac 未満
         // なら、以前は地色の有彩/無彩を問わず証拠を丸ごと捨てて従来導出へ戻していた。
@@ -123,7 +121,6 @@ namespace Iroca {
         // 未被覆代表の V 帯に最低限必要な画素数(ドメイン比)。絶対数 64 では小さなトリム島
         // (芯 1.3 万点)の 8% の取り残しが 64 bin に散って拾えなかった。
         private const float EvUncoveredBinMinFrac = 0.002f;
-        private const int EvUncoveredBinMinCount = 8;
         // 追加サンプルの溢れ判定。追加で増える全画面の選択量は、クリック島で新たに覆えた量 ×
         // パーツ多重度(全画面の基礎選択 / クリック島の基礎選択 = 同素材の島が幾つ分あるか)で
         // 説明できるはず。それを K 倍超えるなら別素材へ溢れている(実測: gold トリムは多重度 ≈4 で
@@ -141,10 +138,8 @@ namespace Iroca {
         private const float EvSheenSatFrac = 0.60f;
         private const float EvSheenValMargin = 0.05f;
         private const int EvSheenMinCount = 50;
-        // セグメント芯に対する最小面積比。芯は収縮済み(境界 AA を含まない)なので、
-        // 全画面統計の highlightRecovery 閾値(近傍数の 2%)のような大きな相対床は不要。
-        // 1 島あたりのツヤは芯の 0.1〜数% しかない(実測: sneakers 1 島でツヤが芯の 0.5% 未満)。
-        private const float EvSheenMinFrac = 0.001f;
+        // 芯の大きさに比例する床は置かない(芯は収縮済みで境界 AA を含まず、1 島のツヤは芯の 0.1〜数% しかない)。
+        // 絶対数の床 EvSheenMinCount だけで、開発側の窓の状態の出力は面積比 0.001 の床と同じ(2026-12-11)。
 
         // ── 陰影の明度下限(shadowValueFloor)の導出 ──
         // 有彩マッチは「彩度がサンプル以上の画素の明度差を見ない」ので、同色相で暗いだけの別部位
@@ -368,8 +363,9 @@ namespace Iroca {
                 evPointCount = CollectEvidencePoints(pixels, width, height, hsv, evidence, null, evW, evH,
                     null, 0, 0, evPoints, null);
             }
-            if (coreList.Count < EvMinErodedPixels) {
-                // 芯が細すぎる(細ベルト等) → 収縮なしの生セグメントで再試行
+            if (coreList.Count < MinNearSampleCount) {
+                // 収縮後に統計を信用できる数(MinNearSampleCount)が残らない = 芯が細すぎる(細ベルト等)
+                // → 収縮なしの生セグメントで再試行
                 coreList = CollectGridIndices(pixels, width, height, hsv, evidence, evW, evH,
                     excluded, maskW, maskH);
                 core = evidence;
@@ -493,8 +489,7 @@ namespace Iroca {
             // なることがある。芯の中にハイライト署名(明部・低彩度・同色相)が実在するなら、それは
             // 空間的に確認された本物の証拠なので ON にする。従来の ON は OFF にしない(証拠は
             // 見落としを補うためのもの)。有害な場合は下の成長テストが従来どおり落とす。
-            int hlFloor = Mathf.Max(EvSheenMinCount,
-                Mathf.RoundToInt(coreList.Count * EvSheenMinFrac));
+            int hlFloor = EvSheenMinCount;
             if (chromatic && (sheenCount >= hlFloor || hlCandidates >= hlFloor)) {
                 result.highlightRecovery = true;
             }
@@ -995,8 +990,8 @@ namespace Iroca {
                 if (cnt[i] > bestCnt) { bestCnt = cnt[i]; best = i; }
             }
             rep = primary;
-            int minCnt = Mathf.Max(EvUncoveredBinMinCount,
-                Mathf.RoundToInt(domain.Count * EvUncoveredBinMinFrac));
+            // 下限 1 は空の帯よけ(ドメインは EvMinDomainPixels 以上あるので、比の側が普段は数百〜千を超える)。
+            int minCnt = Mathf.Max(1, Mathf.RoundToInt(domain.Count * EvUncoveredBinMinFrac));
             if (best < 0 || bestCnt < minCnt) {
                 return false;
             }
