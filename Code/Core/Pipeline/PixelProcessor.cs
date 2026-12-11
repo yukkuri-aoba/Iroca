@@ -577,35 +577,55 @@ namespace Iroca {
                     $"src.Length({srcLength}) < region end({(long)(y0 + srcH - 1) * srcStride + x0 + srcW})", nameof(src));
             }
 
-            // 合計値が int の範囲を超えないように long を使用。
-            // 例: 8192x8192 の画像を 512x512 に縮小すると 1 ピクセル当たり 256 サンプル以上、
-            // 合計が byte(255) * 256 = 65280 を超え、バッチサイズ次第では int でも桁数が
-            // 増えるため安全側に倒す。
+            // 列ごとの src の範囲 [sx0, sx1] は y に依らないので、行の外で 1 回だけ求める(式は行の中で求めていたときと同じ)。
+            var cols = new int[dstW * 2];
+            for (int x = 0; x < dstW; x++) {
+                int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
+                cols[2 * x] = sx0;
+                cols[2 * x + 1] = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
+            }
             // 行ごとに dst の異なる領域へ書き込み src は読み取り専用なので、y で行並列化できる
             // (出力ビット不変)。4K→512 で 16.8M 画素読みのためメインスレッド/ジョブどちらでも効く。
             var po = CoreParallelism.Options();
             Parallel.For(0, dstH, po, y => {
                 int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
                 int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
+                int rows = sy1 - sy0 + 1;
+                Color32* outRow = dst + (long)y * dstW;
                 for (int x = 0; x < dstW; x++) {
-                    int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
-                    int sx1 = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
-                    long r = 0, g = 0, b = 0, a = 0;
-                    int count = 0;
-                    for (int ky = sy0; ky <= sy1; ky++) {
-                        int rowBase = (y0 + ky) * srcStride + x0;
-                        for (int kx = sx0; kx <= sx1; kx++) {
-                            var p = src[rowBase + kx];
-                            r += p.r; g += p.g; b += p.b; a += p.a;
-                            count++;
+                    int sx0 = cols[2 * x], sx1 = cols[2 * x + 1];
+                    int n = sx1 - sx0 + 1;
+                    // 足す画素の数(範囲は空にならないので 1 以上)。1 チャンネルの合計は 255 × count 以下なので、それが int に
+                    // 収まるときは int で足す(商は long で足したときと同じ)。収まらない大きなブロックは long で足す。
+                    long count = (long)rows * n;
+                    if (count <= int.MaxValue / 255) {
+                        int r = 0, g = 0, b = 0, a = 0;
+                        for (int ky = sy0; ky <= sy1; ky++) {
+                            byte* p = (byte*)(src + ((y0 + ky) * srcStride + x0 + sx0));
+                            byte* end = p + n * 4;
+                            for (; p < end; p += 4) {
+                                r += p[0];
+                                g += p[1];
+                                b += p[2];
+                                a += p[3];
+                            }
                         }
+                        int c = (int)count;
+                        outRow[x] = new Color32((byte)(r / c), (byte)(g / c), (byte)(b / c), (byte)(a / c));
+                    } else {
+                        long r = 0, g = 0, b = 0, a = 0;
+                        for (int ky = sy0; ky <= sy1; ky++) {
+                            byte* p = (byte*)(src + ((y0 + ky) * srcStride + x0 + sx0));
+                            byte* end = p + (long)n * 4;
+                            for (; p < end; p += 4) {
+                                r += p[0];
+                                g += p[1];
+                                b += p[2];
+                                a += p[3];
+                            }
+                        }
+                        outRow[x] = new Color32((byte)(r / count), (byte)(g / count), (byte)(b / count), (byte)(a / count));
                     }
-                    if (count <= 0) {
-                        count = 1; // ゼロ除算ガード（理論上は到達しないが念のため）
-                    }
-                    dst[(long)y * dstW + x] = new Color32(
-                        (byte)(r / count), (byte)(g / count),
-                        (byte)(b / count), (byte)(a / count));
                 }
             });
         }
