@@ -67,27 +67,28 @@ namespace Iroca {
         private static float ComparisonLabelHeight =>
             EditorGUIUtility.singleLineHeight + EditorStyles.label.margin.vertical;
 
-        // プレビュー枠に使える高さが分かっているか(カラム高はホストが渡し、枠より上の UI の
-        // 高さは前フレームの Repaint で実測する。どちらも無い初回フレームは従来の 1:1 表示)。
-        private bool HasFrameHeightBudget => availableColumnHeight > 0f && _chromeAboveViewportH > 0f;
+        // プレビュー枠に使える高さが分かっているか(ホストが欄の高さを渡す。渡さない初回フレームは従来の 1:1 表示)。
+        private bool HasFrameHeightBudget => availableColumnHeight > 0f;
 
-        // プレビュー枠に使える高さ(カラム高 − 枠より上の UI − 枠下の余白)。低いウィンドウでも
-        // 下限(MinViewportHeight)は確保し、あふれた分は外側の ScrollView のスクロールに任せる。
+        // プレビュー枠に使える高さ(欄の高さ − 枠下の余白)。見出しの行とモードの行は欄の外(UI Toolkit の PreviewHeader)に
+        // あるので、欄の高さはそのまま枠に使える(段 6 までは、枠より上の UI の高さを前の描画で測って引いていた)。
+        // 低いウィンドウでも下限(MinViewportHeight)は確保し、あふれた分は外側の ScrollView のスクロールに任せる。
         private float FrameHeightBudget => Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
-            availableColumnHeight - _chromeAboveViewportH - ViewportBottomPadding);
+            availableColumnHeight - ViewportBottomPadding);
 
         /// <summary>
         /// 高さ <paramref name="columnHeight"/> のカラムで、正方形の画像を枠の高さいっぱいに全体表示するのに要るカラムの幅
         /// (<see cref="ComputeFitScale"/> の幅と高さの制約がちょうど釣り合う幅)。ホストはこれを目安に左右の列を分け、
-        /// 横に広い窓でプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。枠より上の UI の高さがまだ
-        /// 測れていなければ 0。テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。
+        /// 横に広い窓でプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
+        /// 枠より上の UI(プレビューの見出しの欄。UI Toolkit が配置した高さ)。まだ配置されていなければ(0 以下)0 を返す。
+        /// テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。
         /// </summary>
-        internal float ColumnWidthForSquareFit(float columnHeight) {
-            if (columnHeight <= 0f || _chromeAboveViewportH <= 0f) {
+        internal float ColumnWidthForSquareFit(float columnHeight, float chromeAbove) {
+            if (columnHeight <= 0f || chromeAbove <= 0f) {
                 return 0f;
             }
             float budget = Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
-                columnHeight - _chromeAboveViewportH - ViewportBottomPadding);
+                columnHeight - chromeAbove - ViewportBottomPadding);
             var m = ScrollMetrics.FromSkin(GUI.skin);
             s_scrollMetrics = m;
             float side = budget - m.PadVertical - FitSlack;
@@ -137,9 +138,6 @@ namespace Iroca {
         internal static void SetScrollMetricsForTest(ScrollMetrics? metrics) {
             s_scrollMetrics = metrics;
         }
-
-        /// <summary>枠より上の UI の高さ(前の Repaint で測った値。まだ測っていなければ 0)。</summary>
-        internal float ChromeAboveViewport => _chromeAboveViewportH;
 
         /// <summary>
         /// 高さ <paramref name="columnHeight"/>・幅 <paramref name="columnWidth"/> のカラムで、正方形の画像を全体表示したときの
@@ -320,19 +318,8 @@ namespace Iroca {
         // プレビュー枠の幅をここへ固定するために使う(理由は Draw の frameW 算出コメント)。
         // 0 は未設定＝従来どおり ExpandWidth で親のクライアント幅いっぱいに伸ばす。
         [System.NonSerialized] public float availableColumnWidth;
-        // 外側 ScrollView の内容座標系で、プレビュー枠より上に積まれた UI の実測高
-        // (セクション見出し・操作行(比較/差分・ズーム率・生成状態)。縦並びレイアウトでは
-        // 設定群も含む)。Repaint 時に実測し、次フレームの動的高さ算出に使う。
-        [System.NonSerialized] private float _chromeAboveViewportH;
         // プレビュー枠の下の Space(4) と丸めの逃げ。動的高さの計算で差し引く。
         private const float ViewportBottomPadding = 8f;
-        // ズーム率ラベルは毎フレーム描画されるため、ズーム値か言語が変わったときだけ
-        // 文字列を再生成してアロケーションを避ける。
-        [System.NonSerialized] private string _cachedZoomLabel;
-        // 見出し行に収まらない狭いカラム用(操作方法の括弧書きを省く。ツールチップには残る)。
-        [System.NonSerialized] private string _cachedZoomLabelShort;
-        [System.NonSerialized] private int _cachedZoomPercent = -1;
-        [System.NonSerialized] private LanguageMode _cachedZoomLang = (LanguageMode)(-1);
 
         // 拡大中のドラッグでは、古い拡大表示(前の確定から切り出したもの)を隠して、追従しているプロキシを
         // 見せる(古いくっきりした絵の下に新しい絵が隠れて、ドラッグ中に画面が止まって見えないように)。
@@ -507,13 +494,23 @@ namespace Iroca {
             _pipeline.Tick(pointerHeld: GUIUtility.hotControl != 0);
         }
 
+        /// <summary>
+        /// プレビューを描く(IMGUIContainer の中。見出しの行とモードの行は欄の外の <see cref="PreviewHeader"/>)。
+        /// 描き終えた Repaint ごとに <see cref="HeaderStamp"/> を進め、ホストが見出しへ写し直す(ズーム・生成中などは
+        /// ここで決まる)。
+        /// </summary>
         public void Draw() {
-            // 見出し行はズーム率を右端に載せるため、ズーム率が確定した後で描く（DrawTitleRow 参照）。
-            // プレビューが確立していない経路は、それぞれの return の直前で見出しだけを描く。
-            // ここからズーム率確定までの間に GUILayout の呼び出しを置かないこと（見出しより上に積まれる）。
+            DrawFrame();
+            if (Event.current.type == EventType.Repaint) {
+                unchecked { _headerStamp++; }
+            }
+        }
+
+        private void DrawFrame() {
+            // プレビューが確立していない経路は、見出しを題名だけにして(_headerShowsControls)、案内だけを描く。
             var sourceTexture = _host.SourceTexture;
             if (sourceTexture == null) {
-                DrawTitleRow(false, 0f);
+                _headerShowsControls = false;
                 EditorGUILayout.HelpBox(Localization.SetTexture, MessageType.Info);
                 return;
             }
@@ -524,7 +521,7 @@ namespace Iroca {
                 _deferredAtLayout = SourceLoadDeferred;
             }
             if (_deferredAtLayout) {
-                DrawTitleRow(false, 0f);
+                _headerShowsControls = false;
                 EditorGUILayout.HelpBox(Localization.PreviewDeferredInPlayMode, MessageType.Info);
                 return;
             }
@@ -539,12 +536,12 @@ namespace Iroca {
                 _loadingAtLayout = sourceState == SourceState.Loading;
             }
             if (_loadingAtLayout || sourceState == SourceState.Loading) {
-                DrawTitleRow(false, 0f);
+                _headerShowsControls = false;
                 EditorGUILayout.LabelField(Localization.PreviewLoadingSource);
                 return;
             }
             if (sourceState == SourceState.Unavailable) {
-                DrawTitleRow(false, 0f);
+                _headerShowsControls = false;
                 return;
             }
 
@@ -558,12 +555,10 @@ namespace Iroca {
             TickMaskOverlay(maskView);
             TickAppearance();
 
-            string generatingLabel = CurrentGeneratingLabel();
-
             if (!HasFrameForCurrentTexture) {
-                // 初回生成中(別のテクスチャへ切り替えた直後も)はまだ操作行が無いので、生成状態だけ単独の 1 行で表示する。
-                DrawTitleRow(false, 0f);
-                EditorGUILayout.LabelField(generatingLabel);
+                // 初回生成中(別のテクスチャへ切り替えた直後も)はまだ見出しに操作とモードの行が無いので、生成状態だけ単独の 1 行で表示する。
+                _headerShowsControls = false;
+                EditorGUILayout.LabelField(CurrentGeneratingLabel());
                 return;
             }
 
@@ -592,7 +587,7 @@ namespace Iroca {
             // 「子の最小幅がカラム幅を超えたら clientWidth をその最小幅まで広げ、子をその幅で
             // 並べる」仕様で、横バーの style を GUIStyle.none にしてもレイアウト上の横スクロールは
             // 生きている(none は"描かない・幅0"であって"許可しない"ではない)。
-            // その結果、操作行(比較/差分・ズーム率・生成状態)の最小幅がカラム幅を超えるほど
+            // その結果、(段 6 までこの中にあった)操作行(比較/差分・ズーム率・生成状態)の最小幅がカラム幅を超えるほど
             // 狭い横並びでは、生成状態ラベルが出入りするだけで枠幅が数十 px 動き、
             //   ・枠幅がカラム可視幅を超えた分、画像右端がカラムのクリップ外に出る
             //     (内側の横スクロールでも届かない＝右端が外側スクロールバーの位置で隠れる)
@@ -615,41 +610,15 @@ namespace Iroca {
 
             // テクスチャ切り替えやデシリアライズで残った半端な/上限超過のズーム値を、
             // 毎フレーム最も近い「きれいな数字」のストップへ丸める（表示倍率の見映え対策）。
-            // ズームのリセットボタンが上限を知る必要があるので、操作行より前で確定させる。
+            // 見出しのズームの表示はここで確定した値を写す。
             previewZoom = SnapToStop(previewZoom, maxZoom);
 
-            int zoomPercent = Mathf.RoundToInt(previewZoom * 100f);
-            if (zoomPercent != _cachedZoomPercent || _cachedZoomLang != Localization.CurrentLanguage || _cachedZoomLabel == null) {
-                _cachedZoomPercent = zoomPercent;
-                _cachedZoomLang = Localization.CurrentLanguage;
-                _cachedZoomLabel = string.Format(Localization.ZoomLabel, zoomPercent);
-                _cachedZoomLabelShort = string.Format(Localization.ZoomLabelShort, zoomPercent);
-            }
+            // 見出し(題名・比較/差分・元を表示・ズーム)とモードの行は PreviewHeader が描く(ここで決めた値を写す)。
+            _headerShowsControls = true;
+            // 「元を表示」は押している間だけ(比較モード中は両方が並んでいるので効かない)。
+            bool peekOriginal = _peekHeld && !comparisonMode && rawPreviewTexture != null;
 
-            // 見出し(題名・ズーム)と操作(比較/差分・元を表示)。カラムに 1 行で収まるなら 1 行に並べ、収まらない
-            // 既定幅では見出し行と操作行の 2 行にする(2026-11-18。広い窓で 1 行ぶんプレビューを高くする)。
-            // 判定はカラム幅と Layout で決めた表示の有無だけで決まるので、同じフレームの Layout と Repaint で同じ並びになる。
-            bool peekOriginal;
-            var header = HeaderLayout();
-            if (header != HeaderMode.TwoRows) {
-                EditorGUILayout.BeginHorizontal();
-                DrawTitleLabel();
-                peekOriginal = DrawViewModeControls();
-                GUILayout.FlexibleSpace();
-                DrawZoomControls(maxZoom, longZoomLabel: header == HeaderMode.OneRowLongZoom);
-                EditorGUILayout.EndHorizontal();
-            } else {
-                DrawTitleRow(true, maxZoom);
-                EditorGUILayout.BeginHorizontal();
-                peekOriginal = DrawViewModeControls();
-                EditorGUILayout.EndHorizontal();
-            }
-
-            DrawInteractionModeRow(generatingLabel);
-
-            // 比較/差分トグルを押したイベントではパネル数が変わり得るので、全体表示の倍率をここで揃え直す。
             int panelCount = PanelCount;
-            UpdateFitScale(panelCount, frameW);
             float effZoom = EffectiveZoom;
             _renderer.SyncMagnifyFilters(scale, effZoom);
 
@@ -719,22 +688,6 @@ namespace Iroca {
             }
             // 高さは GUILayout.Height で固定なので maxViewH が実値。
             DetailView.lastViewportH = maxViewH;
-
-            // プレビュー枠より上に積まれた UI の実測高(外側 ScrollView の内容座標系なので
-            // 外側のスクロール位置に依存しない)。動的高さ調整(次フレーム)に使う。
-            // 同一フレーム内の Layout/Repaint は前フレームの値を共有するため整合する。
-            // 値が変わったら追い再描画を 1 回要求する。エディタウィンドウは要求が無い限り
-            // 再描画されないため、これが無いと chrome が変わる操作(マスク/プリセット節の
-            // 開閉など previewDirty を立てないもの)の最終フレームが旧値のレイアウトのまま
-            // 画面に固定され、不要なスクロールバー付きの枠が出たままになる。chrome は枠より
-            // 上の UI のみで maxViewH に依存しないため、追い再描画は 1 回で収束しループしない。
-            if (Event.current.type == EventType.Repaint) {
-                float chrome = GUILayoutUtility.GetLastRect().yMax;
-                if (chrome > 1f && Mathf.Abs(chrome - _chromeAboveViewportH) > 0.5f) {
-                    _chromeAboveViewportH = chrome;
-                    _host.RequestPreviewRepaint();
-                }
-            }
 
             // Scene でモデルをクリックした直後は、拡大中ならその場所が見えるところまでスクロールする。
             ApplyPendingSceneFocus(overflowsFrame, frameW > 1f ? frameW : DetailView.lastViewportW, maxViewH);
@@ -916,7 +869,7 @@ namespace Iroca {
 
             // スクロールビューの実幅を測り、次フレームの詳細クロップ可視範囲に使う。
             // Repaint 時のみ有効値が返るため、そのときだけ更新する。値が変わったら追い再描画を
-            // 1 回要求し、旧幅ベースの表示が画面に固定されないようにする(chrome 実測と同方針。
+            // 1 回要求し、旧幅ベースの表示が画面に固定されないようにする(
             // 幅はレイアウト高に影響しないため追い再描画がループすることはない)。
             if (Event.current.type == EventType.Repaint) {
                 float vw = GUILayoutUtility.GetLastRect().width;
@@ -1077,17 +1030,15 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 操作行の右端(初回生成中は単独の 1 行)に出す生成状態の文言。GUILayout は呼ばない。
+        /// 生成状態の文言。プレビュー確立後は見出しのモードの行(PreviewHeader)の右端、初回生成中は欄の中の単独の 1 行に出す。
+        /// GUILayout は呼ばない。
         /// </summary>
-        private string CurrentGeneratingLabel() {
-            // 「生成中…」インジケータの文言。プレビュー確立後は下の操作行（比較/差分・
-            // 元を表示と同じ行）の右端に出す。非生成時も空白 " " を同じ場所に描き、
-            // 出入りで UI が上下にジャンプしないよう行高を固定する。
-            // 詳細プレビュー生成も同じ表示に統一する（c107e85）。
+        internal string CurrentGeneratingLabel() {
+            // 非生成時は空白 " "(初回生成中の 1 行の高さを保つ)。詳細プレビュー生成も同じ表示に統一する（c107e85）。
             string generatingLabel;
             if (IsGenerating) {
                 generatingLabel = Localization.GeneratingPreview;
-            } else if (DetailView.detailJob.IsRunning || _pipeline.BuildingDetailBases) {
+            } else if (DetailView.detailJob.IsRunning || (_pipeline != null && _pipeline.BuildingDetailBases)) {
                 generatingLabel = Localization.GeneratingDetailPreview;
             } else {
                 generatingLabel = " ";
@@ -1143,20 +1094,129 @@ namespace Iroca {
                                     DetailView.detailCropW, DetailView.detailCropH, t.width, t.height);
         }
 
+        // ── 見出しの行とモードの行(UI Toolkit の PreviewHeader が写す。書くのはここの入口) ──────────
+        // 段 6 までは Draw の頭で IMGUI として描き、1 行に収まるかを文字の幅の手計算で決め(HeaderLayout)、枠より上の高さを
+        // 前の描画で測っていた(_chromeAboveViewportH)。今は欄の外に UI Toolkit で並べ、並びは flex-wrap、高さは配置が決める。
+
+        // 見出しに操作(比較・差分・元を表示・ズーム)とモードの行を出すか。プレビューが確立して描けたときだけ(それまでは題名だけ)。
+        [System.NonSerialized] private bool _headerShowsControls;
+        // 「元を表示」を押しているか(見出しのボタンを押している間だけ)。
+        [System.NonSerialized] private bool _peekHeld;
+        // 描いた Repaint の数。ホストはこれが進んだら見出しへ写し直す(ズームの値・生成中などは描く中で決まる)。
+        [System.NonSerialized] private int _headerStamp;
+
+        /// <summary>描いた Repaint の数(進んだら見出しへ写し直す)。</summary>
+        internal int HeaderStamp => _headerStamp;
+
+        /// <summary>見出しに操作とモードの行を出すか(最後に描いたときの値)。</summary>
+        internal bool HeaderShowsControls => _headerShowsControls;
+
+        /// <summary>「元を表示」を押しているか。</summary>
+        internal bool PeekHeld => _peekHeld;
+
+        /// <summary>変更前の画像があるか(無ければ「元を表示」は押せない)。</summary>
+        internal bool HasRawPreview => rawPreviewTexture != null;
+
+        /// <summary>「アバターの色」ボタンを出すか(最後の Layout で決めた値)。</summary>
+        internal bool AppearanceAvailable => _appearanceAvailableAtLayout;
+
+        /// <summary>見出しに出すズームの値(%)。</summary>
+        internal int ZoomPercent => Mathf.RoundToInt(previewZoom * 100f);
+
+        /// <summary>ソロ表示しているゾーン(無ければ null)。</summary>
+        internal ColorZone SoloZone => _host != null ? _host.SoloZone : null;
+
+        /// <summary>前後比較を切り替える(入れたら差分表示は切る)。</summary>
+        internal void SetComparisonMode(bool on) {
+            if (on == comparisonMode) {
+                return;
+            }
+            comparisonMode = on;
+            if (on) {
+                diffMode = false;
+            }
+            // 画像の並び(位置)が変わるので、拡大表示の切り出しを新しい並びで作り直す。
+            DetailView.OnViewMoved();
+            _host.RequestRepaint();
+        }
+
+        /// <summary>差分表示を切り替える(入れたら前後比較は切る)。</summary>
+        internal void SetDiffMode(bool on) {
+            if (on == diffMode) {
+                return;
+            }
+            diffMode = on;
+            // 拡大表示の差分は、変更後の切り出しと同じ範囲の変更前の切り出しから描く。今の切り出しの分は
+            // 描くときにその場で作る(ShownDetailRawForDiff)ので、作り直しは待たない。
+            if (on && comparisonMode) {
+                comparisonMode = false;
+                DetailView.OnViewMoved();
+            }
+            _host.RequestRepaint();
+        }
+
         /// <summary>
-        /// プレビュー上のクリックがいま何をするか（スポイト／シード指定／マスクのブラシ／
-        /// AI 提案）と、ソロ表示中かどうかを 1 行で示す。
+        /// 「元を表示」を押した・離した。押している間だけ変更前を表示する。前後比較(横並び)は高ズームで使えず、差分表示は
+        /// 「変わった画素」しか示さないため、拡大して細部を見ているときに「元はどうだったか」を確かめる手段として置いた。
+        /// </summary>
+        internal void SetPeekHeld(bool held) {
+            if (held == _peekHeld) {
+                return;
+            }
+            _peekHeld = held;
+            _host.RequestPreviewRepaint();
+        }
+
+        /// <summary>「アバターの色」(マテリアルの色の設定を当てた見え方)を切り替える。</summary>
+        internal void SetAppearanceMode(bool on) {
+            if (on == appearanceMode) {
+                return;
+            }
+            appearanceMode = on;
+            _host.RequestRepaint();
+        }
+
+        /// <summary>「なめらか」を切り替える。</summary>
+        internal void SetSmoothMagnify(bool on) {
+            if (on == SmoothMagnify) {
+                return;
+            }
+            SmoothMagnify = on;
+            _host.RequestRepaint();
+        }
+
+        /// <summary>「元の解像度」を切り替える。土台の作り直しは次の Draw の始め(SyncDetailResolution)。</summary>
+        internal void SetDetailFullResolution(bool on) {
+            if (on == DetailFullResolution) {
+                return;
+            }
+            DetailFullResolution = on;
+            _host.RequestRepaint();
+        }
+
+        /// <summary>
+        /// ズームを初期表示(100%)へ戻し、表示位置も先頭へ戻す。ズームは Ctrl+スクロールのみで、拡大したあと初期表示へ戻す手段が
+        /// スクロールを戻し切ることしか無かったので、リセットボタンだけ置く(−／＋／全体の段階ボタンは見た目が煩雑になったため
+        /// 2026-09-14 に撤去)。100% は上限(1 以上)と下限(MinPreviewZoom)の間に必ずある。
+        /// </summary>
+        internal void ResetZoom() {
+            previewZoom = 1f;
+            _previewScrollPos = Vector2.zero;
+            // 見えている範囲が変わるので拡大表示を作り直させる(Ctrl+スクロール経路と同じ)。
+            DetailView.OnViewMoved();
+            _host.RequestRepaint();
+        }
+
+        /// <summary>
+        /// プレビュー上のクリックがいま何をするか(スポイト／シード指定／マスクのブラシ／AI 提案)。モードが無ければ null。
+        /// 末尾に Esc の案内を付ける。見出しのモードの行(PreviewHeader)が、ソロ表示・生成状態と並べて出す。
         ///
         /// これらのモードは「クリックの意味」を丸ごと変えるのに、状態はゾーンカードや
         /// マスク編集ウィンドウのボタンの色にしか出ていなかった。設定列をスクロールしていたり、
         /// プレビューを別ウィンドウへ切り出していると手掛かりが画面の外にあり、
         /// 「押したのに何も起きない」「意図せず塗ってしまった」の原因になっていた。
         /// </summary>
-        /// <param name="generatingLabel">
-        /// 生成状態(生成していないときは空白)。この行の右端に置く。以前は操作行の右端にあったが、広い窓で見出しと操作を
-        /// 1 行にまとめると、その位置はズームの欄になる(2026-11-18)。
-        /// </param>
-        private void DrawInteractionModeRow(string generatingLabel) {
+        internal string InteractionModeText() {
             var maskView = _host._maskView;
 
             // ★実際にクリックを取る側の優先順位をそのまま写す★（PreviewView.Draw 末尾の
@@ -1192,189 +1252,8 @@ namespace Iroca {
             } else if (ai) {
                 mode = Localization.PreviewModeAi;
             }
-
-            var soloZone = _host.SoloZone;
-
-            EditorGUILayout.BeginHorizontal();
-            if (mode != null) {
-                GUILayout.Label(TempContent.Of(mode + Localization.PreviewModeEscHint, Localization.PreviewModeTooltip),
-                                EditorStyles.miniLabel, GUILayout.MinWidth(0f));
-            } else {
-                // モードが無いときは、Scene でモデルをクリックした結果の案内か、右クリック・Scene のクリックの
-                // 使い方を出す(何も無ければ空白 1 文字)。どれも miniLabel の高さに揃える。行を出入りさせたり高さを
-                // 変えたりするとプレビュー枠が上下に跳ね、chrome 実測（_chromeAboveViewportH）も揺れる。
-                DrawIdleRow();
-            }
-            // 生成状態は、生成していないときも空白を描いて要素の並びを変えない(Layout と Repaint で数がそろう)。
-            // MinWidth(0): 狭いカラムで文字幅が行の最小幅に乗り、外側 ScrollView がカラムより広い幅を配らないように
-            // (GUIScrollGroup の仕様。Draw の frameW のコメント参照)。足りない分は文字が切れるだけ。
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(generatingLabel, EditorStyles.miniLabel, GUILayout.MinWidth(0f), GUILayout.ExpandWidth(false));
-            if (soloZone != null) {
-                var prevContent = GUI.contentColor;
-                GUI.contentColor = IrocaColors.ActiveMaskTarget;
-                string zoneName = string.IsNullOrEmpty(soloZone.name)
-                    ? Localization.UnnamedZone : soloZone.name;
-                GUILayout.Label(
-                    TempContent.Of(string.Format(Localization.PreviewSoloFormat, zoneName),
-                                   Localization.PreviewSoloTooltip),
-                    EditorStyles.miniLabel, GUILayout.MinWidth(0f));
-                GUI.contentColor = prevContent;
-            }
-            EditorGUILayout.EndHorizontal();
+            return mode != null ? mode + Localization.PreviewModeEscHint : null;
         }
-
-        /// <summary>
-        /// 「③ プレビュー」見出し行(2 行に分けるとき)。プレビューが確立していれば、ズーム率とリセットを右端に置く。
-        ///
-        /// ズーム率はもともと比較/差分と同じ操作行にあったが、「元を表示」「リセット」を足した
-        /// 結果その行が既定ウィンドウ幅（右カラム ~408px）に収まらなくなり、ズーム率を miniLabel に
-        /// 落として詰めていた。それでも右端の生成状態ラベルは幅 0 近くまで潰れて読めず、
-        /// miniLabel はボタンの文字より小さく上寄りに描かれて行の中で浮いて見えた。
-        /// 見出し行は題名以外が空いているので、ズーム率は元の文字サイズのままこちらへ置く。
-        /// 1 行に収まる幅なら、見出しと操作を同じ行に並べる(<see cref="HeaderLayout"/>)。
-        /// </summary>
-        private void DrawTitleRow(bool showZoom, float maxZoom) {
-            EditorGUILayout.BeginHorizontal();
-            DrawTitleLabel();
-            if (showZoom) {
-                GUILayout.FlexibleSpace();
-                // 狭いカラムでは「(Ctrl+スクロール)」を省く。省かないと行がカラムより広くなり、
-                // 右端のリセットボタンが見えない位置へ押し出される(外側 ScrollView はカラムより広い
-                // 内容を黙って切る。frameW のコメント参照)。判定はカラム幅だけで決まるので、
-                // 同一フレームの Layout と Repaint で同じ文言になる。
-                float need = TitleWidth() + ZoomButtonsWidth() + ZoomLabelWidth(longLabel: true);
-                DrawZoomControls(maxZoom, longZoomLabel: FitsColumn(need));
-            }
-            EditorGUILayout.EndHorizontal();
-        }
-
-        private static GUIContent TitleContent => TempContent.Of(Localization.StepPrefixPreview + Localization.Preview);
-
-        private static void DrawTitleLabel() {
-            GUILayout.Label(TitleContent, EditorStyles.boldLabel, GUILayout.ExpandWidth(false));
-        }
-
-        /// <summary>
-        /// 比較/差分トグル・元を表示・アバターの見え方の操作を描き、「元を表示」が押されているかを返す。
-        /// トグルは内容幅に縮める(以前はそれぞれ 1 行ずつ使い、既定ウィンドウ高ではプレビューが等倍に届かなかった)。
-        /// </summary>
-        private bool DrawViewModeControls() {
-            if (GUILayout.Toggle(comparisonMode, ComparisonContent, EditorStyles.miniButtonLeft, GUILayout.ExpandWidth(false)) != comparisonMode) {
-                comparisonMode = !comparisonMode;
-                if (comparisonMode) {
-                    diffMode = false;
-                }
-                // 画像の並び(位置)が変わるので、拡大表示の切り出しを新しい並びで作り直す。
-                DetailView.OnViewMoved();
-            }
-            if (GUILayout.Toggle(diffMode, DiffContent, EditorStyles.miniButtonRight, GUILayout.ExpandWidth(false)) != diffMode) {
-                diffMode = !diffMode;
-                // 拡大表示の差分は、変更後の切り出しと同じ範囲の変更前の切り出しから描く。今の切り出しの分は
-                // 描くときにその場で作る(ShownDetailRawForDiff)ので、作り直しは待たない。
-                if (diffMode) {
-                    comparisonMode = false;
-                }
-            }
-            // 押している間だけ変更前を表示する。前後比較(横並び)は高ズームで使えず、差分表示は
-            // 「変わった画素」しか示さないため、拡大して細部を見ているときに「元はどうだったか」を
-            // 確かめる手段が無かった。比較モード中は両方が既に並んでいるので無効化する。
-            bool peekOriginal;
-            using (new EditorGUI.DisabledScope(comparisonMode || rawPreviewTexture == null)) {
-                peekOriginal = GUILayout.RepeatButton(PeekContent, EditorStyles.miniButton, GUILayout.ExpandWidth(false));
-            }
-            peekOriginal &= !comparisonMode && rawPreviewTexture != null;
-            // RepeatButton は押されている間 true を返し続けるが、Editor は要求が無いと
-            // 再描画しない。押下中は継続的に再描画を要求しないと 1 フレームで戻って見える。
-            if (peekOriginal) {
-                _host.RequestPreviewRepaint();
-            }
-            DrawAppearanceToggle();
-            return peekOriginal;
-        }
-
-        /// <summary>
-        /// ズーム率・なめらか・元の解像度・リセット。ズームは Ctrl+スクロールのみ。拡大したあと初期表示へ戻す手段が
-        /// スクロールを戻し切ることしか無かったので、リセットボタンだけ置く（−／＋／全体の段階ボタンは
-        /// 見た目が煩雑になったため 2026-09-14 に撤去）。
-        /// </summary>
-        private void DrawZoomControls(float maxZoom, bool longZoomLabel) {
-            GUILayout.Label(ZoomContent(longZoomLabel), GUILayout.ExpandWidth(false));
-            bool smooth = GUILayout.Toggle(SmoothMagnify, SmoothContent, EditorStyles.miniButton, GUILayout.ExpandWidth(false));
-            if (smooth != SmoothMagnify) {
-                SmoothMagnify = smooth;
-                _host.RequestRepaint();
-            }
-            bool fullRes = GUILayout.Toggle(DetailFullResolution, DetailFullResolutionContent, EditorStyles.miniButton, GUILayout.ExpandWidth(false));
-            if (fullRes != DetailFullResolution) {
-                // 土台の作り直しは次の Draw の始め(SyncDetailResolution)。このイベントの残りは今の土台のまま描く。
-                DetailFullResolution = fullRes;
-                _host.RequestRepaint();
-            }
-            if (GUILayout.Button(ZoomResetContent, EditorStyles.miniButton, GUILayout.ExpandWidth(false))) {
-                ResetZoom(maxZoom);
-            }
-        }
-
-        private enum HeaderMode { TwoRows, OneRowShortZoom, OneRowLongZoom }
-
-        /// <summary>
-        /// 見出しと操作を 1 行に並べられるか。カラム幅を渡さないホストでは、従来どおり 2 行にする。
-        /// 「アバターの見え方」の操作の有無は Layout で決めた値なので、同じフレームの Layout と Repaint で同じ答えになる。
-        /// </summary>
-        private HeaderMode HeaderLayout() {
-            if (availableColumnWidth <= 1f) {
-                return HeaderMode.TwoRows;
-            }
-            float fixedW = TitleWidth() + ViewModeControlsWidth() + ZoomButtonsWidth();
-            if (FitsColumn(fixedW + ZoomLabelWidth(longLabel: true))) {
-                return HeaderMode.OneRowLongZoom;
-            }
-            if (FitsColumn(fixedW + ZoomLabelWidth(longLabel: false))) {
-                return HeaderMode.OneRowShortZoom;
-            }
-            return HeaderMode.TwoRows;
-        }
-
-        // カラムの見えている幅(外側の縦バーの分を引く)に収まるか。カラム幅を渡さないホストでは常に収まる扱い。
-        private bool FitsColumn(float need) {
-            if (availableColumnWidth <= 1f) {
-                return true;
-            }
-            var vBar = GUI.skin.verticalScrollbar;
-            float avail = availableColumnWidth - vBar.fixedWidth - vBar.margin.left;
-            return need <= avail;
-        }
-
-        private static float Measure(GUIStyle style, GUIContent content) => style.CalcSize(content).x + style.margin.horizontal;
-
-        private static float TitleWidth() => Measure(EditorStyles.boldLabel, TitleContent);
-
-        private float ViewModeControlsWidth() {
-            float w = Measure(EditorStyles.miniButtonLeft, ComparisonContent)
-                      + Measure(EditorStyles.miniButtonRight, DiffContent)
-                      + Measure(EditorStyles.miniButton, PeekContent);
-            if (_appearanceAvailableAtLayout) {
-                w += Measure(EditorStyles.miniButton, AppearanceContent);
-            }
-            return w;
-        }
-
-        private static float ZoomButtonsWidth() =>
-            Measure(EditorStyles.miniButton, SmoothContent)
-            + Measure(EditorStyles.miniButton, DetailFullResolutionContent)
-            + Measure(EditorStyles.miniButton, ZoomResetContent);
-
-        private float ZoomLabelWidth(bool longLabel) => Measure(GUI.skin.label, ZoomContent(longLabel));
-
-        // 狭いときは「(Ctrl+スクロール)」を省いた文言にする。
-        private GUIContent ZoomContent(bool longLabel) =>
-            TempContent.Of(longLabel ? _cachedZoomLabel : _cachedZoomLabelShort, Localization.ZoomHint);
-
-        private static GUIContent ComparisonContent => TempContent.Of(Localization.ComparisonMode, Localization.ComparisonModeTooltip);
-        private static GUIContent DiffContent => TempContent.Of(Localization.DiffMode, Localization.DiffModeTooltip);
-        private static GUIContent PeekContent => TempContent.Of(Localization.PeekOriginal, Localization.PeekOriginalTooltip);
-        private static GUIContent ZoomResetContent => TempContent.Of(Localization.ZoomReset, Localization.ZoomResetTooltip);
 
         // ── 拡大したときの補間(表示だけの設定) ─────────────────────────
         // オフ(既定): 等倍以上に拡大したら 1 画素ずつ四角く見せる(画素単位で確かめる)。
@@ -1393,8 +1272,6 @@ namespace Iroca {
             }
         }
 
-        private static GUIContent SmoothContent => TempContent.Of(Localization.SmoothMagnify, Localization.SmoothMagnifyTooltip);
-
         // ── 拡大表示の解像度(表示だけの設定。確定段が縮めたものを作るかを決めるので、PreviewPipeline が持つ) ──
         internal const string DetailFullResolutionPrefKey = PreviewPipeline.DetailFullResolutionPrefKey;
 
@@ -1402,18 +1279,6 @@ namespace Iroca {
         internal static bool DetailFullResolution {
             get => PreviewPipeline.DetailFullResolution;
             set => PreviewPipeline.DetailFullResolution = value;
-        }
-
-        private static GUIContent DetailFullResolutionContent
-            => TempContent.Of(Localization.DetailFullResolution, Localization.DetailFullResolutionTooltip);
-
-        /// <summary>ズームを初期表示（100%）へ戻し、表示位置も先頭へ戻す。</summary>
-        private void ResetZoom(float maxZoom) {
-            previewZoom = Mathf.Clamp(1f, MinPreviewZoom, maxZoom);
-            _previewScrollPos = Vector2.zero;
-            // 見えている範囲が変わるので拡大表示を作り直させる（Ctrl+スクロール経路と同じ）。
-            DetailView.OnViewMoved();
-            _host.RequestRepaint();
         }
     }
 }

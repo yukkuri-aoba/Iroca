@@ -13,7 +13,7 @@ namespace Iroca {
     internal partial class PreviewView {
         public bool appearanceMode = true;
 
-        // Layout のときに決めた「アバターの色」ボタンを出すか(同じフレームの Repaint で並ぶ要素をそろえる)。
+        // Layout のときに決めた「アバターの色」ボタンを出すか(見出しの PreviewHeader が写す。同じフレームの Repaint で描くものもそろえる)。
         [System.NonSerialized] private bool _appearanceAvailableAtLayout;
 
         private MaterialColorSettings.Report AppearanceReport => _host != null ? _host.AppearanceReport : null;
@@ -35,22 +35,6 @@ namespace Iroca {
                 _appearanceAvailableAtLayout = AppearanceRenderer.KindOf(report) != AppearanceRenderer.Kind.None;
             }
             _renderer.TickAppearance(report, AppearanceActive);
-        }
-
-        private static GUIContent AppearanceContent => TempContent.Of(Localization.AppearanceMode, Localization.AppearanceModeTooltip);
-
-        /// <summary>操作行の「アバターの色」ボタン。マテリアルに色の設定があるときだけ出す。</summary>
-        private void DrawAppearanceToggle() {
-            if (!_appearanceAvailableAtLayout) {
-                return;
-            }
-            bool on = GUILayout.Toggle(appearanceMode, AppearanceContent,
-                EditorStyles.miniButton, GUILayout.ExpandWidth(false));
-            if (on == appearanceMode) {
-                return;
-            }
-            appearanceMode = on;
-            _host.RequestRepaint();
         }
     }
 }

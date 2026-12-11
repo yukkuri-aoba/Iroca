@@ -99,6 +99,14 @@ namespace Iroca {
             }
         }
 
+        /// <summary>開いていれば、この窓のプレビューの見出しへ写す(本体の殻が、自分の見出しへ写すときに一緒に呼ぶ)。</summary>
+        internal static void RefreshHeaderIfOpen() {
+            var win = FindInstance();
+            if (win != null && win._header != null) {
+                win._header.Refresh();
+            }
+        }
+
         private void OnEnable() {
             _instance = this;
             _instanceSearched = true;
@@ -107,6 +115,29 @@ namespace Iroca {
                 EditorGUIUtility.IconContent("Image Icon").image);
             // シリアライズ参照が切れていたら(ドメインリロード・本体の作り直しなど)、既存の本体へつなぎ直す。
             IrocaWindow.HostWatch.Reconnect(ref _host);
+            EditorApplication.update -= TickHeader;
+            EditorApplication.update += TickHeader;
+        }
+
+        private void OnDisable() {
+            EditorApplication.update -= TickHeader;
+        }
+
+        // 最後に見出しへ写したときの、プレビューの描画の数。
+        [System.NonSerialized] private int _headerStamp;
+
+        // プレビューを描いた後なら見出しへ写す(ズームの値・生成中などは描く中で決まる。本体の窓が裏のタブで殻を組んでいなくても
+        // 写るよう、この窓が自分で見る)。UI の版で変わる分(ジョブ・言語など)は、本体の殻が写すときに RefreshHeaderIfOpen で写す。
+        private void TickHeader() {
+            if (_header == null || _host == null) {
+                return;
+            }
+            var preview = _host.Preview;
+            if (preview == null || preview.HeaderStamp == _headerStamp) {
+                return;
+            }
+            _headerStamp = preview.HeaderStamp;
+            _header.Refresh();
         }
 
         /// <summary>
@@ -118,12 +149,16 @@ namespace Iroca {
         // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ描き直す判断)。
         [System.NonSerialized] private IrocaWindow.HostWatch _watch;
 
-        // 窓いっぱいの欄(UI Toolkit の IMGUIContainer)。大きさは欄の contentRect から決める(本体の殻と同じ。以前は窓の高さから
-        // タブバーの見積もりを引いていた)。
+        // プレビューの見出しの欄(UI Toolkit。本体の列と同じ PreviewHeader)と、その下の残りいっぱいの欄(IMGUIContainer。枠だけ)。
+        // 枠の大きさは欄の contentRect から決める(本体の殻と同じ。以前は窓の高さからタブバーの見積もりを引いていた)。
+        [System.NonSerialized] private PreviewHeader _header;
         [System.NonSerialized] private IMGUIContainer _gui;
 
         private void CreateGUI() {
             rootVisualElement.Clear();
+            IrocaStyles.AddWindowSheet(rootVisualElement);
+            _header = new PreviewHeader("iroca-preview-window-header", ResolveHost, () => true);
+            rootVisualElement.Add(_header);
             _gui = new IMGUIContainer(DrawGUI) { name = "iroca-preview-window" };
             _gui.style.flexGrow = 1f;
             // マウスが窓から出たら、スポイトの見本・ブラシのカーソルを消す(本体の殻のプレビューの欄と同じ)。
@@ -139,6 +174,8 @@ namespace Iroca {
             _shown = true;
             var host = _watch.BeginGUI(_host);
             if (host == null) {
+                // 見出しも隠す(本体が見つかれば、本体の殻が写し直す)。
+                _header?.Refresh();
                 if (IrocaWindow.DrawMissingHostNotice()) {
                     _watch.SearchSoon();
                 }

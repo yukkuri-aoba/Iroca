@@ -30,6 +30,9 @@ namespace Iroca {
         [System.NonSerialized] private VisualElement _exportSection;
         [System.NonSerialized] private VisualElement _previewColumn;
         [System.NonSerialized] private IMGUIContainer _debugGui, _previewGui, _jobGui;
+        // プレビューの見出しの欄(UI Toolkit。題名・比較・ズームとモードの行)と、最後に写したときのプレビューの描画の数。
+        [System.NonSerialized] private PreviewHeader _previewHeader;
+        [System.NonSerialized] private int _previewHeaderStamp;
         // 設定列のラベルの文字の幅を測る見えない欄(標準の欄と同じ書体・余白。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。
         [System.NonSerialized] private TextField _labelProbe;
         // 殻が最後に合わせた UI の版とジョブ中か。
@@ -103,7 +106,11 @@ namespace Iroca {
             _previewColumn.AddToClassList("iroca-window__preview");
             _previewDetachedColumn = new PreviewDetachedView(this, canReattach: true);
             _previewColumn.Add(_previewDetachedColumn);
-            // プレビューの欄。大きさは欄の contentRect から決める(DrawPreviewColumnGUI)。
+            // プレビューの見出し(題名・比較/差分・元を表示・ズーム・モードの行)。本体にプレビューを描いている間だけ出す。
+            _previewHeader = new PreviewHeader("iroca-preview-header", () => this, () => DrawsPreviewInWindow);
+            _previewColumn.Add(_previewHeader);
+            // プレビューの欄(枠だけ)。大きさは欄の contentRect から決める(DrawPreviewColumnGUI)。見出しの高さは UI Toolkit の配置が
+            // 欄から除くので、枠の高さは欄の高さで決まる。
             _previewGui = new IMGUIContainer(DrawPreviewColumnGUI) { name = "iroca-preview" };
             _previewGui.AddToClassList("iroca-window__preview-gui");
             // スポイトの見本・ブラシのカーソルは、プレビューの欄から出たら消す(外での移動はほかの欄に届くので、出たことで知る)。
@@ -223,6 +230,25 @@ namespace Iroca {
             _previewDetachedColumn?.Refresh(!_stacked && IrocaPreviewWindow.IsOpen);
         }
 
+        // プレビューの見出しへ写す(本体の列と、プレビューの別ウィンドウ)。
+        private void RefreshPreviewHeaders() {
+            if (_previewView != null) {
+                _previewHeaderStamp = _previewView.HeaderStamp;
+            }
+            _previewHeader?.Refresh();
+            IrocaPreviewWindow.RefreshHeaderIfOpen();
+        }
+
+        /// <summary>
+        /// プレビューを描いた後なら見出しへ写す(ズームの値・生成中などは描く中で決まり、UI の版を進めない)。描いた Repaint ごとに
+        /// 1 回写す(前と同じなら触らないので、変わらなければ描き直しは起きない)。
+        /// </summary>
+        private void PollPreviewHeader() {
+            if (_previewView != null && _previewView.HeaderStamp != _previewHeaderStamp) {
+                RefreshPreviewHeaders();
+            }
+        }
+
         /// <summary>
         /// UI の版が進んだ・ジョブが始まった／終わったら、殻を合わせ、欄へ状態を写して描き直す(TickRepaintWatch から呼ぶ)。
         /// 版が同じでも、一定の間隔で UI Toolkit の欄へ写す(版を進めずに変わる状態のため)。
@@ -237,6 +263,8 @@ namespace Iroca {
             if (_shellVersion == _uiStateVersion && _shellBlocking == blocking) {
                 if (now >= _sectionsPollAt) {
                     RefreshSections();
+                } else {
+                    PollPreviewHeader();
                 }
                 return;
             }
@@ -257,6 +285,7 @@ namespace Iroca {
             UpdateSettingsLabelWidth();
             RefreshLabelWidthSections();
             RefreshPreviewDetached();
+            RefreshPreviewHeaders();
             _exportView.RefreshSection();
         }
 
@@ -355,8 +384,8 @@ namespace Iroca {
         /// 設定列の幅を決める(プレビューの列の Layout のとき。GUI の書体を使うので描画の中で決め、当てるのは描画の後)。
         /// プレビューを本体に描くときは、正方形の画像がカラムの高さいっぱいに収まる幅をプレビューに渡し、残りを
         /// 設定列にする(下限・上限の範囲で)。比率だけで分けると、横に広い窓ではプレビューが幅で頭打ちになって
-        /// 下が空き、縦に長い窓では左右が空いた(2026-11-18)。枠より上の UI の高さが測れるまで(最初の描画)は比率で分ける。
-        /// プレビューの見出しが 1 行か 2 行か(幅で決まる)で枠より上の高さが変わるが、幅が広いほど 1 行になって
+        /// 下が空き、縦に長い窓では左右が空いた(2026-11-18)。枠より上の UI(見出しの欄)が配置されるまでは比率で分ける。
+        /// プレビューの見出しが 1 行か 2 行か(列の幅で flex-wrap が決める)で枠より上の高さが変わるが、幅が広いほど 1 行になって
         /// さらに広い幅を求める向きにしか動かないので、行ったり来たりせずに落ち着く。
         /// </summary>
         private void FitSettingsColumnWidth() {
@@ -368,7 +397,7 @@ namespace Iroca {
             float left = Mathf.Clamp(w * IrocaUiConsts.Layout.LeftColumnRatio,
                 IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
             if (!IrocaPreviewWindow.IsOpen && SourceTexture != null) {
-                float wantRight = _previewView.ColumnWidthForSquareFit(h);
+                float wantRight = _previewView.ColumnWidthForSquareFit(h, PreviewHeaderHeight);
                 if (wantRight > 0f) {
                     left = Mathf.Clamp(w - wantRight, IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
                 }

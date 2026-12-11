@@ -233,80 +233,40 @@ namespace Iroca {
             DetailView.OnViewMoved();
         }
 
-        // 案内の「開く」。以前は miniLabel と同じ寸法のリンク風の文字で、灰色のヒントに紛れて押せると気づきにくかった
-        // (2026-11-23)。ボタンの枠を付け、高さと上下の余白は miniLabel に合わせる(行が高くなるとプレビュー枠が跳ねる)。
-        [System.NonSerialized] private static GUIStyle s_sceneOpenButtonStyle;
-        private static GUIStyle SceneOpenButtonStyle {
-            get {
-                if (s_sceneOpenButtonStyle == null) {
-                    var label = EditorStyles.miniLabel;
-                    var style = new GUIStyle(EditorStyles.miniButton);
-                    style.fixedHeight = Mathf.Ceil(label.CalcSize(new GUIContent("Ag")).y);
-                    style.margin = new RectOffset(4, 4, label.margin.top, label.margin.bottom);
-                    style.padding = new RectOffset(8, 8, 0, 0);
-                    style.fontStyle = FontStyle.Bold;
-                    s_sceneOpenButtonStyle = style;
-                }
-                return s_sceneOpenButtonStyle;
-            }
+        /// <summary>モードの行が空いているときの中身の種類(<see cref="CurrentIdleHint"/>)。</summary>
+        internal enum IdleHint {
+            /// <summary>何も出さない(行の高さは保つ)。</summary>
+            None,
+            /// <summary>Scene でクリックした所が別のテクスチャだった案内と「開く」。</summary>
+            SceneOther,
+            /// <summary>右クリックの使い方。</summary>
+            ContextMenu,
+            /// <summary>Scene のクリックの使い方。</summary>
+            SceneClick,
         }
 
-        // 案内を出すかは Layout のときに決める(Scene のクリックで Layout と Repaint の間に変わると、同じフレームで
-        // コントロールの数が食い違い IMGUI がエラーを出す)。
-        [System.NonSerialized] private Texture2D _idleRowOther;
-
         /// <summary>
-        /// 操作モード行が空いているときの中身: 別のテクスチャの部分をクリックした案内(と「開く」)か、
-        /// まだ一度も使っていない操作の使い方。どれも無ければ空白 1 文字(行の高さを保つ)。
+        /// モードの行が空いているときの中身: 別のテクスチャの部分をクリックした案内(と「開く」。<paramref name="other"/> がその
+        /// テクスチャ)か、まだ一度も使っていない操作の使い方。どれも無ければ <see cref="IdleHint.None"/>。
         /// 使い方は、色替えが済んだら右クリック、それまでは Scene のクリック。どちらも一度使えば出ない。
         /// 行はモードが無いときも高さを取っているので、案内を出しても下のプレビューは動かない。
         /// </summary>
-        private void DrawIdleRow() {
-            if (Event.current.type == EventType.Layout) {
-                _idleRowOther = _host.SceneOtherTexture;
-            }
-            var other = _idleRowOther;
+        internal IdleHint CurrentIdleHint(out Texture2D other) {
+            other = _host != null ? _host.SceneOtherTexture : null;
             if (other != null) {
-                // 灰色のヒントと見分けられるよう、案内と「開く」の後ろに薄い色を敷く(Repaint のときだけ。枠の位置はそこで決まる)。
-                var notice = EditorGUILayout.BeginHorizontal(GUILayout.ExpandWidth(false));
-                if (Event.current.type == EventType.Repaint) {
-                    EditorGUI.DrawRect(notice, IrocaColors.SceneOtherNotice);
-                }
-                GUILayout.Label(
-                    TempContent.Of(string.Format(Localization.SceneClickOtherTextureFormat, other.name),
-                                   Localization.SceneClickOtherTextureTooltip),
-                    // 文の長さだけ取り、「開く」をすぐ後ろに置く(広げると「開く」が行の右端へ離れる)
-                    EditorStyles.miniLabel, GUILayout.MinWidth(0f), GUILayout.ExpandWidth(false));
-                bool open = GUILayout.Button(TempContent.Of(Localization.SceneClickOpen, Localization.SceneClickOpenTooltip),
-                                             SceneOpenButtonStyle, GUILayout.ExpandWidth(false));
-                EditorGUILayout.EndHorizontal();
-                if (open) {
-                    // テクスチャの切り替えでプレビューの中身が変わるので、この描画の途中ではなく次の更新で行う
-                    // (同じフレームの Layout と Repaint で並びが食い違うと IMGUI がエラーを出す)。
-                    // delayCall で Unity は例外を受け止めない(投げると、同じ回に積まれた他のツールの処理が飛ぶ)ので、ここで受け止める。
-                    var host = _host;
-                    EditorApplication.delayCall += () => {
-                        try {
-                            if (host != null) {
-                                host.OpenSceneOtherTexture();
-                            }
-                        } catch (System.Exception e) { Debug.LogException(e); }
-                    };
-                }
-                return;
+                return IdleHint.SceneOther;
             }
             // 範囲を直す操作(右クリック)はメニューの奥にあり、マスク編集ウィンドウを開かないと案内が無かった。
             // 色替えが済んで「同じ色の別の所まで変わった」と気づく頃に出す。
-            if (_host.StepZonesDone && !ContextMenuUsed) {
-                GUILayout.Label(TempContent.Of(Localization.ContextMenuHint, Localization.ContextMenuHintTooltip),
-                                EditorStyles.miniLabel, GUILayout.MinWidth(0f));
-                return;
+            if (_host != null && _host.StepZonesDone && !ContextMenuUsed) {
+                return IdleHint.ContextMenu;
             }
-            bool used = IrocaWindow.SceneClickUsed;
-            GUILayout.Label(
-                TempContent.Of(used ? " " : Localization.SceneClickHint,
-                               used ? Localization.PreviewModeTooltip : Localization.SceneClickHintTooltip),
-                EditorStyles.miniLabel, GUILayout.MinWidth(0f));
+            return IrocaWindow.SceneClickUsed ? IdleHint.None : IdleHint.SceneClick;
+        }
+
+        /// <summary>案内の「開く」: Scene でクリックした所のテクスチャへ切り替える。</summary>
+        internal void OpenSceneOtherTexture() {
+            _host?.OpenSceneOtherTexture();
         }
 
         private const int SceneRingSegments = 32;

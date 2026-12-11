@@ -51,6 +51,20 @@ namespace Iroca {
         private bool DrawsPreviewInWindow => IsSideBySideLayout && !IrocaPreviewWindow.IsOpen;
 
         /// <summary>
+        /// プレビューの枠より上の UI の高さ(本体の列の見出しの欄。UI Toolkit が配置した値)。出していない・まだ配置されていなければ 0。
+        /// 見出しの行が 1 行か 2 行か(列の幅で flex-wrap が決める)とモードの行を含む。
+        /// </summary>
+        private float PreviewHeaderHeight {
+            get {
+                if (_previewHeader == null || _previewHeader.resolvedStyle.display == UnityEngine.UIElements.DisplayStyle.None) {
+                    return 0f;
+                }
+                float h = _previewHeader.layout.height;
+                return float.IsNaN(h) ? 0f : h;
+            }
+        }
+
+        /// <summary>
         /// 殻の欄(IMGUIContainer)の描画の頭で毎回呼ぶ。以前の OnGUI の頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
         /// テクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
         /// </summary>
@@ -317,7 +331,7 @@ namespace Iroca {
         /// 有効なゾーンのどれかで、サンプルカラーと変更先カラーの両方が指定済みであること。
         /// 変更先が既定の白のままだと、選んだ所が白っぽくなるだけで色替えは済んでいない
         /// （以前はサンプルカラーだけで ✓ を付け、案内もそこで終わっていた）。
-        /// プレビューの右クリックの案内（PreviewView.DrawIdleRow）を出し始める条件にも使う。
+        /// プレビューの右クリックの案内（PreviewView.CurrentIdleHint）を出し始める条件にも使う。
         /// </summary>
         internal bool StepZonesDone {
             get {
@@ -482,13 +496,13 @@ namespace Iroca {
             float allH = _closableList != null ? _closableList.layout.height : float.NaN;
             bool fold = false;
             if (!float.IsNaN(allH) && allH > 0f && DrawsPreviewInWindow && SourceTexture != null && _topMeasuredH > 1f
-                && _previewView != null && _previewView.ChromeAboveViewport > 0f) {
+                && PreviewHeaderHeight > 0f) {
                 float w = position.width;
                 if (!Mathf.Approximately(_noticeChromeForWidth, w)) {
                     _noticeChromeForWidth = w;
                     _noticeChromeAbove = 0f;
                 }
-                _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, _previewView.ChromeAboveViewport);
+                _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, PreviewHeaderHeight);
                 float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _topMeasuredH, _sideBySideClosableNoticesH);
                 PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
                     out float byHeight, out float byWidth);

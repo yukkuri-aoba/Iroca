@@ -891,6 +891,114 @@
     margin: 2px 3px;
 }
 
+/* ───── プレビューの見出し(PreviewHeader。本体の列と別ウィンドウの、プレビューの枠の上) ─────
+   1 行目は題名・前後比較/差分表示・元を表示・アバターの色・ズームの組。幅が足りなければ折り返し、ズームの組は右に寄せる。
+   2 行目はモードの行(小さい文字。中身が出入りしても高さを変えない)。 */
+
+.iroca-preview-header {
+    flex-shrink: 0;
+}
+
+.iroca-preview-header__row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.iroca-preview-header__title {
+    -unity-font-style: bold;
+    margin: 2px 3px;
+    flex-shrink: 0;
+}
+
+.iroca-preview-header__group {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    margin: 0;
+}
+
+/* 1 行に並ぶときも、折り返して 2 行目に来たときも右端に寄せる。 */
+.iroca-preview-header__zoom {
+    margin-left: auto;
+}
+
+.iroca-preview-header__zoom-label {
+    margin: 0 3px;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.iroca-preview-header__button {
+    padding: 1px 6px;
+    margin: 0 1px;
+    flex-shrink: 0;
+}
+
+.iroca-preview-header__button.iroca-preview-header__button--on {
+    background-color: var(--unity-colors-button-background-pressed);
+}
+
+/* 前後比較と差分表示は 1 組のボタン(IMGUI の miniButtonLeft・miniButtonRight)。 */
+.iroca-preview-header__button.iroca-preview-header__toggle--left {
+    margin-right: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.iroca-preview-header__button.iroca-preview-header__toggle--right {
+    margin-left: 0;
+    border-left-width: 0;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.iroca-preview-header__mode-row {
+    flex-direction: row;
+    align-items: center;
+    min-height: 16px;
+}
+
+/* 小さい文字(IMGUI の miniLabel。ほかの欄の小さい文字と同じ 10px)。狭いときは欠ける(行がプレビューの列より広くならないように)。 */
+.iroca-preview-header__mini {
+    font-size: 10px;
+    margin: 0 3px;
+    padding: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.iroca-preview-header__spacer {
+    flex-grow: 1;
+}
+
+/* 生成中の印(Unity の「更新」のアイコン。文字の印は UI Toolkit の書体に無い)。 */
+.iroca-preview-header__generating-icon {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+}
+
+/* Scene でクリックした所が別のテクスチャだった案内。後ろの薄い色は C# が IrocaColors.SceneOtherNotice で敷く。 */
+.iroca-preview-header__scene-other {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+/* 「開く」は押せると分かるボタンの枠で、高さは小さい文字の行に収める(行が高くなるとプレビューの枠が跳ねる)。 */
+.iroca-preview-header__button.iroca-preview-header__scene-open {
+    font-size: 10px;
+    -unity-font-style: bold;
+    height: 15px;
+    padding: 0 8px;
+    margin: 0 4px;
+}
+
 /* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
    2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
    覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる(窓を
@@ -911,6 +1019,8 @@
 .iroca-mask__title,
 .iroca-presets__title,
 .iroca-presets__group-title,
-.iroca-preview-detached__title {
+.iroca-preview-detached__title,
+.iroca-preview-header__title,
+.iroca-preview-header__scene-open {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }

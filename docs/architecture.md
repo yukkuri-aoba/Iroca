@@ -137,7 +137,8 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
 - いろかウィンドウの殻（窓全体の並び）は UI Toolkit（`IrocaWindow.Shell.cs` の `CreateGUI`）。要素の木は C# で組み、
   ツールバー・上部（テクスチャ欄と案内）・書き出し欄・設定列の欄（ゾーンの列・加工設定・マスク・プリセット）は UI Toolkit の要素
   （`IrocaWindow.Toolbar`・`.TopSection`・`ExportView.Section`・`ZoneListSection`/`ZoneCard`・`ProcessingSection`・`MaskSection`・
-  `PresetsSection`）、設定列の最後の開発用の欄・プレビューの列・ジョブの帯は今の描画関数を呼ぶ IMGUIContainer。見た目は USS
+  `PresetsSection`）とプレビューの見出し（題名・比較・ズームとモードの行。`PreviewHeader`。本体の列と別ウィンドウの両方）、設定列の最後の
+  開発用の欄・プレビューの枠（描画と入力）・ジョブの帯は今の描画関数を呼ぶ IMGUIContainer。見た目は USS
   （`Code/UI/Uss/`。読み込みは `IrocaStyles`、書き方は `docs/ui-toolkit-migration.md` の 4.2）。欄の高さは中身から
   UI Toolkit が決め、中ほどの領域が残りを取る（高さの手計算と前の描画の実測は使わない）。木は `CreateGUI` で作り直されるので、状態は窓とビューのフィールドに持ち、木には持たせない。
   テストは `CreateInstance` で窓を作り `CreateGUI` を呼ばないので、殻が無くても窓の内部の入口は動く。

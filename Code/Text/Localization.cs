@@ -710,10 +710,7 @@ namespace Iroca {
         public static string ZoomHint => IsJapanese
             ? "Ctrl+スクロールで拡大・縮小します。100% はテクスチャ全体が枠に収まる大きさで、1 画素が見えるところまで拡大できます。"
             : "Ctrl+scroll to zoom. 100% fits the whole texture in the frame; you can zoom in until single pixels are visible.";
-        public static string ZoomLabel => IsJapanese
-            ? "ズーム: {0}%（Ctrl+スクロール）"
-            : "Zoom: {0}%  (Ctrl+Scroll)";
-        // 見出し行に収まらない狭いプレビュー列で使う短い表記（操作方法はツールチップ ZoomHint にある）。
+        // プレビューの見出しのズームの表示（操作方法はツールチップ ZoomHint にある。段 6 で、括弧書きの付いた長い表記はやめた）。
         public static string ZoomLabelShort => IsJapanese
             ? "ズーム: {0}%"
             : "Zoom: {0}%";
@@ -1503,6 +1500,13 @@ namespace Iroca {
         public static string PeekOriginalTooltip => IsJapanese
             ? "押している間だけ変更前のテクスチャを表示します（離すと変更後に戻ります）。\n拡大しているときも、変更後と同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で表示します。"
             : "Shows the original texture while the button is held (release it to return to the result).\nWhen zoomed in, the original is shown at the same resolution as the result (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
+        // 「元を表示」を押せないときの理由(ツールチップ)。
+        public static string PeekOriginalDisabledInComparison => IsJapanese
+            ? "前後比較の間は、変更前と変更後が並んでいるので使えません。前後比較を切ると使えます。"
+            : "Not available while Compare is on, because the original and the result are already side by side. Turn Compare off to use it.";
+        public static string PeekOriginalDisabledNoOriginal => IsJapanese
+            ? "変更前の画像を用意している間は使えません。プレビューが出そろうと使えます。"
+            : "Not available while the original image is being prepared. It becomes available once the preview is ready.";
 
         // ─────────────────────────────────────────────────────────────
         // マテリアルの色の設定（メインカラー・色調補正・重ね描きなど）とアバター上の色

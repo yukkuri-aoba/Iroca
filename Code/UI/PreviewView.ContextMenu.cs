@@ -37,7 +37,7 @@ namespace Iroca {
         private const string ContextMenuUsedPrefKey = IrocaPrefs.ContextMenuUsed;
 
         /// <summary>
-        /// 一度でもプレビューの右クリックメニューを開いたか(操作モード行に使い方の案内を出すかどうか。DrawIdleRow)。
+        /// 一度でもプレビューの右クリックメニューを開いたか(操作モード行に使い方の案内を出すかどうか。CurrentIdleHint)。
         /// 開けば項目は見えるので、選ばずに閉じても使い方は伝わったとみなす。
         /// </summary>
         internal static bool ContextMenuUsed {

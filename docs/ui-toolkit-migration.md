@@ -8,7 +8,7 @@
 調べた時点は 2026-11-18（`dev-0.4.0` の 6dfb5383）。着手するときは「7. 着手するときの手順」で数え直す。
 下調べの試作と撮影の道具は dev_safe にある（`_spike/uitk_shell/`・`scripts/ui_capture/`）。
 
-**進み具合（2026-12-11）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）・段 5b（マスク欄と AI の帯）・段 5c（プリセットと設定列の IMGUI の欄の片付け）が済んだ。残りは段 6（任意）。段 0 の成果物は dev_safe の `docs/uitk_migration/`
+**進み具合（2026-12-11）**: 段 0（準備）・段 1（殻）・段 2（上部と書き出し欄）・段 3（小さい窓とインスペクター）・段 4（ゾーンカード）・段 5a（加工設定）・段 5b（マスク欄と AI の帯）・段 5c（プリセットと設定列の IMGUI の欄の片付け）・段 6（プレビューの見出しの行）が済んだ。計画の段はすべて済んだ。段 0 の成果物は dev_safe の `docs/uitk_migration/`
 （守る契約 `contracts.md`・数え直し `recount_2026-12-10.md`・手で確かめる操作 `manual_checks.md`・見た目の基準
 `capture/stage0_base/`・入力の台本の結果 `input/`）と、入力の台本 `scripts/ui_input_check/`。段 1 で済んだことと残したものは
 5 章の表の後ろ。
@@ -344,6 +344,37 @@ IMGUI より少し詰まり、一覧が数 px 上がる。ラベルの幅は、�
 英語 +1.8px・日本語 +1.9px）違う。日本語は列の幅の比（上限 150）の方が広いことが多く、撮った 4 つの窓の大きさではラベルの列の幅は変わらなかった
 （畳んだ形の比較で変わった画素はプリセットの見出しのほかにほぼ無い）。設定列が 320pt 近くまで狭いときだけ、日本語のラベルの列が 2〜3px 広くなりうる。
 残したもの: 開発用の欄（Code/Debug が IMGUI で描く）・プレビューの列・ジョブの帯は IMGUIContainer のまま（4.4）。
+
+**段 6 で済んだこと（2026-12-11）**: プレビューの見出しの行（「③ プレビュー」・前後比較・差分表示・元を表示・ズームの表示・なめらか・
+元の解像度・リセット）と、その下のモードの行（スポイト中・ブラシ中などの使い方の案内・シーンで選んだ別のテクスチャと「開く」・
+右クリックとシーンのクリックの案内・生成中・ソロ表示）を UI Toolkit の `PreviewHeader` にした。本体のプレビューの列（`_previewGui` の上。
+本体に描くときだけ出す）と別ウィンドウ（`IrocaPreviewWindow`。名前 `iroca-preview-window-header`）の両方に同じ組み方で置く。
+IMGUIContainer に残るのはプレビューの枠（描画とパン・ブラシ・スポイト・右クリック・Ctrl+スクロールの入力）だけで、入力の道筋は変えていない。
+状態は今どおり `PreviewView` にあり、見出しは写すだけ（`Refresh`。値が同じなら触らない）で、書くのは `PreviewView` の入口
+（`SetComparisonMode`・`SetDiffMode`・`SetPeekHeld`・`SetAppearanceMode`・`SetSmoothMagnify`・`SetDetailFullResolution`・`ResetZoom`・
+`OpenSceneOtherTexture`）。見せ方の設定で文書ではないので、変更前と同じく Undo に載せない。モードの行の文言は
+`InteractionModeText`・`CurrentIdleHint`・`CurrentGeneratingLabel` が決める（決め方は変更前の IMGUI と同じ）。
+写し直しのきっかけ: `PreviewView.Draw` が Repaint のたびに `HeaderStamp` を進め、本体の窓は殻の見回り（`PollShellVersion`）で、
+別ウィンドウはエディタの更新（`TickHeader`）で印が変わったら写す。欄を写し直すとき（`RefreshSections`。言語の切り替えを含む）にも写す。
+遅れは最大で更新 1 回（入力の台本で、生成中の表示が描画に遅れたのは最大 1 回）。UI Toolkit の `schedule.Execute` は使わない
+（MCP の台本の更新では回らなかった）。「元を表示」は押している間だけなので、ボタンの `PointerDown`／`PointerUp`（TrickleDown）と
+`PointerCaptureOut` で `SetPeekHeld` を呼ぶ。
+消えたもの: `PreviewView.HeaderLayout`（文字の幅を測って 1 行か 2 行かを決める手計算）・`DrawTitleRow`・`DrawTitleLabel`・
+`DrawViewModeControls`・`DrawZoomControls`・`FitsColumn`・`Measure` と幅の控え、`DrawInteractionModeRow`・`DrawIdleRow`・
+`DrawAppearanceToggle`、前の Repaint で枠より上の高さを測る `_chromeAboveViewportH`（`ChromeAboveViewport`）と追い再描画、
+`Localization.ZoomLabel`（括弧書きの付いた長い表記）。枠の高さの予算は列の高さ − 下の余白になり、設定列の幅を決める
+`ColumnWidthForSquareFit` とお知らせを畳む判断は、見出しの欄の配置された高さ（`PreviewHeaderHeight`）を使う。
+計画と違えた判断: モードの行も UI Toolkit に出した（見出しの行だけ出すと、枠より上の高さの実測が残るため）。1 行か 2 行かは
+flex-wrap に任せ、2 行のときの並びは「題名と操作／ズーム（右寄せ）」になった（変更前は「題名とズーム／操作」。コーディネーターが受け入れ）。
+ズームの表示は短い表記（「ズーム: 100%」）だけにし、操作方法（Ctrl+スクロール）はツールチップに任せた（長い表記を出すと、その幅で
+折り返しが決まり、広い窓でも 2 行になってプレビューが 1 行ぶん低くなった。撮影で見つけた）。生成中の印「⟳」は UI Toolkit の書体（Inter）に
+無いので、文言から外して Unity の Refresh のアイコンを前に出す。前後比較の間と元の画像が無いときに押せない「元を表示」には、理由を
+ツールチップで出す（`PeekOriginalDisabledInComparison`・`PeekOriginalDisabledNoOriginal`）。「開く」にも今の文言のツールチップがある。
+見た目の違い（dev_safe の `docs/uitk_migration/capture/stage6_before`・`stage6_after`・`stage6_compare`。plain・compare・diff・zoom ×
+4 つの窓 × 日英と、別ウィンドウの plain・compare × 420×560・900×700 × 日英。台本は `capture/stage6_state.cs.txt`・`stage6_detached.cs.txt`・
+`stage6_capture.sh`）: 728×700 は日英とも 2 行（並びの違いは上のとおり）。1024×900 の日本語は変更前の 1 行のまま。ボタンは標準の
+大きさ（IMGUI の小さいボタンより文字が 1px ほど大きい）。題名とボタンの間隔が数 px 違う。英語の広い窓では「(Ctrl+Scroll)」が消えた分、
+ズームの表示が短い。画像の位置と大きさは変更前と ±3px 以内（測った）。
 
 段 1 と 2 で手計算と実測の大半が消える。段 4 が最も重い。プレビュー本体（描画と入力）を UITK で描き直すのは、この計画に
 含めない（効果に比べて危ない。必要になったら別に考える）。

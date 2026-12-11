@@ -1,0 +1,244 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.IO;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace Iroca.EditorTests {
+    /// <summary>
+    /// プレビューの見出し(PreviewHeader。docs/ui-toolkit-migration.md の段 6)の木を組み、プレビューの状態(PreviewView)が要素へ
+    /// 写ることと、ボタンを押す道(コールバック → PreviewView の入口)。テストではプレビューを描かないので、描いた後に立つ
+    /// 「操作を出す」の印(_headerShowsControls)は直に立てる。ボタンを押す道は、見出しをテスト用の表示した窓のパネルへ移して
+    /// 確かめる(パネルの無い要素は、押してもコールバックを呼ばない)。
+    /// </summary>
+    public class PreviewHeaderTreeTests {
+        private const int W = 4, H = 4;
+        private const BindingFlags Bf = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+        private TestAssets _assets;
+        private string _guid;
+        private string _prefKey;
+        private string _prefBefore;
+        private LanguageMode _languageBefore;
+        private bool _smoothBefore;
+        private IrocaWindow _win;
+        private EditorWindow _panelHost;
+
+        [SetUp]
+        public void SetUp() {
+            _languageBefore = Localization.CurrentLanguage;
+            _smoothBefore = PreviewView.SmoothMagnify;
+            _assets = TestAssets.Create();
+            string tex = _assets.WritePng("tex", TestAssets.Solid(W, H, new Color32(200, 50, 50, 255)), W, H);
+            _prefKey = IrocaWindow.LastTextureGuidPrefKey;
+            _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
+            _guid = AssetDatabase.AssetPathToGUID(tex);
+            EditorPrefs.SetString(_prefKey, _guid);
+            _win = ScriptableObject.CreateInstance<IrocaWindow>();
+            Assert.AreEqual(tex, AssetDatabase.GetAssetPath(_win.SourceTexture), "窓がテスト用のテクスチャを開いていない");
+            typeof(IrocaWindow).GetMethod("CreateGUI", Bf).Invoke(_win, null);
+            // 横並び(本体にプレビューを描く形)にする。表示していない窓の幅は決まっていない。
+            typeof(IrocaWindow).GetField("_stacked", Bf).SetValue(_win, false);
+        }
+
+        [TearDown]
+        public void TearDown() {
+            Localization.CurrentLanguage = _languageBefore;
+            PreviewView.SmoothMagnify = _smoothBefore;
+            if (_panelHost != null) {
+                // 画面なしでは閉じるときも描く先が無いことをエラーで出す(TearDown はテスト本体と別に記録を見る)。
+                if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
+                    LogAssert.ignoreFailingMessages = true;
+                }
+                _panelHost.Close();
+                _panelHost = null;
+            }
+            if (_win != null) {
+                Object.DestroyImmediate(_win);
+            }
+            if (_prefBefore == null) {
+                EditorPrefs.DeleteKey(_prefKey);
+            } else {
+                EditorPrefs.SetString(_prefKey, _prefBefore);
+            }
+            foreach (var dir in new[] { SessionFileStore.CacheDir, MaskFileStore.CacheDir }) {
+                if (!Directory.Exists(dir)) {
+                    continue;
+                }
+                foreach (var f in Directory.GetFiles(dir, _guid + "*")) {
+                    File.Delete(f);
+                }
+            }
+            _assets.Dispose();
+        }
+
+        private static T Q<T>(VisualElement root, string name) where T : VisualElement {
+            var e = root.Q<T>(name);
+            Assert.IsNotNull(e, $"要素 {name} が組まれていない");
+            return e;
+        }
+
+        private PreviewHeader Header => Q<PreviewHeader>(_win.rootVisualElement, "iroca-preview-header");
+        private PreviewView View => _win.Preview;
+
+        private static bool Shown(VisualElement e) => e.style.display != DisplayStyle.None;
+
+        private static bool On(VisualElement e) => e.ClassListContains("iroca-preview-header__button--on");
+
+        // プレビューを描けた後の形にする(描くと Draw が立てる印)。
+        private void PretendDrawn() {
+            typeof(PreviewView).GetField("_headerShowsControls", Bf).SetValue(View, true);
+        }
+
+        // 表示した窓のパネルへ要素を移す(コールバックが呼ばれるように)。
+        private void Mount(VisualElement e) {
+            _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
+            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない。
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
+                LogAssert.ignoreFailingMessages = true;
+            }
+            _panelHost.Show();
+            _panelHost.rootVisualElement.Add(e);
+            Assert.IsNotNull(e.panel, "テストの前提: 要素がパネルに付いている");
+        }
+
+        // ボタンを押す(キーボードの決定と同じ道。Button は押されたときと同じ処理を呼ぶ)。
+        private static void Press(Button b) {
+            using (var e = new NavigationSubmitEvent()) {
+                e.target = b;
+                b.SendEvent(e);
+            }
+        }
+
+        // プレビューを描くまでは題名だけ。描いた後は操作とモードの行が出る。
+        [Test]
+        public void Header_ShowsTheTitleOnlyUntilThePreviewIsDrawn() {
+            _win.RefreshSections();
+            var header = Header;
+            Assert.IsTrue(Shown(header), "本体にプレビューを描く形なのに見出しが出ていない");
+            Assert.AreEqual(Localization.StepPrefixPreview + Localization.Preview, Q<Label>(header, "iroca-preview-header-title").text);
+            Assert.IsFalse(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "描く前に操作が出ている");
+            Assert.IsFalse(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "描く前にモードの行が出ている");
+
+            PretendDrawn();
+            _win.RefreshSections();
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "描いた後に操作が出ない");
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-zoom")), "描いた後にズームが出ない");
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "描いた後にモードの行が出ない");
+        }
+
+        // 比較・差分・ズーム・なめらかの状態が写り、どのボタンにもツールチップがある。比較中は「元を表示」が押せず、理由が出る。
+        [Test]
+        public void Header_MirrorsTheView() {
+            PretendDrawn();
+            View.comparisonMode = true;
+            View.diffMode = false;
+            View.previewZoom = 2f;
+            PreviewView.SmoothMagnify = true;
+            _win.RefreshSections();
+            var header = Header;
+            Assert.IsTrue(On(Q<Button>(header, "iroca-preview-header-compare")), "前後比較の入りが写らない");
+            Assert.IsFalse(On(Q<Button>(header, "iroca-preview-header-diff")), "差分表示の切りが写らない");
+            Assert.IsTrue(On(Q<Button>(header, "iroca-preview-header-smooth")), "なめらかの入りが写らない");
+            StringAssert.Contains("200%", Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの値が写らない");
+            var peek = Q<Button>(header, "iroca-preview-header-peek");
+            Assert.IsFalse(peek.enabledSelf, "前後比較の間に「元を表示」が押せる");
+            Assert.AreEqual(Localization.PeekOriginalDisabledInComparison, peek.tooltip, "押せない理由が出ない");
+            foreach (var name in new[] { "iroca-preview-header-compare", "iroca-preview-header-diff", "iroca-preview-header-smooth",
+                         "iroca-preview-header-full-res", "iroca-preview-header-reset" }) {
+                Assert.IsFalse(string.IsNullOrEmpty(Q<Button>(header, name).tooltip), $"{name} にツールチップが無い");
+            }
+            Assert.AreEqual(Localization.ZoomHint, Q<Label>(header, "iroca-preview-header-zoom-label").tooltip);
+
+            View.comparisonMode = false;
+            View.previewZoom = 1f;
+            _win.RefreshSections();
+            Assert.IsFalse(On(Q<Button>(header, "iroca-preview-header-compare")), "前後比較の切りが写らない");
+            StringAssert.Contains("100%", Q<Label>(header, "iroca-preview-header-zoom-label").text);
+        }
+
+        // ボタンを押すと PreviewView の入口を通って状態が変わる。前後比較と差分表示はどちらか 1 つ。表示の設定なので Undo には載せない。
+        [Test]
+        public void PressingTheButtons_WritesTheViewState() {
+            PretendDrawn();
+            View.comparisonMode = false;
+            View.diffMode = false;
+            View.previewZoom = 4f;
+            PreviewView.SmoothMagnify = false;
+            _win.RefreshSections();
+            var header = Header;
+            Mount(header);
+            int undoGroup = Undo.GetCurrentGroup();
+
+            Press(Q<Button>(header, "iroca-preview-header-compare"));
+            Assert.IsTrue(View.comparisonMode, "前後比較のボタンが写らない");
+            Press(Q<Button>(header, "iroca-preview-header-diff"));
+            Assert.IsTrue(View.diffMode, "差分表示のボタンが写らない");
+            Assert.IsFalse(View.comparisonMode, "差分表示を入れたのに前後比較が残る");
+            Press(Q<Button>(header, "iroca-preview-header-compare"));
+            Assert.IsFalse(View.diffMode, "前後比較を入れたのに差分表示が残る");
+            Press(Q<Button>(header, "iroca-preview-header-smooth"));
+            Assert.IsTrue(PreviewView.SmoothMagnify, "なめらかのボタンが写らない");
+            Press(Q<Button>(header, "iroca-preview-header-reset"));
+            Assert.AreEqual(1f, View.previewZoom, "リセットで 100% に戻らない");
+            Assert.AreEqual(undoGroup, Undo.GetCurrentGroup(), "表示の設定の操作が Undo に載った");
+        }
+
+        // モードの行: スポイトを構えている間はその案内、ソロ表示中はその表示。外すと消える。
+        [Test]
+        public void ModeRow_FollowsTheInteractionMode() {
+            PretendDrawn();
+            if (_win.Session.zones.Count == 0) {
+                _win.Session.zones.Add(new ColorZone { name = "Solo" });
+            }
+            var zone = _win.Session.zones[0];
+            zone.EnsureId();
+            _win.EyedropperZoneId = IrocaWindow.NewZoneEyedropperId;
+            _win.RefreshSections();
+            var header = Header;
+            var mode = Q<Label>(header, "iroca-preview-header-mode");
+            Assert.IsTrue(Shown(mode), "スポイトを構えているのにモードが出ない");
+            Assert.AreEqual(Localization.PreviewModeEyedropper + Localization.PreviewModeEscHint, mode.text);
+            Assert.AreEqual(Localization.PreviewModeTooltip, mode.tooltip);
+
+            _win.EyedropperZoneId = null;
+            _win.RefreshSections();
+            Assert.IsFalse(Shown(mode), "スポイトを外したのにモードが残る");
+            _win.SetSoloZone(zone.id);
+            _win.RefreshSections();
+            Assert.IsTrue(Shown(Q<Label>(header, "iroca-preview-header-solo")), "ソロ表示が出ない");
+            _win.SetSoloZone(null);
+            _win.RefreshSections();
+            Assert.IsFalse(Shown(Q<Label>(header, "iroca-preview-header-solo")), "ソロ表示が残る");
+        }
+
+        // 言語を切り替えると、見出しの文言が付いてくる。
+        [Test]
+        public void LanguageSwitch_RetextsTheHeader() {
+            PretendDrawn();
+            Localization.CurrentLanguage = LanguageMode.Japanese;
+            _win.RefreshSections();
+            var header = Header;
+            string ja = Q<Button>(header, "iroca-preview-header-compare").text;
+            string jaZoom = Q<Label>(header, "iroca-preview-header-zoom-label").text;
+            Localization.CurrentLanguage = LanguageMode.English;
+            _win.RefreshSections();
+            Assert.AreNotEqual(ja, Q<Button>(header, "iroca-preview-header-compare").text, "ボタンの文言が切り替わらない");
+            Assert.AreNotEqual(jaZoom, Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの文言が切り替わらない");
+        }
+
+        // 枠より上の高さ(見出しの欄)がまだ配置されていない間は、設定列の幅を比率で分ける(0 を返す)。配置された後の幅は
+        // GUI.skin を読むので描画の中でしか求められない(呼び元は列の Layout)。そちらは撮影と入力の台本で見る。
+        [Test]
+        public void ColumnWidthForSquareFit_ReturnsZeroUntilTheHeaderIsLaidOut() {
+            Assert.AreEqual(0f, View.ColumnWidthForSquareFit(700f, 0f), "見出しの高さが分からないのに幅を返した");
+            Assert.AreEqual(0f, View.ColumnWidthForSquareFit(0f, 40f), "列の高さが分からないのに幅を返した");
+        }
+    }
+}
