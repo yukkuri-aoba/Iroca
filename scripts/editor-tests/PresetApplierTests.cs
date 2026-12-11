@@ -28,6 +28,7 @@ namespace Iroca.EditorTests {
         public void TearDown() {
             Undo.ClearUndo(_host);
             _editing.Masks.Clear();
+            _editing.MaskHistory.Clear();
             Object.DestroyImmediate(_host);
         }
 

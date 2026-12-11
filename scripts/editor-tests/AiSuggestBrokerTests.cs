@@ -24,6 +24,9 @@ namespace Iroca.EditorTests {
 
         [TearDown]
         public void TearDown() {
+            // 誰にも受け取られなかった提案(サービスの手元に残った分)の範囲を返す。
+            _svc.ready?.Release();
+            _svc.ready = null;
             AiSuggestBroker.Release(_a);
             AiSuggestBroker.Release(_b);
             MaskSuggestBridge.Service = _saved;
@@ -156,7 +159,8 @@ namespace Iroca.EditorTests {
         [Test]
         public void Cancel_FlushesWhenAlone_AndKeepsOthersWhenMixed() {
             bool aDone = false;
-            MaskSuggestProposal a = P(9);
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => { aDone = true; a = p; });
             Assert.IsTrue(AiSuggestBroker.Cancel(_a));
             Assert.IsTrue(aDone, "取り消したら「来ない」を返す");
@@ -184,7 +188,8 @@ namespace Iroca.EditorTests {
         [Test]
         public void SwitchingTheSourceTellsTheOthersTheirsWillNotCome() {
             bool aDone = false;
-            MaskSuggestProposal a = P(9);
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k1", null, 0f, 0f, MaskSuggestGranularity.Auto, p => { aDone = true; a = p; });
             MaskSuggestProposal gotB = null;
             AiSuggestBroker.Enqueue(_b, "k2", null, 0f, 0f, MaskSuggestGranularity.Auto, p => gotB = p);
@@ -265,7 +270,8 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void ReplacedService_FailsWhatWasWaitingOnTheOldOne() {
-            MaskSuggestProposal a = P(9);
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => a = p);
             var old = _svc;
             _svc = new FakeMaskSuggestService();
@@ -274,6 +280,7 @@ namespace Iroca.EditorTests {
             Assert.IsNull(a, "前のサービスに並べた分は届かない");
             old.Finish(P(1));
             Assert.IsNotNull(old.ready, "前のサービスの提案は取らない(購読を外した)");
+            old.ready.Release();
 
             MaskSuggestProposal got = null;
             AiSuggestBroker.Enqueue(_a, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => got = p);

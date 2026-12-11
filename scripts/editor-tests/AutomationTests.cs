@@ -588,8 +588,14 @@ namespace Iroca.EditorTests {
             state.zones.Add(zone);
 
             var work = NativePixels.CopyOf(new[] { Red }, 1, 1);
-            string err = IrocaAutomation.ApplyChange(state,
-                new IrocaAutomation.ChangeRequest { name = "x", from = "#C81E1E", to = "#1A2B5C" }, work, out var z);
+            string err;
+            ColorZone z;
+            try {
+                err = IrocaAutomation.ApplyChange(state,
+                    new IrocaAutomation.ChangeRequest { name = "x", from = "#C81E1E", to = "#1A2B5C" }, work, out z);
+            } finally {
+                work.Release();
+            }
             Assert.IsNull(err);
             Assert.AreSame(zone, z);
             var d = new ColorZone();

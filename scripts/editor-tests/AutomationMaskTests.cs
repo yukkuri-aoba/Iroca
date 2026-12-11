@@ -35,6 +35,10 @@ namespace Iroca.EditorTests {
         [TearDown]
         public void TearDown() {
             IrocaAutomation.CancelRecolorJob();
+            _svc?.ready?.Release();   // 受け取られなかった提案の範囲を返す
+            if (_svc != null) {
+                _svc.ready = null;
+            }
             IrocaAutomation.AssumeNdmfForTests = false;
             MaskSuggestBridge.Service = _saved;
             AiSuggestBroker.EnsureSubscribed();
