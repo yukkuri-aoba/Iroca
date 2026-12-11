@@ -334,6 +334,25 @@ namespace Iroca.EditorTests {
             Assert.DoesNotThrow(() => _win.ReleaseZoneFields(), "使っていないときに手放すと例外");
         }
 
+        // マウスのボタンを押している途中(スライダーのつまみを掴んでいるなど)も使用中。0.4.0 は hotControl で数えていた。UI Toolkit の
+        // つまみは hotControl を立てずにパネルの捕捉で押している途中になる(IrocaWindow.PointerHeld。捕捉の側は PointerHeldTests)。
+        // 表示していない窓にはパネルが無いので、ここは IMGUI の側(hotControl)で入口がつながっていることを見る。掴んだまま今のゾーンが
+        // 替わってもカードが畳まれないことは、実機の入力の確かめ(dev_safe の scripts/ui_input_check の zone_collapse_while_held)で見る。
+        [Test]
+        public void HoldingThePointer_CountsAsFieldsInUse() {
+            AddZones("服", "靴");
+            _win.RefreshSections();
+            GUIUtility.hotControl = 0;
+            Assert.IsFalse(_win.ZoneFieldsInUse(), "何も使っていないのに使用中とした");
+            GUIUtility.hotControl = 12345;
+            try {
+                Assert.IsTrue(_win.ZoneFieldsInUse(), "押している途中を使用中と見ない");
+            } finally {
+                GUIUtility.hotControl = 0;
+            }
+            Assert.IsFalse(_win.ZoneFieldsInUse(), "離した後も使用中のまま");
+        }
+
         // 欄をたたむと、窓の状態(保存する)に写り、掴んでいるゾーンは離す。
         [Test]
         public void Foldout_FollowsTheWindowState() {

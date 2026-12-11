@@ -127,6 +127,16 @@ IrocaWindow.CreateGUI()
   - UI Toolkit の操作要素（スライダー・数値欄のドラッグ・並べ替えなど）は、ドラッグ中に IMGUI の `GUIUtility.hotControl` を立てず、
     パネルのポインタを捕捉する。「マウスを押したまま（ドラッグ中）か」は `hotControl` で見ず、窓の `PointerHeld`（`hotControl` と
     パネルの捕捉の両方を見る）で見る（スライダーを UI Toolkit にした後、ドラッグ中のプレビューが追従しなくなった。2026-12-11）。
+  - IMGUI の欄を移すときに確かめること（IMGUI が暗黙に与えていた動き。2026-12-11 の点検。台本は dev_safe の `scripts/ui_input_check`）:
+    - ドラッグ中か: `hotControl` を見ている所は `PointerHeld` に替える（プレビューの追従・重い読み直しの待ち・カードの「使用中」）。
+    - 押している途中を「使用中」に数える所（畳む・作り直す判断）にも `PointerHeld` を入れる（`ZoneFieldsInUse`）。
+    - ドラッグ 1 回で Undo 1 回（`slider_rounding`・`zone_slider`・`picker_drag_undo`）。
+    - 文字の欄の Esc は打ちかけの取り消し（UI Toolkit の TextField も打つ前の値へ戻して書く。`field_escape`）。モードの解除は
+      文字の欄にフォーカスが無いときだけ（`ClearModesOnEscape`）。
+    - フォーカス: UI Toolkit のボタン・トグルは押すとフォーカスが残り、Enter・Space で押せて、Tab で止まる（IMGUI のボタンは
+      取らなかった）。標準の動きとしてそのまま使う（`button_focus`）。プレビューを押すと文字の欄のフォーカスは外れる
+      （`preview_click_blurs`）。
+    - 設定列のホイールは欄の上でも列をスクロールする（`wheel_over_slider`）。
 - 見た目は USS（`Code/UI/Uss/*.uss`）。色は Unity の変数（`--unity-colors-*`）を使い、ダーク・ライトの両方に合わせる
   （スキンを切り替えると変数の値が替わることを 2026-12-10 に確かめた）。`IrocaColors` の色は USS の変数へ移す。
   - 読み込みは `IrocaStyles.AddWindowSheet`。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも
