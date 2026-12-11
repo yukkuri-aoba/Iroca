@@ -6,13 +6,15 @@
     1. -p:UnityPackagesPath=<フォルダ>
     2. 環境変数 IROCA_UNITY_PACKAGES（クラウドのセッションは scripts/cloud/env.sh が立てる）
     3. テストを回すホストの Library/PackageCache（-p:EditorTestsHostProject= か環境変数 IROCA_TESTS_HOST。
-       既定はほかの check と同じ ..\Avatar_Projects\Iroca_Dev）
+       どちらも無ければ、テスト用 PC の置き場（作業ツリーの親の hosts\Iroca_U2022_ifx。tools/editor_tests.py と同じ）が
+       あればそれ、無ければほかの check と同じ ..\Avatar_Projects\Iroca_Dev）
   ホストを持たない環境（クラウド・CI）は fetch-unity-test-framework.sh で配布元から取る。
 -->
 <Project>
 
   <PropertyGroup>
     <EditorTestsHostProject Condition="'$(EditorTestsHostProject)' == '' and '$(IROCA_TESTS_HOST)' != ''">$(IROCA_TESTS_HOST)</EditorTestsHostProject>
+    <EditorTestsHostProject Condition="'$(EditorTestsHostProject)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\hosts\Iroca_U2022_ifx\Library\PackageCache')">$(MSBuildThisFileDirectory)..\..\..\hosts\Iroca_U2022_ifx</EditorTestsHostProject>
     <EditorTestsHostProject Condition="'$(EditorTestsHostProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\Avatar_Projects\Iroca_Dev</EditorTestsHostProject>
     <UnityPackagesPath Condition="'$(UnityPackagesPath)' == '' and '$(IROCA_UNITY_PACKAGES)' != ''">$(IROCA_UNITY_PACKAGES)</UnityPackagesPath>
     <UnityPackagesPath Condition="'$(UnityPackagesPath)' == ''">$(EditorTestsHostProject)\Library\PackageCache</UnityPackagesPath>
