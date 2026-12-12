@@ -233,6 +233,9 @@ hostile は処理されない例外・クラッシュ・ハングだけを数え
 `compare` と `holdout_eval.py` は差の確からしさも出す（2026-11-16〜、`dev_safe/scripts/cluster_stats.py`）。アバター平均の Δ に、
 アバターを復元抽出するブートストラップの 95% 区間と、符号反転の並べ替え検定の p を付ける。同じアバターの被写体・クリックは
 独立でないので、アバターを単位にする。採否の決まりは `improvement-cycle.md` の「採否の物差し」。
+2026-12-12 から、`compare` と summary の判定はユーザーが「同じ色なので塗られて当然」と答えた被写体を除く「部位で採点する被写体」で行い、
+受け入れた被写体は別の行に出す（一覧は dev_safe の `Tests/exemplars/extent_judgements.json`、集計は `scripts/verdict_summary.py`）。
+退行床は全ケースのまま。pytest の終わりに基準の良し悪しの数（満足・広く塗った）も出る。
 
 **色の物差し**（2026-11-18〜、`dev_safe/scripts/color_report.py`）: 塗り上がりの地色が指定した色にどれだけ合うか。
 部分は oneshot（開発側の p50 を 10 色）・gtless（GT の無い素材。ホールドアウトと同じ画像は外す）・sweep（許容範囲を
