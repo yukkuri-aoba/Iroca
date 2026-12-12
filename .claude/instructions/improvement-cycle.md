@@ -34,7 +34,7 @@
 python tools/remote_test.py -- -m pytest dev_safe/Tests/regression/ -q
 ```
 - 採否判断に使う計測では **`IROCA_GATE_FULL=1`** を立てる。立てないと一部の被写体・クリックしか測らず、残りを測らないまま「全パス」と見誤る（系統ごとの名前は `dev_safe/Tests/regression/gate_scope.py`）。
-- 重い計測スクリプト（`generalization_report.py run`・`color_report.py run`・`highlight_recall.py run`・`probe_*`・`measure_*`・`sweep_*`）・abcheck・EditMode（`tools/editor_tests.py`）・試作の DLL（`--dll`・`IROCA_HARNESS_DLL`）も同じ入口で回し、結果のファイルは `--fetch <本体からの相対パス>` で持ち帰る。compare・sweep・freeze は軽いので手元で回す。
+- 重い計測スクリプト（`generalization_report.py run`・`color_report.py run`・`highlight_recall.py run`・`tolerance_sweep_report.py run`・`probe_*`・`measure_*`・`sweep_*`）・abcheck・EditMode（`tools/editor_tests.py`）・試作の DLL（`--dll`・`IROCA_HARNESS_DLL`）も同じ入口で回し、結果のファイルは `--fetch <本体からの相対パス>` で持ち帰る。compare・sweep・freeze は軽いので手元で回す。
 - `holdout_eval.py` は見た回数を記録するので、回したら必ず `--fetch dev_safe/Tests/Baselines/holdout_log.jsonl` で持ち帰る。
 - 視覚レビューの snapshot・compare は、相手が使えれば自動で相手で回る（approve・check は手元）。snapshot と compare は同じ所で回す。
 - 変更から回すテストを選ぶには `python tools/test_select.py`（`--index`・`--rev A..B`・`--run`）。UI・Infra だけなら回帰の全件は要らない。ハーネスの範囲・測定器の変更なら、回帰と視覚レビューが必ず出る。
@@ -87,6 +87,7 @@ python tools/visual_review.py compare            # 他人の未コミットを�
 上の 1〜5 の判定は「部位で採点する被写体」で行う。ユーザーが絵で見て「同じ色なので塗られて当然」と答えた被写体（一覧は dev_safe の `Tests/exemplars/extent_judgements.json`）は、PSD の部位の正解との IoU・適合率の上下を良し悪しの根拠にしないので、compare・汎化レポートの別の行（再現率の平均・再現率 0.95 以上の数。IoU は参考）に出る。退行床だけは全ケースのままで、受け入れた被写体の違反には印が付く（絵で確かめる）。あわせて「満足」「広く塗った」の数（退行とは別の良し悪し）が毎回出る。
 
 合格してから `holdout_eval.py` を 1 回見る。選択を変えたら、ハイライトの再現（`highlight_recall.py`）も見る（IoU には出ない）。
+許容範囲を手で動かした先（状態 (c)）も見る: `python dev_safe/scripts/tolerance_sweep_report.py run --label <名前>` → `compare <変更前の JSON> <候補の JSON>`（変更前は `run --rev <コミット>` で作れる）。合否は付けない。一段で正解の外へ広がる量（`max_jump`）が大きくなった被写体と、許容範囲を上げたのに塗る範囲が減る段（`shrinks`）が増えたら、絵で確かめる。
 
 - **差の確からしさを書く。** compare と `holdout_eval.py` は、アバター平均の Δ に、アバターを単位にした 95% 区間と符号反転の検定の p を付ける（`dev_safe/scripts/cluster_stats.py`。合否は変えない）。**「改善」と呼んでよいのは、区間の下限が 0 より上で p < 0.05 のときだけ。** そうでなければ「悪化なし・改善は確かめられず（+0.003、95% [−0.001, +0.008]、p=0.12）」のように数字ごと書く。開発側は 9 体なので、小さい差はたいてい確かめられない。
 - **複雑にする変更は理由を書く。** 段や定数を足す変更で改善が確かめられないときは、足す理由を報告に書き、単純にする代案（足さない・既存の値を動かす・ほかの段を外す）が無いかを先に確かめる。
