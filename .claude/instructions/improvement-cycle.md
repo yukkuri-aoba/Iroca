@@ -58,7 +58,9 @@ python tools/visual_review.py compare            # 他人の未コミットを�
 パネルは窓で行き着く状態だけで、`dev_safe/Tests/visual_review/compare/`（状態 (b) の 5 色・除外つき・再現データ）と `dev_safe/Tests/workflow_review/compare/`（状態 (a)・(d)）にある。パネルの下に、塗った状態（クリック位置・自動調整の有無・許容範囲・塗り先）が書いてある。
 - **変化の有無は機械の比較で決める**（縮小したパネルは、同じ絵を「違う」と読み違えることがある）。元データは `dev_safe/Tests/visual_review/change_summary.json` の `changed` と `dev_safe/Tests/workflow_review/review.json` の `changed_from_snapshot`。compare は確かめるパネルだけを一覧に出す。変化 0（変更前とビット一致）のパネルは読まなくてよい。変更前が無いパネル（表に無い・null）は変化ありとして扱う。
 - **目は中身の良し悪しを見る。** 一覧のパネル PNG を Read ツールで 1 枚ずつ確かめる: 元に無い質感・ノイズが足されていないか／変換したい所に漏れが無いか／関係ない所が変わっていないか（全体サムネイルで必ず確かめる。切り出して作業したときも切り出しの外を見る）。
-- 問題があれば採用せず手順 4 へ戻る。無ければ `python tools/visual_review.py approve --note "<変化したケースと目視した範囲・判断根拠、変化 0 で読まなかった件数>"`。
+- 問題があれば採用せず手順 4 へ戻る。無ければ `python tools/visual_review.py approve --note "<変化したケースと目視した範囲・判断根拠、変化 0 で読まなかった件数>"`。note はユーザーも読むので、何が変わったか・どこを見たかを先に、平易な言葉で書く。
+- **approve の後、変わった絵をユーザーが後から見られるページへ載せる**（ユーザー判断: 承認は Claude がして、絵はページで後から確かめてもらう）。`python tools/review_page.py build` でページの元を作り、`dev_safe/Tests/visual_review/page/publish_plan.json` の `files`・`remove` を claude-artifacts の `publish_files` へ渡す（公開先の slug は同じフォルダの `artifact.json`、`base_version` は `get_artifact` で引く）。載せたことを報告に書く。
+- アルゴリズムの作業を始めるときと、ユーザーに「読んで」と言われたときは、そのページの答えを `db_list`（collection `reviews`）で読む。`choice` が `ng` の件は、一言を読んで、その変更を取り消すか直すかを決めて実行し、報告する。
 - 承認は時刻ではなく、測った中身に結び付く。pre-commit は、ステージしたファイルが「HEAD と同じ」か「承認した比較で測った中身と同じ」なら通す（ファイル単位。1 つのファイルの hunk を分けると落ちる）。コミットの前に `python tools/visual_review.py check --index` で確かめられる。dev_safe の測定器・基準をステージしたコミットにも、dev_safe のフックが同じ承認を求める。
 
 ## 停止条件
