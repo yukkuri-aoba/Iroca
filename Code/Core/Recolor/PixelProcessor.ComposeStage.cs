@@ -98,6 +98,13 @@ namespace Iroca {
                             int i = rowOff + x;
                             float s = strengthForRecolor[i];
                             float maRaw = mixAlphaLocal != null ? mixAlphaLocal[i] : -1f;
+                            // 淡い地の被覆率で弱めた画素: 強さの代わりに倍率でふつうの経路を塗る(縁の置き換えも使わない)。
+                            bool pgSelf = false;
+                            if (maRaw >= MixSelfBase) {
+                                s = maRaw - MixSelfBase;
+                                maRaw = -1f;
+                                pgSelf = true;
+                            }
                             // 解析が「素材そのもの」と判定した弱い選択の画素: 全強度で再着色する。
                             if (maRaw >= MixAsMaterial) { s = 1f; maRaw = -1f; }
                             bool mix = maRaw >= 0f;
@@ -152,11 +159,12 @@ namespace Iroca {
                                         decon.a);
                                 }
                                 decon.a = originalPixels[i].a;
+                                // 淡い地の色み(pgSelf)は、同じ縁の値へ強さ s のぶんだけ寄せる(元の塗りより遠くへは行かない)。
                                 if (room >= 0.999f) {
-                                    pixels[i] = decon;
+                                    pixels[i] = pgSelf ? Color32.Lerp(originalPixels[i], decon, s) : decon;
                                 } else if (ea > 0f) {
                                     float a = ea < room ? ea : room;
-                                    pixels[i] = AddScaledDelta(pixels[i], decon, originalPixels[i], a / ea);
+                                    pixels[i] = AddScaledDelta(pixels[i], decon, originalPixels[i], pgSelf ? a / ea * s : a / ea);
                                     SetClaimed(claimedLocal, claimedFlag, i, Mathf.Min(1f, claimedNow + a));
                                     continue;
                                 } else {
@@ -193,7 +201,8 @@ namespace Iroca {
                             if (topMost) {
                                 // 最上位の寄与(claimed≈0)。es=s なので従来挙動と完全一致し、
                                 // 単一ゾーン/非重複ピクセルの出力はバイト単位で不変。
-                                pixels[i] = es >= 0.999f ? recolored : Color32.Lerp(pixels[i], recolored, es);
+                                // 淡い地の色み(pgSelf)は元の画素から寄せる(前の段が書いた値から寄せると、全強度の塗りより遠くへ出ることがある)。
+                                pixels[i] = es >= 0.999f ? recolored : Color32.Lerp(pgSelf ? op : pixels[i], recolored, es);
                             } else {
                                 // 下位ゾーン: front-to-back over。透明な残り領域へ es 分だけ色を充填する。
                                 // pixels[i] += (recolored - original) * es （上位が置いた色は保持される）。

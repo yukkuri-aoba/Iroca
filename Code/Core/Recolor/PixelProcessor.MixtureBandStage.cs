@@ -58,6 +58,11 @@ namespace Iroca {
                             int mm = 2 * Mathf.Max(MixBandRadius + 1, decontaminationRadius) + 1;
                             int my0 = Mathf.Max(0, rcMinY - mm), my1 = Mathf.Min(h - 1, rcMaxY + mm);
                             int mx0 = Mathf.Max(0, rcMinX - mm), mx1 = Mathf.Min(w - 1, rcMaxX + mm);
+                            // 淡い地の被覆率が読む範囲まで広げる(混色帯が読む所の値は同じ)。
+                            PaleGroundReadRect(w, h, rcMinX, rcMinY, rcMaxX, rcMaxY,
+                                out int px0, out int py0, out int px1, out int py1);
+                            mx0 = Mathf.Min(mx0, px0); my0 = Mathf.Min(my0, py0);
+                            mx1 = Mathf.Max(mx1, px1); my1 = Mathf.Max(my1, py1);
                             FillExcludedRect(mixExcluded, w, mx0, my0, mx1, my1,
                                 maskColOf, maskRowBase, commonMask, zoneMask, po);
                         }
@@ -72,6 +77,18 @@ namespace Iroca {
                                 mixExcluded, cancellationToken, zone);
                             memo.Mix = builder.Build();
                         }
+                        _sub.Mark(SpMixBand);
+                        // 淡い地の被覆率: 混色帯の後に、選択が淡い勾配の途中で切れている所の塗りを弱める(PixelProcessor.PaleGround.cs)。
+                        PaleGroundResult pg = AnalyzePaleGround(originalPixels, strengthForRecolor, mixAlpha,
+                            memo.MixMinX, memo.MixMinY, memo.MixMaxX, memo.MixMaxY, w, h,
+                            zRegMidMap, zRegUpMap, zRegLmid, zoneMaterial, includedPx, mixExcluded,
+                            rcMinX, rcMinY, rcMaxX, rcMaxY, cancellationToken);
+                        try {
+                            ApplyPaleGround(pg, memo, mixAlpha, w, po);
+                        } finally {
+                            pg.Release();
+                        }
+                        _sub.Mark(SpPaleGround);
                     } else {
                         // 控えがそろっている: 解析は回さず、被覆率を並びから作り直す。
                         if (memo.Mix == null) {

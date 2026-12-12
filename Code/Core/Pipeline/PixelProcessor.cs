@@ -40,7 +40,7 @@ namespace Iroca {
             SpSelCacheStore = 13, SpSolidify = 14, SpDecontamExcl = 15,
             SpDecontam = 16, SpWashSample = 17, SpAnchor = 18, SpRegionLRange = 19, SpMedianLMap = 20,
             SpRecolorBBox = 21, SpRecolorLoop = 22, SpAchromaFringe = 23, SpPaletteHash = 24,
-            SpPaletteIds = 25, SpPaletteRemap = 26, SpMixBand = 27, SubPhaseCount = 28;
+            SpPaletteIds = 25, SpPaletteRemap = 26, SpMixBand = 27, SpPaleGround = 28, SubPhaseCount = 29;
         private static readonly string[] s_perfSubPhaseNames = {
             "Alloc", "MatchLoop", "ChromaCeiling", "EnclosedNeutral",
             "HlPropagate", "HlBand", "HlEnclosed", "FfComponents",
@@ -48,7 +48,7 @@ namespace Iroca {
             "SelCacheStore", "Solidify", "DecontamExcl",
             "Decontam", "WashSample", "Anchor", "RegionLRange", "MedianLMap",
             "RecolorBBox", "RecolorLoop", "AchromaFringe", "PaletteHash", "PaletteIds", "PaletteRemap",
-            "MixBand",
+            "MixBand", "PaleGround",
         };
 
         // 作業配列(フル解像度の float・bool など。1 ゾーンで同時に 20 本ほど借りる)は使い回す。毎回 new すると

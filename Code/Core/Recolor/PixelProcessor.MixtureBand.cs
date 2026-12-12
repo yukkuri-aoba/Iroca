@@ -396,7 +396,7 @@ namespace Iroca {
             // F' を求めるときの領域の明るさ(近くの素材色のときだけ。成分の地図から引いた値)。
             public float RegL, RegU;
             public byte FR, FG, FB;
-            public byte Kind;   // MixPaintKeep / MixPaintLocal / MixPaintZone / MixPaintMaterial
+            public byte Kind;   // MixPaintKeep / MixPaintLocal / MixPaintZone / MixPaintMaterial / MixPaintSelf
         }
 
         // MixPaint.Kind: 素材が乗っていない(元の色のまま)/ 近くの素材色 F で塗る / ゾーンの素材色で塗る /
@@ -438,6 +438,9 @@ namespace Iroca {
                     if (e.Kind == MixPaintKeep) {
                         mixedPixels[i] = op;
                         continue;
+                    }
+                    if (e.Kind == MixPaintSelf) {
+                        continue;   // 淡い地の被覆率: 合成の段が、元の強さの代わりに倍率でふつうの経路で塗る
                     }
                     byte fRb = e.FR, fGb = e.FG, fBb = e.FB;
                     Color32 fTo = e.Kind == MixPaintLocal
