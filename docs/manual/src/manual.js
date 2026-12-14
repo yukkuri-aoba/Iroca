@@ -11,17 +11,17 @@
       manual: 'マニュアル', search: '検索', toc: '目次', other: 'EN',
       noHit: '「%s」に当てはまる項目はありません',
       footNote: 'いろか %s のマニュアルです。いつも最新の版の説明なので、古い版では画面や項目が違うことがあります。',
-      changelog: '変更履歴', fontNote: '書体: Noto Sans JP（SIL Open Font License 1.1）',
-      lead: 'はじめて使うときは「<a href="#quickstart">はじめての色替え</a>」から。',
-      video: '紹介動画（1 分 33 秒・YouTube）',
+      changelog: '変更履歴', fontNote: '書体: M PLUS Rounded 1c（SIL Open Font License 1.1）',
+      lead: 'はじめて使うときは<a class="cta" href="#quickstart">はじめての色替え</a>',
+      video: '紹介動画（1 分 33 秒・YouTube）', onpage: 'この章',
     },
     en: {
       manual: 'User Manual', search: 'Search', toc: 'Contents', other: '日本語',
       noHit: 'Nothing matches “%s”',
       footNote: 'Manual for Iroca %s. It always describes the latest version, so older versions may look different.',
-      changelog: 'Changelog', fontNote: 'Typeface: Noto Sans JP (SIL Open Font License 1.1)',
-      lead: 'New to Iroca? Start with <a href="#quickstart">the quick start</a>.',
-      video: 'Intro video (1:33, YouTube, Japanese captions)',
+      changelog: 'Changelog', fontNote: 'Typeface: M PLUS Rounded 1c (SIL Open Font License 1.1)',
+      lead: 'New to Iroca?<a class="cta" href="#quickstart">Quick start</a>',
+      video: 'Intro video (1:33, YouTube, Japanese captions)', onpage: 'On this page',
     },
   };
 
@@ -35,6 +35,7 @@
 
   const root = document.documentElement;
   const toc = $('#toc');
+  const rail = $('#onpage');   // 広い画面の右の列: 今の章の小見出し
   const qInput = $('#q');
   const qClear = $('#q-clear');
   const noHit = $('#no-hit');
@@ -93,6 +94,7 @@
     $('#lang').textContent = T[next].other;
     qInput.placeholder = T[next].search;
     toc.setAttribute('aria-label', T[next].toc);
+    rail.setAttribute('aria-label', T[next].onpage);
     buildToc();
     applyFilter();
     observeHeadings();
@@ -100,6 +102,7 @@
   $('#lang').addEventListener('click', () => applyLang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]));
 
   /* ── 目次 ───────────────────────────────── */
+  // 小見出しは今いる章の分だけ開く（li.open）。1400px 以上では目次は章名だけにし、今の章の小見出しは右の列に出す（CSS）。
   function buildToc() {
     const ol = document.createElement('ol');
     DATA.nav[lang].forEach((sec, i) => {
@@ -126,6 +129,33 @@
       ol.append(li);
     });
     toc.replaceChildren(ol);
+    railSid = null;
+  }
+
+  let railSid = null;
+  function buildRail(sid) {
+    if (sid === railSid) return;
+    railSid = sid;
+    const sec = DATA.nav[lang].find(s => s.id === sid);
+    if (!sec) { rail.replaceChildren(); return; }
+    const head = document.createElement('p');
+    head.className = 'op-label';
+    head.textContent = T[lang].onpage;
+    const title = document.createElement('a');
+    title.className = 'op-title';
+    title.href = '#' + sec.id;
+    title.textContent = sec.title;
+    const ol = document.createElement('ol');
+    sec.subs.forEach(s => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = '#' + s.a;
+      a.dataset.anchor = s.a;
+      a.textContent = s.t;
+      li.append(a);
+      ol.append(li);
+    });
+    rail.replaceChildren(head, title, ...(sec.subs.length ? [ol] : []));
   }
 
   const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -153,19 +183,26 @@
     if (cur === lastCur) return;
     lastCur = cur;
     const sid = cur.closest('.sec').dataset.sid;
-    $$('.toc a').forEach(a => a.classList.remove('cur'));
+    buildRail(sid);
+    $$('.toc a, .onpage a').forEach(a => a.classList.remove('cur'));
+    $$('.toc li.open').forEach(li => li.classList.remove('open'));
     const main = toc.querySelector(`a[data-sid="${sid}"]`);
     main?.classList.add('cur');
+    main?.closest('li').classList.add('open');
+    let sub = null;
     if (cur.tagName === 'H3' && cur.dataset.id) {
-      const sub = toc.querySelector(`a[data-anchor="${CSS.escape(cur.dataset.id)}"]`);
+      const sel = `a[data-anchor="${CSS.escape(cur.dataset.id)}"]`;
+      sub = toc.querySelector(sel);
       sub?.classList.add('cur');
-      if (sub) {
-        // サイドバー内だけを送る。scrollIntoView は祖先（＝ページ本体）も動かしてしまう。
-        const r = sub.getBoundingClientRect();
-        const box = toc.getBoundingClientRect();
-        if (r.top < box.top + 24 || r.bottom > box.bottom - 24) {
-          toc.scrollTop += r.top - box.top - toc.clientHeight / 2;
-        }
+      rail.querySelector(sel)?.classList.add('cur');
+    }
+    // 目次の中だけを送る。scrollIntoView は祖先（＝ページ本体）も動かしてしまう。
+    const shown = sub && sub.offsetParent ? sub : main;
+    if (shown && toc.clientHeight) {
+      const r = shown.getBoundingClientRect();
+      const box = toc.getBoundingClientRect();
+      if (r.top < box.top + 24 || r.bottom > box.bottom - 24) {
+        toc.scrollTop += r.top - box.top - toc.clientHeight / 2;
       }
     }
   }
@@ -186,7 +223,11 @@
   }
 
   function highlight(el, needle) {
-    const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    // 語の切れ目の <wbr> は文字の列を分けてしまうので、改行してよい所の印のまま幅の無い空白に置き換え、
+    // 語がその空白をまたいでも当たるようにする
+    $$('wbr', el).forEach(w => w.replaceWith('\u200b'));
+    el.normalize();
+    const re = new RegExp([...needle].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\u200b?'), 'gi');
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         if (!n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;

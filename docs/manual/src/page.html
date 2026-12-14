@@ -6,7 +6,7 @@
 <title>いろか マニュアル</title>
 <meta name="description" content="VRChat アバター用テクスチャを色替えする Unity Editor 拡張「いろか」のユーザーマニュアル。">
 <meta name="generator" content="{{generator}}">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%231d1d1f'/><circle cx='16' cy='16' r='5' fill='%23e9e9fa'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' rx='8' fill='%231d1d1f'/><circle cx='16' cy='16' r='6' fill='%23f7f6f4'/></svg>">
 <!-- 明暗は OS の設定に従う（右上で切り替えて OS と逆にしたときだけ覚える）。描く前に当てて、ちらつかせない -->
 <script>
   var t = null;
@@ -19,11 +19,11 @@
 <body>
 <a class="skip" href="#main">本文へスキップ</a>
 <header class="top">
-  <div class="brand">
-    <span class="name">いろか</span>
+  <a class="brand" href="#" aria-label="iroca">
+    {{logo}}
     <span class="sub" data-t="manual">マニュアル</span>
     <span class="ver">{{version}}</span>
-  </div>
+  </a>
   <div class="tools">
     <div class="search">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="検索">
@@ -37,24 +37,38 @@
 <div class="layout">
   <nav id="toc" class="toc" aria-label="目次"></nav>
   <main id="main">
+    <!-- 表紙は宣伝画像の表紙（dev_safe/promo/booth_iroca/out/slide-1.png）と同じ組み: 青と黄の斜めの二分にロゴ、白い帯、墨の面 -->
     <header id="cover" class="cover">
-      <p class="eyebrow">いろか</p>
-      <h1 data-t="manual">マニュアル</h1>
-      <p class="lead" data-t-html="lead">はじめて使うときは「<a href="#quickstart">はじめての色替え</a>」から。</p>
+      <div class="cover-art">
+        <div class="cover-head">
+          <h1 class="cover-logo">{{logo_big}}<span class="vh">いろか <span data-t="manual">マニュアル</span></span></h1>
+          <p class="cover-kind"><span class="tag" data-t="manual">マニュアル</span><span class="tag ver">{{version}}</span></p>
+          <p class="lead" data-t-html="lead">はじめて使うときは<a class="cta" href="#quickstart">はじめての色替え</a></p>
+        </div>
 {{intro_video}}
+      </div>
+      <p class="cover-tape">好きな色に、Unity の中で</p>
+      <div class="cover-ink">
+        <p class="cover-desc">アバターテクスチャ色改変ツール</p>
+        <p class="cover-feat">無料 ・ 非破壊（NDMF） ・ Unity 2022.3 / 6 ・ 画像編集ソフトなし</p>
+      </div>
     </header>
     <div id="no-hit" class="no-hit" hidden></div>
 {{articles}}
-    <footer class="foot">
-      <p class="foot-note" data-t="footNote"></p>
-      <p class="foot-links">
-        <a href="https://github.com/yukkuri-aoba/Iroca" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/yukkuri-aoba/Iroca/blob/main/CHANGELOG.md" target="_blank" rel="noopener" data-t="changelog">変更履歴</a>
-      </p>
-      <p class="foot-font" data-t="fontNote">書体: Noto Sans JP（SIL Open Font License 1.1）</p>
-    </footer>
   </main>
+  <aside id="onpage" class="onpage" aria-label="この章"></aside>
 </div>
+<footer class="foot">
+  <div class="foot-in">
+    <p class="foot-logo">{{logo}}</p>
+    <p class="foot-note" data-t="footNote"></p>
+    <p class="foot-links">
+      <a href="https://github.com/yukkuri-aoba/Iroca" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/yukkuri-aoba/Iroca/blob/main/CHANGELOG.md" target="_blank" rel="noopener" data-t="changelog">変更履歴</a>
+    </p>
+    <p class="foot-font" data-t="fontNote">書体: M PLUS Rounded 1c（SIL Open Font License 1.1）</p>
+  </div>
+</footer>
 <div id="zoom" class="zoom" hidden><img alt=""></div>
 <script id="manual-data" type="application/json">{{data}}</script>
 <script src="{{js}}"></script>

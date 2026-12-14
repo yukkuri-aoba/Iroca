@@ -9,6 +9,9 @@
 いろか（Iroca）の開発で使わせていただいたデータ・ソフトウェア等の一覧です。
 最新版は https://github.com/yukkuri-aoba/Iroca/blob/main/CREDITS.md にあります。
 
+ライセンスに基づいて利用させていただいているつもりですが、万一問題があればお問い合わせください。
+すばらしいアバター、衣装、ソフトウェア、ツールを公開してくださった作者の皆様、本当にありがとうございます。
+
 ### 制作
 
 | 役割 | 名前 |
@@ -309,9 +312,10 @@ usuha
 
 ### サードパーティ
 
-- **VPMPackageAutoInstaller**（`Iroca_Installer.unitypackage` に同梱）: Copyright (c) 2022 anatawa12 — MIT License（[全文](https://github.com/anatawa12/VPMPackageAutoInstaller/blob/master/LICENSE)）
-- **MobileSAM**（AI マスク提案のモデル。いろか本体には含まれず、初回にダウンロード）: Apache License 2.0 — 変換済みモデルと NOTICE は [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models)。ライセンスの全文と NOTICE の写しは、いろか本体にも入っています(`Code/MaskSuggest/Licenses/`。モデルと同じフォルダへ置くため)
-- **Noto Sans JP**（オンラインマニュアルの書体。マニュアルに出る字だけに絞って使用。いろか本体には含まれません）: Copyright 2014-2021 Adobe — SIL Open Font License 1.1（[全文](docs/manual/fonts/OFL.txt)）
+- **VPMPackageAutoInstaller**（`Iroca_Installer.unitypackage` に同梱）: Copyright (c) 2022 anatawa12、MIT License（[全文](https://github.com/anatawa12/VPMPackageAutoInstaller/blob/master/LICENSE)）
+- **MobileSAM**（AI マスク提案のモデル。いろか本体には含まれず、初回にダウンロード）: Apache License 2.0。変換済みモデルと NOTICE は [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models)。ライセンスの全文と NOTICE の写しはいろか本体にも入っています(`Code/MaskSuggest/Licenses/`。モデルと同じフォルダへ置くため)
+- **M PLUS Rounded 1c**（オンラインマニュアルの書体。マニュアルに出る字だけに絞って使用。いろか本体には含まれません）: Copyright 2016 The Rounded M+ Project Authors、SIL Open Font License 1.1（[全文](docs/manual/fonts/OFL.txt)）
+- **OTADESIGN Rounded**（オタクとデザイン。ロゴ「iroca」の字形。書体そのものは配布物にもマニュアルにも含めず、字形を画像にして使っています）
 
 ### 連絡先
 
@@ -353,7 +357,8 @@ The list of creators and products is kept in one place, in the [Japanese section
 
 - **VPMPackageAutoInstaller** (bundled in `Iroca_Installer.unitypackage`): Copyright (c) 2022 anatawa12 — MIT License ([full text](https://github.com/anatawa12/VPMPackageAutoInstaller/blob/master/LICENSE))
 - **MobileSAM** (the AI mask suggestion model; not included in Iroca itself, downloaded on first use): Apache License 2.0 — the converted model and NOTICE are in [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models). Copies of the license text and the NOTICE are also included in Iroca itself (`Code/MaskSuggest/Licenses/`, to place them next to the model)
-- **Noto Sans JP** (the typeface of the online manual, limited to the characters used in the manual; not included in Iroca itself): Copyright 2014-2021 Adobe — SIL Open Font License 1.1 ([full text](docs/manual/fonts/OFL.txt))
+- **M PLUS Rounded 1c** (the typeface of the online manual, limited to the characters used in the manual; not included in Iroca itself): Copyright 2016 The Rounded M+ Project Authors — SIL Open Font License 1.1 ([full text](docs/manual/fonts/OFL.txt))
+- **OTADESIGN Rounded** (OTAKU×DESIGN; the letterforms of the "iroca" logo. The font itself is not distributed with Iroca or the manual; only the logo shapes are used as an image)
 
 ### Contact
 

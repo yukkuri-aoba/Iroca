@@ -41,10 +41,15 @@ ASSET_SUFFIXES = (".webp", ".png", ".jpg", ".jpeg", ".mp4", ".webm", ".woff2")
 # 出力のページに入れる印。出力先にこの印の無い index.html があれば、別物とみて消さずに止める。
 GENERATOR = "Iroca docs/manual/build_manual.py"
 
-# 書体は宣伝画像・紹介動画と同じ Noto Sans JP（2026-10-17 まで Zen Maru Gothic）。原稿に出る字だけに絞った WOFF2 を build_fonts.py が作る。
+# 書体は宣伝画像（dev_safe/promo/booth_iroca）の和文と同じ M PLUS Rounded 1c（2026-12-05 まで Noto Sans JP、
+# 2026-10-17 まで Zen Maru Gothic）。原稿に出る字だけに絞った WOFF2 を build_fonts.py が作る。
 FONTS = MANUAL / "fonts"
-FONT_WEIGHTS = {500: "Medium", 700: "Bold"}     # 本文 / 見出しと強調（太さを変えられる書体を、この太さに固めて出す）
-FONT_FAMILY, FONT_FILE = "Noto Sans JP", "noto-sans-jp"
+FONT_WEIGHTS = {500: "Medium", 700: "Bold", 800: "ExtraBold"}   # 本文 / 強調と小さな札 / 見出し（配布元の太さごとの TTF の名前）
+FONT_FAMILY, FONT_FILE = "M PLUS Rounded 1c", "mplus-rounded-1c"
+
+# ロゴ（小文字の iroca）。書体 OTADESIGN Rounded は配布できないので、build_fonts.py が字形をパスにした SVG を作り、ページに埋め込む。
+LOGO_SVG = MANUAL / "img" / "brand" / "iroca.svg"
+LOGO_DROP = 26     # 表紙のロゴの墨の落とし（字の大きさ 1000 に対して。宣伝画像の表紙 make_iroca.py の big_logo と同じ割合）
 
 
 # ── 書体 ─────────────────────────────────────────────────────────
@@ -75,10 +80,38 @@ def font_css(urls: list[str]) -> str:
     rules = [(f'@font-face {{ font-family: "{FONT_FAMILY}"; font-style: normal; '
               f'font-weight: {weight}; font-display: swap; src: url({url}) format("woff2"); }}')
              for weight, url in zip(FONT_WEIGHTS, urls)]
-    return ("/* Noto Sans JP — Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'."
+    return ("/* M PLUS Rounded 1c — Copyright 2016 The Rounded M+ Project Authors."
             " SIL Open Font License 1.1"
             " (https://openfontlicense.org). マニュアルに出る字だけに絞っている。 */\n"
             + "\n".join(rules))
+
+
+# ── ロゴ ─────────────────────────────────────────────────────────
+
+def logo_parts() -> tuple[str, str]:
+    """ロゴの SVG の viewBox とパス。"""
+    s = LOGO_SVG.read_text(encoding="utf-8") if LOGO_SVG.is_file() else ""
+    vb, d = re.search(r'viewBox="([^"]+)"', s), re.search(r' d="([^"]+)"', s)
+    if not (vb and d):
+        raise SystemExit(f"ロゴの SVG を読めません: {LOGO_SVG.relative_to(ROOT)}（build_fonts.py --logo で作り直してください）")
+    return vb.group(1), d.group(1)
+
+
+def logo_svg(cls: str) -> str:
+    """墨 1 色のロゴ（塗りは文字の色。暗い表示では紙の色になる）。"""
+    vb, d = logo_parts()
+    return (f'<svg class="{cls}" viewBox="{vb}" aria-hidden="true" focusable="false">'
+            f'<path fill="currentColor" d="{d}"/></svg>')
+
+
+def logo_big() -> str:
+    """表紙のロゴ。宣伝画像の表紙と同じ、白い字に右下へ墨の平らな落とし。"""
+    vb, d = logo_parts()
+    x, y, w, h = (float(v) for v in vb.split())
+    return (f'<svg class="logo-big" viewBox="{x:g} {y:g} {w + LOGO_DROP:g} {h + LOGO_DROP:g}"'
+            ' aria-hidden="true" focusable="false">'
+            f'<path fill="#1d1d1f" transform="translate({LOGO_DROP} {LOGO_DROP})" d="{d}"/>'
+            f'<path fill="#fff" d="{d}"/></svg>')
 
 
 # ── 素材 ─────────────────────────────────────────────────────────
@@ -345,6 +378,12 @@ class Renderer:
         out = re.sub(r"<(x-shot|x-demo|x-before-after|x-clip)\b([^>]*)>(.*?)</\1>", sub, body, flags=re.S)
         if "<x-" in out:
             raise SystemExit("閉じていないカスタムタグがあります: " + out[out.index("<x-"):][:80])
+        # 表は横に送れる箱に入れる（狭い画面で、表がページごと横にはみ出さないように）
+        out = re.sub(r"<table\b.*?</table>", lambda m: f'<div class="table-wrap">{m.group(0)}</div>', out, flags=re.S)
+        # 「1. テクスチャを開く」のような手順の見出しは、番号を宣伝画像の手順と同じ大きな色の数字にする（文字はそのまま）
+        out = re.sub(r'(<h3 id="[^"]+"[^>]*>)(\d+)\. ',
+                     lambda m: f'{m.group(1)}<span class="step-n" data-n="{(int(m.group(2)) - 1) % 3}">'
+                               f'{m.group(2)}<span class="step-dot">.</span></span> ', out)
         return out
 
 
@@ -357,6 +396,86 @@ def ids_for_lang(body: str, lang: str, default: str) -> str:
     if lang == default:
         return ID_RE.sub(lambda m: f'id="{m.group(1)}" data-id="{m.group(1)}"', body)
     return ID_RE.sub(lambda m: f'data-id="{m.group(1)}"', body)
+
+
+# ── 和文の改行の位置 ───────────────────────────────────────────────
+# 本文は CSS の word-break: keep-all で和文の字の間では改行させず、文節の切れ目に置いた <wbr> でだけ改行させる
+# （「確｜認画面」のように語の途中で切れないように）。組み立てるときに入れるので、どのブラウザでも同じに効く
+# （CSS の word-break: auto-phrase は 2026 年の時点で Chrome 系だけ）。文節の切れ目は字の種類の変わり目から決める:
+# 句読点・閉じ括弧の後、開き括弧の前、ひらがなの後に漢字・カタカナ・英数字が来る所（「画像を｜使う」）。
+# 入らないほど長い語は CSS の overflow-wrap: anywhere で途中で切る。
+_HIRA = "ぁ-ゟ"
+_KATA = "゠-ヿㇰ-ㇿｦ-ﾟ"
+_KANJI = "㐀-䶿一-鿿豈-﫿々〆〇"
+_OPEN = "「『（【〔［〈《“‘(["
+_CLOSE = "」』）】〕］〉》”’)]、。，．！？：；…‥・"
+_RE_HIRA = re.compile(f"[{_HIRA}]")
+_RE_WORD = re.compile(f"[{_KATA}{_KANJI}A-Za-z0-9]")
+_RE_CJK = re.compile(f"[{_HIRA}{_KATA}{_KANJI}]")
+# 中では改行の印を入れない要素（コードと、文でない中身）
+_NO_BREAK_TAGS = {"code", "pre", "kbd", "samp", "script", "style", "svg", "textarea", "title", "math"}
+_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _break_between(prev2: str, a: str, b: str) -> bool:
+    """字 a と字 b の間で改行してよいか（prev2 は a の前の字）。"""
+    if not (_RE_CJK.match(a) or _RE_CJK.match(b) or a in _CLOSE or b in _OPEN):
+        return False   # 英数字どうし・記号どうしはブラウザに任せる（空白で改行する）
+    if b in _CLOSE or b in "ーゝゞヽヾっゃゅょッャュョ":
+        return False
+    if a in _OPEN:
+        return False
+    if a in _CLOSE:
+        return True
+    if b in _OPEN:
+        return True
+    if _RE_HIRA.match(a) and _RE_WORD.match(b):
+        # 「ご確認」「お使い」の接頭の「お」「ご」の後では切らない
+        return not (a in "おご" and not _RE_HIRA.match(prev2 or " "))
+    return False
+
+
+def phrase_breaks(text: str) -> str:
+    """地の文（タグ・文字参照を含まない、エスケープ済みの文字列）の文節の切れ目に <wbr> を入れる。"""
+    out = []
+    prev2 = ""
+    for i, ch in enumerate(text):
+        if i and _break_between(prev2, text[i - 1], ch):
+            out.append("<wbr>")
+        out.append(ch)
+        prev2 = text[i - 1] if i else ""
+    return "".join(out)
+
+
+def zw_breaks(text: str) -> str:
+    """phrase_breaks の印を幅の無い空白（U+200B）にしたもの（タグを入れられない所の文字列用）。"""
+    return phrase_breaks(text).replace("<wbr>", "​")
+
+
+def add_phrase_breaks(body: str) -> str:
+    """HTML の地の文に phrase_breaks を当てる（タグの中・文字参照・コードの中には入れない）。"""
+    out = []
+    stack: list[str] = []
+    for tok in re.split(r"(<[^>]*>)", body):
+        if not tok:
+            continue
+        if tok.startswith("<"):
+            m = re.match(r"<(/?)([a-zA-Z][\w-]*)", tok)
+            if m:
+                name = m.group(2).lower()
+                if m.group(1):
+                    if name in stack:
+                        del stack[len(stack) - 1 - stack[::-1].index(name):]
+                elif name not in _VOID_TAGS and not tok.endswith("/>"):
+                    stack.append(name)
+            out.append(tok)
+        elif _NO_BREAK_TAGS.intersection(stack):
+            out.append(tok)
+        else:
+            # 文字参照（&amp; など）は 1 字として扱い、間に印を入れない
+            parts = re.split(r"(&#?\w+;)", tok)
+            out.append("".join(p if p.startswith("&") and p.endswith(";") else phrase_breaks(p) for p in parts))
+    return "".join(out)
 
 
 def script_safe(s: str) -> str:
@@ -380,11 +499,11 @@ def build() -> dict[str, bytes]:
         r = Renderer(demos, lang)
         secs = []
         for n, c in enumerate(chs, 1):
-            body = ids_for_lang(r.render(c.body), lang, default)
+            body = add_phrase_breaks(ids_for_lang(r.render(c.body), lang, default))
             sid = (f'id="{c.cid}" data-id="{c.cid}"' if lang == default else f'data-id="{c.cid}"')
             # 章番号は目次と同じ 2 桁（検索で章が隠れても番号が詰まらないよう、CSS の counter にしない）
             secs.append(f'<section {sid} class="sec" data-sid="{c.cid}">'
-                        f'<h2 data-num="{n:02d}">{esc(c.title)}</h2>\n{body}</section>')
+                        f'<h2 data-num="{n:02d}">{add_phrase_breaks(esc(c.title))}</h2>\n{body}</section>')
         hidden = "" if lang == default else " hidden"
         articles.append(f'<article class="doc" data-lang="{lang}" lang="{lang}"{hidden}>\n'
                         + "\n".join(secs) + "\n</article>")
@@ -392,7 +511,8 @@ def build() -> dict[str, bytes]:
     data = {
         "langs": list(langs),
         "version": version,
-        "nav": {lang: [{"id": c.cid, "title": c.title, "subs": [{"a": a, "t": t} for a, t in c.subs]}
+        # 目次の名前は JS が文字として入れるので、文節の切れ目の印は <wbr> でなく幅の無い空白にする
+        "nav": {lang: [{"id": c.cid, "title": zw_breaks(c.title), "subs": [{"a": a, "t": zw_breaks(t)} for a, t in c.subs]}
                        for c in chs] for lang, chs in langs.items()},
         "index": {lang: [{"id": c.cid, "title": c.title, "text": c.text} for c in chs]
                   for lang, chs in langs.items()},
@@ -410,6 +530,8 @@ def build() -> dict[str, bytes]:
         "data": script_safe(json.dumps(data, ensure_ascii=False, separators=(",", ":"))),
         "articles": "\n".join(articles),
         "intro_video": intro_video(),
+        "logo": logo_svg("logo"),
+        "logo_big": logo_big(),
         "version": esc(version),
         "lang_hidden": "" if len(langs) > 1 else " hidden",
     }
@@ -480,10 +602,10 @@ PREVIEW_SCRIPT = """<script>
 
 
 def watched_signature() -> tuple:
-    """組み立てに使うファイル（dist/ と生成物を除く docs/manual の中と package.json）の更新時刻と大きさ。"""
+    """組み立てに使うファイル（dist/ と生成物を除く docs/manual の中と package.json、このファイル自身）の更新時刻と大きさ。"""
     items = []
     for p in [*MANUAL.rglob("*"), ROOT / "package.json"]:
-        if not p.is_file() or p.suffix in (".py", ".pyc"):
+        if not p.is_file() or p.suffix == ".pyc" or (p.suffix == ".py" and p.name != Path(__file__).name):
             continue
         rel = p.relative_to(ROOT).parts
         if rel[:3] == ("docs", "manual", "dist") or "__pycache__" in rel:
@@ -503,10 +625,25 @@ def serve_preview(port: int, open_browser: bool) -> int:
     state = {"files": {}, "id": 0, "error": None}
     lock = threading.Lock()
 
+    def fresh_build() -> dict[str, bytes]:
+        """このファイル（組み立ての規則）が起動した後に書き換わっていたら、読み直した版で組み立てる。
+        起動した時点の古い規則のまま組み立て続けると、消えた書体を探して止まるなどの食い違いが出るため。"""
+        st = Path(__file__).stat().st_mtime_ns
+        if st != state.get("self_mtime"):
+            if "self_mtime" in state:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("_build_manual_live", __file__)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                state["build"] = mod.build
+                print("組み立ての規則（build_manual.py）が変わったので読み直しました", flush=True)
+            state["self_mtime"] = st
+        return state.get("build", build)()
+
     def rebuild() -> None:
         started = time.perf_counter()
         try:
-            files = build()
+            files = fresh_build()
         except SystemExit as e:
             err = str(e.code if e.code is not None else e)
         except Exception as e:  # 原稿の書き間違いで止めず、理由を出して次の変更を待つ
