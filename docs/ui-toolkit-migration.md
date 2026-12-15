@@ -52,15 +52,15 @@
 
 ### 3.2 ファイルの分け方（移し方の見立て）
 
-- **普通のフォーム（UITK で書き直す）**: 上部の案内（`IrocaWindow.Layout`・`MaterialColor`・`NoticeBox`・`UpdateNotice`）、
+- 普通のフォーム（UITK で書き直す）: 上部の案内（`IrocaWindow.Layout`・`MaterialColor`・`NoticeBox`・`UpdateNotice`）、
   ゾーンカード（`IrocaWindow.ZoneList`、1,270 行。並べ替えのドラッグは書き直し）、加工設定、マスク欄（`MaskPaintView` の欄・
   `MaskSuggestSection`・`MeshPartSection`）、プリセット（`PresetsView`）、書き出し（`ExportView`）、別窓 `MaskBrushWindow`、
   インスペクター 2 つ。
-- **自前で描いて入力を取る面（IMGUIContainer に残す）**: プレビュー一式（`PreviewView`・`.Input`・`.Overlays`・
+- 自前で描いて入力を取る面（IMGUIContainer に残す）: プレビュー一式（`PreviewView`・`.Input`・`.Overlays`・
   `.SceneHighlight`・`.ContextMenu`・`PreviewRenderer`・`PreviewDiffDrawer`＋`PreviewDiff.shader`・`DetailPreviewView`・
   `UvDetailOverlay`）。シェーダーが IMGUI のクリップ（`_GUIClipTexture`）に依存し、`GUI.BeginClip`・`Handles`・`hotControl` が
   一体になっている。プレビューの見出しの行（比較・差分・ズーム）だけは UITK にしてもよい。
-- **UI でない（手を付けない）**: `IrocaWindow.Recipe`・`.AutoTune`・`.SceneClick`・`.Document`・`.Autosave`、
+- UI でない（手を付けない）: `IrocaWindow.Recipe`・`.AutoTune`・`.SceneClick`・`.Document`・`.Autosave`、
   `MaskPaintView.Overlay`・`.Persistence`、`MaskSuggestController`、`MeshPartController`、`DetailTiles`、`RecipeImportWatcher`。
 
 ### 3.3 状態の持ち方
@@ -152,38 +152,38 @@ IrocaWindow.CreateGUI()
 
 Code/UI はハーネスにも視覚レビューのゲートにも入らないので、次を段ごとに通す。
 
-1. **build-check**: `dotnet build scripts/build-check/IrocaEditor.csproj` と `IrocaNdmfCheck.csproj`（NDMF あり・なし）。
+1. build-check: `dotnet build scripts/build-check/IrocaEditor.csproj` と `IrocaNdmfCheck.csproj`（NDMF あり・なし）。
    Unity 6 は `-p:UnityVersion=6000.0.67f1` などで同じ csproj を通す（2026-11-18 の試作は両方でエラー・警告 0）。
-2. **見た目の前後比較**: `python dev_safe/scripts/ui_capture/ui_capture.py run --out <前>`（段の前）→ 変更 →
+2. 見た目の前後比較: `python dev_safe/scripts/ui_capture/ui_capture.py run --out <前>`（段の前）→ 変更 →
    `run --out <後>` → `compare <前> <後> --out <比較>`。窓の大きさ 4 つ（728×700・1024×900・1400×700・520×760）×
    日本語・英語。Iroca_Lite で背面のまま撮れる（UITK の窓も撮れることを試作で確かめた）。変わった画を目視する。
    NDMF ありの書き出し欄は Lite に無いので、Iroca_Dev で窓の大きさも中身も変えずに 1 枚撮って見る。
-3. **EditMode**: `scripts/Run-EditorTests.ps1 -HostProject <Iroca_U2022_ifx>` と Unity 6 のホスト（`Iroca_U6`）。
-4. **手で確かめる操作**（撮影では見えない入力。段 0 で一覧にする）: スポイト（変えたい色・別の色を追加）・右クリックの
+3. EditMode: `scripts/Run-EditorTests.ps1 -HostProject <Iroca_U2022_ifx>` と Unity 6 のホスト（`Iroca_U6`）。
+4. 手で確かめる操作（撮影では見えない入力。段 0 で一覧にする）: スポイト（変えたい色・別の色を追加）・右クリックの
    メニュー・Ctrl+スクロールのズームとパン・ブラシ・Esc で武装の解除・Ctrl+Z/Ctrl+Y・テキスト欄の入力中のショートカット・
    ゾーンの並べ替え（窓の外で離す）・ジョブ中のキャンセル・別窓のプレビュー・言語の切り替え・スクリプトの再読み込みの後・
    Play モードの出入り・ライトのスキン・表示倍率 125%。
-5. **source_checks**: `python -m pytest scripts/source_checks`（ソースを読む検査が UI の書き換えで落ちないか）。
+5. source_checks: `python -m pytest scripts/source_checks`（ソースを読む検査が UI の書き換えで落ちないか）。
 
 ## 7. 着手するときの手順
 
 1. 3 章の数を取り直す（`Code/UI` の行数、`Layout` で決める・`GetLastRect`・`hotControl`・`RequestRepaint` の grep）。
    この文書の数と大きく違えば、5 章の段の中身を見直す。
 2. 段 0 を済ませる（契約の一覧、基準の撮影、手で確かめる操作の一覧）。
-3. 段 1 は、まず dev_safe の試作（`_spike/uitk_shell/UitkShellSpike.cs`）の形を本体に移すところから始める。
+3. 段 1 はまず dev_safe の試作（`_spike/uitk_shell/UitkShellSpike.cs`）の形を本体に移すところから始める。
 4. 段ごとに `docs/architecture.md` の UI の節（「IMGUI のビューは毎フレーム状態を読む」）を、4.3 の形に合わせて直す。
 
 ## 8. 危ないところ
 
-- **入力が IMGUIContainer をまたぐ**: キーボードのフォーカス（テキスト欄に入力中の Ctrl+Z）、`hotControl` を取ったまま
+- 入力が IMGUIContainer をまたぐ: キーボードのフォーカス（テキスト欄に入力中の Ctrl+Z）、`hotControl` を取ったまま
   別の要素へ出たとき。プレビューの外で離したドラッグ。試作では実際の入力を確かめていない（段 1 で最初に見る）。
-- **再読み込みと Undo**: 要素の木は再読み込みで作り直される。状態は窓のフィールドにあるので戻るが、`Refresh()` が
+- 再読み込みと Undo: 要素の木は再読み込みで作り直される。状態は窓のフィールドにあるので戻るが、`Refresh()` が
   再読み込みの直後に 1 回走ることを確かめる。Undo の後の表示は 4.3 の `Undo.undoRedoPerformed` が頼り。
   Unity の版で Undo の挙動が違う件（`docs/architecture.md`）は UI の作り替えと独立だが、段ごとに両方の版で見る。
-- **2022.3 の UITK の癖**: ScrollView のスクロールバーの幅・ScrollView の中の IMGUIContainer の幅。試作では問題なかったが、
+- 2022.3 の UITK の癖: ScrollView のスクロールバーの幅・ScrollView の中の IMGUIContainer の幅。試作では問題なかったが、
   ゾーンが多いときの性能（要素の数）と、言語の切り替えでの幅の変化は見ていない。
-- **見た目が少し変わる**: UITK の標準の余白・フォントの行の高さは IMGUI と少し違う。マニュアルの画面写真の撮り直しが要る。
-- **途中の段の混在**: IMGUI と UITK が窓の中に混ざる期間がある。各段で窓全体が動くことを確かめてから次へ。
+- 見た目が少し変わる: UITK の標準の余白・フォントの行の高さは IMGUI と少し違う。マニュアルの画面写真の撮り直しが要る。
+- 途中の段の混在: IMGUI と UITK が窓の中に混ざる期間がある。各段で窓全体が動くことを確かめてから次へ。
 
 ## 9. 決めておくこと（ユーザーの判断）
 

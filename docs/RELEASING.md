@@ -40,14 +40,14 @@ zip + SHA256 + listing更新 + インストーラ・配布zip生成  →  整合
    （いろかの「マニュアル」ボタン・インストーラ・VCC へのリポジトリ追加は、どれも Pages の配信が前提）。
    → この配信から、0.2.1 以降を使っている人のいろかのウィンドウに新しい版のお知らせが出る（`Code/Infra/UpdateCheck.cs`。
    1 日 1 回まで listing を読む）。publish までは VPM zip の URL が開かないので、その間に VCC / ALCOM で更新しようと
-   した人は失敗する。手順 5 まで間を空けない。listing の版の `unity` 欄は、お知らせでも「その版が入る Unity の最低版」
+   した人は失敗する。手順 5 まで間を空けない。listing の版の `unity` 欄はお知らせでも「その版が入る Unity の最低版」
    として使う（今の Unity で入らない版は知らせない）。
    → `release.yml` が起動し、以下を検証してから draft を作成する（不一致は fail）:
    - tag ↔ package.json の version / url
    - CHANGELOG に非空の `## [<VERSION>]` 節
    - README.md の見出しに `Ver <VERSION>`
    - `docs/index.json` に該当バージョンのエントリ + zipSHA256
-5. **資産アップロード + publish**: draft に配布 zip と VPM zip をアップロードし、本文のチェックリスト節を削除して publish。BOOTH の zip は、中身を変えていなければ差し替えない（→「BOOTH の zip」）。
+5. **資産アップロード + publish**: draft に配布 zip と VPM zip をアップロードし、本文のチェックリスト節を削除して publish。BOOTH の zip は中身を変えていなければ差し替えない（→「BOOTH の zip」）。
 6. **検証確認**: `release-verify.yml`（publish/edit で起動）が green になることを確認。fail した場合は zip の差し替え、または `Build-VpmPackage.ps1` 再実行 → listing 再コミットで解消する。
 
 ## BOOTH の zip
@@ -64,7 +64,7 @@ BOOTH の 3 つのバリエーションには、版を上げても差し替え�
 | 応援パック（¥300） | `Iroca_応援パック.zip` | 上の 3 つ＋応援メッセージ |
 | 応援パック+（¥1,000） | `Iroca_応援パック+.zip` | 同上 |
 
-- 応援メッセージの原稿は、プライベート側の `dev_safe/promo/応援パックを購入してくださった方へ.txt`（購入した人だけが読むものなので公開リポに置かない）。テキストは README と同じく BOM 付き UTF-8・CRLF にして入れる。
+- 応援メッセージの原稿はプライベート側の `dev_safe/promo/応援パックを購入してくださった方へ.txt`（購入した人だけが読むものなので公開リポに置かない）。テキストは README と同じく BOM 付き UTF-8・CRLF にして入れる。
 - **作り直して差し替えるのは、中身の元（`scripts/download/README.txt`・`LICENSE`・`scripts/installer/vpai-config.json`・`scripts/Build-Installer.ps1` の creator の版・応援メッセージ）を変えたときだけ。** zip のエントリ日時はこれらの最後のコミット日時なので、中身が同じなら zip はバイト単位で同じになる。作り直した SHA256 が `docs/BOOTH_description.md` の「配布ファイル」に控えた値と同じなら、差し替えは要らない。
 - 中身の元にコミットしていない変更があると止まる（同じ日時で中身の違う zip ができないように）。応援メッセージは dev_safe 側でコミットしておく。
 - README.txt の動作環境は版で変わりうる。変えたら BOOTH の zip も差し替える（毎回ではない）。
@@ -109,7 +109,7 @@ main は develop の祖先とは限らない。2026-10-18 時点で main には 
 
 `.github/workflows/pages.yml` が main から配信する（Pages の Source は GitHub Actions）。載せるのは `docs/index.json` と、`docs/manual/build_manual.py` が原稿から作ったマニュアル（`manual/` にページと CSS・JS・書体・画像・動画）。マニュアルはパッケージには入れず、ここだけで配る。
 
-- 配信のたびに `scripts/pages/build_site.py` が、NDMF の公式 listing（`https://vpm.nadena.dev/vpm.json`）から、いろかが対応する範囲の安定版を index.json に写す。VCC / ALCOM で、いろかのリポジトリだけを追加した人でも NDMF を選べるようにするため。写す項目は公式とまったく同じ（URL・zipSHA256 とも）なので、NDMF の公式リポジトリも追加している環境でもぶつからない（Avatar Optimizer の listing も同じやり方で NDMF を載せている）。
+- 配信のたびに `scripts/pages/build_site.py` が NDMF の公式 listing（`https://vpm.nadena.dev/vpm.json`）から、いろかが対応する範囲の安定版を index.json に写す。VCC / ALCOM で、いろかのリポジトリだけを追加した人でも NDMF を選べるようにするため。写す項目は公式とまったく同じ（URL・zipSHA256 とも）なので、NDMF の公式リポジトリも追加している環境でもぶつからない（Avatar Optimizer の listing も同じやり方で NDMF を載せている）。
 - 対応する範囲は `Code/NdmfIntegration/Iroca.NdmfIntegration.asmdef` の versionDefines（`nadena.dev.ndmf` の式）から読む。NDMF 2.0 が出て対応を広げるときは、asmdef の範囲を変えれば写す範囲も変わる。
 - 範囲の上限は `2.0.0` でなく `2.0.0-0` と書く（`[1.8.0,2.0.0-0)`）。Unity は版を SemVer の順で比べるので、`2.0.0)` だと 2.0 のベータ版（`2.0.0-beta.1` など。`2.0.0` より前と数える）が範囲に入り、未確認の API に対して NDMF 連携がコンパイルされてしまう。`2.0.0-0` は 2.0 のどのプレリリースよりも前の版なので、2.0 系をすべて外せる（Modular Avatar の `<2.0.0-a` と同じ考え）。範囲を変えるときは、この式を使う asmdef（Runtime・本体・NDMF 連携・EditMode テスト）と、インストーラの設定 `scripts/installer/vpai-config.json` の NDMF の範囲（VPM の書き方で `>=1.8.0 <2.0.0-0`。上の「インストーラ unitypackage」）をそろえる。任意の依存の asmdef（AI の Sentis・Inference Engine、MCP for Unity）も上限を同じく `-0` で書く（下の「補足」）。
 - いろかのリリースは頻繁でないので、写した項目はリポジトリへ書き戻さず、毎日配信し直して新しい NDMF を拾う（main への push と手動実行でも配信する）。公式 listing を読めなかった日は組み立てが失敗して配信されず、前回の配信が残る。
@@ -118,11 +118,11 @@ main は develop の祖先とは限らない。2026-10-18 時点で main には 
 
 ## 補足
 
-- 配布 zip は `Code/` を収集するが、**`Code/Debug/`（開発専用の Debug ウィンドウ）は同梱しない**（`Build-VpmPackage.ps1` が明示的に除外）。IrocaEditor.Debug.asmdef は defineConstraints 無しのため、同梱すると全ユーザーで常時コンパイルされ Debug ウィンドウが見えてしまうのを避けるため。
+- 配布 zip は `Code/` を収集するが、**`Code/Debug/`（開発専用の Debug ウィンドウ）は同梱しない**（`Build-VpmPackage.ps1` が明示的に除外）。IrocaEditor.Debug.asmdef は defineConstraints 無しなので、同梱すると全ユーザーで常時コンパイルされ Debug ウィンドウが見えてしまうのを避けるため。
 - `Code/McpIntegration/`（MCP for Unity から AI に出す道具）は 0.3.0 から同梱する（マニュアル「AI エージェントから使う（MCP）」）。0.2.1 では、説明の無い開発用の道具が利用者の AI に並ぶのを避けるため外していた。MCP for Unity 10 が入っているときだけコンパイルされ、MCP for Unity の型はツールの印だけを使う。MCP for Unity が新しい版を出したら、実地確認 38 で確かめてから asmdef の版の範囲を広げる。
 - `Code/PipelineIntegration/`（公式の Unity CLI の `unity mcp`・`unity command` に出すコマンド）は 0.4.0 から同梱する（マニュアル「AI エージェントから使う（MCP）」の Unity CLI の節）。Unity Pipeline（`com.unity.pipeline`。Unity 6.0 以降にしか入らない）の 1.x が入っているときだけコンパイルされ、道具の名前・引数・説明文は MCP 連携と同じ（説明文は `Code/Automation/AutomationToolText.cs` を両方が引く）。Unity Pipeline が新しい版を出したら、実地確認 120 で確かめてから asmdef の版の範囲を広げる。
 - 任意の依存の asmdef の版の範囲も、上限は NDMF と同じく `-0` で書き、次のメジャーのベータ版を外す（`Code/SentisIntegration/Iroca.SentisIntegration.asmdef` の Sentis `[2.0.0,2.2.0-0)`・Inference Engine `[2.2.0,3.0.0-0)`、`Code/McpIntegration/Iroca.McpIntegration.asmdef` の MCP for Unity `[10.0.0,11.0.0-0)`、`Code/PipelineIntegration/Iroca.PipelineIntegration.asmdef` の Unity Pipeline `[1.0.1,2.0.0-0)`）。確かめていない版に対してコンパイルされると、型が合わないときにプロジェクト全体のコンパイルが止まり、Play もアップロードもできなくなる。Unity がこの範囲のとおりに読んでいるかは EditMode テスト `OptionalPackageRangeTests` が見る。Sentis の範囲を変えるときは `Code/MaskSuggest/MaskSuggestInstall.cs` の導入する版とマニュアル（AI の章）もそろえる。
-- ただし MCP for Unity は、次のメジャーの中身を今の系列の次のパッチの名前のベータ版で出したことがある（10.0.0 の前は `9.7.4-beta.3`）。そういう版は範囲の内側なので、上限だけでは防げない。**リリース前**と、**MCP for Unity の新しい minor・ベータ版が出たとき**に、その版を入れた Unity プロジェクト（一度開いて `Library/ScriptAssemblies` を作っておく）に対して MCP 連携の型チェックを回す。最新の正式版とベータ版の両方で確かめる:
+- ただし MCP for Unity は次のメジャーの中身を今の系列の次のパッチの名前のベータ版で出したことがある（10.0.0 の前は `9.7.4-beta.3`）。そういう版は範囲の内側なので、上限だけでは防げない。**リリース前**と、**MCP for Unity の新しい minor・ベータ版が出たとき**に、その版を入れた Unity プロジェクト（一度開いて `Library/ScriptAssemblies` を作っておく）に対して MCP 連携の型チェックを回す。最新の正式版とベータ版の両方で確かめる:
 
   ```powershell
   $env:IROCA_MCP_HOST = "<確かめたい版の MCP for Unity を入れた Unity プロジェクト>"

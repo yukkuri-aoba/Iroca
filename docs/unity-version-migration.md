@@ -11,7 +11,7 @@ Unity 6（6000.0）の検証ホストは `docs/development-setup.md`、再読み
 
 **2026-11-19 に、Unity 6 版の VRChat SDK がオープンベータになった: SDK 3.11.0-beta.1・Unity 6000.0.67f1・Creator Companion 2.5.0-beta.3**
 （2026-11-27 に確認。正式版の日付と、その後に 6.3 以降へ進むかは書かれていない。Built-in Render Pipeline のまま）。
-6000.0 なので、下の表では「不要」に当たる。6000.0.67f1 は、いろかの Unity 6 の検証ホスト `Iroca_U6` と同じ版で、
+6000.0 なので、下の表では「不要」に当たる。6000.0.67f1 はいろかの Unity 6 の検証ホスト `Iroca_U6` と同じ版で、
 開発機とテスト用 PC の両方に入っている（`docs/development-setup.md`）。テスト用 PC の 2022.3.22f1・6000.0.67f1 には、Quest 向けに要る
 Android Build Support も入れてあり、Quest 向けのビルドの台本 `-SdkBuild -BuildTarget Android` は 2026-11-27 に両方の版で通った
 （実アバターの Quest 版・テクスチャは ASTC・色替えした面の期待との差 0。`docs/testing-architecture.md`）。安定版の SDK は 3.10.6（2026-10-30）で Unity 2022.3 のまま。
@@ -27,7 +27,7 @@ lilycalInventory 1.5.2・Avatar Menu Creator for MA 1.39.0・FaceEmo 1.7.0・Poi
   Unity が「Script Updating Consent」（古い API の書き換えの同意）を聞き、押すまで止まる（2022 では出ない。いろかのファイルは対象外）。
 - 依存の宣言で SDK 3.11 を外しているもの（入れるときに VCC/ALCOM に断られうる）: AAO 1.9.24-rc.1（`<3.11.0`）・Gesture Manager 3.9.9・Av3Manager 2.1.2。
 詳しい手順と数字は dev_safe の `docs/unity6_tool_coexistence_2026-11-27/README.md`。
-**正式版の版が 6000.0 から変わったら、次の表で判断し直す。**
+**正式版の SDK が使う版が 6000.0 から変わったら、次の表で判断し直す。**
 
 | VRChat の SDK が使う版 | 対応 |
 |---|---|
@@ -98,7 +98,7 @@ Unity 6000.7.0b7 と 7000.0.0a12 で実際にコンパイルした結果。ど�
 1. **ハッシュと印は `GetHashCode()` に替える。** `LivePreview`・`Routes.IdOf` は `Object.GetHashCode()`、`SceneStamp` は
    `handle.GetHashCode()`。4 つの版すべてでコンパイルできるので `#if` が要らない。`Routes.IdOf` は消えたオブジェクトでも
    値が変わらないことを前提にしている。新しい版でも同じかは実行して確かめる（未確認）。
-2. **識別に使う箇所は、版の違いを 1 か所へ閉じ込める。** `Code/Infra` に小さな型か関数を作り、2022.3 では `int`、
+2. **識別に使う箇所は版の違いを 1 か所へ閉じ込める。** `Code/Infra` に小さな型か関数を作り、2022.3 では `int`、
    新しい版では `EntityId` を持たせる。
    - `int` に詰めない。`EntityId` は 8 バイトで、`GetHashCode()` を識別子の代わりにしないよう公式が注意している。
    - 文字列にするとき（`Signature`・`SessionState` のキー・ファイル名）は `EntityId.ToULong` を使う。`ToString()` の形に頼らない。
