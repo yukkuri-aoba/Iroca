@@ -27,7 +27,7 @@
 再着色  R1 無彩の固め → R2 デコンタミ → R3 再着色の統計（途中で M2 含めるを足す）→ R4 混色帯 → R5 合成 → R6 無彩のフチ消し
 ```
 
-自動調整（A 章）は、この処理の外にある別の流れ（`AutoTuneFlow`）で、ゾーンの設定値（許容範囲・免除・ゲート・「塗らない」）を決める。
+自動調整（A 章）はこの処理の外にある別の流れ（`AutoTuneFlow`）で、ゾーンの設定値（許容範囲・免除・ゲート・「塗らない」）を決める。
 決めた値が上の段の挙動を変える（段が走るか・強さ・ゲートの幅）。
 
 ## 2. 読み方
@@ -150,7 +150,7 @@
   `HlBandVFloor` を名指しで見るものは**見つからない**（`8720c3ea` は汎化レポートと再現データで確かめた）。
 - **定数**: `HlBandCoreThreshold`（不明、HB）・`HlBandAxisEps`（不明）・`HlBandMinSampleSat`（不明）・`HlBandMinSatFrac`（不明）。
 - **前後**: S4 の後。自動調整の閉ループ検証 A9（`VerifyHighlightRecoveryGrowth`）が、この段が有害に広がるゾーンでハイライト補助を落とす（`highlightRecovery` を false にする）。
-  R4 の `IsBoundaryBandMixture` は、この段の候補の色を「境の混色」とみなす判定で参照する（`448b09bc`）。
+  R4 の `IsBoundaryBandMixture` はこの段の候補の色を「境の混色」とみなす判定で参照する（`448b09bc`）。
 
 ### S6 閉領域のハイライト（EnclosedHighlight）
 - **名前**: `RecoverEnclosedHighlight`（`PixelProcessor.Highlight.cs:610`、呼び出し RunSelection.cs:241）。`DebugStages.EnclosedHighlight`
@@ -210,7 +210,7 @@
   `test_part_hue_band_drops_hue_shifted_parts`・`test_envelope_gates_need_majority_inside` [物差し]。
 - **定数**: `CoreMatchDistance`（実測、CR）、`ShadowFloorKeepFrac`（実測）、`PartHueKeepFrac`（実測、PH）。ゲートの幅はゾーンの `shadowValueFloor`・
   `partSatCeiling`・`partHueBand`（自動調整 A6 が導く。手動のゾーンでは 0 = ゲート無し）。
-- **前後**: S8 の直後。S10 以降は、残った成分だけを見る。ゲートの値は A6 が決めるので、自動調整を使わないゾーンではコア規則と DT だけが働く。
+- **前後**: S8 の直後。S10 以降は残った成分だけを見る。ゲートの値は A6 が決めるので、自動調整を使わないゾーンではコア規則と DT だけが働く。
 
 ### S10 穴埋め（HoleFill）
 - **名前**: `FillSmallHoles`（`PixelProcessor.Selection.cs:86`、呼び出し RunSelection.cs:433）。`DebugStages.HoleFill`（走ったときだけ記録）。
@@ -221,7 +221,7 @@
   穴埋め許可の余白は `fd2a01cd`（2026-10-10）素材の色が許容範囲の境目をまたぐ所でノイズにより選ぶ・選ばないが交互になり、元の色の点が残った。
 - **テスト**: 回帰 `test_unpainted_dots.py` [物差し]。削除実験: 外すと 18 件落ちた（塗り残しの点・鮮やかな別パーツを落とすテスト）ので残した。
 - **定数**: `EvHoleFillMarginFrac`（設計、A6 が導く余白の割合）。ゾーンの `holeFillPasses`・`holeFillMinNeighbors`（利用者の設定。台帳の対象外）。
-- **前後**: S9 の後。S11 と同じ緩和マッチの表を使い回す（`RelaxedPalette`。RunSelection.cs 内の同じ式を 2 経路で書いている — 気付いたこと）。
+- **前後**: S9 の後。S11 と同じ緩和マッチの表を使い回す（`RelaxedPalette`。RunSelection.cs 内の同じ式を 2 経路で書いている。気付いたこと）。
   混色帯モード（R4）のゾーンでは走らない（縁の混色は R4 が被覆率で塗るため）。
 
 ### S11 境界回復（BoundaryRecover）
@@ -277,7 +277,7 @@
 
 ## 5. 再着色（`Code/Core/Recolor/`、`Pipeline.cs:160〜165`）
 
-`ZoneState` で値を受け渡す 6 つの段。**混色帯モード（`IsMixtureBandZone`: 境界クリーンアップ ON・境界ぼかし無し・有彩サンプル）**かどうかで、
+`ZoneState` で値を受け渡す 6 つの段。**混色帯モード（`IsMixtureBandZone`: 境界クリーンアップ ON・境界ぼかし無し・有彩サンプル）** かどうかで、
 縁の混色の扱いが 3 系統に分かれる（下の「気付いたこと」）。
 
 ### R1 無彩の固め（AchromaSolidify）
@@ -330,7 +330,7 @@
   緩和マッチが数 px 外へ広げる・旧デコンタミが生の塗り先で再合成する、の 3 通りがあった。細い白線の追加は `448b09bc`（2026-12-04）全強度の再着色がハイライトを
   強く圧縮して、暗い塗り先で輪が黒に沈み細い線が消えた。
 - **テスト**: 回帰 `test_edge_mixture.py` [契約]（合成の式どおりに塗る。正解つきの合成）、EditMode `EditingSessionZoneTests`・`RuntimeParityProbe`。
-  `IsBoundaryBandMixture` を名指しで見るテストは**見つからない**（`448b09bc` は数値の確かめと視覚レビュー）。
+  `IsBoundaryBandMixture` を名指しで見るテストは**見つからない**（`448b09bc` は数値の確認と視覚レビュー）。
 - **定数**: `MixBandRadius`（設計）・`MixMinChroma`（設計）・`MixMinSeparation`（設計）・`MixResidAbs`・`MixResidFrac`（不明）・`MixLightAbs`（実測）・
   `MixLightFrac`（不明）・`MixFlatChroma`（実測）・`MixAlphaPure`（不明）・`MixAlphaMin`（= `AchromaFringeMinAlpha`）ほか 22 個。
 - **前後**: R3 の後（領域の範囲を決めてから）、R5 の前。混色帯モードの縁は R4 が塗り終えるので、S10・S11・R6 は走らない。
@@ -364,7 +364,7 @@
 
 ## 6. 自動調整（`Code/Core/AutoTuneFlow.cs`・`Code/Core/ZoneAutoTuner*.cs`）
 
-自動調整は、スポイトのクリックから、許容範囲・サンプルの補正・免除・ゲート・「塗らない」を導く。選択（3 章）の外の別の流れで、導いた値を
+自動調整はスポイトのクリックから、許容範囲・サンプルの補正・免除・ゲート・「塗らない」を導く。選択（3 章）の外の別の流れで、導いた値を
 ゾーンへ書く。入口は窓の状態 (b)（クリック直後に自動調整）。テストの入口 `dev_safe/scripts/oneshot.py` が製品の段取り
 （`AutoTuneFlow`）をそのまま回す。
 
@@ -417,7 +417,7 @@
 ### A4 許容範囲とトーンの導出（AS・FC）
 - **名前**: `DeriveToleranceAndTones`（`ZoneAutoTuner.cs:559`）→ `TryDeriveAchromaticTolerance`（`Tolerance.cs:111`）・`TryDeriveChromaticTolerance`（:331）・
   `DeriveAutoTonalSamples`（:440）・`TryDeriveChromaticToleranceMulti`（:638）。初期値の階段関数は `MergeAnalyzed`（`ZoneAutoTuner.cs:813`）。
-- **何を**: 許容範囲を、サンプル近傍クラスタの**実マッチ距離の分布**（P95 + 余白）から導く。有彩のサンプルは、同色相のパーツの濃淡（暗・中・明）の代表色を内部サンプルとして
+- **何を**: 許容範囲をサンプル近傍クラスタの**実マッチ距離の分布**（P95 + 余白）から導く。有彩のサンプルは同色相のパーツの濃淡（暗・中・明）の代表色を内部サンプルとして
   自動で足し、和集合の許容を導く（AS）。隣接する同色相パーツを検出して打ち切る（FC）。無彩は RGB 距離。
 - **なぜ**:
   - 無彩: `786bfcba`（2026-06-18）近傍窓の V 広がりから許容を過大評価して、黒や近い有彩色を巻き込んだ。
@@ -438,7 +438,7 @@
 - **なぜ**: `96603eae`（2026-08-25）証拠つき導出の 3 つの変更のうちの 1 つ。
 - **テスト**: 回帰 `test_gradient_seam.py` [契約]（白へ抜けるツヤのグラデに継ぎ目が出ない）。削除実験: 外すと同テストの 5 件で継ぎ目 0→37〜91。
 - **定数**: `EvSheenMinCount`（設計）・`EvSheenMinFrac`（実測）・`EvSheenSatFrac`・`EvSheenValMargin`（不明）。
-- **前後**: A9 の閉ループ検証が、この発火を（有害なら）落とす。
+- **前後**: A9 の閉ループ検証がこの発火を（有害なら）落とす。
 
 ### A6 証拠ゲート（EG）
 - **名前**: `ApplyEvidenceGates`（`ZoneAutoTuner.Evidence.cs:633`）。
@@ -517,7 +517,7 @@
 
 ## 7. `DebugStages` の名前と段の対応
 
-`Code/Core/IDebugCapture.cs` の `DebugStages`。ハーネスの `--explain`（`scripts/headless-run/Harness.Explain.cs`）が、段ごとに「強さを最後に変えた段」
+`Code/Core/IDebugCapture.cs` の `DebugStages`。ハーネスの `--explain`（`scripts/headless-run/Harness.Explain.cs`）が、段ごとに「強さを最後に変えた段」と
 「最初に選んだ段」を集め、ゾーンごとの理由の画像を出す。記録するのは**その段が走ったときだけ**。
 
 | `DebugStages` | 段 | 記録の条件 |
@@ -584,6 +584,6 @@ A7 証拠による補完、A9 閉ループ検証、A10 切り詰めの本体、R
 ## 10. この台帳の保ち方
 
 - 段を足す・外す・走る条件を変えるときは、このファイルの該当節と `DebugStages`（記録の条件）を同じコミットで直す。
-- 段の「きっかけ」は、コミットメッセージに書いた理由の要点をそのまま移す。理由が分からないときは「不明」と書き、推測しない。
+- 段の「きっかけ」はコミットメッセージに書いた理由の要点をそのまま移す。理由が分からないときは「不明」と書き、推測しない。
 - 守るテストは、roles.json の役目が変わったら（契約↔物差し）ここも直す。**台帳とソースの突き合わせの検査はまだ無い**（`algorithm-constants.md` のように
   段の名前をソースと照合する検査を足すのが次の候補）。

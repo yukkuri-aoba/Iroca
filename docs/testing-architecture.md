@@ -188,7 +188,7 @@ Unity は書き出すだけ（EditMode の `scripts/editor-tests/SamParityDumpTe
 | `model_fuzz.py` | ビット詰めのマスクとその編集、UV チャート、切り出しと座標の変換 | 素朴な `bool[]` の参照実装と手ごとに全画素を照合 |
 | `editor_fuzz.py` + `scripts/editor-tests/Fuzz*Tests.cs` | Unity の中でしか動かない入口（自動化の依頼・保存ファイルの読み込み・Mono の上の PNG） | 例外を漏らさない、失敗した依頼がファイルを残さない、解放漏れ、`LoadImage` との画素一致 |
 
-入力は、製品の正しい利用で行き着く値（valid）と、範囲外・壊れた入力（hostile）に分ける。valid での失敗はすべて不具合の候補、
+入力は製品の正しい利用で行き着く値（valid）と、範囲外・壊れた入力（hostile）に分ける。valid での失敗はすべて不具合の候補、
 hostile は処理されない例外・クラッシュ・ハングだけを数える。入口を足したとき（新しい保存形式・新しい自動化の道具・unsafe な
 読み書きを持つ部品）は、該当する道具に対象を足して回す。
 
@@ -444,7 +444,7 @@ dotnet build scripts/build-check/IrocaSentisCheck.csproj
 ```
 
 別の場所に置くなら `-p:SentisAssembliesPath=` か `IROCA_SENTIS_ASSEMBLIES` で上書きする。
-Iroca_MLDev にはテストを繋いでいない。本物の推論を通す EditMode テストは、Sentis とテストを入れた `Iroca_U2022` で回す
+Iroca_MLDev にはテストを繋いでいない。本物の推論を通す EditMode テストは Sentis とテストを入れた `Iroca_U2022` で回す
 （テスト用 PC にも同じ名前で置いてある。下の「EditMode もテスト用 PC で回せる」）。
 Unity で開くと `Iroca.SentisIntegration.dll` も `Library\ScriptAssemblies` に出る。
 dotnet 側（`scripts/build-check`）も asmdef と同じ境目で分けてある（同じ所の README）が、任意のパッケージのある・無しの
@@ -529,7 +529,7 @@ python tools/test_select.py --run        # 出した順に実行する（最初�
 - docs だけ → source_checks（定数の台帳など）。マニュアルは組み立ても。
 - dev_safe の回帰テストだけの変更 → そのファイルだけ。dev_safe の測定器・基準 → 回帰と視覚レビュー。
 - 採否判断なら `IROCA_GATE_FULL=1`、snapshot は変更前に撮る、は出力の注意に出る。EditMode の絞りは推定なので、迷ったら絞りなしで回す。
-- 判定の確かめは `scripts/source_checks/test_test_select.py`。
+- 判定は `scripts/source_checks/test_test_select.py` で確かめる。
 
 ### テスト用の別 PC で回す（2026-11-11〜）
 
@@ -554,7 +554,7 @@ LAN にテスト用の PC があるときは、テストをそちらで回して
   欠ければ理由を `[remote-test]` の 1 行で出して手元で回す。`--remote` はリモート必須、`--local` は常に手元。
 - 測る中身は**作業ツリーの今の中身**（未コミットの変更と、追跡していない新しいファイルを含む。無視されたものは除く）。
   索引の写しでスナップショットのコミットを作り、本体と dev_safe を git のバンドルで前回からの差分だけ送る。
-  除外には、相手の前回のスナップショットとその**木**、相手の HEAD だった祖先（agent の `info` の `bases`）のうち手元にあるものを
+  除外には相手の前回のスナップショットとその**木**、相手の HEAD だった祖先（agent の `info` の `bases`）のうち手元にあるものを
   渡す（2026-11-25〜。前回のスナップショットは今回の祖先ではないので、コミットだけを除外に渡すと git が木の中身を相手にあると
   数えず、dev_safe の追跡していない大きなファイルを毎回 160MB 送り直していた）。
   手元の索引・ブランチは触らない（`refs/remote-test/snap`・`refs/remote-test/sent` だけ書く）。
@@ -660,9 +660,9 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   - `-SdkUpload` も同じ経路を通るが、SDK のログインと権利の同意は相手の画面で人がする（下の EditMode の節のとおり、当面は使わない）。
 - 実測（2026-11-19、G83）: 初回（ホストの取り込み込み）で全 783 件・成功 747・失敗 0・スキップ 36・351 秒。
   スキップは `-nographics`・AI パッケージの無いホスト・計測用（既定では回らない）で、手元の同じホストと同じ。
-- **本物の AI 推論（Sentis）のテストは、Sentis 入りの別のホスト `Iroca_U2022` で回す**（2026-11-22〜）。
-  既定のホスト `Iroca_U2022_ifx` には Sentis を入れない（AI の無い利用者の分岐 ―「AI が無いので自動調整を飛ばして知らせる」
-  「AI 連携をコンパイルしない」など ― をそこで見続けるため）。`--host` に名前だけを書くと、相手でも手元でも同じ置き場
+- **本物の AI 推論（Sentis）のテストは Sentis 入りの別のホスト `Iroca_U2022` で回す**（2026-11-22〜）。
+  既定のホスト `Iroca_U2022_ifx` には Sentis を入れない（「AI が無いので自動調整を飛ばして知らせる」
+  「AI 連携をコンパイルしない」など、AI の無い利用者の分岐をそこで見続けるため）。`--host` に名前だけを書くと、相手でも手元でも同じ置き場
   （相手は `iroca-remote\hosts\`、手元は `Documents\Avatar_Projects\`）から探す:
   ```powershell
   # AI のテストだけ（GPU で推論する。-Graphics を外すと CPU に切り替えた経路を通り、GPU のテスト 2 件はスキップ）
@@ -705,7 +705,7 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   Avatar Optimizer・lilToon・VRCFury・TexTransTool・lilycalInventory など同じ版のツールを入れた（版の一覧は `docs/unity-version-migration.md` の 1 章）。
   `--host Iroca_U6_VRC -Graphics`（EditMode）・`--host Iroca_U6_VRC -SdkBuild` で回る。パッケージは VPM の listing から zip を取って
   `Packages\` に展開した（開発機の `Documents\Avatar_Projects\` に同じものがある。Library を除いて写すときは、`Packages\` の中の
-  `Library` という名前のフォルダ ― Gesture Manager にある ― まで除かない）。
+  Gesture Manager にある `Library` という名前のフォルダまで除かない）。
   - 実測（2026-11-27、G83）: EditMode は両方 869 件・成功 831・失敗 2・スキップ 36（失敗は MA 1.19 で出るテスト同士の干渉で、単独なら通る）・
     初回 520〜570 秒。`-SdkBuild` は Unity 6 で 32 秒・失敗 0（2 回目以降）。
   - Unity 6 で初めて開くと「Script Updating Consent」の窓（Avatar Menu Creator for MA の 1 ファイル）が出て、画面ありの台本は制限時間まで止まる。
@@ -739,7 +739,7 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
 `compare [--index]` は、相手が使えればそちらで回る（使えなければ手元。`--local` で常に手元）。approve・check は手元。
 - 送る中身は作業ツリーに加えて**索引と HEAD も**手元と同じにする（スナップショットのコミットの 2 番目の親が手元の索引で、
   相手は `read-tree` で索引をそれにそろえる）。測った中身（state。git の blob の id）は手元で数え直しても同じになるので、
-  手元の approve・pre-commit がそのまま通る。`review.json` の入力資産の鍵は、PC で変わらない形（本体からの相対・
+  手元の approve・pre-commit がそのまま通る。`review.json` の入力資産の鍵は PC で変わらない形（本体からの相対・
   `$models/<名前>`）にした。
 - 持ち帰るのは、目視するパネル（`visual_review/compare`・`workflow_review/compare`）と approve が読む JSON
   （`change_summary.json`・`mask_contract.json`・`review.json`）。変更前の画（`snapshot_before`、1GB 超）は相手に置いたまま。
@@ -870,15 +870,15 @@ pytest の開始時（xdist は親）・`generalization_report.py run`・`phanto
 以内のものは残す（未コミットの編集を戻す行き来・走っている実行）。記録の無いもの・判定できないもの（DLL のソースの一覧が無い
 外の DLL など）は消さない。テスト用 PC には開発機のブランチも作業ツリーも無いので、`remote_test.py` が開発機の今の状態の一覧を
 毎回送り（`live.json.gz`。相手の `iroca-remote/live.json.gz` に置き、`IROCA_CACHE_LIVE_FILE` で渡す）、相手は自分の各スロットの
-作業ツリーを足して判定する。一覧が無い・1 日より古ければ git の記録では消さない。追跡されていない入力は、キャッシュのある機械の
+作業ツリーを足して判定する。一覧が無い・1 日より古ければ git の記録では消さない。追跡されていない入力はキャッシュのある機械の
 ファイルの中身で判定する。空きが下限を切ったときは、（1） 無効で猶予中 （2） 記録なし・判定できない （3） 有効 の順に、それぞれ
 古い順に消す（`fixtures._cache_evict` も同じ順）。`python dev_safe/Tests/regression/cache_gc.py --dry-run` は、キャッシュの種類
 ごとに「無効・猶予中・記録なし・判定できない・有効」の内訳を出す。記録を付けているのは、実行キャッシュ（直下）・`results/`
 （oneshot・oneshot_script・sam_proposals・pick_clicks・gtl_*）・`rows/`・`metrics/`・`phantom/`・`ball/`・`decoded/`・
 `gt_tolerance/`・`cropemb/`、DLL の写し（`dllsnap/`・`builds/`。provenance.json から）。`oneshot_samemb/`（ハーネスが自分で書く
 埋め込みの控え）・`oneshot_masks/`（中身のアドレスのマスク）・作業の置き場の類には記録が無く、空きが足りないときだけ消える。
-**鍵に入っていないファイルを記録に入れない**（入れると、そのファイルを変えただけで有効なエントリを消してしまう）。入れ忘れは
-「残す」側に倒れるだけ。新しいキャッシュを足すときは、鍵に中身を入れたファイルを `fixtures.cache_deps`（か
+**鍵に入っていないファイルを記録に入れない**（入れると、そのファイルを変えただけで有効なエントリを消してしまう）。入れ忘れても
+エントリが消えずに残るだけ。新しいキャッシュを足すときは、鍵に中身を入れたファイルを `fixtures.cache_deps`（か
 `cache_deps.record`）に渡す。
 
 以下は経緯。
@@ -1106,7 +1106,7 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
   色ごとの経路を足したら、そこを踏むケースがあるか（片側だけ変えて落ちるか）を確かめること。
 - **改善サイクルの採否判断では `IROCA_GATE_FULL=1` を必ず立てる**（品質ゲートの既定は 4 被写体 × 5 色 + 三角の 21 件・ワンショットの既定は p50 だけで、
   残りを測らずに「全パス」と誤認するため。2026-11-20 に 1 つにまとめた。上の「標準の実行コマンド」）。
-- **製品の挙動を測るゲートは、ゾーンを `fixtures._zone_to_harness` で全項目書く**（2026-11-10〜）。zones JSON の既定
+- **製品の挙動を測るゲートはゾーンを `fixtures._zone_to_harness` で全項目書く**（2026-11-10〜）。zones JSON の既定
   （`ZonesJsonDefaults`）には製品の新しいゾーンと意図的に違う値がある（`highlightRecovery` は JSON が false・UI が true、
   変更先の色は JSON が黒・UI が白）。項目を省いた dict は製品と違う設定を測る（C# の品質ゲートはこれでハイライト系の段を
   通さずに測っていた）。JSON の既定のままで測る理由のあるテストは、dev_safe の `zones_json_default_reliance.json` に
@@ -1152,7 +1152,7 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
     許容の上限・別部品の彩度上限と色相幅 など）: 採用したときの勝ち筋を、名前つきの位置（`pinned_clicks.json` の `edge-pXX`）で
     出力だけから確かめる。2026-11-21 に内部の診断の文字列・導出値・従来とのビット一致を見る assert を外した。
   - 到達目標（xfail strict=False）: `test_oneshot_satisfaction_target`（「満足」= prec ≥ 0.98 ∧ rec ≥ 0.95 ∧ 残存島 ≤ 0.5%。
-    到達すると XPASS で浮かぶので `generalization_report.py freeze` で進める）、`test_click_position_spread_target`
+    到達すると XPASS と出るので `generalization_report.py freeze` で進める）、`test_click_position_spread_target`
     （同じ面の 6 か所の幅）、`test_flip_invariance_target`（上下反転で結果が変わらない）。
   - 「証拠つきが従来の自動調整を下回らない」（`test_evidence_never_worse_than_baseline`）は 2026-11-21 に消した
     （比べる相手の従来は窓では通らない経路で、正解ではない。行き先は台帳の `retired`）。
@@ -1307,7 +1307,7 @@ python tools/visual_review.py check --index         # （任意）今ステー�
   （2026-11-21 にパネルを全部読んだとき、まとめ役と読む役の両方で起きた）。
 - 状態 (b) の計算は被写体ごとに子のプロセスへ配って結果キャッシュに置き、描くときはキャッシュから被写体ごとに読む。
   試験用に `IROCA_REVIEW_PERTURB=<case_id>,…` を立てると、そのケースの塗り先をずらして変化の検知を確かめられる（承認はできない）。
-- 実行キャッシュの鍵には、共通の除外の配列だけでなく、ゾーン別の `includeMask` / `excludeMask` / `evidenceMask` の raw の
+- 実行キャッシュの鍵には共通の除外の配列だけでなく、ゾーン別の `includeMask` / `excludeMask` / `evidenceMask` の raw の
   ヘッダと中身も入る。同じファイル名・mtime・サイズでマスクを更新しても測り直し、欠けたときに古い出力で代用しない。
 - このゲートも net8 のハーネスの評価で、Unity Editor の操作の E2E を代わりにはしない。
 
@@ -1353,7 +1353,7 @@ python tools/visual_review.py check --index         # （任意）今ステー�
 - 再現データの replay は選択を使い回さずに測り（書き出しと同じ経路）、回帰が使い回して測った出力がキャッシュにあれば突き合わせる。
   食い違い（選択キャッシュの鍵の漏れ）があると approve できない（2026-11-10、点検 D-3。上の「実行時間の作り」）。
   2026-11-21 から状態 (b) は 1 ケース 1 プロセス（`--oneshot`）で、使い回しの経路が無いので突き合わせない。
-- `change_summary.json` には、全ケースの塗った状態（`conditions`。approve が一覧の欠けを見る）、基準との突き合わせ
+- `change_summary.json` には全ケースの塗った状態（`conditions`。approve が一覧の欠けを見る）、基準との突き合わせ
   （`baseline_check`）、試験用に変えたケース（`perturbed`）も載る。欠け・退行・試験用の変更があると approve できない。
 - pre-commit フック（`scripts/hooks/pre-commit` → `tools/check_visual_review.py`）は、範囲のファイルがステージされている
   ときに次を見る（2026-11-10 から。それまでは固定設定を承認時刻とファイルの mtime で見ていて、hunk を分けて stage すると
@@ -1438,7 +1438,7 @@ python tools/visual_review.py check --index         # （任意）今ステー�
   両者の出力を突き合わせる仕組みはまだ無い。計画は dev_safe の `docs/test-validity-audit-2026-11-20/stage3-design.md` の 8.3。
   EditMode の自動調整のテストは偽の AI（`FakeMaskSuggestService`）で段の遷移を見るので、Sentis の後処理と数値は通らない。
 - **合成の契約テストが使う `fixtures.run_harness`（と `run_harness_many`・`run_harness_autotune`）は、上原点の配列をそのまま
-  渡す**（製品から見て上下が鏡写し。座標を持つ入力も呼び手の配列の向きのまま）。合成の画像の性質を見る契約には効かないが、
+  渡す**（製品から見て上下が鏡写し。座標を持つ入力も呼び手の配列の向きのまま）。合成の画像の性質を見る契約には影響しないが、
   窓の流れの品質はこの経路で測らない（`oneshot.py` は下原点で渡す）。
 - **品質の物差しの指標（形・コントラスト・ノイズ・範囲の外の変化）は、新しい入口では目と合っていない**。指標が「GT の範囲だけが
   塗られる」を前提にしていて、同じ色の別の部品も塗る今の入口では大きく出る。そのため絶対のしきい値の合否から外し、凍結した基準からの
