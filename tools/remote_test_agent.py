@@ -11,7 +11,7 @@
       inbox/<run_id>/     1 回の実行で受け取ったバンドル・データ・依頼と、持ち帰る結果
       lock                同時に 2 つの実行が作業ツリーを書き換えないための排他（スロット 0 の分）
       Iroca_s<N>/ lock_s<N>   スロット N（1〜）の作業ツリーと排他。スロットごとに独立して 1 実行ずつ（2026-11-20〜）
-      power.lock  power_users/   電源プランを上げ下げする数え（スロットをまたぐので）
+      power.lock  power_users/   電源プラン・電源モードを上げ下げする数え（スロットをまたぐので）
       queue/  queue.lock  予約の列（札 1 つが 1 ファイル。名前の順が並んだ順）と、列を見る間の排他
       running_s<N>.json   スロット N で今動いている実行の名札（status で見せる）
 
@@ -28,10 +28,11 @@
     cleanup <run_id>        inbox/<run_id> を消す
   どのコマンドにも `--slot N` を付けられる（既定 0）。スロットは作業ツリーと排他が別なので、実行が同居できる。
     extract-to <unity|models>   標準入力の tar を決まった置き場へ展開する（準備用）
-    power [get | set <saver|balanced|performance>]   電源プランを見る・切り替える（確認用）
+    power [get | set <saver|balanced|performance>]   電源プランと電源モードを見る・切り替える（確認用）
 
-電源プラン: run は排他を取っている間だけ「高パフォーマンス」にし、終わったら「省電力」へ戻す
-（普段は省電力で置くため。2026-11-14 のユーザー依頼）。
+電源: run は排他を取っている間だけ「高パフォーマンス」（プランと電源モード）にし、終わったら「省電力」
+（プランと電源モードの「最適な電力効率」）へ戻す。普段は省電力で置くため（2026-11-14 のユーザー依頼。
+2026-12-17 に電源モードも戻すよう直した。電源モードが最適なパフォーマンスのままだとアイドルで電力を使う）。
 """
 from __future__ import annotations
 
@@ -356,6 +357,16 @@ POWER_PLANS = {
     "performance": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",  # 高パフォーマンス
 }
 
+# Win11 の「電源モード」(設定 > システム > 電源)は電源プランの上のオーバーレイ。プランと一緒に切り替える（2026-12-17）。
+# 電源プランの名前と対応させる（saver ↔ 最適な電力効率）。powercfg では切り替えられないので powrprof.dll を直接呼ぶ。
+# 管理者権限は要らない。2026-11-14 に一度入れて同日に外したが、アイドルで最適なパフォーマンスのまま電力を使うため戻した。
+POWER_MODES = {
+    "efficiency": "961cc777-2547-4f9d-8174-7d86181b8a7a",   # 最適な電力効率（省電力に当たる）
+    "balanced": "00000000-0000-0000-0000-000000000000",     # バランス
+    "performance": "ded574b5-45a0-4f42-8737-46345c09c238",  # 最適なパフォーマンス
+}
+MODE_OF_PLAN = {"saver": "efficiency", "balanced": "balanced", "performance": "performance"}
+
 
 def set_power_plan(name: str) -> bool:
     """電源プランを切り替える。切り替えられたら True。"""
@@ -385,13 +396,61 @@ def get_power_plan() -> str | None:
     return cur
 
 
+def set_power_mode(name: str) -> bool:
+    """電源モード（オーバーレイ）を切り替える。切り替えられたら True。古い Windows など未対応なら False。"""
+    if os.name != "nt" or name not in POWER_MODES:
+        return False
+    try:
+        import ctypes
+        import uuid
+        dll = ctypes.WinDLL("powrprof")
+        fn = dll.PowerSetActiveOverlayScheme
+        fn.argtypes = [ctypes.c_void_p]
+        fn.restype = ctypes.c_ulong
+        # 呼び出しの間、生かしておく（式の中の一時オブジェクトだと先に解放される）
+        guid = ctypes.create_string_buffer(uuid.UUID(POWER_MODES[name]).bytes_le, 16)
+        return fn(ctypes.addressof(guid)) == 0
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def get_power_mode() -> str | None:
+    """今の電源モード（設定画面のスライダーに出る値）。Actual を読む（Effective は 0 になることがあり、設定と合わない）。"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        import uuid
+        dll = ctypes.WinDLL("powrprof")
+        fn = dll.PowerGetActualOverlayScheme
+        fn.argtypes = [ctypes.c_void_p]
+        fn.restype = ctypes.c_ulong
+        out = ctypes.create_string_buffer(16)
+        if fn(ctypes.addressof(out)) != 0:
+            return None
+        cur = str(uuid.UUID(bytes_le=out.raw))
+    except (OSError, AttributeError, ValueError):
+        return None
+    for k, v in POWER_MODES.items():
+        if v == cur:
+            return k
+    return cur
+
+
+def set_power(plan: str) -> bool:
+    """電源プランと電源モードを揃えて切り替える。両方できたら True。"""
+    ok_plan = set_power_plan(plan)
+    ok_mode = set_power_mode(MODE_OF_PLAN[plan]) if plan in MODE_OF_PLAN else False
+    return ok_plan and ok_mode
+
+
 def cmd_power(argv: list[str]) -> int:
-    """power [get | set <saver|balanced|performance>] — 切り替えの確認用。"""
+    """power [get | set <saver|balanced|performance>] — 切り替えの確認用。プランと電源モードを一緒に扱う。"""
     if argv and argv[0] == "set" and len(argv) > 1:
-        ok = set_power_plan(argv[1])
-        print(f"set {argv[1]}: {'ok' if ok else 'failed'} -> {get_power_plan()}")
+        ok = set_power(argv[1])
+        print(f"set {argv[1]}: {'ok' if ok else 'failed'} -> plan={get_power_plan()} mode={get_power_mode()}")
         return 0 if ok else 1
-    print(get_power_plan())
+    print(f"plan={get_power_plan()} mode={get_power_mode()}")
     return 0
 
 
@@ -417,18 +476,19 @@ def _power_unlock(fd: int) -> None:
 
 
 def power_acquire() -> bool:
-    """この実行のために電源プランを「高パフォーマンス」にする。スロットが同居するので、使っている実行の数を印のファイルで数える。"""
+    """この実行のために電源プラン・電源モードを「高パフォーマンス」にする。スロットが同居するので、使っている実行の数を印のファイルで数える。"""
     fd = _power_lock()
     try:
         POWER_USERS.mkdir(parents=True, exist_ok=True)
         (POWER_USERS / f"slot{SLOT}").write_text(str(os.getpid()))
-        return set_power_plan("performance")
+        return set_power("performance")
     finally:
         _power_unlock(fd)
 
 
 def power_release() -> bool:
-    """この実行の印を外す。ほかの実行がまだ動いていれば（印があり、その排他が取られていれば）省電力へは戻さない。"""
+    """この実行の印を外す。ほかの実行がまだ動いていれば（印があり、その排他が取られていれば）省電力へは戻さない。
+    戻すのは電源プランと電源モードの両方（電源モードを戻し忘れると、アイドルで最適なパフォーマンスのまま電力を使う）。"""
     fd = _power_lock()
     try:
         (POWER_USERS / f"slot{SLOT}").unlink(missing_ok=True)
@@ -437,7 +497,7 @@ def power_release() -> bool:
             if mark.exists() and _lock_busy(slot_paths(i)[1]):
                 return True
             mark.unlink(missing_ok=True)   # 排他が空いているのに残った印（強制終了の名残）
-        return set_power_plan("saver")
+        return set_power("saver")
     finally:
         _power_unlock(fd)
 
