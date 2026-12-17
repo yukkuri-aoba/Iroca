@@ -63,8 +63,8 @@ namespace Iroca {
         // (取り消さない。取り消すと連続したスクロールの間に一度も出ない)。作り直すまでは前の切り出しを元の画像の
         // 座標の位置に描き続ける(ComputeDetailScreenRect)ので、スクロールに付いて動き、新しく見えた端だけが
         // 縮小表示の引き伸ばしになる。
-        // 詳細モード: 表示倍率(PreviewView.EffectiveZoom＝プレビューテクスチャ 1 画素が何 pt か。
-        // 全体表示の倍率込み)がこの値を超えたら、低解像度プレビューの引き伸ばしをやめて
+        // 詳細モード: 表示倍率(PreviewView.DeviceZoom＝プレビューテクスチャ 1 画素が画面の何画素か。
+        // 全体表示の倍率と画面の拡大率込み)がこの値を超えたら、低解像度プレビューの引き伸ばしをやめて
         // ソース解像度から作り直したクロップへ切り替える。
         // 旧実装は「ディスプレイ/ソース比 >= 1」を条件にしていたが、ソースが
         // 大きいほど閾値が previewZoom の上限(4x)を超えてしまい、2K超のテクスチャで
@@ -75,7 +75,20 @@ namespace Iroca {
         // 1.0 ちょうどでなく少し上にするのは、全体表示の倍率が 1 をわずかに超えるだけのウィンドウで
         // (見た目が変わらないのに)確定のたびに全面のクロップを作り直さないため。ズームのストップは
         // 1 の次が 1.25 なので、全体表示が 1 のときの切り替わりは以前と同じ。
-        public const float DetailMinZoom = 1.1f;
+        private const float DetailMinZoom = 1.1f;
+
+        /// <summary>
+        /// 拡大表示の切り出しが要る倍率か。effectiveZoom はプレビューテクスチャ 1 画素が何 pt か、pixelsPerPoint は画面の
+        /// 拡大率(1pt が何画素か。Retina・Windows の表示倍率で 1 より大きい)。
+        /// </summary>
+        internal static bool NeedsDetail(float effectiveZoom, float pixelsPerPoint) => effectiveZoom * pixelsPerPoint > DetailMinZoom;
+
+        /// <summary>
+        /// タイルの細かさを決める倍率(元の 1 画素が画面の何画素か)。pt のままだと、拡大率 200% の画面で半分の細かさになる。
+        /// 縦横は細かく映る方に合わせる(粗い方に合わせると、細かい方の軸がぼける)。
+        /// </summary>
+        internal static float TileScale(float pointsPerSrcX, float pointsPerSrcY, float pixelsPerPoint)
+            => Mathf.Max(pointsPerSrcX, pointsPerSrcY) * pixelsPerPoint;
 
         // 見えている範囲の外に足す余白(画面の pt)。ホイールの 1 段や小さなドラッグのパンで新しく見える幅を覆う程度。
         // 範囲はこれを覆うタイルの並びまで広がる。
@@ -216,9 +229,10 @@ namespace Iroca {
         /// 計算し直さない(以前はクロップだけを計算し直して書き出しと食い違っていた。
         /// dev_safe/docs/zoom_roi_study_2026-10-03.md §3)。
         /// フル段の出力が無い(まだ確定していない・元画素が変わった)ときは何もしない。
-        /// displayZoom は画面上の表示倍率(PreviewView.EffectiveZoom。全体表示の倍率込み)。
+        /// displayZoom は画面上の表示倍率(PreviewView.EffectiveZoom。全体表示の倍率込み。pt)、pixelsPerPoint は画面の拡大率
+        /// (1pt が何画素か。Retina・Windows の表示倍率で 1 より大きい)。
         /// </summary>
-        public void GenerateDetailPreviewAsync(float scale, float displayZoom, Vector2 previewScrollPos,
+        public void GenerateDetailPreviewAsync(float scale, float displayZoom, float pixelsPerPoint, Vector2 previewScrollPos,
             float viewportW, float viewportH, Rect afterRect, Rect beforeRect, PreviewLatencyCycle latency = null) {
             long prepStart = PreviewLatencyCycle.Now;
             var p = Pipeline;
@@ -228,7 +242,7 @@ namespace Iroca {
             if (scale >= 1f) {
                 return;
             }
-            if (displayZoom <= DetailMinZoom) {
+            if (!NeedsDetail(displayZoom, pixelsPerPoint)) {
                 return;
             }
             if (viewportW <= 0f || viewportH <= 0f) {
@@ -258,13 +272,12 @@ namespace Iroca {
             // 余白は画面の大きさで決めるので、切り出しの手間は倍率に依らず見えている範囲の数割増しで済む。
             int marginX = Mathf.CeilToInt(CropMarginPoints / pxPerSrcX);
             int marginY = Mathf.CeilToInt(CropMarginPoints / pxPerSrcY);
-            // タイルは細かく映る方の倍率で縮める(粗い方に合わせると、細かい方の軸がぼける)。
             ScheduleRange(Mathf.Max(0, x0 - marginX), Mathf.Max(0, y0 - marginY),
-                Mathf.Min(srcW, x1 + marginX), Mathf.Min(srcH, y1 + marginY), Mathf.Max(pxPerSrcX, pxPerSrcY), latency, prepStart);
+                Mathf.Min(srcW, x1 + marginX), Mathf.Min(srcH, y1 + marginY), TileScale(pxPerSrcX, pxPerSrcY, pixelsPerPoint), latency, prepStart);
         }
 
         /// <summary>
-        /// 拡大表示の土台のうち [x0, x1) × [y0, y1)(行 0 = 画像の下端)を覆うタイルを、元の 1 画素が画面の pxPerSrc pt に
+        /// 拡大表示の土台のうち [x0, x1) × [y0, y1)(行 0 = 画像の下端)を覆うタイルを、元の 1 画素が画面の pxPerSrc 画素に
         /// なる倍率で並べるジョブを予約する。表示中と同じタイルの並び・同じ土台なら何もしない(false)。
         /// 範囲は <see cref="GenerateDetailPreviewAsync"/> が見えている範囲から決める(テストは直接呼ぶ)。
         /// </summary>

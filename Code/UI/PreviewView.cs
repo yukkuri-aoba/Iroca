@@ -61,6 +61,22 @@ namespace Iroca {
         /// <summary>画面上の表示倍率(プレビューテクスチャ 1 画素が何 pt か)。全体表示の倍率 × ズーム。</summary>
         internal float EffectiveZoom => previewZoom * _fitScale;
 
+        // 画面の拡大率(1pt が何画素か。Mac の Retina は 2、Windows の表示倍率 150% なら 1.5)。描くたびに写す
+        // (ウィンドウを拡大率の違う画面へ動かすと変わる)。
+        [System.NonSerialized] private float _pixelsPerPoint = 1f;
+
+        /// <summary>プレビューテクスチャ 1 画素が画面の何画素か。大きさ・位置は pt(EffectiveZoom)、描く細かさはこちらで決める。</summary>
+        private float DeviceZoom => EffectiveZoom * _pixelsPerPoint;
+
+        private void UpdatePixelsPerPoint() {
+            float ppp = Mathf.Max(1f, EditorGUIUtility.pixelsPerPoint);
+            if (Mathf.Approximately(ppp, _pixelsPerPoint)) {
+                return;
+            }
+            _pixelsPerPoint = ppp;
+            DetailView.MarkViewChanged();
+        }
+
         private int PanelCount => (comparisonMode && rawPreviewTexture != null) ? 2 : 1;
 
         // 比較モードの Before/After 見出し行の高さ。
@@ -554,6 +570,7 @@ namespace Iroca {
             // 作り直しの状態機械(ドラッグ中はプロキシで追従し、手を止めるか離したら確定する)。
             _pipeline.Tick(pointerHeld: PointerHeld);
 
+            UpdatePixelsPerPoint();
             var maskView = _host._maskView;
             TickMaskOverlay(maskView);
             TickAppearance();
@@ -623,14 +640,14 @@ namespace Iroca {
 
             int panelCount = PanelCount;
             float effZoom = EffectiveZoom;
-            _renderer.SyncMagnifyFilters(scale, effZoom);
+            _renderer.SyncMagnifyFilters(scale, DeviceZoom);
 
             // 詳細モード: ソースが縮小されて表示されている(scale<1)テクスチャを、プレビューテクスチャより
             // 大きく表示しているとき(拡大したとき・広いウィンドウの全体表示)、低解像度プレビューの
             // 引き伸ばしではなくソース解像度から作り直したクロップを出す。前後比較では同じ切り出しを
             // 変更前・変更後の両方に重ねる。
             bool detailActive = detScale < 1f &&
-                                effZoom > DetailPreviewView.DetailMinZoom;
+                                DetailPreviewView.NeedsDetail(effZoom, _pixelsPerPoint);
             // 計算の側へ、拡大表示が要るかを伝える(要る間だけ、取り込み後の寸法へ縮めた原本・出力を作る)。
             _pipeline.DetailWanted = detailActive;
 
@@ -1008,7 +1025,7 @@ namespace Iroca {
             // 再構築を撃たないため。倍率は画面上の表示倍率(全体表示の倍率込み。値は前フレームで
             // 確定したもの)。
             if (previewTexture != null) {
-                int ovScale = maskView.OverlayScale(previewTexture.width, previewTexture.height, EffectiveZoom);
+                int ovScale = maskView.OverlayScale(previewTexture.width, previewTexture.height, DeviceZoom);
                 int ovW = previewTexture.width * ovScale;
                 int ovH = previewTexture.height * ovScale;
                 bool sizeStale = maskView.overlayBuiltW != ovW || maskView.overlayBuiltH != ovH;
@@ -1028,7 +1045,7 @@ namespace Iroca {
                     // throttle 時は maskDirty を残し、次フレームで再評価する。
                     // ペイント中は MouseDrag が継続的に Repaint を呼ぶので追加の RequestRepaint は不要。
                 }
-                maskView.SyncOverlayFilter(EffectiveZoom);
+                maskView.SyncOverlayFilter(DeviceZoom);
             }
         }
 
@@ -1064,7 +1081,7 @@ namespace Iroca {
                 var latency = dv.TakeLatencyFor(dv.lastDetailDirtyTime, srcW, srcH);
                 dv.lastDetailDirtyTime = 0;
                 var beforeRect = panelCount == 2 ? dv.lastBeforeRect : default;
-                dv.GenerateDetailPreviewAsync(detScale, effZoom, _previewScrollPos,
+                dv.GenerateDetailPreviewAsync(detScale, effZoom, _pixelsPerPoint, _previewScrollPos,
                     dv.lastViewportW, dv.lastViewportH, dv.lastPreviewRect, beforeRect, latency);
             } else if (dv.lastDetailDirtyTime > 0 || dv.detailJob.IsRunning) {
                 // 作り直しは Repaint のときにしか始めないので、それ以外の入力のイベント(スクロール・ドラッグ)なら

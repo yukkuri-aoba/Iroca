@@ -295,6 +295,30 @@ namespace Iroca.EditorTests {
             AssertSamePixels(dv.detailRawTexture.GetPixels32(), fromJob, after.width, "ジョブの変更前の切り出しと、その場で作ったもの");
         }
 
+        // 切り出しの細かさは画面の画素に合わせる(Mac の Retina・Windows の表示倍率)。pt に合わせると、拡大率 200% の画面で
+        // 半分の細かさになってぼけ、全体表示では切り出しそのものが出なかった。
+        [Test]
+        public void Crop_FollowsTheDisplayScale() {
+            PreviewView.DetailFullResolution = true;   // 土台は 64×64
+            OpenWindow();
+            var preview = _win.Preview;
+            RunFullStage(preview);
+            DetailTileGrid.TileTexels = 4;
+            var dv = preview.DetailView;
+
+            // 全体表示(1 画素 = 1pt)は、拡大率 100% なら切り出しが要らず、200% なら要る。
+            Assert.IsFalse(DetailPreviewView.NeedsDetail(1f, 1f), "拡大率 100% の全体表示");
+            Assert.IsTrue(DetailPreviewView.NeedsDetail(1f, 2f), "拡大率 200% の全体表示");
+
+            // 土台の 64 画素を 32pt に映す(元の 1 画素が 0.5pt)。
+            foreach (var (pixelsPerPoint, width) in new[] { (1f, 32), (2f, 64) }) {
+                Assert.IsTrue(dv.ScheduleRange(0, 0, 64, 64, DetailPreviewView.TileScale(0.5f, 0.5f, pixelsPerPoint)), "切り出しを予約しない");
+                Wait(() => dv.HasPendingResult, "拡大表示の切り出し");
+                dv.ApplyPendingResult();
+                Assert.AreEqual((64, width), (dv.detailCropW, dv.detailPreviewTexture.width), $"32pt = 画面の {width} 画素");
+            }
+        }
+
         // 拡大表示はタイルを並べて作る(0.4.0 の計画の 3.5 の案 A)。並べたものはタイルを 1 枚ずつ縮めたものと同じで、
         // パンでは控えにあるタイルを使う(見えている範囲の周り 1 枚分は先読みしてある)。タイルの並びが変わらなければ
         // 作り直さず、確定段の出力が新しくなったら作り直す。
@@ -333,7 +357,7 @@ namespace Iroca.EditorTests {
                 dv.detailPreviewTexture.GetPixels32(), 12, "新しい出力の並び");
         }
 
-        // 範囲 [x0,x1)×[y0,y1) を、元の 1 画素が画面の 0.5pt の倍率で並べ、届くのと先読みが終わるのを待つ。
+        // 範囲 [x0,x1)×[y0,y1) を、元の 1 画素が画面の 0.5 画素の倍率で並べ、届くのと先読みが終わるのを待つ。
         private static void Show(DetailPreviewView dv, int x0, int y0, int x1, int y1) {
             Assert.IsTrue(dv.ScheduleRange(x0, y0, x1, y1, 0.5f), "切り出しを予約しない");
             Wait(() => dv.HasPendingResult, "拡大表示の切り出し");

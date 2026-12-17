@@ -93,8 +93,8 @@ namespace Iroca {
         /// 全体表示の画像は、元の画像をそのまま載せている(scale>=1)ときだけ、拡大中に「ドット」なら Point にする
         /// (縮小した画像の画素を四角く見せても、元の画素ではないので意味が無い)。
         /// </summary>
-        internal void SyncMagnifyFilters(float scale, float effZoom) {
-            var whole = scale >= 1f && effZoom > 1f && !PreviewView.SmoothMagnify ? FilterMode.Point : FilterMode.Bilinear;
+        internal void SyncMagnifyFilters(float scale, float deviceZoom) {
+            var whole = scale >= 1f && deviceZoom > 1f && !PreviewView.SmoothMagnify ? FilterMode.Point : FilterMode.Bilinear;
             SetFilter(Preview, whole);
             SetFilter(Raw, whole);
             SetFilter(_appearancePreview, whole);
