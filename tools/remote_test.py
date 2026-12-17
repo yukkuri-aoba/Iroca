@@ -231,8 +231,36 @@ def git(repo: Path, *args: str, env: dict | None = None, check: bool = True) -> 
     return r.stdout.decode("utf-8", "replace").strip()
 
 
+def _snap_index_path(repo: Path, head: str) -> Path:
+    """前回のスナップショットの索引の置き場（.git の中。追跡されない）。
+
+    HEAD と、無視の規則（.gitignore の中身と .git/info/exclude）ごとに別の名前にして、どちらかが動いたら使わない
+    （前回は追跡していた項目が今は無視に当たる、といった食い違いを持ち越さない。索引を作り直すのは 1 回だけ）。"""
+    base = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "remote-test-snap-index"))
+    h = hashlib.sha1()
+    ignores = [p for p in git(repo, "ls-files", "-z", "--", ".gitignore", ":(glob)**/.gitignore").split("\0") if p]
+    for rel in sorted(ignores):
+        h.update(rel.encode("utf-8") + b"\0")
+        try:
+            h.update((repo / rel).read_bytes())
+        except OSError:
+            pass
+    exclude = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
+    try:
+        h.update(exclude.read_bytes())
+    except OSError:
+        pass
+    return base.with_name(f"{base.name}-{head[:16]}-{h.hexdigest()[:10]}")
+
+
 def snapshot(repo: Path, tmpdir: Path) -> str:
-    """作業ツリーの今の中身（無視されたファイルを除く）を、HEAD を親にしたコミットにする。"""
+    """作業ツリーの今の中身（無視されたファイルを除く）を、HEAD を親にしたコミットにする。
+
+    `git add -A` は、索引に無い（追跡していない）ファイルを毎回読み直してハッシュする。dev_safe には追跡していない
+    大きなファイル（試作の tar・記録）が約 1.2GB あり、手元の索引の写しから始めると毎回 12〜14 秒かかっていた
+    （2 回目以降の add -A は 0.2 秒）。前回のスナップショットの索引（stat の記録つき）を HEAD ごとに残し、
+    次回はそれから `add -A` する。`add -A` が作る木は作業ツリーの中身で決まるので、始めの索引が違っても同じ木になる
+    （無視の規則が動いたときだけ食い違うので、その名前を変えて使わない）。"""
     index = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "index"))
     tmp_index = tmpdir / f"index-{repo.name}"
     if index.is_file():
@@ -245,11 +273,36 @@ def snapshot(repo: Path, tmpdir: Path) -> str:
     index_tree = git(repo, "write-tree", env=env) if index.is_file() else None
     index_commit = (git(repo, "commit-tree", index_tree, *parent, "-m", "remote-test index", env=env)
                     if index_tree else None)
-    git(repo, "add", "-A", env=env)
+    snap_index = _snap_index_path(repo, head) if head else None
+    if snap_index is not None and snap_index.is_file():
+        try:
+            shutil.copyfile(snap_index, tmp_index)
+        except OSError:
+            if index.is_file():   # 残した索引が読めなければ、従来どおり手元の索引の写しから始める
+                shutil.copyfile(index, tmp_index)
+    for attempt in range(3):
+        # 別のセッションが同じ作業ツリーへ書いている最中のファイル（消えた・短く読めた）で落ちることがある。少し置いてやり直す
+        try:
+            git(repo, "add", "-A", env=env)
+            break
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(1.0)
     tree = git(repo, "write-tree", env=env)
     parents = parent + (["-p", index_commit] if index_commit and head else [])
     commit = git(repo, "commit-tree", tree, *parents, "-m", "remote-test snapshot", env=env)
     git(repo, "update-ref", SNAP_REF, commit)
+    if snap_index is not None:
+        try:    # 次回の元にする（途中で落ちても壊れた索引を残さないよう、書いてから置き換える）
+            part = snap_index.with_name(f"{snap_index.name}.{os.getpid()}.part")
+            shutil.copyfile(tmp_index, part)
+            os.replace(part, snap_index)
+            for old in snap_index.parent.glob("remote-test-snap-index-*"):   # 前の HEAD の分は要らない
+                if old != snap_index and not old.name.endswith(".part"):
+                    old.unlink(missing_ok=True)
+        except OSError:
+            pass
     return commit
 
 

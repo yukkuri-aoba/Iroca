@@ -799,9 +799,25 @@ def _sync_repo(repo: Path, spec: dict, run_dir: Path, git_config: dict[str, str]
     have = _rev(repo, LAST_REF)
     if have != commit:
         raise SystemExit(f"{repo.name}: 受け取ったコミットが合わない（期待 {commit}・手元 {have}）")
+    # 前回の同期の終わりに残した「スナップショットの木の索引」（下の snap_index）を戻してから checkout する。
+    # 同期の最後は索引を呼び手の索引（2 番目の親）へ置き換えるので、スナップショットにだけ入っている追跡外の
+    # ファイル（dev_safe の試作の tar・記録。約 1.2GB・4000 個）が索引に無くなる。そのまま checkout -f すると、
+    # それを毎回丸ごと書き直していた（変更のない回でも dev_safe の checkout が 7 秒）。stat の記録つきの索引を戻せば、
+    # 中身も stat も同じファイルは書かれない（変わったものだけ書く）。無ければ従来どおり。
+    snap_index = repo / ".git" / "iroca-snap-index"
+    idx = repo / ".git" / "index"
+    try:
+        if snap_index.is_file():
+            shutil.copyfile(snap_index, idx)
+    except OSError:
+        pass
     git(repo, "checkout", "-q", "-f", "--detach", commit)
     # テストが書き換えた追跡ファイルや、消えたファイルを戻す（無視されたキャッシュや .venv は残す）
     git(repo, "clean", "-q", "-f", "-d")
+    try:
+        shutil.copyfile(idx, snap_index)
+    except OSError:
+        snap_index.unlink(missing_ok=True)
     # HEAD を呼び手の HEAD（スナップショットの親）へ戻す。作業ツリーと索引はスナップショットのまま。
     # 手元と同じく「HEAD = 最後のコミット・作業ツリー = 未コミットの変更込み」にそろえるため（abcheck の
     # 既定の基準 --base-rev HEAD が、スナップショット自身＝作業ツリーと同じ中身を指して比べられなくなっていた）
