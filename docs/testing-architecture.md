@@ -809,6 +809,8 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
 キャッシュを止めなくても、立てた組み合わせの初回は実際にハーネスが走る（それまでは鍵に入らず、キャッシュを止め忘れると
 ハーネスを 1 回も動かさずに「全パス」になった）。golden はキャッシュを使わない。Unity の中で試すときは、環境変数を立ててから Unity を起動する。
 
+2026-12-17 から、環境の `IROCA_*` のうち「出力に関係しない」と `fixtures._ENV_NOT_OUTPUT`（と `_ENV_NOT_OUTPUT_PREFIX`）に理由つきで載せたもの（キャッシュの切替・置き場・並列数・ゲートの範囲・EditMode の入出力など）を除いた全部を、名前=値の並びのハッシュ `+env<8 桁>` として鍵に足す（拒否リスト方式）。同じ DLL のまま試作の変数（`IROCA_TINT_ON=3` と `=2` など）を変えて掃引しても、別の設定の結果に当たらない。載せ忘れは余計に外れる側に倒れる。上の 4 つの印は今の形のまま、立っていない・空の変数は何も足さない。足す先は `_digest_of_dll` と `samops_digest` の `_mode_suffix()` の 1 か所。C# が読む名前が鍵に入るか台帳にあるかは `test_env_key.py` が見る。
+
 ```powershell
 $env:IROCA_NATIVE_GUARD = "1"; $env:IROCA_POOL_POISON = "1"
 .\.venv\Scripts\python.exe -m pytest scripts/golden -q
