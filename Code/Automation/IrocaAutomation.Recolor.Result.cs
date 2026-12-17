@@ -162,7 +162,7 @@ namespace Iroca {
                 }
                 if (r.apply == ApplyAvatar) {
                     r.note += " The recolor is registered non-destructively and shows in the Scene view (NDMF preview); "
-                        + "the user can undo it with Ctrl+Z, or fine-tune it in the Iroca window (iroca_open).";
+                        + "the user can undo it with Ctrl+Z (Cmd+Z on Mac), or fine-tune it in the Iroca window (iroca_open).";
                 } else if (r.apply == ApplyPreview) {
                     r.note += " Nothing was saved (apply='preview').";
                 }

@@ -24,6 +24,9 @@ namespace Iroca {
         public static void SaveLanguagePreference()
             => UnityEditor.EditorPrefs.SetInt(PrefsKey, (int)CurrentLanguage);
 
+        // キー操作を書いた文言は、どれもこれを通す(Mac では Cmd の書き方になる。ShortcutText)。
+        private static string Keys(string text) => ShortcutText.For(text, ShortcutText.IsMac);
+
         private const string EnglishNoticeKey = IrocaPrefs.EnglishTranslationNoticeShown;
         // 閉じたかの控え(描画のたびに EditorPrefs を読まない)。
         private static bool? s_englishNoticeClosed;
@@ -406,9 +409,9 @@ namespace Iroca {
         public static string AiSuggestNoModelInEditor => IsJapanese
             ? "AI モデルが未取得です。いろか本体ウィンドウ上部の案内から取得してください。"
             : "The AI model has not been downloaded yet. Get it from the notice at the top of the main Iroca window.";
-        public static string MaskHintContextMenu => IsJapanese
+        public static string MaskHintContextMenu => Keys(IsJapanese
             ? "プレビューを右クリックすると「ここも塗る / ここは塗らない / この部分だけ塗る」を、AI が見分けた部分やメッシュの形で当てられます（Ctrl+Z で 1 手ずつ戻せます）"
-            : "Right-click the preview to apply \"Paint Here Too / Don't Paint Here / Paint Only This Part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)";
+            : "Right-click the preview to apply \"Paint Here Too / Don't Paint Here / Paint Only This Part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)");
 
         // ─── プレビューの右クリックメニュー(項目にツールチップを付けられないので、文言だけで分かるようにする) ───
         // 「追加先」「除外」「含める」はマスクの仕組みを知らないと選べないので、メニューでは使わない(2026-10-06)。
@@ -458,16 +461,16 @@ namespace Iroca {
             : "Choose meshes in the \"Mesh\" field of the mask section (drag an FBX or prefab)";
         public static string CtxPartResearch => IsJapanese ? "メッシュを探し直す" : "Rescan for Meshes";
         // 右クリックの操作の結果(MaskPaintView.DescribeRegionEdit)。{0} = ゾーン名。
-        public static string NotifyPaintHereFormat => IsJapanese
-            ? "「{0}」で、ここも塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints here too (Ctrl+Z to undo)";
-        public static string NotifyDontPaintHereFormat => IsJapanese
-            ? "「{0}」で、ここは塗らないようにしました（Ctrl+Z で戻せます）" : "\"{0}\" no longer paints here (Ctrl+Z to undo)";
-        public static string NotifyDontPaintHereCommon => IsJapanese
-            ? "どのゾーンでも、ここは塗らないようにしました（Ctrl+Z で戻せます）" : "No zone paints here now (Ctrl+Z to undo)";
-        public static string NotifyClearHereFormat => IsJapanese
-            ? "「{0}」の、ここの塗る・塗らないの手入れを消しました（Ctrl+Z で戻せます）" : "Cleared the manual paint / don't-paint edits here for \"{0}\" (Ctrl+Z to undo)";
-        public static string NotifyClearHereCommon => IsJapanese
-            ? "ここの共通の「塗らない」を消しました（Ctrl+Z で戻せます）" : "Cleared the all-zones don't-paint mask here (Ctrl+Z to undo)";
+        public static string NotifyPaintHereFormat => Keys(IsJapanese
+            ? "「{0}」で、ここも塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints here too (Ctrl+Z to undo)");
+        public static string NotifyDontPaintHereFormat => Keys(IsJapanese
+            ? "「{0}」で、ここは塗らないようにしました（Ctrl+Z で戻せます）" : "\"{0}\" no longer paints here (Ctrl+Z to undo)");
+        public static string NotifyDontPaintHereCommon => Keys(IsJapanese
+            ? "どのゾーンでも、ここは塗らないようにしました（Ctrl+Z で戻せます）" : "No zone paints here now (Ctrl+Z to undo)");
+        public static string NotifyClearHereFormat => Keys(IsJapanese
+            ? "「{0}」の、ここの塗る・塗らないの手入れを消しました（Ctrl+Z で戻せます）" : "Cleared the manual paint / don't-paint edits here for \"{0}\" (Ctrl+Z to undo)");
+        public static string NotifyClearHereCommon => Keys(IsJapanese
+            ? "ここの共通の「塗らない」を消しました（Ctrl+Z で戻せます）" : "Cleared the all-zones don't-paint mask here (Ctrl+Z to undo)");
         public static string NotifyClearHereNothing => IsJapanese ? "ここに消すマスクはありません" : "There is no mask to clear here";
         // 「この部分だけ塗る」の部分の内側にはマスクが無い(外側だけが「塗らない」)。外側の「塗らない」を消したい人への案内。
         public static string NotifyClearHereOutsideHint => IsJapanese
@@ -479,8 +482,8 @@ namespace Iroca {
         public static string NotifyZoneDisabledHint => IsJapanese
             ? "このゾーンは無効なので、チェックを入れるまで見た目は変わりません"
             : "This zone is disabled, so nothing changes until you check it";
-        public static string NotifyOnlyThisPartFormat => IsJapanese
-            ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)";
+        public static string NotifyOnlyThisPartFormat => Keys(IsJapanese
+            ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)");
         public static string NotifyCommonOverlap => IsJapanese
             ? "全部のゾーンに共通の「塗らない」が重なる所は塗られません（マスク編集で消せます）"
             : "Where an all-zones \"don't paint\" overlaps, it stays unpainted (clear it in the mask editor)";
@@ -494,9 +497,9 @@ namespace Iroca {
             ? "マスクはこれより前へ戻せません（履歴が残っていません）"
             : "Masks cannot go back further (no history is left)";
         // 戻せない版まで Undo したあと、マスクを直すか戻せる所まで Redo するまで、ウィンドウの上の帯に出す。
-        public static string MaskUndoTooOldBanner => IsJapanese
+        public static string MaskUndoTooOldBanner => Keys(IsJapanese
             ? "マスクだけは、ここまで前へ戻せませんでした（古い履歴は手放しています）。ゾーンと設定は戻りましたが、マスクは戻す前のままです（なくなったゾーンのマスクは外しました）。Ctrl+Y でやり直せば、マスクも合っている状態に戻せます。"
-            : "The masks could not go back this far (older history has been released). Zones and settings went back, but the masks stay as they were (masks of zones that no longer exist were removed). Press Ctrl+Y to redo back to where the masks match.";
+            : "The masks could not go back this far (older history has been released). Zones and settings went back, but the masks stay as they were (masks of zones that no longer exist were removed). Press Ctrl+Y to redo back to where the masks match.");
         public static string NotifyMaskNoChange => IsJapanese ? "変わりませんでした（すでにそうなっています）" : "Nothing changed (it was already that way)";
         // 「ここも塗る」が右クリックした所の色に近い所だけを足した結果、足す所が無かったとき(色の違う所は足していない)。
         public static string NotifyPaintHereNearColorDone => IsJapanese
@@ -688,9 +691,9 @@ namespace Iroca {
             ? $"{path} は既に存在します。上書きしますか？"
             : $"{path} already exists. Overwrite?";
         // 元が PNG のときの上書き。戻せないことと、ゾーンが残るのでプレビューでは二重にかかって見えることを先に伝える。
-        public static string OverwriteConfirm => IsJapanese
+        public static string OverwriteConfirm => Keys(IsJapanese
             ? "元のテクスチャファイルを、色替えした画像で上書きします。\n\nこの上書きは Ctrl+Z で戻せません。元の画像が要るなら、先に別の場所へ写しておいてください。\n今のゾーンはかかったままなので、上書きした画像にもう一度色替えがかかって見えます（要らなければ、上書きの後にゾーンを外してください）。\n\n上書きしますか？"
-            : "This overwrites the original texture file with the recolored image.\n\nThis cannot be undone with Ctrl+Z. If you need the original image, copy it somewhere else first.\nThe current zones stay on, so the overwritten image is shown recolored once more (remove the zones after overwriting if you do not want that).\n\nOverwrite?";
+            : "This overwrites the original texture file with the recolored image.\n\nThis cannot be undone with Ctrl+Z. If you need the original image, copy it somewhere else first.\nThe current zones stay on, so the overwritten image is shown recolored once more (remove the zones after overwriting if you do not want that).\n\nOverwrite?");
         // レシピのあるテクスチャ(非破壊で登録したことがある)では、元の PNG への上書きを断る。
         public static string OverwriteRefusedRecipe => IsJapanese
             ? "このテクスチャにはレシピがあります（アバターに非破壊で登録したことがあります）。元の画像を上書きすると、アバターのビルドのときに色替えがもう一度かかるので、上書きしませんでした。書き出すなら「新規ファイルとして保存」で別のファイルにしてください。"
@@ -707,9 +710,9 @@ namespace Iroca {
         public static string ZoneHeaderSwatchTooltip => IsJapanese
             ? "左が変えたい色（サンプルカラー）、右が変更先の色です。枠だけのときはまだ決めていません。\nゾーンが 2 つ以上あるときは、いま直しているゾーンのカードだけを開きます。ほかのカードはどこかを押すと開きます。"
             : "Left: the color to change (Sample Color). Right: the Target Color. An empty frame means it is not set yet.\nWith two or more zones, only the card of the zone you are working on is expanded. Click anywhere on another card to expand it.";
-        public static string ZoomHint => IsJapanese
+        public static string ZoomHint => Keys(IsJapanese
             ? "Ctrl+スクロールで拡大・縮小します。100% はテクスチャ全体が枠に収まる大きさで、1 画素が見えるところまで拡大できます。"
-            : "Ctrl+scroll to zoom. 100% fits the whole texture in the frame; you can zoom in until single pixels are visible.";
+            : "Ctrl+scroll to zoom. 100% fits the whole texture in the frame; you can zoom in until single pixels are visible.");
         // プレビューの見出しのズームの表示（操作方法はツールチップ ZoomHint にある。段 6 で、括弧書きの付いた長い表記はやめた）。
         public static string ZoomLabelShort => IsJapanese
             ? "ズーム: {0}%"
@@ -724,7 +727,7 @@ namespace Iroca {
         // 直前がマスク編集とは限らない（スライダー変更やシーン編集かもしれない）ため、
         // 「マスクを元に戻す」とは名乗らない。名乗ると、マスク以外が巻き戻ったとき破壊的な
         // サプライズになる。
-        public static string UndoMask => IsJapanese ? "直前の操作を元に戻す（Ctrl+Z）" : "Undo Last Action (Ctrl+Z)";
+        public static string UndoMask => Keys(IsJapanese ? "直前の操作を元に戻す（Ctrl+Z）" : "Undo Last Action (Ctrl+Z)");
 
         public static string MaskHintPaintOff => IsJapanese
             ? "「塗る」または「消す」を押すとペイントモードになります。同じボタンを押すと解除。"
@@ -733,9 +736,9 @@ namespace Iroca {
         public static string GeneratingDetailPreview => IsJapanese ? "⟳ 詳細プレビュー生成中…" : "⟳ Generating detail preview...";
 
         public static string Presets => IsJapanese ? "プリセット" : "Presets";
-        public static string PresetForeignMaskConfirm => IsJapanese
+        public static string PresetForeignMaskConfirm => Keys(IsJapanese
             ? "このプリセットのマスクは別のテクスチャで作られたものです。読み込むと、今のマスクが置き換わります（塗らない範囲がこのテクスチャの場所に合わないことがあります。Ctrl+Z で戻せます）。\n\nゾーンと加工設定だけ読み込むこともできます。"
-            : "This preset's masks were made on another texture. Loading them replaces the current masks (the areas may not fit this texture; Ctrl+Z brings them back).\n\nYou can also load only the zones and processing settings.";
+            : "This preset's masks were made on another texture. Loading them replaces the current masks (the areas may not fit this texture; Ctrl+Z brings them back).\n\nYou can also load only the zones and processing settings.");
         public static string PresetForeignMaskSkip => IsJapanese ? "マスクは読まない" : "Without Masks";
         public static string PresetForeignMaskApply => IsJapanese ? "マスクも読む" : "Load Masks Too";
         public static string PresetsTooltip => IsJapanese
@@ -775,9 +778,9 @@ namespace Iroca {
 
         public static string PresetSaved => IsJapanese ? "プリセットを保存しました" : "Preset saved";
         public static string PresetSaveFailed => IsJapanese ? "プリセットの保存に失敗しました" : "Failed to save preset";
-        public static string PresetLoaded => IsJapanese ? "プリセットを読み込みました（Ctrl+Z で戻せます）" : "Preset loaded (Ctrl+Z to undo)";
-        public static string NotifyZoneRemovedFormat => IsJapanese
-            ? "ゾーン「{0}」を消しました（Ctrl+Z で戻せます）" : "Removed zone \"{0}\" (Ctrl+Z to undo)";
+        public static string PresetLoaded => Keys(IsJapanese ? "プリセットを読み込みました（Ctrl+Z で戻せます）" : "Preset loaded (Ctrl+Z to undo)");
+        public static string NotifyZoneRemovedFormat => Keys(IsJapanese
+            ? "ゾーン「{0}」を消しました（Ctrl+Z で戻せます）" : "Removed zone \"{0}\" (Ctrl+Z to undo)");
         public static string PresetLoadFailed => IsJapanese ? "プリセットの読み込みに失敗しました" : "Failed to load preset";
         public static string PresetDeleted => IsJapanese ? "プリセットを削除しました" : "Preset deleted";
         public static string PresetDeleteFailed => IsJapanese ? "プリセットの削除に失敗しました" : "Failed to delete preset";
@@ -794,13 +797,13 @@ namespace Iroca {
             ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。窓か Unity を閉じる・テクスチャを切り替えると、保存していない編集は消えます（その前に確かめます）。"
             : "Your edits could not be saved to a file. Check the free disk space and the permissions of the project's UserSettings folder (they are written at the next save once fixed). Edits that are not saved are lost when you close the window or Unity, or switch textures (you are asked first).";
         // 保存に失敗したまま窓を閉じるときの、Unity 標準の確認(保存/破棄/キャンセル)の文。
-        public static string EditSaveFailedCloseMessage => IsJapanese
+        public static string EditSaveFailedCloseMessage => Keys(IsJapanese
             ? "いろか: 編集内容をファイルに保存できていません。「保存」でもう一度保存を試します（失敗したら閉じません）。「破棄」で閉じると、保存していない編集は消え、Ctrl+Z でも戻せません。"
-            : "Iroca: Your edits could not be saved to a file. Choose Save to try again (the window stays open if it fails). If you discard, the unsaved edits are lost and cannot be undone.";
+            : "Iroca: Your edits could not be saved to a file. Choose Save to try again (the window stays open if it fails). If you discard, the unsaved edits are lost and cannot be undone.");
         // 保存に失敗したままテクスチャを切り替えるときの確認。{0} = 今のテクスチャの名前。
-        public static string SwitchAfterSaveFailedFormat => IsJapanese
+        public static string SwitchAfterSaveFailedFormat => Keys(IsJapanese
             ? "「{0}」の編集内容をファイルに保存できませんでした（ほかのソフトが使っている・ディスクの空きが無いなど）。保存せずに切り替えると、その編集は Ctrl+Z で戻ったときにしか残らず、窓か Unity を閉じると消えます。"
-            : "The edits of '{0}' could not be saved to a file (another app may be using it, or the disk may be full). If you switch without saving, they remain only in Ctrl+Z, and are lost when the window or Unity closes.";
+            : "The edits of '{0}' could not be saved to a file (another app may be using it, or the disk may be full). If you switch without saving, they remain only in Ctrl+Z, and are lost when the window or Unity closes.");
         public static string Retry => IsJapanese ? "再試行" : "Retry";
         public static string SwitchWithoutSaving => IsJapanese ? "保存せずに切り替える" : "Switch Without Saving";
         public static string EditLoadFailedBanner => IsJapanese
@@ -808,9 +811,9 @@ namespace Iroca {
             : "A saved file with your edits could not be read, so this opened with only what could be read (another program may have had it open, or it may be broken). The file is kept, and a .bak copy is made before it is overwritten (under UserSettings/Iroca in the project). If it becomes readable, select the texture again to load it.";
 
         public static string ResetSession => IsJapanese ? "リセット" : "Reset";
-        public static string ResetSessionTooltip => IsJapanese
+        public static string ResetSessionTooltip => Keys(IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します（Ctrl+Z で戻せます）。"
-            : "Clear all zones, colors, processing settings and masks for the current texture and return to the initial state (undoable with Ctrl+Z).";
+            : "Clear all zones, colors, processing settings and masks for the current texture and return to the initial state (undoable with Ctrl+Z).");
         // 押せないときのツールチップ(押せない理由と、押せるようにする方法)。
         public static string ResetSessionDisabledNoTexture => IsJapanese
             ? "テクスチャを開いていないので、戻す設定がありません。テクスチャを選ぶと使えます。"
@@ -835,13 +838,13 @@ namespace Iroca {
         internal static string StyleSheetMissing(string file) => IsJapanese
             ? $"いろかの窓の見た目のファイル（{file}）が見つからないため、既定の見た目で表示しています。いろかの入れ方が崩れているかもしれません。VCC か ALCOM でいろかを入れ直してください。"
             : $"The Iroca window style file ({file}) was not found, so the window uses the default look. The Iroca installation may be broken. Reinstall Iroca with VCC or ALCOM.";
-        public static string ResetSessionConfirm => IsJapanese
+        public static string ResetSessionConfirm => Keys(IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します。よろしいですか？\n（Ctrl+Z で戻せます）"
-            : "This clears all zones, colors, processing settings and masks for the current texture. Continue?\n(You can undo this.)";
+            : "This clears all zones, colors, processing settings and masks for the current texture. Continue?\n(You can undo this.)");
         // リセットの確認に、レシピに結び付いているときだけ足す。{0} = レシピの名前。
-        public static string ResetSessionBoundRecipeFormat => IsJapanese
+        public static string ResetSessionBoundRecipeFormat => Keys(IsJapanese
             ? "レシピ「{0}」に結び付いています。登録したアバターの色替えも消えます（窓か Unity を閉じるまで Ctrl+Z で戻せます）。"
-            : "This texture is linked to the recipe '{0}'. The recoloring of the avatars it is registered to is cleared too (you can undo this with Ctrl+Z until the window or Unity closes).";
+            : "This texture is linked to the recipe '{0}'. The recoloring of the avatars it is registered to is cleared too (you can undo this with Ctrl+Z until the window or Unity closes).");
 
         // 一括書き出しの計画(ExportPipeline.PlanBatch)が見つけた、書き出し先の重なりの 1 行ずつ(ExportPipeline.DescribeConflicts)。
         // 一括適用の画面は外してあり、いまは使う画面が無い。
@@ -887,11 +890,11 @@ namespace Iroca {
         public static string ClearMaskTooltip => IsJapanese
             ? "いま「編集対象」と「マスクの種類」に選ばれているマスク 1 枚だけを消去します。\nほかのマスクはそのまま残ります。"
             : "Erases only the mask currently selected by \"Edit Target\" and \"Mask Type\".\nOther masks are left untouched.";
-        public static string UndoMaskTooltip => IsJapanese
+        public static string UndoMaskTooltip => Keys(IsJapanese
             ? "直前の操作を 1 ステップ前に戻します（Unity 標準の Ctrl+Z と同じ）。"
               + "マスク専用ではないため、直前がマスク以外の操作ならそちらが戻ります"
             : "Undo the last action, same as Unity's Ctrl+Z. This is not mask-specific: "
-              + "if your last action was not a mask edit, that action is undone instead.";
+              + "if your last action was not a mask edit, that action is undone instead.");
 
         public static string MaskEditOpen => IsJapanese ? "マスクを編集…" : "Edit Masks...";
         public static string MaskEditOpenTooltip => IsJapanese
@@ -991,9 +994,9 @@ namespace Iroca {
         public static string AiSuggestDownloadFailed => IsJapanese
             ? "ダウンロードに失敗しました: {0}\n手動でダウンロードしてモデルフォルダへ配置することもできます（手順はマニュアル参照）"
             : "Download failed: {0}\nYou can also download manually and place the files into the model folder (see the manual).";
-        public static string AiSuggestAreaWarning => IsJapanese
+        public static string AiSuggestAreaWarning => Keys(IsJapanese
             ? "直前のクリックが背景まで広がった可能性があります。Ctrl+Z で戻して、右クリックの「小さめの部分で」から選び直すか、パーツのより内側を右クリックし直してください。"
-            : "The last click may have spread into the background. Undo with Ctrl+Z, then choose from \"As a Smaller Part\" in the right-click menu, or right-click again further inside the part.";
+            : "The last click may have spread into the background. Undo with Ctrl+Z, then choose from \"As a Smaller Part\" in the right-click menu, or right-click again further inside the part.");
         public static string AiSuggestEmptyCommit => IsJapanese
             ? "直前のクリックではマスクが変わりませんでした（その部分はすでにそうなっています）。"
             : "The last click did not change the mask (that part was already that way).";
@@ -1319,9 +1322,9 @@ namespace Iroca {
             : "Stopped without applying the picked color because the edit was undone or replaced";
         // スポイトのクリックの自動調整を待っている間の進み具合のボタン(「キャンセル」の代わり)。
         public static string PaintWithoutTune => IsJapanese ? "調整せずに塗る" : "Paint Without Tuning";
-        public static string PaintWithoutTuneTooltip => IsJapanese
+        public static string PaintWithoutTuneTooltip => Keys(IsJapanese
             ? "自動調整を待たずに、クリックした色で今すぐ塗ります（許容範囲は 0.20。あとでゾーンの「自動調整」を押せます）。塗りたくなかったときは Ctrl+Z で戻せます"
-            : "Paint the clicked color right away without waiting for auto-tune (tolerance 0.20; you can press the zone's \"Auto-tune\" later). Press Ctrl+Z if you did not want it.";
+            : "Paint the clicked color right away without waiting for auto-tune (tolerance 0.20; you can press the zone's \"Auto-tune\" later). Press Ctrl+Z if you did not want it.");
         // Preferences の「いろか」の項目。
         public static string AutoTuneOnPickToggle => IsJapanese
             ? "スポイトで色を選んだら自動調整する"
@@ -1467,11 +1470,11 @@ namespace Iroca {
         public static string ContextMenuHint => IsJapanese
             ? "ヒント: はみ出し・塗り残し・一部だけ変えたい所は、そこを右クリック"
             : "Tip: right-click a spot to fix spills or gaps, or recolor just that part";
-        public static string ContextMenuHintTooltip => IsJapanese
+        public static string ContextMenuHintTooltip => Keys(IsJapanese
             ? "プレビューの直したい場所を右クリックすると、「ここも塗る」「ここは塗らない」「この部分だけ塗る」から選べます（Ctrl+Z で戻せます）。\n"
               + "右クリックのメニューを一度開くと、このヒントは出なくなります。"
             : "Right-click the spot you want to fix in the preview and choose \"Paint Here Too\", \"Don't Paint Here\" or \"Paint Only This Part\" (Ctrl+Z undoes it).\n"
-              + "This tip goes away once you have opened the right-click menu.";
+              + "This tip goes away once you have opened the right-click menu.");
 
         public static string PreviewSoloFormat => IsJapanese
             ? "ソロ表示中: {0}"
@@ -1492,9 +1495,9 @@ namespace Iroca {
         public static string DetailFullResolutionTooltip => IsJapanese
             ? "オン: 拡大したとき、色替えを計算している解像度（元の画像の解像度。辺が 8192 を超える画像はインポート後の大きさ）で表示します。\nオフ: インポート設定の Max Size の大きさ（ゲームに出る大きさ）に縮めて表示します。\n表示だけの設定で、色替えの結果・書き出し・アバターへの反映は変わりません。"
             : "On: when zoomed in, show the texture at the resolution the recolor is computed at (the original image resolution; images with a side over 8192 use the imported size).\nOff: show it shrunk to the import Max Size (the size used in game).\nThis only changes the display, not the recolor result, export, or what is applied to the avatar.";
-        public static string ZoomResetTooltip => IsJapanese
+        public static string ZoomResetTooltip => Keys(IsJapanese
             ? "ズームを 100%（テクスチャ全体が収まる大きさ）に戻し、表示位置も先頭に戻します（ズームは Ctrl+スクロールで変えられます）"
-            : "Reset the zoom to 100% (the whole texture fits) and the scroll position to the top-left (zoom with Ctrl+Scroll).";
+            : "Reset the zoom to 100% (the whole texture fits) and the scroll position to the top-left (zoom with Ctrl+Scroll).");
 
         public static string PeekOriginal => IsJapanese ? "元を表示" : "Original";
         public static string PeekOriginalTooltip => IsJapanese
@@ -1671,9 +1674,9 @@ namespace Iroca {
         public static string RegisterReplaceFormat => IsJapanese
             ? "このオブジェクトにある「{0}」の別のレシピ（{1}）は、このレシピに置き換えます。"
             : "The other recipe for \"{0}\" on this object ({1}) is replaced with this one.";
-        public static string RegisterSwitchExportsFormat => IsJapanese
+        public static string RegisterSwitchExportsFormat => Keys(IsJapanese
             ? "「適用して保存」で書き出した画像を使っているマテリアル {0} 個を、元のテクスチャ「{1}」に戻します（非破壊の色替えは元のテクスチャを探すため。Ctrl+Z で戻せます）。マテリアルのファイルを書き換えるので、ほかのシーンやプレハブで同じマテリアルを使っている所も元の色に戻ります。"
-            : "{0} material(s) that use an image exported with \"Apply & Save\" are switched back to the original texture \"{1}\" (non-destructive recoloring looks for the original texture. Ctrl+Z restores them). The material files themselves are changed, so other scenes or prefabs that use the same materials also go back to the original colors.";
+            : "{0} material(s) that use an image exported with \"Apply & Save\" are switched back to the original texture \"{1}\" (non-destructive recoloring looks for the original texture. Ctrl+Z restores them). The material files themselves are changed, so other scenes or prefabs that use the same materials also go back to the original colors.");
         // {0} = 登録先の外でも使われているマテリアルの数、{1} = それを使っている登録先の外の Renderer の数、{2} = 戻さないボタンの名前。
         public static string RegisterSharedExportsFormat => IsJapanese
             ? "このうち {0} 個は、開いているシーンで登録先の外の {1} か所でも使われていて、そちらも元の色に戻ります。戻さないときは「{2}」を押してください（そのマテリアルには非破壊の色替えが効きません）。"
@@ -1719,9 +1722,9 @@ namespace Iroca {
             : "{0} material(s) in the scene use an image exported from this texture. To recolor non-destructively, switch them back to the original texture with \"Register to Avatar (Non-Destructive)\" (it does this for you when registering).";
         public static string RegisterRecipeNew => IsJapanese ? "{0}（新しく作ります）" : "{0} (new)";
         // 結び付いていない窓から、登録先などにある同じテクスチャのレシピを流用するとき、その中身が窓と違えば出す。{0} = レシピのパス。
-        public static string RegisterRecipeOverwriteFormat => IsJapanese
+        public static string RegisterRecipeOverwriteFormat => Keys(IsJapanese
             ? "レシピ（{0}）の今の中身を、いろかウィンドウの今の内容で置き換えます（Ctrl+Z で戻せます）。"
-            : "The current content of the recipe ({0}) is replaced with what is in the Iroca window now (Ctrl+Z restores it).";
+            : "The current content of the recipe ({0}) is replaced with what is in the Iroca window now (Ctrl+Z restores it).");
         public static string RegisterDoneFormat => IsJapanese ? "「{0}」に登録しました" : "Registered to \"{0}\"";
         public static string RegisterOk => IsJapanese ? "登録" : "Register";
         // いろかウィンドウとインスペクタの警告。入っていない・古い・新しすぎるで直し方が違う。
@@ -1783,25 +1786,25 @@ namespace Iroca {
             ? "このテクスチャの編集内容は、このレシピにも保存されます（アバターの「Iroca Recolor」がビルド時に使う内容）。"
             : "Edits to this texture are also saved to this recipe (what \"Iroca Recolor\" on the avatar uses at build time).";
         // このテクスチャのレシピが複数あって、どれにも結び付いていないとき。{0} = レシピの数。
-        public static string UnboundRecipesFormat => IsJapanese
+        public static string UnboundRecipesFormat => Keys(IsJapanese
             ? "このテクスチャのレシピが {0} 個あり、どれに保存するか決まっていません。今の編集はレシピに入らず、アバターにも反映されません。使うレシピのインスペクタで「いろかで開く」を押してください（押すとそのレシピの内容に置き換わります。Ctrl+Z で戻せます）。"
-            : "This texture has {0} recipes and none is chosen to save to. Your edits are not saved to a recipe and do not reach the avatar. Press \"Open in Iroca\" in the Inspector of the recipe to use (this replaces the current edits with the recipe's content; Ctrl+Z brings them back).";
+            : "This texture has {0} recipes and none is chosen to save to. Your edits are not saved to a recipe and do not reach the avatar. Press \"Open in Iroca\" in the Inspector of the recipe to use (this replaces the current edits with the recipe's content; Ctrl+Z brings them back).");
         // このテクスチャのレシピが 1 つだけあるのに結び付いていない（結び付いていたレシピを消したなど）とき。{0} = レシピの名前。
         public static string UnboundSingleRecipeFormat => IsJapanese
             ? "このテクスチャはどのレシピにも結び付いていないので、今の編集はレシピに入らず、アバターにも反映されません。同じテクスチャのレシピ「{0}」があります（別のアバター用かもしれません）。このレシピで続けるときは右のボタンを押してください。"
             : "This texture is not linked to any recipe, so your edits are not saved to a recipe and do not reach the avatar. There is a recipe \"{0}\" for the same texture (it may be for another avatar). To continue with it, press the button on the right.";
         public static string BindToRecipe => IsJapanese ? "このレシピに結び付ける" : "Link to This Recipe";
-        public static string BindToRecipeTooltip => IsJapanese
+        public static string BindToRecipeTooltip => Keys(IsJapanese
             ? "このレシピに結び付けて、その内容（アバターの色）を読み込みます。今の編集は置き換わりますが、Ctrl+Z で戻せます。以後の編集はこのレシピに保存されます。"
-            : "Links to this recipe and loads its content (the avatar's colors). This replaces the current edits; Ctrl+Z brings them back. Later edits are saved to this recipe.";
+            : "Links to this recipe and loads its content (the avatar's colors). This replaces the current edits; Ctrl+Z brings them back. Later edits are saved to this recipe.");
         // 結び付いていたレシピが Project で消されたとき（窓の通知）。
         public static string BoundRecipeDeletedNotice => IsJapanese
             ? "結び付いていたレシピが消えました。今の編集はレシピに入らず、アバターにも反映されません。"
             : "The linked recipe was deleted. Your edits are no longer saved to a recipe and do not reach the avatar.";
         // 保存先のレシピが、いろかの外（Git の pull・バックアップからの復元など）で書き換わっていたとき。{0} = レシピの名前。
-        public static string RecipeReloadedFormat => IsJapanese
+        public static string RecipeReloadedFormat => Keys(IsJapanese
             ? "レシピ「{0}」がいろかの外で変わっていたので、読み直しました。Ctrl+Z で読み直す前の内容に戻せます（戻すと、レシピもその内容になります）。"
-            : "The recipe \"{0}\" was changed outside Iroca, so it was reloaded. Press Ctrl+Z to go back to what you had before (the recipe then gets that content).";
+            : "The recipe \"{0}\" was changed outside Iroca, so it was reloaded. Press Ctrl+Z to go back to what you had before (the recipe then gets that content).");
         // 保存先のレシピの中身を読めない（新しい版のいろかで作られた・壊れた）とき。窓の「保存先のレシピ」の下に出す。
         public static string BoundRecipeUnreadable => IsJapanese
             ? "このレシピは読めません（新しい版のいろかで作られたか、壊れています）。いろかでの編集はこのレシピに保存されず、登録もできません。いろかを最新の版に更新してください。"
@@ -1840,9 +1843,9 @@ namespace Iroca {
             ? "いろかの {0} の版で作られたレシピです。今の版では仕上がりが変わることがあります。シーンのプレビューは今の版の仕上がりです。確かめたら「確かめた」を押してください（アップロードのときの確認も出なくなります）。"
             : "This recipe was made with a version of Iroca {0}. The result can look different in this version. The scene preview shows this version's result. When you have checked it, press \"Checked\" (the confirmation at upload will no longer appear either).";
         public static string OutputCheckedButton => IsJapanese ? "確かめた" : "Checked";
-        public static string OutputCheckedButtonTooltip => IsJapanese
+        public static string OutputCheckedButtonTooltip => Keys(IsJapanese
             ? "このレシピの今の版の仕上がりを確かめたことにします（シーンのプレビューや再生で色を見てから押します）。この案内とアップロードのときの確認が出なくなります。Ctrl+Z で戻せます。"
-            : "Marks this recipe's result in this version as checked (press it after looking at the colors in the scene preview or in Play mode). This notice and the confirmation at upload no longer appear. Ctrl+Z restores it.";
+            : "Marks this recipe's result in this version as checked (press it after looking at the colors in the scene preview or in Play mode). This notice and the confirmation at upload no longer appear. Ctrl+Z restores it.");
         // いろかの窓で開いたとき。{0} は RecipeOutdatedFormat と同じ。
         public static string RecipeOutdatedNoticeFormat => IsJapanese
             ? "このレシピは、いろかの {0} の版で作られました。今の版では仕上がりが変わることがあります"

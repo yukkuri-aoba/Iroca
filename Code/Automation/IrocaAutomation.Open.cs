@@ -35,7 +35,7 @@ namespace Iroca {
                 // 窓で開いていた前のテクスチャの編集を保存できないまま切り替えた(その編集は利用者の Ctrl+Z の中にしか残らない)。
                 if (!savedPrevious) {
                     r.warnings.Add("The edits of the texture that was open in the Iroca window could not be saved before switching "
-                        + "(the window shows a red banner). They remain only in the user's undo history (Ctrl+Z) until the window or Unity closes.");
+                        + "(the window shows a red banner). They remain only in the user's undo history (Ctrl+Z, or Cmd+Z on Mac) until the window or Unity closes.");
                 }
                 r.ok = true;
                 r.texture = AssetDatabase.GetAssetPath(tex);

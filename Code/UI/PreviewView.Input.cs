@@ -34,7 +34,8 @@ namespace Iroca {
 
             switch (e.GetTypeForControl(controlId)) {
                 case EventType.ScrollWheel:
-                    if (isInRect && e.control && Mathf.Abs(e.delta.y) > ZoomEpsilon) {
+                    // Mac は Cmd でも受ける(actionKey。案内の文言は Cmd)。Control+スクロールは OS の画面拡大に取られることがある。
+                    if (isInRect && (e.control || EditorGUI.actionKey) && Mathf.Abs(e.delta.y) > ZoomEpsilon) {
                         // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
                         // 拡大↔縮小で向きが変わったら貯金をリセットし、逆方向の繰り越しが
                         // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。

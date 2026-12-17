@@ -72,6 +72,8 @@
     <Compile Include="..\..\Code\Core\SelectionCache.cs" />
     <Compile Include="..\..\Code\Core\NativeBitMask.cs" />
     <Compile Include="..\..\Code\Core\MaskSnapshot.cs" />
+    <!-- 文言の中のキー操作の書き方(Mac では Ctrl を Cmd にする)。 -->
+    <Compile Include="..\..\Code\Text\ShortcutText.cs" />
     <Compile Include="UnitRun.cs" />
   </ItemGroup>
 

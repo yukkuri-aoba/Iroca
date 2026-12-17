@@ -107,6 +107,17 @@ namespace Iroca.UnitRun {
             Check.Equal("a_b_c", San("a\tb\u001fc"), "control characters");
         }
 
+        // ─── ShortcutText（文言の中のキー操作の書き方） ───
+
+        public static void Shortcut_WindowsAndLinuxKeepCtrl() =>
+            Check.Equal("戻す（Ctrl+Z / Ctrl+Y）", ShortcutText.For("戻す（Ctrl+Z / Ctrl+Y）", false), "not mac");
+
+        public static void Shortcut_MacUsesCmd() {
+            Check.Equal("戻す（Cmd+Z）", ShortcutText.For("戻す（Ctrl+Z）", true), "undo");
+            Check.Equal("Cmd+Shift+Z でやり直す", ShortcutText.For("Ctrl+Y でやり直す", true), "redo");
+            Check.Equal("Cmd+scroll to zoom", ShortcutText.For("Ctrl+scroll to zoom", true), "zoom");
+        }
+
         // ─── PathUtils.ToAssetsRelativeOrNull（出力先が Assets 配下かの判定） ───
 
         private static readonly string ProjectRoot =
