@@ -21,10 +21,11 @@ namespace Iroca {
         // 大きいテクスチャ(scale 小)ほど高ズームを許す。小さいテクスチャでも最低 16x。
         private const float PixelInspectTargetPx = 16f;
         // 表示倍率そのものの上限。プレビュー枠(内側 ScrollView)の内容幅は
-        // previewTexture.width * 表示倍率 まで広がり、ここでは最大 MaxSize(384) * 64 ≒ 24.6k px。
+        // previewTexture.width * 表示倍率 まで広がり、ここでは最大 MaxSize(384) * 128 ≒ 49k px。
         // これ以上は IMGUI のレイアウト/スクロール可動域とパン操作量が現実的でなくなるため
-        // 頭打ちにする(4K テクスチャなら 64x でソース 1px ≒ 画面 6px 相当)。
-        private const float AbsoluteMaxPreviewZoom = 64f;
+        // 頭打ちにする(4K テクスチャなら 128x でソース 1px ≒ 画面 12px、8K なら 6px 相当)。
+        // 以前は 64(4K で 6px・8K で 3px)で、ピクセル単位の確認には足りなかった。
+        private const float AbsoluteMaxPreviewZoom = 128f;
 
         // テクスチャの縮小率 scale に応じた表示倍率(EffectiveZoom)の上限。
         // ズーム(previewZoom)の上限はこれを全体表示の倍率で割ったもの(Draw 参照)。
@@ -40,7 +41,7 @@ namespace Iroca {
         // (全体表示が小さい狭いウィンドウでは、同じ表示倍率に届くのにズームの数字が大きくなる)。
         private static readonly float[] ZoomStops = {
             0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 5f, 6f,
-            8f, 10f, 12f, 16f, 20f, 24f, 32f, 40f, 48f, 64f, 96f, 128f
+            8f, 10f, 12f, 16f, 20f, 24f, 32f, 40f, 48f, 64f, 80f, 96f, 128f
         };
 
         // ── 全体表示(100%)の倍率 ──────────────────────────────────
