@@ -128,7 +128,7 @@ namespace Iroca {
             _ai = new VisualElement { name = "iroca-brush-ai" };
             _ai.AddToClassList(UssClass + "__ai");
             _aiHeader = new Label { name = "iroca-brush-ai-header" };
-            _aiHeader.AddToClassList(UssClass + "__heading");
+            _aiHeader.AddBoldClass(UssClass + "__heading");
             _ai.Add(_aiHeader);
             var granularityRow = new VisualElement { name = "iroca-brush-granularity" };
             granularityRow.AddToClassList(UssClass + "__row");

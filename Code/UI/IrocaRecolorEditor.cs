@@ -247,7 +247,7 @@ namespace Iroca {
                 name = "iroca-recolor-recipe-" + index;
                 AddToClassList("iroca-inspector__recipe");
                 _name = new Label { name = "iroca-recolor-recipe-name" };
-                _name.AddToClassList("iroca-inspector__recipe-name");
+                _name.AddBoldClass("iroca-inspector__recipe-name");
                 Add(_name);
                 _outdated = RecipeOutputNotice.Build("iroca-recolor-recipe-outdated", () => _recipe, editor.Refresh);
                 Add(_outdated);
@@ -262,7 +262,7 @@ namespace Iroca {
                 _shadow = new VisualElement { name = "iroca-recolor-recipe-shadow" };
                 _shadowHeader = new Label();
                 _shadowHeader.AddToClassList("iroca-inspector__caption");
-                _shadowHeader.AddToClassList("iroca-inspector__caption--bold");
+                _shadowHeader.AddBoldClass("iroca-inspector__caption--bold");
                 _shadow.Add(_shadowHeader);
                 _shadowRows = new VisualElement();
                 _shadow.Add(_shadowRows);

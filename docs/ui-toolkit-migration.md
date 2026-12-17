@@ -148,8 +148,14 @@ IrocaWindow.CreateGUI()
       （Unity の版で中の作りが変わると外れる）。
     - 子の多い要素に `:hover` を付けない（ホバーのたびに子のスタイルを全部解き直す）。
     - 固定の見た目（余白・並び・色）は USS のクラスに、実行時に決まる値（設定列の幅など）だけ C# のインラインに書く。
-    - 太字（`-unity-font-style: bold`）の規則を足したら、USS の末尾の「太字の要素は主のフォントを分ける」規則にもそのクラスを足す
-      （2022.3 の不具合 UUM-74353 で、日本語の字の太さが先に出した方へ寄る。8 章）。C# のインラインで太字にしない。
+    - 太字（`-unity-font-style: bold`）の規則を足したら、USS の末尾の「太字の要素は主のフォントを分ける」規則にもそのクラスを足し、
+      クラスは C# の `AddBoldClass` で付ける（2022.3 の不具合 UUM-74353 で、日本語の字の太さが先に出した方へ寄る。8 章。足し忘れは
+      `scripts/source_checks/test_bold_class_fonts.py` が落とす）。C# のインラインで太字にしない。
+    - フォントは `IrocaStyles.AddWindowSheet` が根に付ける（`Code/UI/IrocaFonts.cs`。2026-12-17）。Windows だけ日本語の字を Meiryo UI
+      （無ければ Yu Gothic UI の Regular）に替える。Unity の既定は Yu Gothic UI の Semilight で、並ぶ英数字より細く見えるため。
+      英数字は Inter のまま。Mac（Hiragino Sans W3）と Linux（Noto Sans CJK JP）は Unity の既定のまま（実機では見ていない）。
+      `AddBoldClass` は太字のフォントを付けて、スタイルの太字は外す（両方を重ねると Unity がさらに人工的に太らせ、漢字がつぶれる）。
+      見出しの太さは、ユーザーが 5 案の画から「Meiryo UI Bold の本来の太さ」を選んだ。
 
 ### 4.3 更新のきっかけ（いちばんの分かれ目）
 

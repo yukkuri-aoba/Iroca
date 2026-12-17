@@ -36,7 +36,7 @@ namespace Iroca {
             _foldout.AddToClassList(UssClass + "__foldout");
             _foldoutToggle = _foldout.Q<Toggle>();
             _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
-            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddToClassList(UssClass + "__title");
+            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
             _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {

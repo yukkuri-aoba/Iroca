@@ -1005,7 +1005,8 @@
    またいで残る。Unity は 2023.3 で直し、2022.3 へは戻さない)。太字の要素だけ主のフォントを Inter の SemiBold にすると、
    覚える先が分かれる。2022.3 の字形は今までの正しい太字と同じ。Unity 6 では見出しが少し太く・広くなり、2022.3 と同じ
    見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
-   太字の規則を足すときは、ここにも足す。 */
+   太字の規則を足すときは、ここにも足し、クラスは C# で AddBoldClass で付ける(IrocaFonts.cs。Windows では日本語の字を
+   Meiryo UI に替えた主のフォントを、普通と太字で分けてインラインで付ける。ここの規則が効くのは Mac・Linux)。 */
 .iroca-texture-row__heading,
 .iroca-empty__title,
 .iroca-export__heading,

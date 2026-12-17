@@ -411,7 +411,7 @@ namespace Iroca {
 
         private void AddGroup(VisualElement parent, string elementName, System.Func<string> text, string tooltip) {
             var label = new Label { name = elementName };
-            label.AddToClassList(UssClass + "__group");
+            label.AddBoldClass(UssClass + "__group");
             parent.Add(label);
             _refreshers.Add(_ => SetText(label, text()));
         }

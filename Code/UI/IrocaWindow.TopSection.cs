@@ -47,7 +47,7 @@ namespace Iroca {
             row.AddToClassList("iroca-texture-row");
             _textureField = new ObjectField { name = "iroca-texture-field", objectType = typeof(Texture2D), allowSceneObjects = false };
             _textureField.AddToClassList("iroca-texture-row__field");
-            _textureField.labelElement.AddToClassList("iroca-texture-row__heading");
+            _textureField.labelElement.AddBoldClass("iroca-texture-row__heading");
             _textureField.RegisterValueChangedCallback(e => {
                 var tex = e.newValue as Texture2D;
                 if (tex != (_pendingSourceTextureSet ? _pendingSourceTexture : SourceTexture)) {
@@ -68,7 +68,7 @@ namespace Iroca {
             _emptyState = new VisualElement { name = "iroca-empty" };
             _emptyState.AddToClassList("iroca-empty");
             _emptyTitle = new Label();
-            _emptyTitle.AddToClassList("iroca-empty__title");
+            _emptyTitle.AddBoldClass("iroca-empty__title");
             _emptyState.Add(_emptyTitle);
             _emptySteps = new Label();
             _emptySteps.AddToClassList("iroca-empty__steps");

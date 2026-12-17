@@ -1,0 +1,159 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.TextCore.Text;
+using UnityEngine.UIElements;
+
+namespace Iroca {
+    /// <summary>
+    /// いろかの UI Toolkit の文字のフォント。Windows だけ、日本語の字を Meiryo UI に替える。
+    ///
+    /// Unity の UI Toolkit は、主のフォント(Inter)に無い日本語の字を OS ごとに決まったフォントから引く。Windows はそれが
+    /// Yu Gothic UI の Semilight(細い)で、並ぶ英数字の Inter Regular より細く見える(エディタが中国語なら Microsoft YaHei UI で、
+    /// 字形も中国語になる)。Mac(Hiragino Sans W3)と Linux(Noto Sans CJK JP)は普通の太さなので、そのまま使う。
+    ///
+    /// 英数字は Inter のままにするため、Inter から主のフォントを作り、代替の先頭に Meiryo UI を置く。普通と太字で主のフォントを
+    /// 分けるのは、Unity 2022.3 が代替から引いた字を太さを区別せずに主のフォントへ覚えるため(UUM-74353。iroca-window.uss の末尾)。
+    /// Unity の内蔵のフォントは書き換えない(エディタ全体の表示が変わる)。
+    ///
+    /// 作ったフォントは OS のフォントを読むだけで、アセットには保存しない。窓をまたいで使い回し、スクリプトの再読み込みの前に捨てる。
+    /// </summary>
+    internal static class IrocaFonts {
+        // 字形を作る大きさ。Unity の内蔵の設定(Inter・Yu Gothic UI とも 90)に合わせる。
+        private const int SamplingPointSize = 90;
+
+        // 先頭から順に、入っているものを使う。Meiryo UI は日本語以外の Windows には入っていないことがある。
+        private static readonly (string family, string style)[] JapaneseRegular = {
+            ("Meiryo UI", "Regular"), ("Yu Gothic UI", "Regular"),
+        };
+        private static readonly (string family, string style)[] JapaneseBold = {
+            ("Meiryo UI", "Bold"), ("Yu Gothic UI", "Bold"),
+        };
+
+        private static readonly List<FontAsset> s_created = new List<FontAsset>();
+        private static FontAsset s_regular, s_bold;
+        private static bool s_built;
+
+        /// <summary>窓・インスペクターの根に、普通の太さのフォントを付ける(子へ継がれる)。替えない環境では何もしない。</summary>
+        public static void ApplyTo(VisualElement root) {
+            EnsureBuilt();
+            if (s_regular != null) {
+                root.style.unityFontDefinition = FontDefinition.FromSDFFont(s_regular);
+            }
+        }
+
+        /// <summary>
+        /// USS で太字にするクラスを付ける。太字の要素は主のフォントを分けるので、太字のクラスは必ずこれで付ける
+        /// (AddToClassList だけだと、Windows で日本語の字の太さが取り違う)。
+        /// </summary>
+        public static void AddBoldClass(this VisualElement element, string className) {
+            element.AddToClassList(className);
+            EnsureBuilt();
+            if (s_bold != null) {
+                element.style.unityFontDefinition = FontDefinition.FromSDFFont(s_bold);
+                // フォント自体が太字なので、スタイルの太字は外す。USS の bold が残ると、Unity が太字の字形をさらに人工的に太らせ、
+                // 画数の多い漢字がつぶれる。
+                element.style.unityFontStyleAndWeight = FontStyle.Normal;
+            }
+        }
+
+        private static void EnsureBuilt() {
+            if (s_built) {
+                return;
+            }
+            s_built = true;
+            if (Application.platform != RuntimePlatform.WindowsEditor) {
+                return;
+            }
+            AssemblyReloadEvents.beforeAssemblyReload -= Release;
+            AssemblyReloadEvents.beforeAssemblyReload += Release;
+            try {
+                var regular = Build("UIPackageResources/Fonts/Inter/Inter-Regular.ttf", JapaneseRegular);
+                var bold = Build("UIPackageResources/Fonts/Inter/Inter-SemiBold.ttf", JapaneseBold);
+                // 片方だけ替えると見出しと本文で書体が食い違うので、そろったときだけ使う。
+                if (regular != null && bold != null) {
+                    s_regular = regular;
+                    s_bold = bold;
+                } else {
+                    DestroyCreated();
+                }
+            } catch (Exception e) {
+                // フォントは見た目だけなので、作れなくても Unity の標準の表示で動かす。
+                DestroyCreated();
+                Debug.LogException(e);
+            }
+        }
+
+        private static FontAsset Build(string latinPath, (string family, string style)[] japanese) {
+            var latin = EditorGUIUtility.Load(latinPath) as Font;
+            if (latin == null) {
+                return null;
+            }
+            var fallback = CreateInstalled(japanese);
+            if (fallback == null) {
+                return null;
+            }
+            var main = Keep(FontAsset.CreateFontAsset(latin));
+            if (main != null) {
+                main.fallbackFontAssetTable = new List<FontAsset> { fallback };
+            }
+            return main;
+        }
+
+        private static FontAsset CreateInstalled((string family, string style)[] candidates) {
+            // 入っていないフォントを作ろうとすると Unity が Console に 1 行出すので、先に名前で確かめる。
+            string[] installed = Font.GetOSInstalledFontNames();
+            foreach (var (family, style) in candidates) {
+                if (Array.IndexOf(installed, family) < 0) {
+                    continue;
+                }
+                var asset = Keep(FontAsset.CreateFontAsset(family, style, SamplingPointSize));
+                if (asset != null) {
+                    return asset;
+                }
+            }
+            return null;
+        }
+
+        private static FontAsset Keep(FontAsset asset) {
+            if (asset != null) {
+                asset.name = "Iroca " + asset.faceInfo.familyName + " " + asset.faceInfo.styleName;
+                asset.hideFlags = HideFlags.HideAndDontSave;
+                s_created.Add(asset);
+            }
+            return asset;
+        }
+
+        private static void Release() {
+            AssemblyReloadEvents.beforeAssemblyReload -= Release;
+            DestroyCreated();
+            s_built = false;
+        }
+
+        private static void DestroyCreated() {
+            s_regular = null;
+            s_bold = null;
+            foreach (var asset in s_created) {
+                if (asset == null) {
+                    continue;
+                }
+                // テクスチャとマテリアルは FontAsset の持ち物だが、FontAsset を捨てても残る。
+                if (asset.atlasTextures != null) {
+                    foreach (var texture in asset.atlasTextures) {
+                        if (texture != null) {
+                            UnityEngine.Object.DestroyImmediate(texture);
+                        }
+                    }
+                }
+                if (asset.material != null) {
+                    UnityEngine.Object.DestroyImmediate(asset.material);
+                }
+                UnityEngine.Object.DestroyImmediate(asset);
+            }
+            s_created.Clear();
+        }
+    }
+}

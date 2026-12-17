@@ -55,7 +55,7 @@ namespace Iroca {
             Add(top);
 
             _title = new Label { name = "iroca-preview-header-title" };
-            _title.AddToClassList(UssClass + "__title");
+            _title.AddBoldClass(UssClass + "__title");
             top.Add(_title);
 
             _viewGroup = new VisualElement { name = "iroca-preview-header-view" };
@@ -111,7 +111,7 @@ namespace Iroca {
             _sceneOtherLabel = MiniLabel("iroca-preview-header-scene-other-label");
             _sceneOther.Add(_sceneOtherLabel);
             _sceneOpen = MakeButton("iroca-preview-header-scene-open", () => View?.OpenSceneOtherTexture());
-            _sceneOpen.AddToClassList(UssClass + "__scene-open");
+            _sceneOpen.AddBoldClass(UssClass + "__scene-open");
             _sceneOther.Add(_sceneOpen);
             _hint = MiniLabel("iroca-preview-header-hint");
             _modeRow.Add(_hint);

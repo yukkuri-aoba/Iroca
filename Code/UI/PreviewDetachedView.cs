@@ -28,7 +28,7 @@ namespace Iroca {
             AddToClassList(UssClass);
 
             _title = new Label { name = "iroca-preview-detached-title" };
-            _title.AddToClassList(UssClass + "__title");
+            _title.AddBoldClass(UssClass + "__title");
             Add(_title);
             _box = new HelpBox(string.Empty, HelpBoxMessageType.Info) { name = "iroca-preview-detached-box" };
             Add(_box);

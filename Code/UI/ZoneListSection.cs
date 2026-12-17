@@ -63,7 +63,7 @@ namespace Iroca {
             _foldoutToggle = _foldout.Q<Toggle>();
             _foldoutToggle.AddToClassList(UssClass + "__header");
             _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
-            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddToClassList(UssClass + "__title");
+            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     Host.ZonesFoldout = e.newValue;
@@ -87,7 +87,7 @@ namespace Iroca {
             _ghostSwatch = new VisualElement { pickingMode = PickingMode.Ignore };
             _ghostSwatch.AddToClassList(UssClass + "__ghost-swatch");
             _ghostName = new Label { pickingMode = PickingMode.Ignore };
-            _ghostName.AddToClassList(UssClass + "__ghost-name");
+            _ghostName.AddBoldClass(UssClass + "__ghost-name");
             _ghost.Add(_ghostSwatch);
             _ghost.Add(_ghostName);
             NoticeView.SetDisplay(_indicator, false);

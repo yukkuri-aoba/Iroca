@@ -40,7 +40,7 @@ namespace Iroca {
             var primaryRow = Row("iroca-export-primary-row");
             primaryRow.AddToClassList("iroca-export__primary-row");
             _heading = new Label();
-            _heading.AddToClassList("iroca-export__heading");
+            _heading.AddBoldClass("iroca-export__heading");
             _heading.AddToClassList("iroca-export__label-column");
             primaryRow.Add(_heading);
             _primary = new Button(OnPrimaryClicked) { name = "iroca-export-primary" };
