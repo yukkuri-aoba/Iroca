@@ -488,6 +488,10 @@ golden は `IROCA_GOLDEN_TOLERANT=1` でハッシュ不一致を `scripts/golden
 `test_event_subscription_symmetry` / `test_zone_matcher_snapshot` など）は資産を使わないので
 dev_safe から `scripts/source_checks/` へ移した。資産を要らない検査はこちらに置くこと。
 
+**Mac は `ci-mac.yml`**（2026-12-17〜）。手元に Mac が無いので、GitHub の Apple Silicon の Mac で golden と unit-run を回す
+（画素比較は上と同じ）。.NET 8 で計算の部分を動かすだけで、Unity の中・ウィンドウ・Metal での AI の推論は確かめていない。
+Linux のウィンドウも未確認（VM を用意したら、表示・右クリック・ズーム・書き出しを見る）。
+
 `test_algorithm_constants`（2026-10-24〜）は、出力に効くファイル（`ColorZone*`・`PixelProcessor*`・`ZoneAutoTuner*`・
 `HighlightSampleCorrector`・`UvChartMap`・`Code/MaskSuggest/Ops`）の名前付き数値定数を、定数の台帳
 `docs/algorithm-constants.md`（種類・段・根拠）と突き合わせる。定数を足した・値を変えた・消したとき、名前の無い小数の

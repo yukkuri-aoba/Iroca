@@ -1,0 +1,69 @@
+# Mac（Apple Silicon）で計算の部分を動かす。
+#
+# 手元に Mac が無いので、GitHub の Mac（公開リポジトリは無料）で確かめる。ci.yml と同じ scripts/golden（合成入力に
+# 対する実 C# 出力の固定）と scripts/unit-run（Unity を起動しなくても動く部品のテスト）を回す。
+# 回すのは .NET 8 なので、Unity の中（Mono・Metal・ウィンドウの見た目と操作・AI の推論）は確かめられない。
+# C# のソースを読むだけの検査（source_checks）は OS で変わらないので ci.yml に任せる。
+name: ci-mac
+
+on:
+  push:
+    branches: [develop, main, 'dev-*']
+    # 初回は Unity の DLL を取るのに 3.2GB を読むので、結果が変わりうるときだけ回す。
+    paths:
+      - 'Code/**/*.cs'
+      - 'scripts/golden/**'
+      - 'scripts/headless-run/**'
+      - 'scripts/unit-run/**'
+      - 'tools/harness_build.py'
+      - '.github/workflows/ci-mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  golden:
+    name: golden・unit-run (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      UnityManaged: ${{ github.workspace }}/.unity/Editor/Data/Managed
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+    defaults:
+      run:
+        shell: bash  # 明示すると pipefail が付く（取得の失敗を展開の成功で隠さない）
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9  # v4.3.1
+        with:
+          dotnet-version: 8.0.423  # ci.yml と同じ版
+      - name: Unity の DLL（キャッシュ）
+        id: unity
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .unity
+          key: unity-managed-2022.3.22f1
+      # Unity のライセンス物なのでリポジトリにも成果物（artifact）にも入れず、Unity の配布元から取る。使うのは
+      # OS に依らない管理 DLL だけなので、scripts/cloud/setup.sh と同じ Linux 版から取り出す（保存せずに流して展開する）。
+      - name: Unity の DLL を取る
+        if: steps.unity.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .unity
+          curl -fsSL https://download.unity3d.com/download_unity/887be4894c44/LinuxEditorInstaller/Unity-2022.3.22f1.tar.xz \
+            | tar -xJf - -C .unity --include 'Editor/Data/Managed/UnityEngine/*'
+          test -f "$UnityManaged/UnityEngine/UnityEngine.CoreModule.dll"
+      - name: Python
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r scripts/ci-requirements.txt
+      - name: golden・ユニットテスト
+        env:
+          # CPU と libm が違うので、ハッシュが合わなければ期待出力 PNG との画素比較で判定する（ci.yml と同じ）。
+          IROCA_GOLDEN_TOLERANT: "1"
+          IROCA_REQUIRE_HARNESS: "1"
+        run: '"$RUNNER_TEMP/venv/bin/python" -m pytest scripts/golden scripts/unit-run -q -rs -n 3'
