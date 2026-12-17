@@ -187,17 +187,6 @@ namespace Iroca {
         /// <summary>0..1 の中か(NaN は false)。</summary>
         internal static bool IsUnitInterval(float x) => x >= 0f && x <= 1f;
 
-        // Windows のファイル名に使えない文字(制御文字 0〜31 も)。Path.GetInvalidFileNameChars() は OS で変わるので自前で持つ。
-        // 特に ':' は NTFS の代替データストリーム(名前:ストリーム名)の区切りで、土台の空ファイルが残ったり、
-        // 別のファイル(元のテクスチャを含む)のストリームへ、置き換えの許しや元と同じ所への検査をすり抜けて書けたりする。
-        private const string InvalidNameChars = "<>:\"|?*";
-
-        private static readonly string[] ReservedNames = {
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-        };
-
         /// <summary>
         /// パスの各区切り(フォルダ名・ファイル名)が Windows で使える名前かを確かめる。使えなければその理由、よければ null。
         /// 絶対パスの先頭のドライブ(C:)は見ない。"." と ".." はたどり直しなので、ここでは見ない(範囲の検査が受け持つ)。
@@ -213,7 +202,9 @@ namespace Iroca {
                     continue;
                 }
                 foreach (char c in part) {
-                    if (c < 32 || InvalidNameChars.IndexOf(c) >= 0) {
+                    // 特に ':' は NTFS の代替データストリーム(名前:ストリーム名)の区切りで、土台の空ファイルが残ったり、別の
+                    // ファイル(元のテクスチャを含む)のストリームへ、置き換えの許しや元と同じ所への検査をすり抜けて書けたりする。
+                    if (PathUtils.IsInvalidNameChar(c)) {
                         string shown = c < 32 ? $"control character U+{(int)c:X4}" : $"'{c}'";
                         return $"{shown} is not allowed in '{part}'; names cannot contain < > : \" | ? * or control characters";
                     }
@@ -224,7 +215,7 @@ namespace Iroca {
                 }
                 int dot = part.IndexOf('.');
                 string stem = (dot < 0 ? part : part.Substring(0, dot)).TrimEnd(' ');
-                if (Array.IndexOf(ReservedNames, stem.ToUpperInvariant()) >= 0) {
+                if (Array.IndexOf(PathUtils.ReservedNames, stem.ToUpperInvariant()) >= 0) {
                     return $"'{part}' uses a reserved Windows name ({stem})";
                 }
             }

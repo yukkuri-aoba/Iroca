@@ -56,9 +56,17 @@ namespace Iroca {
             return null;
         }
 
+        // ファイル名に使えない文字(制御文字 0〜31 も)。Path.GetInvalidFileNameChars() は OS で変わり、Mac と Linux では
+        // '/' と NUL しか返さない。そのままだと ':' や '?' の入った名前で保存でき、Windows へ持っていくと開けないので、
+        // どの OS でも Windows の決まりにそろえる。区切り('/' と '\')はここに入れない(パスを見る側は先に区切りで分けるため)。
+        private const string InvalidNameChars = "<>:\"|?*";
+
+        /// <summary>ファイル名・フォルダ名に使えない文字か(区切りの '/' と '\' は含めない)。</summary>
+        internal static bool IsInvalidNameChar(char c) => c < 32 || InvalidNameChars.IndexOf(c) >= 0;
+
         // Windows の予約デバイス名(拡張子有無・大小無視で衝突する)。これらの名前のファイルは
         // そのままでは作成に失敗するため、前置 '_' で退避する。
-        private static readonly string[] s_reservedNames = {
+        internal static readonly string[] ReservedNames = {
             "CON", "PRN", "AUX", "NUL",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -73,11 +81,7 @@ namespace Iroca {
             if (string.IsNullOrWhiteSpace(name)) {
                 name = fallback;
             }
-            foreach (char c in Path.GetInvalidFileNameChars()) {
-                name = name.Replace(c.ToString(), "_");
-            }
-            // Windows 以外では '\' が不正文字に入らないが、Windows で開くと区切りになる。
-            name = name.Replace('\\', '_');
+            name = ReplaceInvalidNameChars(name);
             // Windows は末尾の '.' / ' ' を無言で除去するため、そのままだと保存名と参照名がずれる。
             name = name.TrimEnd('.', ' ');
             if (name.Length == 0) {
@@ -86,10 +90,21 @@ namespace Iroca {
             // 予約名判定は拡張子より前の基底名で行う(例: "CON.foo" も予約)。
             int dot = name.IndexOf('.');
             string baseName = dot >= 0 ? name.Substring(0, dot) : name;
-            if (Array.IndexOf(s_reservedNames, baseName.ToUpperInvariant()) >= 0) {
+            if (Array.IndexOf(ReservedNames, baseName.ToUpperInvariant()) >= 0) {
                 name = "_" + name;
             }
             return name;
+        }
+
+        /// <summary>使えない文字と区切りを '_' に替える。</summary>
+        internal static string ReplaceInvalidNameChars(string name) {
+            var chars = name.ToCharArray();
+            for (int i = 0; i < chars.Length; i++) {
+                if (chars[i] == '/' || chars[i] == '\\' || IsInvalidNameChar(chars[i])) {
+                    chars[i] = '_';
+                }
+            }
+            return new string(chars);
         }
 
         /// <summary>

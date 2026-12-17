@@ -170,16 +170,7 @@ namespace Iroca.DebugTools {
             if (string.IsNullOrEmpty(name)) {
                 return "_";
             }
-            var invalid = Path.GetInvalidFileNameChars();
-            var sb = new StringBuilder(name.Length);
-            foreach (var ch in name) {
-                bool ok = true;
-                foreach (var inv in invalid) {
-                    if (ch == inv) { ok = false; break; }
-                }
-                sb.Append(ok ? ch : '_');
-            }
-            return sb.ToString();
+            return PathUtils.ReplaceInvalidNameChars(name);
         }
     }
 }

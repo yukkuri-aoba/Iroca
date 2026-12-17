@@ -102,10 +102,9 @@ namespace Iroca.UnitRun {
         }
 
         public static void Sanitize_ReplacesInvalidChars() {
-            string r = San("a:b*c?d\"e<f>g|h");
-            foreach (char c in Path.GetInvalidFileNameChars()) {
-                Check.True(r.IndexOf(c) < 0, $"invalid char U+{(int)c:X4} left in <{r}>");
-            }
+            // どの OS で保存しても同じ名前にする(Mac・Linux の Path.GetInvalidFileNameChars() は '/' と NUL しか返さない)。
+            Check.Equal("a_b_c_d_e_f_g_h", San("a:b*c?d\"e<f>g|h"), "symbols");
+            Check.Equal("a_b_c", San("a\tb\u001fc"), "control characters");
         }
 
         // ─── PathUtils.ToAssetsRelativeOrNull（出力先が Assets 配下かの判定） ───
