@@ -1,3 +1,6 @@
 {
+  "env": {
+    "PYTHON_BASIC_REPL": "1"
+  },
   "hooks": {}
 }

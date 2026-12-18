@@ -405,7 +405,7 @@ def _dll_commit(dll: Path) -> str:
         from harness_build import EXPORT_DIRS
     finally:
         sys.path.pop(0)
-    with tempfile.TemporaryDirectory(prefix="iroca-remote-dll-") as td:
+    with tempfile.TemporaryDirectory(prefix=f"iroca-remote-dll-{os.getpid()}-") as td:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(td) / "index"), **_FIXED_ID}
         git(REPO, "read-tree", "HEAD", env=env)
         git(REPO, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *EXPORT_DIRS, env=env)
@@ -543,7 +543,7 @@ def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[
     使ってよいスロットは info["candidates"]（resolve が決める。好む順）。並んでいる間も、送る間も、実行中も
     HEARTBEAT_S 秒ごとに 1 行送る。こちらが落ちる・止められると途絶え、相手は予約を取り消すか実行を止める。"""
     run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
-    tmpdir = Path(tempfile.mkdtemp(prefix="iroca-remote-test-"))
+    tmpdir = Path(tempfile.mkdtemp(prefix=f"iroca-remote-test-{os.getpid()}-"))
     p = None
     try:
         slots = info.get("candidates") or [info.get("slot") or 0]
