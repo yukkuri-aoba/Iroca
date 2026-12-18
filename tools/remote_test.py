@@ -62,6 +62,12 @@ DATA_DIRS = ("texture_sample", "Tests/Baselines")
 SYNC_FAILED = 97  # remote_test_agent.py と合わせる（相手で同期に失敗し、何も実行していない）
 HEARTBEAT_S = 10  # 実行中に相手へ送る生存の合図の間隔。6 回分途絶えると相手は実行を止める
 FETCH_FAILED = 96  # 実行は済んだが、結果のファイルを持ち帰れなかった（実行そのものが失敗していれば、その終了コードを返す）
+# 相手の実行を、空きの見張りつきで包む(dev_safe/Tests/regression/cache_gc.py --run。2026-12-18)。始める前に空きを見て、下限を切っていれば
+# 掃除し、それでも足りなければ実行せず(93)、実行中に危ない線を切れば止める(94)。相手の agent は変えずに済む(dev_safe は毎回送る)。
+# IROCA_REMOTE_GUARD=0 で包まない。終了コードは cache_gc.GUARD_REFUSED・GUARD_KILLED と合わせる
+GUARD_REFUSED = 93
+GUARD_KILLED = 94
+GUARD_RUN = ("dev_safe/Tests/regression/cache_gc.py", "--run", "--")
 FETCH_STALL_S = 60.0  # 持ち帰りの転送で、この秒数 1 バイトも届かなければ止めてやり直す
 FETCH_TRIES = 3
 SNAP_REF = "refs/remote-test/snap"
@@ -127,6 +133,17 @@ class Transport:
     def popen_agent(self, *args: str, **kw) -> subprocess.Popen:
         return subprocess.Popen(self.agent_cmd(*args), **kw)
 
+    def gc_report(self) -> str | None:
+        """相手の空きと大きい物の内訳(掃除が数えた控え。dev_safe/Tests/regression/cache_gc.py --report)。出せなければ None。
+        読むだけで、掃除はしない。相手の dev_safe がまだこの入口を持たない版なら None(次の実行で送られる)。"""
+        cmd = [*self.ssh, *self.python.split(), r"iroca-remote\Iroca\dev_safe\Tests\regression\cache_gc.py", "--report"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        out = r.stdout.decode("utf-8", "replace").strip()
+        return out if r.returncode == 0 and out else None
+
     def upload_agent(self) -> None:
         subprocess.run([*self.ssh, "mkdir", "iroca-remote"], capture_output=True)
         r = subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
@@ -147,6 +164,14 @@ class LoopbackTransport(Transport):
 
     def agent_cmd(self, *args: str) -> list[str]:
         return [self.python, str(self.home / AGENT_REMOTE), *args]
+
+    def gc_report(self) -> str | None:
+        gc = self.home / "Iroca" / "dev_safe" / "Tests" / "regression" / "cache_gc.py"
+        if not gc.is_file():
+            return None
+        r = subprocess.run([self.python, str(gc), "--report"], capture_output=True)
+        out = r.stdout.decode("utf-8", "replace").strip()
+        return out if r.returncode == 0 and out else None
 
     def upload_agent(self) -> None:
         dst = self.home / AGENT_REMOTE
@@ -588,6 +613,10 @@ def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[
             raise
         if rc == SYNC_FAILED:
             raise Unavailable("相手で作業ツリーをそろえられなかった（テストは走っていない）")
+        if rc == GUARD_REFUSED:
+            log("相手のドライブの空きが足りず、実行を始めませんでした(上の内訳を見て、大きい物を片付けてから回し直す)")
+        elif rc == GUARD_KILLED:
+            log("相手のドライブの空きが危ない線を切ったので、実行を止めました(結果は信用せず、空きを作って回し直す)")
         if rc == 255 and not isinstance(t, LoopbackTransport):
             log("ssh の接続が切れた可能性があります（終了コード 255）。結果は信用せず回し直してください")
         if fetch:
@@ -682,10 +711,18 @@ def _fetch_tar(t: Transport, run_id: str, tar_path: Path, dest: Path, stall_s: f
     return -1
 
 
+def guard_wrap(argv: list[str]) -> list[str]:
+    """相手で実行する引数を、空きの見張り(cache_gc.py --run)で包む。手元にその入口が無ければ・止められていれば包まない。"""
+    if os.environ.get("IROCA_REMOTE_GUARD", "1") == "0" or not (REPO / GUARD_RUN[0]).is_file():
+        return argv
+    return [*GUARD_RUN, *argv]
+
+
 def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_extra: list[str],
              info: dict, tmpdir: Path) -> None:
     t0 = time.monotonic()
     argv, env, dlls = rewrite_dlls(argv, forwarded_env(env_extra))
+    argv = guard_wrap(argv)
     for ref in git(REPO, "for-each-ref", "--format=%(refname)", DLL_REF_PREFIX).splitlines():
         git(REPO, "update-ref", "-d", ref)
     dll_refs = []
@@ -1030,6 +1067,8 @@ def _status_one(t: Transport, as_json: bool) -> int:
             print(f"  {i}. {q['label']}（スロット {'・'.join(map(str, q['slots']))}・{q['waited_s'] // 60} 分待ち）")
     else:
         print(json.dumps(info, ensure_ascii=False, indent=2))
+    report = t.gc_report()
+    print("空きと内訳: " + (report.replace("\n", "\n  ") if report else "(相手の掃除がまだ内訳の控えを出せない。次に実行を送ると使えるようになる)"))
     missing = check_ready(info)
     print("準備: " + ("済み" if not missing else "足りない " + "・".join(missing)))
     return 0 if not missing else 1
