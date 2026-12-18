@@ -136,7 +136,9 @@ class Transport:
     def gc_report(self) -> str | None:
         """相手の空きと大きい物の内訳(掃除が数えた控え。dev_safe/Tests/regression/cache_gc.py --report)。出せなければ None。
         読むだけで、掃除はしない。相手の dev_safe がまだこの入口を持たない版なら None(次の実行で送られる)。"""
-        cmd = [*self.ssh, *self.python.split(), r"iroca-remote\Iroca\dev_safe\Tests\regression\cache_gc.py", "--report"]
+        # -X utf8: 相手の既定の文字コード(Windows は cp932)で出ると、ここで読めない
+        cmd = [*self.ssh, *self.python.split(), "-X", "utf8",
+               r"iroca-remote\Iroca\dev_safe\Tests\regression\cache_gc.py", "--report"]
         try:
             r = subprocess.run(cmd, capture_output=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
@@ -169,7 +171,7 @@ class LoopbackTransport(Transport):
         gc = self.home / "Iroca" / "dev_safe" / "Tests" / "regression" / "cache_gc.py"
         if not gc.is_file():
             return None
-        r = subprocess.run([self.python, str(gc), "--report"], capture_output=True)
+        r = subprocess.run([self.python, "-X", "utf8", str(gc), "--report"], capture_output=True)
         out = r.stdout.decode("utf-8", "replace").strip()
         return out if r.returncode == 0 and out else None
 
