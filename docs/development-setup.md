@@ -161,6 +161,7 @@ Iroca_Lite ではリロードが 1.4〜1.8 秒になる（8 回の中央値は�
 `Link-HostPackage.ps1`（テストは繋がない）で繋ぐ。VRChat SDK・NDMF・lilToon が要る確認は Iroca_Dev で行う。
 Iroca_Dev と同時に開くと、MCP のサーバーに Unity が 2 台つながる。サーバーは操作先をセッションごとに覚えていて、
 勝手には切り替えない。まだ選んでいないセッションのツールだけがエラーになるので、`set_active_instance` で選ぶ。
+MCP が繋がらなくなったとき（`ECONNREFUSED`・Unity が見えない）は `python tools/unity_mcp_check.py`（落ちていれば `--start`）で点検する。手順は `docs/unity-mcp-recovery.md`。
 AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
 Unity 6 で窓の見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
 （2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
