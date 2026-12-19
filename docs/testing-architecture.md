@@ -651,6 +651,10 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
 .\.venv\Scripts\python.exe tools/remote_test.py --fetch dev_safe/_editor_tests -- tools/editor_tests.py --save dev_safe/_editor_tests
 ```
 
+- **試作の版で回す**（2026-12-20〜）: `--code-from <コミット>` を付けると、送る木の `Code/`・`scripts/editor-tests/`・
+  `scripts/headless-run/` だけをそのコミットの中身にする（ref の無いコミットの id でよい。道具は今の作業ツリーのもの）。
+  ホストのリンクも手元の作業ツリーも触らず、相手のスロット 0 は次の実行の同期で元に戻る。手元には回らない。
+  `python tools/remote_test.py run --code-from <コミット> -- tools/editor_tests.py -TestFilter "Preview;Parity"`
 - 相手に Unity 2022.3.22f1 とホストが無ければ（`status` の `unity_editor` が false）、1 行出して手元で回る。
   手元のホストは `Documents\Avatar_Projects\Iroca_U2022_ifx`（ユーザーが開いていないホスト）。`--host` か
   `IROCA_EDITOR_HOST` で変えられる。

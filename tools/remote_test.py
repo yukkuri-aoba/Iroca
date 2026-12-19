@@ -27,6 +27,8 @@
 - 引数・環境変数の中の手元の `.dll`（試作の --dll など）: 来歴のソースのコミットを送り、相手で作り直したパスに置き換える
   （下の rewrite_dlls）。
 
+- `--code-from <コミット>`（EditMode だけ）: 製品コード・EditMode のテスト・ハーネスを、そのコミットの中身にして送る。
+
 持ち帰るもの: `--fetch <本体からの相対パス>`（複数可）で、実行後のファイル・フォルダを手元の同じ場所へ上書きする。
 
 リモートの準備は `scripts/remote-test/Enable-RemoteTestHost.ps1`（相手の PC で 1 回、管理者で）と、
@@ -333,6 +335,39 @@ def snapshot(repo: Path, tmpdir: Path) -> str:
     return commit
 
 
+# --code-from で、送る木のうち指定したコミットの中身に替える置き場（2026-12-20）。製品コード・EditMode のテスト・
+# それと突き合わせるハーネス。道具（tools/・Run-EditorTests.ps1）は今の作業ツリーのまま。
+CODE_DIRS = ("Code", "scripts/editor-tests", "scripts/headless-run")
+
+
+def resolve_code_from(argv: list[str], rev: str) -> str:
+    """--code-from の値をコミットの id にする。使えない指定は、予約の列に並ぶ前に断る。"""
+    if not needs_editor(argv):
+        raise SystemExit("[remote-test] --code-from は tools/editor_tests.py だけで使える"
+                         "（ほかのテストは --dll で試作の DLL を渡す）")
+    sha = git(REPO, "rev-parse", "-q", "--verify", rev + "^{commit}", check=False)
+    if not sha:
+        raise SystemExit(f"[remote-test] --code-from {rev}: この名前のコミットが無い")
+    for d in CODE_DIRS:
+        if git(REPO, "cat-file", "-t", f"{sha}:{d}", check=False) != "tree":
+            raise SystemExit(f"[remote-test] --code-from {rev}: {d} が無い")
+    return sha
+
+
+def overlay_code(repo: Path, commit: str, code_from: str, tmpdir: Path) -> str:
+    """スナップショット commit の CODE_DIRS を code_from の中身に丸ごと替えたコミット（親は同じ）。作業ツリーと索引は触らない。"""
+    env = {**os.environ, "GIT_INDEX_FILE": str(tmpdir / f"index-code-{repo.name}"), **_FIXED_ID}
+    git(repo, "read-tree", commit, env=env)
+    for d in CODE_DIRS:
+        git(repo, "rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", d, env=env)
+        git(repo, "read-tree", f"--prefix={d}/", f"{code_from}:{d}", env=env)
+    parents = [a for p in git(repo, "rev-parse", commit + "^@").split() for a in ("-p", p)]
+    new = git(repo, "commit-tree", git(repo, "write-tree", env=env), *parents,
+              "-m", f"remote-test snapshot code-from {code_from}", env=env)
+    git(repo, "update-ref", SNAP_REF, new)
+    return new
+
+
 def _present_commits(repo: Path, shas: list[str]) -> list[str]:
     """shas のうち手元のリポジトリにあるコミット(1 回の cat-file --batch-check で調べる)。"""
     if not shas:
@@ -537,7 +572,8 @@ def _label(argv: list[str]) -> str:
     return s if len(s) <= 120 else s[:117] + "..."
 
 
-def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[str], info: dict) -> int:
+def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[str], info: dict,
+               code_from: str | None = None) -> int:
     """相手の予約の列に並び、割り当てられたスロットに合わせて送ってから実行する（2026-11-22〜）。
 
     使ってよいスロットは info["candidates"]（resolve が決める。好む順）。並んでいる間も、送る間も、実行中も
@@ -586,7 +622,7 @@ def run_remote(t: Transport, argv: list[str], fetch: list[str], env_extra: list[
         try:
             info = remote_info(t, manifest=True, slot=slot)
             info["slot"] = slot
-            _prepare(t, run_id, argv, fetch, env_extra, info, tmpdir)
+            _prepare(t, run_id, argv, fetch, env_extra, info, tmpdir, code_from)
         except (RuntimeError, OSError, subprocess.SubprocessError, Unavailable) as e:
             # まだ何も実行していないので、auto なら手元でやり直してよい（相手は合図が途絶えてスロットを返す）
             p.terminate()
@@ -721,7 +757,7 @@ def guard_wrap(argv: list[str]) -> list[str]:
 
 
 def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_extra: list[str],
-             info: dict, tmpdir: Path) -> None:
+             info: dict, tmpdir: Path, code_from: str | None = None) -> None:
     t0 = time.monotonic()
     argv, env, dlls = rewrite_dlls(argv, forwarded_env(env_extra))
     argv = guard_wrap(argv)
@@ -736,6 +772,9 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
     repos = {}
     for key, repo in (("main", REPO), ("dev_safe", DEV_SAFE)):
         commit = snapshot(repo, tmpdir)
+        if key == "main" and code_from:
+            commit = overlay_code(repo, commit, code_from, tmpdir)
+            log(f"{'・'.join(CODE_DIRS)} は {code_from[:12]} の中身で送ります（次の実行の同期で戻る）")
         bundle = make_bundle(repo, commit, info["repos"].get(key), tmpdir / f"{key}.bundle",
                              dll_refs if key == "main" else (), (info.get("bases") or {}).get(key) or ())
         if bundle is not None:
@@ -1014,12 +1053,18 @@ def cmd_run(ns) -> int:
     if not argv:
         raise SystemExit("`--` の後ろに Python へ渡す引数を書く（例: -- -m pytest scripts/source_checks -q）")
     mode = "local" if ns.local else ("remote" if ns.remote else "auto")
+    code_from = None
+    if ns.code_from:
+        if ns.local:
+            raise SystemExit("[remote-test] --code-from は手元では使えない（手元のホストは作業ツリーを見る）")
+        code_from = resolve_code_from(argv, ns.code_from)
+        mode = "remote"     # 手元へ回ると、黙って作業ツリーのコードを測ってしまう
     t, info = pick_remote(mode, ns.host, needs_editor(argv), needs_desktop(argv), argv, ns.slot)
     if info is None:
         return run_local(argv)
     sweep_local_caches()
     try:
-        return run_remote(t, argv, ns.fetch, ns.env, info)
+        return run_remote(t, argv, ns.fetch, ns.env, info, code_from)
     except Unavailable as e:
         if mode == "remote":
             raise SystemExit(f"[remote-test] リモートを使えない: {e}")
@@ -1118,6 +1163,9 @@ def main() -> int:
     rp.add_argument("--slot", type=int, default=None, metavar="N",
                     help="相手のスロットを指定する（既定: 0 が使用中で、前の実行の結果に頼らない実行なら空いている次のスロット）")
     rp.add_argument("--env", action="append", default=[], metavar="K=V", help="相手に渡す環境変数を足す")
+    rp.add_argument("--code-from", default=None, metavar="REV",
+                    help="EditMode を試作の版で回す: Code・EditMode のテスト・ハーネスだけをこのコミットの中身にして送る"
+                         "（ref の無いコミットの id でよい。リモート必須）")
     rp.add_argument("argv", nargs=argparse.REMAINDER)
     args = sys.argv[1:]
     if not args or args[0] not in ("status", "setup", "run", "-h", "--help"):
