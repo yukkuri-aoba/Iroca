@@ -1270,7 +1270,9 @@ def _execute(run_id: str, caller: _Caller) -> int:
 
             threading.Thread(target=_watch, daemon=True).start()
         rc = child.wait()
-        qos_note = f"・低 QoS を外したプロセス {qos.applied}（失敗 {qos.failed}）" if qos is not None else ""
+        # 設定できないのは、たいてい設定する前に終わった短いプロセス。「失敗」と書くとテストの失敗に読める
+        missed = f"、外せなかったもの {qos.failed}（テストの合否とは無関係）" if qos is not None and qos.failed else ""
+        qos_note = f"・低 QoS を外したプロセス {qos.applied}{missed}" if qos is not None else ""
         log(f"終了コード {rc}・{time.monotonic() - t1:.1f} 秒{qos_note}")
         if req.get("fetch"):
             _pack_fetch(run_dir, req["fetch"])
