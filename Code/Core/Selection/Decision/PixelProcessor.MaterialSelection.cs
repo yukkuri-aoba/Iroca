@@ -183,6 +183,8 @@ namespace Iroca
             var strengthLocal = strength;
             Color32* originalLocal = original;
             int* labels = regions.Labels;
+            // 余白(背景の面)は、クリックが背景の上でなければ塗らない(境の帯・色移りの升にも載せない)。クリックの場所が無いゾーンは従来どおり。
+            bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
             // 帯の強さは、同じ領域・同じ色なら同じ値なので、スレッドごとの小さな控え(MaterialMap.SoftEdgeMemo)に覚える。
             Parallel.For(0, h, run.Po, () => edge != null ? new MaterialMap.SoftEdgeMemo() : null, (y, loopState, memo) =>
@@ -192,6 +194,10 @@ namespace Iroca
                 {
                     int i = rowOff + x;
                     int label = labels[i];
+                    if (backgroundSkip != null && backgroundSkip[label]) {
+                        strengthLocal[i] = 0f;
+                        continue;
+                    }
                     if (edge != null && edge.TintOn != null && edge.TintOn[label]) {
                         // 色移りの升: 画素を「白 + 選んだ色 F の混ざり + 無彩の陰」とみなし、F の混ざりの割合だけを取る。
                         // 無彩の軸を除いた成分で b = clamp01((p⊥·F⊥) / |F⊥|²)(p⊥ = p − mean(p)·(1,1,1))。画素の色だけで決まる。

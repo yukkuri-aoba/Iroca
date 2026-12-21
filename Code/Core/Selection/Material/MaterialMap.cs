@@ -636,6 +636,15 @@ namespace Iroca
                 int seed = HomeRegionOfUv(zone.seedUV, w, h);
                 if (seed > 0 && selected[seed]) KeepConnected(selected, seed, trace);
             }
+            // 余白(背景の面)は、クリックが背景の上でなければ選ばない(素材の統計は変えない。クリックの素材に余白の色が混ざって入っても、最後に外す)。クリックの場所が無いゾーンは従来どおり。
+            if (skipBackground != null && zone.HasSampleUV) {
+                for (int r = 1; r <= n; r++) {
+                    if (selected[r] && skipBackground[r]) {
+                        selected[r] = false;
+                        trace?.Reject(r, MaterialStage.Widen, MaterialReason.Background);
+                    }
+                }
+            }
             if (trace != null) {
                 trace.Finish(selected);
                 for (int r = 1; r <= n; r++) {
@@ -1139,13 +1148,33 @@ namespace Iroca
         /// つまみで広げるとき(ラダー・<see cref="WidenInMaterial"/>)に候補と累積の分母から外す背景の領域の印。背景が無い・クリックが背景の上のとき(今の動きのまま)は null。
         /// 位置の無いゾーン(クリックの場所が無い)は、背景を外す側に倒す。
         /// </summary>
-        private bool[] BackgroundToSkip(ColorZone zone, int w, int h)
+        // クリックの領域が縁の細い領域なら、素材を決めるときと同じく隣の地の領域へ移して(AnchorRegion)背景かを見る。
+        private int AnchorOfHome(int home) => home > 0 ? AnchorRegion(home) : 0;
+
+        internal bool[] BackgroundToSkip(ColorZone zone, int w, int h)
         {
             if (_background == null) {
                 return null;
             }
-            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
-            return home > 0 && _background[home] ? null : _background;
+            int home = zone.HasSampleUV ? AnchorOfHome(HomeRegionOfUv(zone.sampleUV, w, h)) : 0;
+            if (home > 0 && _background[home]) {
+                return null;
+            }
+            // 背景の面の上の小さな部品(平らな地に載った細部)をクリックしたときは、背景が素材の本体なので外さない。
+            // 境が過半(MajorityShare)背景に接している領域は、背景の一部とみなす。
+            if (home > 0) {
+                double toBackground = 0, total = 0;
+                for (int k = _neighborStart[home]; k < _neighborStart[home + 1]; k++) {
+                    total += _neighborContact[k];
+                    if (_background[_neighbors[k]]) {
+                        toBackground += _neighborContact[k];
+                    }
+                }
+                if (total > 0 && toBackground >= RegionMap.MajorityShare * total) {
+                    return null;
+                }
+            }
+            return _background;
         }
 
         internal void WidenInMaterial(bool[] selected, ColorZone zone, bool[] wanted, MaterialTrace trace = null, bool[] skipBackground = null)
