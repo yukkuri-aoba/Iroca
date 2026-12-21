@@ -106,7 +106,7 @@ namespace Iroca {
             Color32* px, float* strength, float* mixAlpha, int r4x0, int r4y0, int r4x1, int r4y1, int w, int h,
             float* regMidMap, float* regUpMap, float regLmid,
             Color zoneMaterial, bool* includedPx, bool* maskExcluded,
-            int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct) {
+            int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct, bool orientFree = false) {
             var res = new PaleGroundResult();
             float fR = Mathf.Round(zoneMaterial.r * 255f), fG = Mathf.Round(zoneMaterial.g * 255f), fB = Mathf.Round(zoneMaterial.b * 255f);
             float fM = (fR + fG + fB) * (1f / 3f);
@@ -222,7 +222,7 @@ namespace Iroca {
                     for (int lx = 0; lx < wW; lx++) {
                         int li = ly * wW + lx;
                         if (SeedGround(px, strength, mixAlpha, flag, tileAct, li, lx, ly, wx0, wy0, wx1, wy1, wW, tW,
-                            r4x0, r4y0, r4x1, r4y1, w, h, seedMin, uR, uG, uB, rho, out float st, out float se)) {
+                            r4x0, r4y0, r4x1, r4y1, w, h, seedMin, uR, uG, uB, rho, orientFree, out float st, out float se)) {
                             flag[li] |= PaleSeed;
                             seedTb[li] = st;
                             seedEb[li] = se;
@@ -340,10 +340,12 @@ namespace Iroca {
                                             }
                                             // 名乗りは seedOf の負の値で持つ(−1 = 未着・名乗りなし、−2 − i = 並びの i が名乗り)。
                                             // 小さい i ほど値が大きいので、値が大きくなる方へだけ書き換える。
+                                            // 向きに依らない版(orientFree)は、同じ歩数で複数の種が着くとき、並びの先の画素(= 走査の順で先の
+                                            // 画素。上下を反転すると変わる)ではなく、種の値(e_B・t_B の小さい方)で勝者を決める。
                                             int enc = -2 - i;
                                             int* pc = seedOf + lj;
                                             int cur = *pc;
-                                            while (cur == -1 || enc > cur) {
+                                            while (cur == -1 || (orientFree ? WaveClaimBeats(seedOf, queue, sE, sT, i, -2 - cur) : enc > cur)) {
                                                 int prev = Interlocked.CompareExchange(ref *pc, enc, cur);
                                                 if (prev == cur) {
                                                     break;
@@ -579,13 +581,28 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 向きに依らない波の取り合い: 並びの画素 i が、すでに名乗りを上げている並びの画素 iCur に勝つか。種の e_B の小さい方、
+        /// 同じなら t_B の小さい方が勝ち、値が同じなら並びの先(同じ値なら誰が勝っても結果は同じ)。
+        /// </summary>
+        private static bool WaveClaimBeats(int* seedOf, int* queue, float* sE, float* sT, int i, int iCur) {
+            int a = seedOf[queue[i]], b = seedOf[queue[iCur]];
+            if (sE[a] != sE[b]) {
+                return sE[a] < sE[b];
+            }
+            if (sT[a] != sT[b]) {
+                return sT[a] < sT[b];
+            }
+            return i < iCur;
+        }
+
+        /// <summary>
         /// 画素 li が種(地)かを決め、種なら 3×3 の平均の (t_B, e_B) を返す。種 = 候補の近くのタイルにあり、使える・選ばれて
         /// いない・混色帯が塗っていない・明るい(m ≥ seedMin)・3×3 が全部選ばれていない・e_B &gt; 0。
         /// </summary>
         private static bool SeedGround(Color32* px, float* strength, float* mixAlpha, byte* flag, int* tileAct,
             int li, int lx, int ly, int wx0, int wy0, int wx1, int wy1, int wW, int tW,
             int r4x0, int r4y0, int r4x1, int r4y1, int w, int h, float seedMin, float uR, float uG, float uB, float rho,
-            out float tB, out float eB) {
+            bool orientFree, out float tB, out float eB) {
             tB = 0f;
             eB = 0f;
             if (tileAct[(ly / PaleTile) * tW + lx / PaleTile] == 0 || (flag[li] & PaleOk) == 0) {
@@ -605,6 +622,9 @@ namespace Iroca {
                 return false;
             }
             float st = 0f, se = 0f;
+            // 向きに依らない版は、3×3 の和を倍精度で足す(9 個の float の和は倍精度でちょうど表せるので、足す順
+            // (上下を反転すると変わる)で丸めが変わらない)。
+            double dst = 0.0, dse = 0.0;
             int n = 0;
             for (int dy = -1; dy <= 1; dy++) {
                 int ny = y + dy;
@@ -623,8 +643,13 @@ namespace Iroca {
                         int lj = (ny - wy0) * wW + (nx - wx0);
                         if ((flag[lj] & PaleOk) != 0) {
                             float t = PaleT(px[ny * w + nx], uR, uG, uB, out float m);
-                            st += t;
-                            se += m - rho * t;
+                            if (orientFree) {
+                                dst += t;
+                                dse += m - rho * t;
+                            } else {
+                                st += t;
+                                se += m - rho * t;
+                            }
                             n++;
                         }
                     }
@@ -633,11 +658,17 @@ namespace Iroca {
             if (n == 0) {
                 return false;
             }
-            se /= n;
+            if (orientFree) {
+                st = (float)(dst / n);
+                se = (float)(dse / n);
+            } else {
+                se /= n;
+                st = st / n;
+            }
             if (!(se > 0f)) {
                 return false;
             }
-            tB = st / n;
+            tB = st;
             eB = se;
             return true;
         }

@@ -154,6 +154,9 @@ namespace Iroca {
         private bool _hasSourceHash;
         private int _sourceW, _sourceH;
         private ulong _sourceHash;
+        // 新しい選択(T5)の領域と素材の地図(テクスチャの色だけで決まる)。原本が替われば呼び出し側が Clear するので、寸法だけで
+        // 見分ける(覚えたハッシュと同じ決まり)。Clear・Dispose で手放す。
+        private ISharedScene _scene;
 
         /// <summary>除外マスクが保存時と違っていたが、判定を通って使い回した回数(検証用)。</summary>
         internal int MaskReuseCount => Volatile.Read(ref _maskReuseCount);
@@ -546,7 +549,118 @@ namespace Iroca {
                     Detach(e);
                 }
                 _byZone.Clear();
+                ReleaseScene();
             }
+        }
+
+        /// <summary>
+        /// 寸法が w×h の領域・素材の地図を今持っているか(作らない・参照も足さない)。操作中の処理が、元の解像度の地図で選ぶか
+        /// (<see cref="PixelProcessor.TryCreateProxyFromFull"/>)を決めるのに使う。
+        /// </summary>
+        internal bool HasScene(int w, int h) {
+            lock (_gate) {
+                return !_disposed && _scene != null && _scene.Width == w && _scene.Height == h;
+            }
+        }
+
+        /// <summary>
+        /// 新しい選択(T5)の領域と素材の地図を、原本が替わるまで使い回す。無ければ build で作る。返した物の参照は呼び出し側が持つ
+        /// (使い終わったら Dispose)。Clear の前に始まった計算の地図は保存しない(Clear の前の画素で作ったものなので)。
+        /// </summary>
+        internal T AcquireScene<T>(int w, int h, Func<T> build) where T : class, ISharedScene {
+            int epoch;
+            lock (_gate) {
+                if (_scene is T held && held.Width == w && held.Height == h) {
+                    held.AddRef();
+                    return held;
+                }
+                epoch = _epoch;
+            }
+            T built = build();
+            lock (_gate) {
+                if (_disposed || epoch != _epoch) {
+                    return built;
+                }
+                ReleaseScene();
+                built.AddRef();
+                _scene = built;
+                return built;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="donor"/>(塗る側のキャッシュ)が持つ地図(寸法が w×h のもの)を、自分(自動調整の流れ専用のキャッシュ)が
+        /// 持っていなければ、参照を足して借りる(自動調整が地図を作り直さない)。メインスレッドで、流れを始める前に呼ぶ。
+        /// 原本が替われば呼び出し側が Clear する決まりなので、donor の地図は今の原本から作ったもの。
+        /// </summary>
+        internal void ShareSceneFrom(SelectionCache donor, int w, int h) {
+            if (donor == null || ReferenceEquals(donor, this)) {
+                return;
+            }
+            ISharedScene s = null;
+            lock (donor._gate) {
+                if (!donor._disposed && donor._scene != null && donor._scene.Width == w && donor._scene.Height == h) {
+                    donor._scene.AddRef();
+                    s = donor._scene;
+                }
+            }
+            if (s == null) {
+                return;
+            }
+            lock (_gate) {
+                if (_disposed || _scene != null) {
+                    s.Dispose();
+                    return;
+                }
+                _scene = s;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="from"/> が持つ地図(寸法が w×h のもの)を、参照を足して引き取る(自動調整の流れ専用のキャッシュが作った地図を、
+        /// 塗る側へ渡す。<see cref="AutoTuneFlow.HandOverSelection"/>)。引き取る側が同じ寸法の地図を既に持つときは、そのまま残す
+        /// (原本が替われば呼び出し側が Clear する決まりなので、同じ寸法の地図は同じ原本から作ったもの)。引き取る側が破棄済みか
+        /// 世代が <paramref name="expectedEpoch"/> と違う(Clear された)ときは引き取らない。引き取ったら true。
+        /// </summary>
+        internal bool TryAdoptScene(SelectionCache from, int expectedEpoch, int w, int h) {
+            if (from == null || ReferenceEquals(from, this)) {
+                return false;
+            }
+            ISharedScene s = null;
+            lock (from._gate) {
+                if (!from._disposed && from._scene != null && from._scene.Width == w && from._scene.Height == h) {
+                    from._scene.AddRef();
+                    s = from._scene;
+                }
+            }
+            if (s == null) {
+                return false;
+            }
+            lock (_gate) {
+                if (_disposed || _epoch != expectedEpoch || (_scene != null && _scene.Width == w && _scene.Height == h)) {
+                    s.Dispose();
+                    return false;
+                }
+                ReleaseScene();
+                _scene = s;
+                return true;
+            }
+        }
+
+        // _gate の中で呼ぶ。
+        private void ReleaseScene() {
+            _scene?.Dispose();
+            _scene = null;
+        }
+
+        /// <summary>
+        /// <see cref="AcquireScene{T}"/> で使い回す地図の持ち方(参照の数)。選択キャッシュは中身を知らない
+        /// (新しい選択の地図 PixelProcessor.MaterialScene が実装する。単体テストのビルドに選択の本体を入れないため)。
+        /// </summary>
+        internal interface ISharedScene : IDisposable {
+            int Width { get; }
+            int Height { get; }
+            void AddRef();
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。
@@ -586,6 +700,7 @@ namespace Iroca {
                     Detach(e);
                 }
                 _byZone.Clear();
+                ReleaseScene();
             }
         }
 

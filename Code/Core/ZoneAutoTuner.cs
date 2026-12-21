@@ -201,6 +201,10 @@ namespace Iroca {
             // フィールドで、製品 UI は使わない。
             public string evidenceDiag;
 
+            // 新しい選択(T5。DebugCaptureHooks.UseMaterialSelection)の自動調整の結果(ZoneAutoTuner.Material.cs)。あれば
+            // ApplyTo はこれだけを当て、上の旧の導出の項目は使わない。旧の自動調整では null。
+            public MaterialTune material;
+
             /// <summary>
             /// 導出結果をゾーンへ適用する(ゾーンの項目だけを書く。全体設定は書かない)。
             /// 製品 UI（IrocaWindow.AutoTune の apply）と headless ハーネス（--autotune）は必ずここを通す。
@@ -214,6 +218,15 @@ namespace Iroca {
                 if (zone == null) {
                     return;
                 }
+                if (material != null) {
+                    material.ApplyTo(zone);
+                    zone.autoTunedStamp = AutoTunedStampOf(zone);
+                    return;
+                }
+                // 旧の自動調整は新しい選択の管を作らない(前に新しい選択で調整した管を残さない)。
+                zone.materialTube = null;
+                zone.materialSeenColors = null;
+                zone.materialSpreadColors = null;
                 // スポイト位置の正規化: クリックした 1 texel がツヤや深い影でも、パーツの代表地色を
                 // 基準色に据え直す。以降の選択・再着色がクリック位置に依存しなくなる
                 // （スウォッチの色も代表地色へ変わるので、何が基準かが UI から見て分かる）。

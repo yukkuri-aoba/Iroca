@@ -75,5 +75,37 @@ namespace Iroca {
         /// ハーネスを IROCA_NO_PALETTE=1 で動かして確かめる(scripts/golden/test_palette_parity.py)。製品からは設定しない。
         /// </summary>
         internal static bool DisablePalette;
+
+        /// <summary>
+        /// true のとき新しい選択(T5 の領域と素材の地図。0.5.0 の作り直し)を使う。旧と並べて測るための切り替えで、
+        /// ハーネスの IROCA_MATERIAL_SELECTION=1 と開発者向けの設定(EditorPrefs。batchmode では読まない)からだけ立てる。
+        /// ゾーンには保存しない。
+        /// </summary>
+        internal static bool UseMaterialSelection;
+
+        /// <summary>
+        /// 計測用(試作): 境の帯が伝わる「なだらかな接触」を、差 12 以下の辺が 1 本でもある組まで広げる(既定は接触の辺が全部なだらかな組だけ)。
+        /// ハーネスの IROCA_SOFT_EDGE_ANY=1 から立てる。
+        /// </summary>
+        internal static bool SoftEdgeAny = false;
+
+        /// <summary>
+        /// 選んだ素材より「はっきり淡い」領域(彩度が選んだ隣より GlintChromaMargin を超えて低い)を、選んだ色と白の混色とみなして、画素ごとに混ざっている割合だけ塗り先へ動かす
+        /// (<see cref="MaterialMap.TintRegions"/>)。既定 true。計測用の上書き: ハーネスの IROCA_TINT=0 で従来(ツヤの免除で足す・足さないの二択)。
+        /// </summary>
+        internal static bool Tint = true;
+
+        /// <summary>新しい選択の証拠の段(<c>MaterialMap.AddEvidenceInTube</c>)の無彩の守り: 管の中心に色があるとき、無彩の軸のほうが管の中心より近い領域は、提案に見えていても足さない。既定 true。ハーネスの IROCA_EVIDENCE_NEUTRAL_GUARD=0 で fade28 と同じ。</summary>
+        internal static bool EvidenceNeutralGuardOn = true;
+
+        /// <summary>
+        /// 広さを既定より上げたときの足し方(<c>MaterialMap.WidenInMaterial</c>)。3 = 管を素材の端まで内挿し、管が落とした領域(管の外)だけを足す(管の中で別の段が外した領域は戻さない。既定)、
+        /// 0 = 元の規則(スポイト色からの距離の小さい順に面積の割合まで。管の無いゾーンの規則と同じで、検査が使う)。ハーネスの IROCA_WIDEN_TUBE=0 で 0。
+        /// </summary>
+        internal static int WidenTubeMode = 3;
+
+        /// <summary>計測用(試作): λ &gt; 1 になったときの記録先(null なら記録しない)。ハーネスの IROCA_SOFT_EDGE_NOTE=1 で標準エラーへ。</summary>
+        internal static Action<string> SoftEdgeNote;
+
     }
 }

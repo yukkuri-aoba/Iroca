@@ -40,6 +40,8 @@ namespace Iroca {
             public RunBuffers Buf;
             public IDebugCapture Debug;
             public SelectionCache SelectionCache;
+            // 新しい選択(T5)の領域と素材の地図(使うときに作り、処理の終わりに手放す。RunMaterialSelection)。
+            public MaterialScene Materials;
             // 段の控え(StageMemo)の鍵の 1 つ: 処理を終えた上のゾーンの控えの番号(上から順。添えない控えは 0)。
             // 上のゾーンの占有率(Claimed)が控えの判定に入るので、上が同じ控えのときだけ下の控えを使う。
             public List<long> MemoChain = new List<long>();
@@ -54,6 +56,8 @@ namespace Iroca {
             // 選択だけを回すときの書き先(SimulateSelection)。null = ふつうの処理。あれば、ゾーンの処理はマスクの
             // 契約の後で強度をここへ書いて止まり、再着色の段は走らない。
             public SelectionSink SelectionOnly;
+            // 操作中(縮小した画像の)処理で、選択を元の解像度で決めるための入力(ProxyFromFull)。null = その画像の解像度で決める。
+            public ProxyFromFull FullSource;
         }
 
         /// <summary>
@@ -143,6 +147,9 @@ namespace Iroca {
             // 除外マスクの画素の位置。デコンタミ・混色帯・無彩のフチ消しのうち、最初に要る段が借り、どの段も自分の読む範囲を
             // 埋めてから読む(ゼロ初期化されない。前の段が埋めた所が残っていても壊れない作り)。除外マスクが無ければ借りない。
             public bool* MaskExcluded;
+            // 新しい選択の境の帯(選択が決めたもの。選択キャッシュから戻したときは BandKnown が偽で、後の段が作り直す)。
+            public MaterialMap.SoftEdge Band;
+            public bool BandKnown;
             // 混色帯の被覆率(AnalyzeMixtureBand の出力。混色帯モードのゾーンだけ)。解析が書いた範囲だけを合成の段が読む。
             // この 2 つも、ゾーンの中で書いてから読み、ゾーンの後に読む所は無い。2026-11-13 まで 1 回の処理の終わりまで
             // 持っていたので、続くゾーンの選択の間も寝ていた(4K で最大 80MB・8K で最大 320MB)。
@@ -210,6 +217,11 @@ namespace Iroca {
             public ZoneBuffers Buffers;          // このゾーンで借りた作業配列の持ち主
             public ulong* ZoneMask;             // ゾーン別の除外マスクの語(無ければ null。持ち主は MaskSnapshot)
             public bool MixMode;                // 混色帯モード(IsMixtureBandZone)
+            public bool MaterialSelected;       // 選択が新しい選択(RunMaterialSelection)か
+            // 新しい選択のゾーンが選ぶ素材の色(素材の地図の地色。MaterialColorOf)。縁の段(混色帯モードかの判定・混色の解析・
+            // 縁の色抜きと無彩のフチ消しの前景)が「素材の色」に使う。スポイト色(利用者がクリックした色。再着色の基準)とは別に持つ。
+            // 旧の選択ではスポイト色。
+            public Color MaterialColor;
             public float SampS;                 // サンプル色の彩度(再着色の統計と分岐の記録が読む)
             public bool* IncludedPx;            // 含めるマスクをテクスチャ解像度へ展開したもの(無ければ null)
             public SelectionCache.PostBox IncludedBox;   // 含めるマスクの画素の外接矩形(ApplyInclude が読む)

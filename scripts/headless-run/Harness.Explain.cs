@@ -66,6 +66,8 @@ namespace Iroca {
                 public long AaPixels = -1;
                 // 画素ごとの照合の理由(MatchReason。量子化のならしの印つき)。照合が走らなかったら null。
                 public byte[] MatchReasons;
+                // 新しい選択の領域ごとの追跡(選択を計算したときだけ)。
+                public MaterialTrace Material;
             }
 
             internal readonly List<ZoneTrace> Zones = new List<ZoneTrace>();
@@ -159,6 +161,10 @@ namespace Iroca {
             public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
                 // Core が記録のたびに写した管理配列(ToManaged)なので、そのまま持つ。
                 Of(zoneId).MatchReasons = reasons;
+            }
+
+            public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
+                Of(zoneId).Material = trace;
             }
         }
 
@@ -473,7 +479,15 @@ namespace Iroca {
                     files.Add(prefix + "_match_reason.png");
                     files.Add(prefix + "_match_reason_overlay.png");
                 }
+                List<object> materialLegend = null;
+                if (t.Material != null && t.Material.PixelReason != null && t.Material.Width == w && t.Material.Height == h) {
+                    WriteMaterialTraceTsv(Path.Combine(dir, prefix + "_material_trace.tsv"), t.Material);
+                    materialLegend = WriteMaterialTraceImage(Path.Combine(dir, prefix + "_material_trace.png"), t.Material, original, w, h);
+                    files.Add(prefix + "_material_trace.tsv");
+                    files.Add(prefix + "_material_trace.png");
+                }
                 summary.Add(new Dictionary<string, object> {
+                    ["materialTraceLegend"] = materialLegend,
                     ["zoneIndex"] = zoneIndex,
                     ["zoneId"] = t.Id,
                     ["name"] = zone?.name,

@@ -391,7 +391,7 @@ namespace Iroca {
         // test_harness_server が見る。呼び手は dev_safe の headless_io.run(pytest の中で IROCA_HARNESS_SERVER=1 のとき)。
         private static readonly HashSet<string> s_unservedModes = new HashSet<string> {
             "--serve", "--selkey-audit", "--previewselftest", "--previewdump",
-            "--nativememselftest", "--maskcodecselftest", "--bitmaskselftest",
+            "--nativememselftest", "--maskcodecselftest", "--bitmaskselftest", "--regionselftest",
         };
 
         private const int UnservedExitCode = 64;
@@ -469,6 +469,29 @@ namespace Iroca {
         public static int Main(string[] args) {
             // --explain <dir>(理由の画像。Harness.Explain.cs)は、どの入口とも一緒に使えるようにここで抜く。
             args = TakeExplainArgs(args);
+            // IROCA_MATERIAL_SELECTION=1: 新しい選択(T5。0.5.0 の作り直し)で動かす。旧と並べて測る切り替え。常駐(--serve)でも
+            // プロセスの間ずっと効くよう、入口を分ける前に読む(常駐の鍵は環境変数ごとなので、旧と新の常駐は別のプロセス)。
+            if (Environment.GetEnvironmentVariable("IROCA_MATERIAL_SELECTION") == "1") {
+                DebugCaptureHooks.UseMaterialSelection = true;
+            }
+            // IROCA_SOFT_EDGE_ANY: 計測用(試作)。境の帯が伝わる接触を、差 12 以下の辺が 1 本でもある組まで広げる(既定は辺が全部なだらかな組だけ)。
+            if (Environment.GetEnvironmentVariable("IROCA_SOFT_EDGE_ANY") == "1") {
+                DebugCaptureHooks.SoftEdgeAny = true;
+            }
+            // IROCA_SOFT_EDGE_NOTE=1: 計測用(試作)。λ > 1 になった帯を標準エラーへ 1 行出す。
+            if (Environment.GetEnvironmentVariable("IROCA_SOFT_EDGE_NOTE") == "1") {
+                DebugCaptureHooks.SoftEdgeNote = line => Console.Error.WriteLine(line);
+            }
+            if (Environment.GetEnvironmentVariable("IROCA_TINT") == "0") {
+                DebugCaptureHooks.Tint = false;
+            }
+            if (Environment.GetEnvironmentVariable("IROCA_EVIDENCE_NEUTRAL_GUARD") == "0") {
+                DebugCaptureHooks.EvidenceNeutralGuardOn = false;
+            }
+            string widenTube = Environment.GetEnvironmentVariable("IROCA_WIDEN_TUBE");
+            if (widenTube == "0") {
+                DebugCaptureHooks.WidenTubeMode = 0;
+            }
             // --serve: 1 行 1 件の依頼を同じプロセスで続けて処理する(テストの起動の固定費を省く。RunServe の説明)。
             if (args.Length == 1 && args[0] == "--serve") {
                 return RunServe();
@@ -527,6 +550,25 @@ namespace Iroca {
             // 直接の変換が、bool[] を経由する変換と同じ結果になるか。参照の数と書く前の写しの決まりも。
             if (args.Length >= 1 && args[0] == "--bitmaskselftest") {
                 return RunBitMaskSelfTest();
+            }
+
+            // --regionselftest: 入力画像不要。新しい選択(T5)の領域の地図(RegionMap)を合成画像で作り、平塗り・縁の混色・グラデの帯・
+            // 透明に囲まれた島・細い線の扱いと、ヒープの外のメモリが返ることを確かめる(Harness.Regions.cs)。
+            if (args.Length >= 1 && args[0] == "--regionselftest") {
+                return RunRegionSelfTest();
+            }
+
+            // --regions <in.raw> <outPrefix> [stepMax widthMax minArea]: 領域の地図を実 C# で作って書き出す
+            // (<outPrefix>_labels.raw は int32、_mix.raw は 1 バイト、_regions.bin・_adj.bin・_info.json)。
+            // --regiontable <in.raw> <cases.json> <outDir>: 領域の表の書き出し(Harness.RegionTable.cs)。
+            if (args.Length >= 2 && args[0] == "--fliptest") {
+                return RunFlipTest(args);
+            }
+            if (args.Length >= 4 && args[0] == "--regiontable") {
+                return RunRegionTable(args);
+            }
+            if (args.Length >= 3 && args[0] == "--regions") {
+                return RunRegions(args);
             }
 
             // --sam-propose: AI 提案 1 クリック分を、製品と同じ段取り(SamProposalFlow)と後処理で作る。推論は onnxruntime の CPU
@@ -615,7 +657,7 @@ namespace Iroca {
             for (int i = 3; i < args.Length; i++) {
                 switch (args[i]) {
                     case "--zones": case "--stage": i++; break;   // 値を 1 つ消費
-                    case "--autotune": case "--selcache": case "--selcache-mask": case "--viastate": break;
+                    case "--autotune": case "--selcache": case "--selcache-mask": case "--viastate": case "--proxy-from-full": case "--proxy-no-full": case "--proxy-first-call": break;
                     default:
                         // 後方互換の位置引数(sample/target/tolerance の数値 7 個)だけ許す。
                         if (i <= 9 && args.Length >= 10 && double.TryParse(
@@ -792,7 +834,12 @@ namespace Iroca {
                         pixels, w, h, proxyW, proxyH, proxyScale);
                     // ScheduleProxyPreview と同じく、処理前のプロキシの控えを Core の入力として渡す。
                     var proxyRaw = (Color32[])proxyPixels.Clone();
-                    ProcessZones(proxyPixels, proxyW, proxyH, masks, zoneList, st, source: proxyRaw);
+                    if (DebugCaptureHooks.UseMaterialSelection && System.Array.IndexOf(args, "--proxy-no-full") < 0) {
+                        proxyPixels = ProcessProxyLikeProduct(pixels, w, h, proxyPixels, proxyRaw, proxyW, proxyH, masks, zoneList, st,
+                            warmMap: System.Array.IndexOf(args, "--proxy-first-call") < 0);
+                    } else {
+                        ProcessZones(proxyPixels, proxyW, proxyH, masks, zoneList, st, source: proxyRaw);
+                    }
                     // ScheduleProxyPreview と同じ: プロキシ寸法≠表示寸法のときだけ再縮小。
                     bool needsResample = proxyW != prevW || proxyH != prevH;
                     float toDisplay = proxyW >= proxyH ? prevW / (float)proxyW : prevH / (float)proxyH;
@@ -1308,9 +1355,47 @@ namespace Iroca {
         // selectionCache は --session だけが渡す(製品 PreviewView の持ち越しを再現)。
         // source は処理前の pixels と同じ中身の配列。プレビューと同じく写し元を渡す経路(--batch・--session・
         // --stage)はこれを渡し、書き出しと同じく Core に複製させる経路(単発実行)は null のまま。
+        // 操作中(--stage proxy)の処理。製品(PreviewPipeline.ScheduleProxyPreview)と同じ道: 新しい選択のときは、元の解像度の地図が
+        // 選択キャッシュにあれば選択を元の解像度で決めて縮小の画素へ写し(PixelProcessor.TryCreateProxyFromFull)、無ければ縮小の道。
+        // 製品は確定の処理か自動調整の受け渡しが地図を作った後に操作中を回すので、ここでも地図だけを先に作る(--proxy-first-call で省いて
+        // 最初の 1 回の道を測る)。IROCA_PROXY_REPEAT 回(既定 1)、同じ選択キャッシュで繰り返し、最後の回の出力を返す(2 回目 = 選択も温まった後)。
+        private static unsafe Color32[] ProcessProxyLikeProduct(Color32[] fullPixels, int w, int h, Color32[] proxyPixelsIn, Color32[] proxyRaw, int proxyW, int proxyH,
+                                                                MaskSnapshot masks, List<ColorZone> zoneList, SettingsCfg st, bool warmMap) {
+            int repeat = int.TryParse(Environment.GetEnvironmentVariable("IROCA_PROXY_REPEAT"), out int rp) && rp > 1 ? rp : 1;
+            Color32[] result = null;
+            var fullCache = new SelectionCache();
+            try {
+                fixed (Color32* fullPx = fullPixels) {
+                    if (warmMap && DebugCaptureHooks.UseMaterialSelection) {
+                        Color32* scenePx = fullPx;
+                        fullCache.AcquireScene(w, h, () => new PixelProcessor.MaterialScene(scenePx, w, h)).Dispose();
+                    }
+                    for (int it = 0; it < repeat; it++) {
+                        var settings = st.ToRecolorSettings();
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, fullCache);
+                        // IROCA_PROXY_VARY=1: 2 回目以降は許容範囲を動かす(つまみを動かしている最中。選択は作り直し、地図は温まったまま)。
+                        var zones = zoneList;
+                        if (it > 0 && Environment.GetEnvironmentVariable("IROCA_PROXY_VARY") == "1") {
+                            zones = zoneList.ConvertAll(z => {
+                                var c = z.Clone();
+                                c.tolerance = Math.Min(1f, c.tolerance + 0.01f * it);
+                                return c;
+                            });
+                        }
+                        result = (Color32[])proxyRaw.Clone();
+                        ProcessZones(result, proxyW, proxyH, masks, zones, st, source: proxyRaw, proxyFrom: from);
+                    }
+                }
+            } finally {
+                fullCache.Dispose();
+            }
+            return result;
+        }
+
         private static void ProcessZones(Color32[] pixels, int w, int h,
                                          MaskSnapshot masks, List<ColorZone> zoneList, SettingsCfg st,
-                                         SelectionCache selectionCache = null, Color32[] source = null) {
+                                         SelectionCache selectionCache = null, Color32[] source = null,
+                                         PixelProcessor.ProxyFromFull proxyFrom = null) {
             // --explain: 段ごとの強さを記録し、選択キャッシュは使わない(Harness.Explain.cs)。出力は変わらない。
             ExplainCapture explain = null;
             Color32[] explainOriginal = null;
@@ -1322,7 +1407,7 @@ namespace Iroca {
             var sw = Stopwatch.StartNew();
             PixelProcessor.ProcessPixelsArray(
                 pixels, w, h, masks, zoneList, st.ToRecolorSettings(),
-                selectionCache: selectionCache, debug: explain, sourcePixels: source);
+                selectionCache: selectionCache, debug: (IDebugCapture)explain ?? TakeStageDump(), sourcePixels: source, proxyFrom: proxyFrom);
             sw.Stop();
             Console.Error.WriteLine($"PROCESS_MS {sw.Elapsed.TotalMilliseconds:F2}");
             if (explain != null) {
@@ -2112,14 +2197,19 @@ namespace Iroca {
             public readonly List<int> Counts = new List<int>();
             public RentedAtMatch(Func<int> rented) { _rented = rented; }
             public void BeginCapture(int width, int height) { }
+            private string _lastZone;
+            // 旧の選択は照合(Match)を記録するが、新しい選択(領域と素材の地図)は記録しない。どちらでも「選択が終わった直後」を
+            // 取れるよう、ゾーンごとに最初に記録された段(選択の後・再着色の前)で数える。
             public void RecordStage(string zoneId, string stageName, float[] strength, int width, int height) {
-                if (stageName == DebugStages.Match) {
+                if (zoneId != _lastZone) {
+                    _lastZone = zoneId;
                     Counts.Add(_rented());
                 }
             }
             public void RecordDecontamination(string zoneId, bool[] aaMask, int width, int height) { }
             public void RecordRecolorBranches(string zoneId, byte[] branchMap, int width, int height) { }
             public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) { }
+            public void RecordMaterialTrace(string zoneId, MaterialTrace trace) { }
         }
 
         /// <summary>
@@ -2502,6 +2592,10 @@ namespace Iroca {
                 nv = (int)v + 1;
             } else if (f.FieldType == typeof(string)) {
                 nv = ((string)v ?? "") + "_x";
+            } else if (f.FieldType == typeof(float[])) {
+                nv = new[] { 0.1237f };
+            } else if (f.FieldType == typeof(int[])) {
+                nv = new[] { 12, 34, 56 };
             } else if (f.FieldType == typeof(Color)) {
                 var c = (Color)v;
                 nv = new Color(PerturbChannel(c.r), PerturbChannel(c.g), PerturbChannel(c.b), c.a);

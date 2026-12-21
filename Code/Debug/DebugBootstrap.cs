@@ -12,6 +12,9 @@ namespace Iroca.DebugTools {
         [InitializeOnLoadMethod]
         private static void Init() {
             DebugCaptureHooks.Factory = DebugView.CurrentCaptureOrNull;
+            // 新しい選択(T5)の切り替え。EditorPrefs は PC の全プロジェクトで共有なので、テスト(batchmode)には持ち込まない。
+            DebugCaptureHooks.UseMaterialSelection = !UnityEngine.Application.isBatchMode
+                && EditorPrefs.GetBool(IrocaPrefs.DebugMaterialSelection, false);
             // ジョブ完了時（メインスレッド）に埋め終わったキャプチャを公開する。生成時公開だと
             // 背景ジョブの Snapshots.Add と DebugWindow の OnGUI foreach が競合するため。
             DebugCaptureHooks.OnCaptureComplete += DebugView.PublishCompletedCapture;

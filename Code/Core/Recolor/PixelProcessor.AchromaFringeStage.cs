@@ -22,7 +22,10 @@ namespace Iroca {
         /// </summary>
         private static bool AchromaFringeMayRun(ColorZone zone, bool useDecontamination, float edgeFeather) =>
             AchromaFringeMayRun(ComputeAchromaWeight(zone.sampleColor, zone.targetColor),
-                IsMixtureBandZone(zone, useDecontamination, edgeFeather));
+                // 新しい選択のゾーンは、混色帯モードかを素材の地図の地色で決める(IsMixtureBandMaterial)。ここではまだ地図が無いので、
+                // 走りうる側に倒す(印を借りて読まないのは無害。借りずに読むのは不可)。
+                !(DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick)
+                    && IsMixtureBandZone(zone, useDecontamination, edgeFeather));
 
         /// <summary>
         /// 再着色の段の 6 つ目「無彩のフチ消し」(0.4.0 の計画の 3-7b で ProcessPixelsArrayCore から中身を書き換えずに
@@ -76,13 +79,14 @@ namespace Iroca {
                     // 前景(サンプル)は塗り先そのものでなく、内側と同じ写し方に通した色へ置き換える(点検 D-16。EdgeForeground)。
                     // フチ消しの画素はマッチの外側で成分の地図に載らないので、白側の余白は地図なしと同じ AchromaFormOffset
                     // (ゾーンで 1 つ)。
-                    Color32 fringeTarget = new EdgeForeground(zone.sampleColor).Target(in z.Params, AchromaFormOffset);
+                    // 前景の色は素材の色(新しい選択では素材の地図の地色。旧の選択ではスポイト色。ZoneState.MaterialColor)。
+                    Color32 fringeTarget = new EdgeForeground(z.MaterialColor).Target(in z.Params, AchromaFormOffset);
                     // 判定(塗り先を読まない)と塗り(塗り先で決まる最後の式)を分けて回す(0.5.0 の E3)。判定の並びは段の控えが
                     // 持ち、控えがそろっていれば判定は回さない(E1)。
                     var memo = z.Memo;
                     if (!memo.Ready) {
                         memo.Fringe = AnalyzeAchromaFringe(originalPixels, strengthForRecolor, claimedLocal,
-                            w, h, zone.sampleColor, rcMinX, rcMinY, rcMaxX, rcMaxY,
+                            w, h, z.MaterialColor, rcMinX, rcMinY, rcMaxX, rcMaxY,
                             cancellationToken, fringeExcluded, rb.ClaimedFlag);
                     } else if (memo.Fringe == null) {
                         throw new System.InvalidOperationException("段の控えに無彩のフチ消しの並びが無い");

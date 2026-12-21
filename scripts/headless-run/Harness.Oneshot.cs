@@ -54,6 +54,10 @@ namespace Iroca {
         private sealed class SamProposalSource : IProposalSource {
             private readonly OrtSamInference.Models _models;
             private readonly NativePixels _sam;
+            // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)の複製。向きが 0 なら複製せず _sam と同じ。
+            // 提案は向きに依らない(反転した画像でも、反転し直して重ねると同じ)。_samOriented が複製のときだけ持ち主はここ。
+            private readonly int _orientation;
+            private readonly NativePixels _samOriented;
             private readonly bool _mirror;
             private readonly string _cache;
             private readonly float[] _givenFull;
@@ -73,6 +77,12 @@ namespace Iroca {
                 _cache = cache;
                 _givenFull = givenFull;
                 _sam = mirror ? FlipRows(source) : source.AddRef();
+                if (DebugCaptureHooks.UseMaterialSelection) {
+                    _orientation = ImageOrientation.Canonical(_sam);
+                    if (_orientation != 0) {
+                        _samOriented = ImageOrientation.Oriented(_sam, _orientation);
+                    }
+                }
             }
 
             /// <summary>1 件(範囲の参照ごと渡す。受け取った側が Release)。u, v は下原点(mirror なら鏡写しの世界の UV)。</summary>
@@ -97,9 +107,19 @@ namespace Iroca {
                 }
                 // 推論の口はこのソース(画像 1 枚)で 1 つを使い回す(製品もテクスチャごとに 1 つ)。問いごとに作ると、全体の
                 // 埋め込みを控えから引くたびに 4K → 1024 の縮小と入力の SHA-256 をやり直していた(2026-11-25)。
-                var ai = _ai ??= new OrtSamInference(_models, _sam, _cache, _givenFull);
-                var p = SamProposalFlow.RunSynchronously(ai, _sam, "harness", qu, qv, g, use, ct, out diag);
+                // 埋め込みを作る画像と段取りが読む画素は同じ(_samOriented ?? _sam)。クリックも同じ向きへ写す。
+                var samIn = _samOriented ?? _sam;
+                var ai = _ai ??= new OrtSamInference(_models, samIn, _cache, _givenFull);
+                if (_orientation != 0) {
+                    ImageOrientation.MapUv(_orientation, ref qu, ref qv);
+                }
+                var p = SamProposalFlow.RunSynchronously(ai, samIn, "harness", qu, qv, g, use, ct, out diag);
                 FullEmbeddingOrigin ??= ai.FullEmbeddingOrigin;
+                if (_orientation != 0) {
+                    var back = ImageOrientation.Oriented(p.mask, _orientation);
+                    p.mask.Release();
+                    p.mask = back;
+                }
                 if (_mirror) {
                     var flipped = FlipMask(p.mask);
                     p.mask.Release();
@@ -130,6 +150,7 @@ namespace Iroca {
                 sb.Append("|threads=").Append(_models.IntraOpThreads.ToString(inv));
                 sb.Append("|ort=").Append(OrtSamInference.OrtVersion);
                 sb.Append("|mirror=").Append(_mirror ? '1' : '0');
+                sb.Append("|orient=").Append(_orientation.ToString(inv));
                 sb.Append("|cache=").Append(_cache ?? "");
                 sb.Append("|par=").Append(DebugCaptureHooks.ParallelismOverride.ToString(inv));
                 if (_givenFull != null) {
@@ -157,7 +178,10 @@ namespace Iroca {
                 return new AutoTuneProposal(mask, p.width, p.height, p.floodWarning);
             }
 
-            public void Release() => _sam.Release();
+            public void Release() {
+                _samOriented?.Release();
+                _sam.Release();
+            }
 
             static float Round9(double x) => float.Parse(x.ToString("F9", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
             static float Round9(float x) => Round9((double)x);
@@ -417,6 +441,8 @@ namespace Iroca {
                 string failure = null;
                 string evidenceDiag = null;
                 Dictionary<string, object> traceDoc = null;
+                // 塗る側(Selections)が領域と素材の地図を持っていれば借りる(窓と同じ。新しい選択の自動調整が作り直さない)。
+                flow.ShareSceneFrom(Selections);
                 // --explain: 提案を控えて、判断の記録の絵を描く(Harness.AutoTuneTrace.cs)。
                 var capture = BeginAutoTuneCapture(z.id, W, H);
                 var prevHook = Sam.OnAutoTuneProposal;
@@ -842,7 +868,7 @@ namespace Iroca {
                     WriteMaskRaw(Path.Combine(emit, name), mask.Width, mask.Height, mask.ToArray());
                 };
             }
-            var doc = s.AutoTune(zoneList[zi]);
+            var doc = AutoTuneWithRegionTableZone(s, zoneList[zi]);   // 環境変数が無ければ s.AutoTune と同じ(Harness.RegionTable.cs)
             WriteRawRgba(pos[3], w, h, s.Paint());
             if (emit != null) {
                 s.WriteState(emit, "");
@@ -880,6 +906,7 @@ namespace Iroca {
         //   {"op":"region","uv":[u,v],"gran":"auto|fine|coarse","action":"PaintHere|DontPaintHere|OnlyThisPart|ClearHere","common":false}
         //                                                  右クリックの範囲の操作(用途 Region の AI 提案)。common=true は全ゾーン共通(塗らない・消す)
         //   {"op":"tolerance","value":t}                   許容範囲のスライダー(ColorZone.SetToleranceManually)
+        //   {"op":"roundtrip"[,"drop":"欄"]}                ゾーンを保存して読み直す(保存される欄だけを写す。drop はその欄が保存されない作りの再現)
         //   {"op":"zone","index":i}                        操作するゾーンを選ぶ
         //   {"op":"seed","uv":[u,v]}                       今のゾーンに連続領域のシードを置く(窓の「指定」+クリック・Shift+クリック。ZoneEdits)
         //   {"op":"seed","clear":true}                     シードを外す(窓の「クリア」)。どちらも連続領域モードのゾーンだけ(でなければエラー)
@@ -956,7 +983,10 @@ namespace Iroca {
             }
             s.Sam = new SamProposalSource(m, s.Source, o.Mirror, o.Cache, o.ReadEmbedding());
             int current = zoneList.Count - 1;
+            // IROCA_SCRIPT_TIMING=1: 手ごとの時間(手そのもの・塗り)を SCRIPT 行の opMs・paintMs に足す(計測用。立てなければ行は変わらない)。
+            bool timing = Environment.GetEnvironmentVariable("IROCA_SCRIPT_TIMING") == "1";
             for (int k = 0; k < steps.Count; k++) {
+                long stepStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 var e = steps[k];
                 string op = e.GetProperty("op").GetString();
                 var line = new Dictionary<string, object> { ["step"] = k, ["op"] = op };
@@ -1075,6 +1105,32 @@ namespace Iroca {
                             }
                             break;
                         }
+                    case "roundtrip": {
+                            // ゾーンを保存して読み直す(Undo・セッション・レシピ・プリセットの直列化と同じく、保存される欄(public で NonSerialized でないもの)だけを写す)。
+                            // "drop":"<欄>" は、その欄が保存されない作りの再現(その欄を読み直し後に null にする。計測用)。
+                            RequireZone(z, op);
+                            var restored = new ColorZone();
+                            foreach (var f in typeof(ColorZone).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)) {
+                                if (f.IsNotSerialized) {
+                                    continue;
+                                }
+                                object v = f.GetValue(z);
+                                if (v is Array arr) {
+                                    v = arr.Clone();
+                                } else if (v is List<Color> colors) {
+                                    v = new List<Color>(colors);
+                                }
+                                f.SetValue(restored, v);
+                            }
+                            if (e.TryGetProperty("drop", out var dropEl)) {
+                                typeof(ColorZone).GetField(dropEl.GetString()).SetValue(restored, null);
+                            }
+                            zoneList[current] = restored;
+                            line["seenColors"] = restored.materialSeenColors?.Length ?? 0;
+                            line["spreadColors"] = restored.materialSpreadColors?.Length ?? 0;
+                            line["seenJsonBytes"] = restored.materialSeenColors == null ? 0 : System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(restored.materialSeenColors));
+                            break;
+                        }
                     case "zone":
                         current = e.GetProperty("index").GetInt32();
                         if (current < 0 || current >= zoneList.Count) {
@@ -1084,9 +1140,15 @@ namespace Iroca {
                     default:
                         throw new ArgumentException($"step {k}: 知らない手 {op}");
                 }
+                long opEnd = System.Diagnostics.Stopwatch.GetTimestamp();
                 bool write = emit == "all" || (emit == "last" && k == steps.Count - 1);
                 if (write) {
-                    WriteRawRgba(Path.Combine(outDir, $"step{k}_out.raw"), w, h, s.Paint());
+                    var painted = s.Paint();
+                    if (timing) {
+                        line["opMs"] = (opEnd - stepStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        line["paintMs"] = (System.Diagnostics.Stopwatch.GetTimestamp() - opEnd) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    }
+                    WriteRawRgba(Path.Combine(outDir, $"step{k}_out.raw"), w, h, painted);
                     s.WriteState(outDir, $"step{k}_");
                 }
                 Console.WriteLine("SCRIPT " + JsonSerializer.Serialize(line));

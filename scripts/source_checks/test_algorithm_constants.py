@@ -43,6 +43,7 @@ SCOPE_EXCLUDE = {
     "Code/Core/AssemblyInfo.cs": "アセンブリの属性",
     "Code/Core/DebugCaptureHooks.cs": "診断",
     "Code/Core/IDebugCapture.cs": "診断",
+    "Code/Core/Selection/Material/MaterialTrace.cs": "診断(領域ごとの追跡。出力を変えない)",
     "Code/Core/PerfReport.cs": "診断",
     # メモリ管理とキャッシュ（出力を変えない）
     "Code/Core/IrocaNativeMemory.cs": "メモリ管理",

@@ -20,7 +20,8 @@ namespace Iroca {
         // internal はハーネスの --selkey-audit が直接呼ぶため(名前の文字列で反射して呼ぶと、改名がコンパイルで分からない)。
         internal static string BuildSelectionKey(
             ColorZone z, float edgeFeather, int aaCleanup, int holeFillPasses, int holeFillMinNeighbors,
-            float relaxedSatMin, int maskW, int maskH, bool mixtureBand, SelectionMatch match = SelectionMatch.Paint) {
+            float relaxedSatMin, int maskW, int maskH, bool mixtureBand, SelectionMatch match = SelectionMatch.Paint,
+            bool material = false) {
             var sb = new StringBuilder(320);
             void F(float v) { sb.Append(BitConverter.SingleToInt32Bits(v)); sb.Append(','); }
             void I(int v) { sb.Append(v); sb.Append(','); }
@@ -40,6 +41,32 @@ namespace Iroca {
             F(z.edgeSoftness); F(z.saturationStrictness); F(z.valueWeight); F(z.satDistWeight);
             F(z.satRampScale); F(z.shadowForgivenessSatMin); F(z.shadowValueFloor); F(z.partSatCeiling); F(z.partHueBand); F(z.chromaCeiling); F(z.chromaThreshold); F(z.saturationGuard);
             F(z.holeFillMargin); F(z.matchCutoff);
+            // 新しい選択(T5)の素材を絞る管(旧の選択は読まないが、新しい選択が読むので鍵に入れる。旧の流れでは常に null)。
+            int tubeN = z.materialTube?.Length ?? 0;
+            I(tubeN);
+            for (int i = 0; i < tubeN; i++) {
+                F(z.materialTube[i]);
+            }
+            // 新しい選択(T5)の AI 提案に見えた色の一覧(選択が管の中の領域を足す所で読む)。長さと中身(FNV-1a の 64 bit)だけを入れる。
+            int evidenceN = z.materialSeenColors?.Length ?? 0;
+            I(evidenceN);
+            if (evidenceN > 0) {
+                ulong evidenceHash = 14695981039346656037UL;
+                for (int i = 0; i < evidenceN; i++) {
+                    evidenceHash = (evidenceHash ^ (uint)z.materialSeenColors[i]) * 1099511628211UL;
+                }
+                sb.Append(evidenceHash); sb.Append(',');
+            }
+            // 提案の外へ広げてよい色の一覧(0xRRGGBB)。無いゾーンの鍵は変えない。
+            int spreadN = z.materialSpreadColors?.Length ?? 0;
+            if (spreadN > 0) {
+                ulong spreadHash = 14695981039346656037UL;
+                for (int i = 0; i < spreadN; i++) {
+                    spreadHash = (spreadHash ^ (uint)z.materialSpreadColors[i]) * 1099511628211UL;
+                }
+                I(spreadN);
+                sb.Append(spreadHash); sb.Append(',');
+            }
             B(z.highlightRecovery); B(z.highlightBandExpand);
             F(edgeFeather); I(aaCleanup); I(holeFillPasses); I(holeFillMinNeighbors);
             // 全体設定の relaxedSatRamp は入れない: 保存形式の互換のためだけに残る値で、処理はどこも読まない。
@@ -60,6 +87,11 @@ namespace Iroca {
             if (match != SelectionMatch.Paint) {
                 sb.Append("match=");
                 I((int)match);
+            }
+            // 新しい選択(T5。RunMaterialSelection)の保存は、旧の選択と同じゾーンの値でも中身が違うので、鍵を分ける
+            // (窓のデバッグの切り替えを途中で替えても、旧の選択を新しい選択として使わない)。
+            if (material) {
+                sb.Append("material=1,");
             }
             return sb.ToString();
         }

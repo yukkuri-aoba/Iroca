@@ -246,6 +246,24 @@
 - **定数**: `EdgeFeatherBlurMin`（量子化）・`GaussianRadiusPerSigma`。
 - **前後**: 最後の選択の段。この後に M1。
 
+### S-T5 新しい選択（作り直し中。切り替えを立てたときだけ）
+- **名前**: `RunMaterialSelection`（`PixelProcessor.MaterialSelection.cs`。下回りは `RegionMap.cs`・`MaterialMap.cs`・`ColorClusters.cs`）。
+  切り替えは `DebugCaptureHooks.UseMaterialSelection`（ハーネスの `IROCA_MATERIAL_SELECTION=1`・デバッグの窓のトグル）。
+- **何を**: 色で選ぶゾーン（`SelectionMode.ColorPick`）で、S0〜S12 の代わりに走る。テクスチャを色の境目と色の幅で領域に区切り（L1）、
+  領域を色の分布の山で素材にまとめ（L2）、ゾーンの素材の領域（管 `materialTube` で絞ったもの・ツヤ・シード）を 1、2 つの領域の混色の画素は
+  選んだ側の被覆率にする。同じ形（`SelectionResult`）で返し、M1 以降は旧と同じ。領域と素材の地図は原本が替わるまで
+  `SelectionCache.AcquireScene` で使い回し（自動調整の流れも `AutoTuneFlow.ShareSceneFrom` で借りて、終わった後に塗る側へ返す）、
+  選択そのものも旧と同じく選択キャッシュへ保存する（鍵は `BuildSelectionKey(material: true)`。管 `materialTube` を含む。除外が変わらなければ
+  写して使い、段の控えも使える）。
+- **なぜ**: 0.5.0 の作り直し（2026-12-11 ユーザー決定。1 つの中心の色と対称の幅で選ぶ作りから、素材に属するかで選ぶ作りへ）。
+  土台は 10 月に止めた試作 T5（枝 `dev-0.4.0-t5`・b5ed3711。知見は dev_safe の `docs/t5_lessons.md`）。
+- **テスト**: golden `test_harness_selfchecks.py`（`--regionselftest`）。品質は dev_safe の `generalization_report.py` を切り替えつきで回す。
+- **画像の向き**: 領域の地図の辺をつなぐ順・小さな塊の割り当ての同点は画素の走査順で決まるので、上下・左右を反転した画像では結果が変わる。
+  `RegionMap.Build` は、そのまま・上下反転・左右反転・180 度回転の 4 通りのうち画素の列が辞書順で最小の向きで作り、元の向きへ戻す
+  （どの向きの画像からでも同じ地図になる。90 度回転は画像の形が変わるので含めない。反転が要るときは画素の複製 4 バイト/画素の作業メモリが一時的に増える）。
+- **定数**: 台帳の `RegionMap.cs`・`MaterialMap.cs` の節。
+- **前後**: 自動調整は A0 の解析の代わりに `ZoneAutoTuner.AnalyzeByMaterial`（素材を決め、スポイト色を地色へ、管を作る。漏れの確かめは回さない）。
+
 ---
 
 ## 4. マスクの契約（`Code/Core/Masks/PixelProcessor.Masks.cs`）

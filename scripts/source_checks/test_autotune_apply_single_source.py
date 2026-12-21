@@ -48,6 +48,7 @@ FIELD_MAP = {
     "autoSamples": "extraSamples",
     "overwrittenSettings": None,              # UI の確認ダイアログ用(上書きされる項目)
     "evidenceDiag": None,                     # 診断文字列
+    "material": None,                         # 新しい選択(T5)の結果。ApplyTo が MaterialTune.ApplyTo で当てる(名前どおりの項目ではない)
 }
 
 _FIELD_DECL = re.compile(

@@ -64,12 +64,13 @@ namespace Iroca {
                 // 触るのは 0<strength<threshold の画素だけ=定義上この bbox 内なので出力ビット不変。
                 _sub.Mark(SpDecontamExcl);
                 using (var builder = zMixMode ? null : new PaintListBuilder<EdgePaint>()) {
+                    // 前景の色は素材の色(新しい選択では素材の地図の地色。旧の選択ではスポイト色。ZoneState.MaterialColor)。
                     DecontaminateAaBoundary(originalPixels, strength, w, h,
-                        zone.sampleColor,
+                        z.MaterialColor,
                         decontaminationRadius, effInteriorThreshold,
                         builder, hasPostBox, cancellationToken,
                         deconExcluded, ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        solidifyOnly: zMixMode);
+                        solidifyOnly: zMixMode, interiorMix: MaterialBandOf(run, z));
                     z.Memo.Decontam = builder?.Build();
                 }
                 _sub.Mark(SpDecontam);

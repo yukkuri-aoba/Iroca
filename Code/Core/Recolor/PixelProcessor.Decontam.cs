@@ -52,7 +52,7 @@ namespace Iroca {
             PaintListBuilder<EdgePaint> paints, bool hasMatch = true,
             CancellationToken ct = default, bool* maskExcluded = null,
             int boxMinX = 0, int boxMinY = 0, int boxMaxX = -1, int boxMaxY = -1,
-            bool solidifyOnly = false) {
+            bool solidifyOnly = false, BandPixels interiorMix = default) {
             // solidifyOnly(混色帯モード)では縁を分解しない(DecomposeAaPixel を呼ばない)ので、paints は null でよい。
             // そうでないときは要る。
             if (paints == null && !solidifyOnly) {
@@ -76,7 +76,7 @@ namespace Iroca {
             // 足す値は 0..255 の整数(と個数)で、窓和は最大 (2·12+1)²·255 < 2^24 なので、どちらの経路で数えても
             // 同じ整数になり、出力はビット単位で同じ。
             long candCount = CountDecontamCandidates(strength, w, boxMinX, boxMinY, boxMaxX, boxMaxY,
-                interiorThreshold, decontamPo);
+                interiorThreshold, decontamPo, interiorMix);
             if (candCount == 0) {
                 return;
             }
@@ -85,13 +85,13 @@ namespace Iroca {
             if (candCount * winSide * winSide <= costRatio * boxArea) {
                 DecontaminateAaDirect(originalPixels, strength, w, h, sampleColor, radius,
                     interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
-                    boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo);
+                    boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix);
                 return;
             }
 
             DecontaminateAaBanded(originalPixels, strength, w, h, sampleColor, radius,
                 interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
-                boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo);
+                boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix);
         }
 
         /// <summary>
@@ -187,13 +187,13 @@ namespace Iroca {
 
         /// <summary>矩形内の α 分解の対象(0 &lt; strength &lt; interiorThreshold)の数。</summary>
         private static long CountDecontamCandidates(float* strength, int w,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, float interiorThreshold, ParallelOptions po) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, float interiorThreshold, ParallelOptions po, BandPixels interiorMix = default) {
             long total = 0;
             Parallel.For(boxMinY, boxMaxY + 1, po, () => 0L, (y, _, acc) => {
                 int rowOff = y * w;
                 for (int x = boxMinX; x <= boxMaxX; x++) {
                     float s = strength[rowOff + x];
-                    if (!(s <= 0f || s >= interiorThreshold)) {
+                    if (!(s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(rowOff + x)))) {
                         acc++;   // 本体の候補判定と同じ形(NaN も同じ側)
                     }
                 }
@@ -213,7 +213,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
@@ -225,7 +225,7 @@ namespace Iroca {
                 for (int x = boxMinX; x <= boxMaxX; x++) {
                     int i = rowOff + x;
                     float s = strength[i];
-                    if (s <= 0f || s >= interiorThreshold) {
+                    if (s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(i))) {
                         continue;
                     }
                     int wx0 = Mathf.Max(0, x - radius), wx1 = Mathf.Min(w - 1, x + radius);
@@ -337,7 +337,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
@@ -425,7 +425,7 @@ namespace Iroca {
                             }
                             int i = rowOff + x;
                             float s = strength[i];
-                            if (s <= 0f || s >= interiorThreshold) {
+                            if (s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(i))) {
                                 continue;
                             }
                             float density = sumD;

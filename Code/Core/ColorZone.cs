@@ -67,6 +67,18 @@ namespace Iroca {
         // （どのテクスチャのものか分からない古いプリセットを含む）なら外す（PresetApplier。連続領域の起点と同じ条件）。
         // カラーフィールドで色を変えたら UI 側が無効化する。
         public Vector2 sampleUV = new Vector2(-1f, -1f);
+        // 新しい選択(T5。DebugCaptureHooks.UseMaterialSelection のときだけ読む)の、素材の内側を絞る管
+        // (MaterialMap.TuneZone が作る)。無ければ素材を丸ごと選ぶ。旧の選択は読まない。
+        public float[] materialTube;
+        // AI 提案に見えた色の一覧(1 色 = R・G・B の 3 つの int。重複なし・昇順。MaterialMap.TuneZone が作る)。選んだ素材の外にあって
+        // 管に入る領域のうち、半分以上が提案の中にあるものの代表色。選択が管の中でその色の領域を足す。領域の番号は持たない(保存して読み直しても、
+        // 領域が同じなら同じ選択になる)。テクスチャ固有の値なので、別のテクスチャへ読むときは外す(IrocaPresetData.DropSamplePositions)。
+        public int[] materialSeenColors;
+        // 提案の外へ広げてよい色の一覧(0xRRGGBB の昇順・重複なし。無ければ null。MaterialMap.TuneZone が作る)。管に入る・選んだ素材の外の領域の色(8bit に丸めた値)のうち、
+        // その色の過半(提案の中の画素 / 管に入るその色の全画素が、素材を見た割合の半分以上)が提案の中にあるもの。選択は、この色の領域を、選んだ領域から
+        // 同じ色の領域だけを通ってつながる分だけ足す(提案の中の小さな点と同じ色が UV の余白まで広がるのを、つながりと被覆で止める)。
+        // テクスチャ固有の値なので、別のテクスチャへ読むときは外す(IrocaPresetData.DropSamplePositions)。
+        public int[] materialSpreadColors;
         public bool HasSampleUV => sampleUV.x >= 0f;
         public void ClearSampleUV() => sampleUV = new Vector2(-1f, -1f);
         // スポイト位置が選択結果に効きうる状態か（スポイトの連続領域モード）。

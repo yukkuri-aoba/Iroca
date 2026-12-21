@@ -37,6 +37,12 @@ namespace Iroca {
         /// 記録があるときだけ、照合の直後(彩度の天井などの後段の前)に 1 回呼ぶ。
         /// </summary>
         void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height);
+
+        /// <summary>
+        /// 新しい選択(素材の地図)の、領域ごとの追跡(<see cref="MaterialTrace"/>)を渡す。選択を計算したときだけ、選択の直後に 1 回呼ぶ
+        /// (選択キャッシュから復元したときは呼ばない)。記録は借りずに持ってよい(呼び出し側は渡した後に触らない)。
+        /// </summary>
+        void RecordMaterialTrace(string zoneId, MaterialTrace trace);
     }
 
     /// <summary>

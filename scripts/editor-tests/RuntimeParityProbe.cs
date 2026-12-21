@@ -174,6 +174,9 @@ namespace Iroca.EditorTests {
             // 照合の理由は突き合わせの対象にしない(強さの段の記録で足りる)。
             public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
             }
+
+            public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
+            }
         }
 
         // ───────── ゾーン(1 行 1 項目。浮動小数は float のビット列の 16 進) ─────────

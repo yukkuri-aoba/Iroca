@@ -107,6 +107,10 @@ namespace Iroca.DebugTools {
         public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
         }
 
+        // 新しい選択の領域ごとの追跡。窓にはまだ出さないので持たない(ハーネスの --explain が表と画像にする)。
+        public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
+        }
+
         /// <summary>キャプチャに登場した zone id の一覧（重複排除）。</summary>
         public List<string> CollectZoneIds() {
             var seen = new HashSet<string>();

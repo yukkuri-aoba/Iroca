@@ -45,6 +45,8 @@ namespace Iroca {
             "partHueBand", "chromaCeiling", "holeFillMargin", "matchCutoff", "chromaThreshold", "saturationGuard",
             "highlightRecovery", "highlightBandExpand", "applyHighlightWash", "autoHighlightSample", "autoRecolorAnchor",
             "layerIndex", "id", "detailFoldout",
+            // 新しい選択(切り替えを立てたときだけ読む)。選択の鍵に入る入力なので、変えると選択キャッシュの項目ごと替わり、控えも外れる。
+            "materialTube", "materialSeenColors", "materialSpreadColors",
         };
 
         // RecolorSettings の項目の一覧(同上)。

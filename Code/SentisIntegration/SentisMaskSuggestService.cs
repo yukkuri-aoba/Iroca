@@ -89,6 +89,11 @@ namespace Iroca.SentisIntegration {
         public event Action StateChanged;
 
         string _sourceKey;
+        // 呼び出し側が渡した鍵(向きの印を付ける前)。同じテクスチャの SetSource を見分ける。
+        string _rawSourceKey;
+        // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)。0 以外ならソース画素・埋め込みはその向きの画像で、
+        // クリックの UV を同じ向きへ写し、できた提案を元の向きへ戻す。鍵にも向きを付けるので、別の向きの埋め込みは使い回さない。
+        int _orientation;
         // ソース画素(参照を 1 つ持つ。次のソース・CancelAll で返す)。ジョブは読む間の参照を自分で足す。
         NativePixels _sourcePixels;
         int _texW, _texH;
@@ -395,15 +400,28 @@ namespace Iroca.SentisIntegration {
             if (!_modelsLoaded) {
                 return;
             }
-            if (cacheKey == _sourceKey &&
+            if (cacheKey == _rawSourceKey &&
                 (_embedding != null || _phase == MaskSuggestPhase.Encoding)) {
                 return;
             }
 
             CancelOps();
+            _rawSourceKey = cacheKey;
+            _orientation = 0;
+            NativePixels oriented = null;
+            if (pixelsBottomUp != null && DebugCaptureHooks.UseMaterialSelection) {
+                _orientation = ImageOrientation.Canonical(pixelsBottomUp);
+                if (_orientation != 0) {
+                    // 向きを替えた複製を、このソースの間だけ持つ(元の画素は呼び出し側のもの)。
+                    oriented = ImageOrientation.Oriented(pixelsBottomUp, _orientation);
+                }
+            }
+            if (_orientation != 0) {
+                cacheKey += "|orient" + _orientation;
+            }
             _sourceKey = cacheKey;
             var old = _sourcePixels;
-            _sourcePixels = pixelsBottomUp?.AddRef();
+            _sourcePixels = oriented ?? pixelsBottomUp?.AddRef();
             old?.Release();
             _texW = pixelsBottomUp?.Width ?? 0;
             _texH = pixelsBottomUp?.Height ?? 0;
@@ -805,10 +823,13 @@ namespace Iroca.SentisIntegration {
             // このクリックの段取り(SamProposalFlow)。前の段取りが残っていれば返す(GPU から CPU へ切り替えてこのクリックを
             // やり直すときは作り直す。エラーで止まったクリックの段取りは、ここか取り消しで返す)。
             ReleaseFlow();
-            var flow = _flow = new SamProposalFlow(_sourcePixels, _texW, _texH, u, v, granularity, use);
+            // 向きを替えたソースなら、クリックも同じ向きへ写す(やり直しは元の u, v から)。
+            float su = u, sv = v;
+            ImageOrientation.MapUv(_orientation, ref su, ref sv);
+            var flow = _flow = new SamProposalFlow(_sourcePixels, _texW, _texH, su, sv, granularity, use);
             flow.Start();   // → 全体のデコード
             long tDec = MaskSuggestPerf.Now;
-            StartDecoder(u, v, cropRect: null,
+            StartDecoder(su, sv, cropRect: null,
                 (logits, scores) => {
                     try {
                         if (_phase != MaskSuggestPhase.Decoding) {
@@ -980,6 +1001,12 @@ namespace Iroca.SentisIntegration {
                 SetProposal(null);
                 ScheduleNextClickOrIdle();
                 return;
+            }
+            if (_orientation != 0 && o.mask != null) {
+                // ソースの向きで作った範囲を、元の向きへ戻す。
+                var back = ImageOrientation.Oriented(o.mask, _orientation);
+                o.mask.Release();
+                o.mask = back;
             }
             // 範囲は提案へ渡す(切り出しはもう使わないので返す)。
             SetProposal(new MaskSuggestProposal {
@@ -1170,6 +1197,8 @@ namespace Iroca.SentisIntegration {
         public void CancelAll() {
             CancelOps();
             _sourceKey = null;
+            _rawSourceKey = null;
+            _orientation = 0;
             var px = _sourcePixels;
             _sourcePixels = null;
             px?.Release();

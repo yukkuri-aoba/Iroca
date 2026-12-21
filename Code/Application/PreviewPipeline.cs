@@ -1134,10 +1134,15 @@ namespace Iroca {
                 cached = null;
             }
 
-            // 縮小した控えが無いときだけジョブが原本を読む。読む間の参照を足し、後始末で返す。
-            // 控えがあれば、ジョブが読む間の参照を足す(控えが差し替えられても消えない)。
-            var src = cached == null ? req.srcPixels.AddRef() : null;
             var jobMasks = req.maskSnap?.AddRef();
+            // 新しい選択で、元の解像度の領域・素材の地図が既にあるときは、選択を元の解像度で決めて縮小の画素へ写す(確定との食い違いを
+            // 避ける。ProxyFromFull)。地図が無い最初の 1 回は今の縮小の道で出す(地図を作る間、操作を止めない)。確定の処理と同じ
+            // _selectionCache を使う(地図と選択を確定が使い回せる。キャッシュは lock で守られ、地図は参照を数える)。
+            // 原本の参照はジョブが返るまで持つ(元の解像度の画素を読むので、縮小した控えがあっても要る)。
+            var fullSrc = PixelProcessor.TryCreateProxyFromFull(req.srcPixels.Ptr, req.srcW, req.srcH, in req.settings,
+                jobMasks, _selectionCache);
+            // 縮小した控えが無いか元の解像度で選ぶときだけ、ジョブが原本を読む。読む間の参照を足し、後始末で返す。
+            var src = cached == null || fullSrc != null ? req.srcPixels.AddRef() : null;
             // 確定段へ続くときは、計算が終わったらマスクの参照を続き(メインスレッドの apply か discard)へ引き渡す。
             // 後始末(cleanup)は計算スレッドで apply より先に走るので、そこで返すと確定段が足す参照が無くなる。
             bool masksHandedOver = false;
@@ -1170,7 +1175,7 @@ namespace Iroca {
                         PixelProcessor.ProcessPixelsNative(proxyPixels.Ptr, proxyW, proxyH, jobMasks, req.zonesSnapshot,
                             req.settings, token,
                             debug: null, selectionCache: proxySelCache,
-                            sourcePixels: proxyRaw.Ptr);
+                            sourcePixels: proxyRaw.Ptr, proxyFrom: fullSrc);
                         marks.CoreEnd = PreviewLatencyCycle.Now;
                         marks.CoreReport = DebugCaptureHooks.TakeThreadPerfReport();
 

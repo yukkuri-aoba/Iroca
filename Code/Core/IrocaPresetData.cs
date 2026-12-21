@@ -40,7 +40,7 @@ namespace Iroca {
         public List<ZoneMaskEntry> zoneIncludeMasks = new List<ZoneMaskEntry>();
 
         /// <summary>
-        /// 読み込んだゾーンからスポイト位置を外す。位置はそのテクスチャ上の位置なので、別のテクスチャ（どのテクスチャのものか
+        /// 読み込んだゾーンからスポイト位置と、そのテクスチャで作った素材の管・提案に見えた色の一覧を外す。位置はそのテクスチャ上の位置なので、別のテクスチャ（どのテクスチャのものか
         /// 分からない古いプリセットを含む）へ読むときに外す（<see cref="PresetApplier"/>。連続領域の起点と同じ条件）。
         /// </summary>
         internal void DropSamplePositions() {
@@ -49,6 +49,11 @@ namespace Iroca {
             }
             foreach (var z in zones) {
                 z?.ClearSampleUV();
+                if (z != null) {
+                    z.materialSeenColors = null;
+                    z.materialSpreadColors = null;
+                    z.materialTube = null;
+                }
             }
         }
     }

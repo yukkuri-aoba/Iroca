@@ -93,6 +93,14 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
 - **回帰なし・満足基準の達成・未計測（skip）は別の結果。** ワンショットの満足基準は precision_design ≥ 0.98・
   recall ≥ 0.95・残存島 ≤ 0.5% で、到達目標（xfail）として出す。
 
+### 新しい選択の領域ごとの追跡（`--explain`）
+
+新しい選択（素材の地図 `MaterialMap`）の段が、領域ごとに「なぜ塗った・塗らなかったか」を記録する（`Code/Core/Selection/Material/MaterialTrace.cs`）。
+- 記録は呼び出し側が渡す。`--explain <dir>`（デバッグの記録がある）ときだけ `PixelProcessor` が作り、無ければ null で段は何もしない（出力・速さ・メモリは変わらない）。領域ごとに 15 バイト（入った段・外した段・理由の段・理由・最後に試した段・その理由・旗 各 1、量としきい 各 4）。選ばれなかった理由は「最初の具体的な断り」を残す（別の素材は、後の具体的な断りに譲る）。色移りの段の断りと後の段の断りは「最後に試した段」の欄へ入り、理由の欄を上書きしない。
+- 各段の関数が自分の中で `trace?.Enter / Drop / Reject` を呼ぶので、段を足せば記録も段の関数に書く（段の順序を別の場所へ写さない。`--regiontable` もこの記録から読む）。理由の種類は `MaterialReason`、量としきいの意味は各値のコメント。
+- `call<n>/zone<i>_material_trace.tsv`（領域ごと: 面積・代表色・素材・入った段・外した段・理由の段・理由・量・しきい・最後に試した段と理由・広げても戻さなかった印（kept_out）・最終・色移り・帯・選択段の強さの平均）と `zone<i>_material_trace.png`（理由ごとの色。最後に選ばれた領域は明るく、選ばれなかった領域は暗く。凡例は同じ call の `legend.json` の `materialTraceLegend`）。
+- `--regionselftest` に、記録が段の動き（ツヤ・管の明度の端・無彩の守り・広げる・色移り）と合う場面がある。
+
 ### ハーネスの口と推論（2026-11-20〜21）
 
 ハーネス（`scripts/headless-run/`）は `Code/Core` 全部と `Code/MaskSuggest/Ops` を同じアセンブリに取り込む

@@ -79,7 +79,7 @@ namespace Iroca {
         /// 固めるのもこの周りだけで足りる(画像全体を走査したのと同じ結果)。
         /// </summary>
         private static void SolidifyAchromaInterior(float* strength, int w, int h, float achromaWeight,
-            in SelectionCache.PostBox scan, CancellationToken ct = default) {
+            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default) {
             const float matchThr = ColorZone.MatchStrengthFloor;
             if (!scan.Has) {
                 return;   // マッチの画素が無い
@@ -120,7 +120,8 @@ namespace Iroca {
                             mL[i - 1] && mL[i + 1] && mL[i - w] && mL[i + w]
                             && mL[i - 2] && mL[i + 2] && mL[i - 2 * w] && mL[i + 2 * w]
                             && mL[i - w - 1] && mL[i - w + 1] && mL[i + w - 1] && mL[i + w + 1];
-                        if (interior) {
+                        // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
+                        if (interior && !(mix.Active && mix.IsSettled(i))) {
                             strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
                         }
                     }
@@ -482,7 +483,8 @@ namespace Iroca {
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             out float mid,
             CancellationToken ct = default,
-            ColorPalette palette = null) {
+            ColorPalette palette = null,
+            BandPixels mix = default) {
             mid = 0.5f;
             // 色の表があれば L は色ごとの表から読む(ビット単位で同じ)。
             int* pIdx = null;
@@ -503,8 +505,18 @@ namespace Iroca {
                         int rowOff = y * w;
                         for (int x = bbMinX; x <= bbMaxX; x++) {
                             int i = rowOff + x;
-                            if (strength[i] < passThr || px[i].a < OpaqueAlphaMin) {
-                                continue;
+                            if (mix.Active && mix.Is(i)) {
+                                // 境の帯の升は、強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。
+                                if (!(strength[i] > 0f) || !mix.SelectedAt(i) || px[i].a < OpaqueAlphaMin) {
+                                    continue;
+                                }
+                            } else {
+                                if (strength[i] < passThr || px[i].a < OpaqueAlphaMin) {
+                                    continue;
+                                }
+                                if (mix.Active && strength[i] < 1f && mix.Is(i)) {
+                                    continue;   // 境の帯は領域 L の統計に入れない
+                                }
                             }
                             float L;
                             if (pIdx != null) {

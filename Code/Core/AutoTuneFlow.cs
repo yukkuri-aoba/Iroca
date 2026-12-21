@@ -585,11 +585,23 @@ namespace Iroca {
                 return false;
             }
             try {
-                return _stage == Stage.Done && to != null
-                    && to.TryAdopt(own, expectedEpoch, TextureWidth, TextureHeight);
+                if (_stage != Stage.Done || to == null) {
+                    return false;
+                }
+                // 新しい選択(T5)の自動調整が作った領域と素材の地図も渡す(塗る側が作り直さない)。旧の流れには地図が無い。
+                bool scene = to.TryAdoptScene(own, expectedEpoch, TextureWidth, TextureHeight);
+                return to.TryAdopt(own, expectedEpoch, TextureWidth, TextureHeight) || scene;
             } finally {
                 own.Dispose();
             }
+        }
+
+        /// <summary>
+        /// 塗る側のキャッシュ(donor)が領域と素材の地図を持っていれば借りる(新しい選択(T5)の自動調整が作り直さない)。
+        /// 始める前にメインスレッドで呼ぶ。地図が無い・旧の流れでは何も起きない。
+        /// </summary>
+        public void ShareSceneFrom(SelectionCache donor) {
+            _selections?.ShareSceneFrom(donor, TextureWidth, TextureHeight);
         }
 
         /// <summary>流れ専用の選択キャッシュを返す(引き渡さずに終えるとき。何度呼んでもよい)。</summary>
@@ -1055,6 +1067,14 @@ namespace Iroca {
                 started?.Invoke();
                 // ct を Analyze へ渡す。取り消されたら各解析ステップ間で停止し、ゾンビ実行(CPU 2 倍)を防ぐ。
                 bool* excludedPtr = _excluded != null ? _excluded.Ptr : null;
+                if (DebugCaptureHooks.UseMaterialSelection) {
+                    // 新しい選択(T5): 素材を決めてスポイト色を地色へ(AI 提案は投票と管に使う)。T5 には漏れの確かめが無いので回さない。
+                    outcome.Result = ZoneAutoTuner.AnalyzeByMaterial(_px.Ptr, _px.Width, _px.Height, _zone,
+                        _ev != null ? _ev.Ptr : null, _evW, _evH, ct, _selections);
+                    outcome.EvidencePacked = _packEvidence ? MaskSnapshot.Pack(_ev) : null;
+                    report?.Invoke(1.0f);
+                    return outcome;
+                }
                 outcome.Result = _ev != null
                     ? ZoneAutoTuner.AnalyzeWithEvidenceCore(_px.Ptr, _px.Width, _px.Height, _zone,
                         _ev.Ptr, _evW, _evH, excludedPtr, _mw, _mh, ct, report, _selections)

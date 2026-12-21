@@ -138,6 +138,23 @@ namespace Iroca {
             return ChromaSq(MostChromaticSample(zone)) * (255f * 255f) >= MixMinChroma * MixMinChroma;
         }
 
+        /// <summary>
+        /// 新しい選択(領域と素材の地図)のゾーンが混色帯モードか。条件の形は <see cref="IsMixtureBandZone"/> と同じで、色だけを
+        /// スポイト色ではなく素材の色(素材の地図の地色。<see cref="MaterialMap.GroundColor"/>)で見る。スポイト色はクリックした
+        /// 濃淡のままなので、スポイト色で決めると、同じ素材でも淡い所をクリックしたときだけ無彩の経路(無彩のフチ消し)へ入り、
+        /// 縁の外を塗る(旧の自動調整は、内部サンプルに素材の濃淡を足してクリック位置に依らないようにしていた)。
+        /// </summary>
+        internal static bool IsMixtureBandMaterial(ColorZone zone, Color material, bool useDecontamination, float edgeFeather) {
+            if (!useDecontamination || zone.mode != SelectionMode.ColorPick || edgeFeather > EdgeFeatherBlurMin) {
+                return false;
+            }
+            Color.RGBToHSV(material, out _, out float mS, out float mV);
+            if (ColorZone.IsGrayModeSample(mS, mV, zone.chromaThreshold)) {
+                return false;
+            }
+            return ChromaSq(material) * (255f * 255f) >= MixMinChroma * MixMinChroma;
+        }
+
         /// <summary>ゾーンのサンプル(主 + 内部)のうち、色度(RGB − 平均)が最も大きい色。</summary>
         private static Color MostChromaticSample(ColorZone zone) {
             Color best = zone.sampleColor;
@@ -386,6 +403,34 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 画素 (x, y) が面か: 3×3 の隣との色度(RGB − 平均)の差がどれも <see cref="MixFlatChroma"/> 以下。面でない = 縁・細い線・模様の画素。
+        /// <see cref="IsBoundaryBandMixture"/> の面の判定と同じ式・同じ丸め(<see cref="SqLen3"/> のコメント)。
+        /// </summary>
+        private static bool IsFlat3x3(Color32* px, int w, int h, int x, int y) {
+            Color32 op = px[y * w + x];
+            float oM = (float)((op.r + op.g + op.b) * (1f / 3f));
+            float ocR = (float)(op.r - oM), ocG = (float)(op.g - oM), ocB = (float)(op.b - oM);
+            float flatSq = MixFlatChroma * MixFlatChroma;
+            for (int ny = y - 1; ny <= y + 1; ny++) {
+                if (ny < 0 || ny >= h) {
+                    continue;
+                }
+                for (int nx = x - 1; nx <= x + 1; nx++) {
+                    if (nx < 0 || nx >= w || (nx == x && ny == y)) {
+                        continue;
+                    }
+                    Color32 q = px[ny * w + nx];
+                    float qM = (float)((q.r + q.g + q.b) * (1f / 3f));
+                    float eR = (float)((float)(q.r - qM) - ocR), eG = (float)((float)(q.g - qM) - ocG), eB = (float)((float)(q.b - qM) - ocB);
+                    if (SqLen3(eR, eG, eB) > flatSq) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
         /// 混色帯の解析の結果のうち、塗り先で決まる最後の塗り(<see cref="PaintMixtureBand"/>)に渡す 1 画素ぶん。
         /// 解析(<see cref="AnalyzeMixtureBand"/>)は塗り先を読まずにこれを並べ、塗りは塗り先の色だけを足して
         /// mixedPixels[Index] = p + α·(F'−F) を書く(混色帯の解析と塗りを分けた。0.5.0 の E2)。
@@ -470,6 +515,13 @@ namespace Iroca {
         /// 除外画素には書かず、背景の参照にも使わない(strength=0 だが背景ではない保護パーツでありうる)。
         /// bandSampleZone: 帯成長の候補の色を決めるゾーン(サンプル色と許容)。null なら境の帯の輪を確かな選択から外さない
         /// (<see cref="IsBoundaryBandMixture"/>)。
+        /// thin: 新しい選択(領域と素材の地図。RunMaterialSelection)のゾーンだけ渡す(旧の選択では空 = 既定値)。領域の地図が説明できなかった画素
+        /// (小さな塊で、色が割り当てた領域の箱から離れた画素。<see cref="ThinLeftover"/>)の判定。選ばれた領域に入った画素は領域の強さ 1 で
+        /// 選ばれているが、色は確かめていないので、選択の近く(±B)を数えるときも、背景・白い側の相手を探すときも、未選択と同じに扱う。
+        /// 選ばれていない領域(白い地など)に入った画素も同じ印で、そのような画素の近く(±R)の、3×3 が面でない(縁・線の)未選択の画素は、
+        /// 選択の近くでなくても解析の候補にする(素材色はゾーンの素材色)。混色・背景と説明できた画素だけを塗り、ほかは元のまま
+        /// (印の画素が素材そのもの(被覆率 0.9 以上)と分かれば、選ばれていなくても塗る)。領域の強さのままの画素は、説明できなければ
+        /// そのまま領域として塗る(別の持ち物は持たず、領域の地図から画素ごとに求める)。
         /// </summary>
         private static void AnalyzeMixtureBand(
             Color32* originalPixels, float* strength, int w, int h, int radius,
@@ -478,7 +530,8 @@ namespace Iroca {
             PaintListBuilder<MixPaint> plan, float* mixAlpha,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             out int exMinX, out int exMinY, out int exMaxX, out int exMaxY,
-            bool* maskExcluded, CancellationToken ct = default, ColorZone bandSampleZone = null) {
+            bool* maskExcluded, CancellationToken ct = default, ColorZone bandSampleZone = null,
+            ThinLeftover thin = default, bool orientFree = false, BandPixels interiorMix = default) {
             const int R = MixBandRadius;
             int B = Mathf.Max(radius, R + 1);
             int ex0 = Mathf.Max(0, bbMinX - B), ex1 = Mathf.Min(w - 1, bbMaxX + B);
@@ -501,6 +554,7 @@ namespace Iroca {
             ulong* anyBits = null;
             ulong* innerBits = null;
             ulong* unselBits = null;
+            ulong* thinBits = null;
             // 境の帯の混色の輪を外した後の確かな選択と、その内側(外した画素の判定だけに使う)。
             ulong* keptSelBits = null;
             ulong* keptInnerBits = null;
@@ -516,6 +570,11 @@ namespace Iroca {
                 anyBits = (ulong*)s_bytePool.Rent(bitBytes);
                 new Span<byte>(selBits, bitBytes).Clear();
                 new Span<byte>(anyBits, bitBytes).Clear();
+                if (thin.Active) {
+                    thinBits = (ulong*)s_bytePool.Rent(bitBytes);
+                    new Span<byte>(thinBits, bitBytes).Clear();
+                }
+                var thinL = thinBits;
                 flatMemo = s_bytePool.Rent(Mathf.Max(1, gLen));
                 var po = CoreParallelism.Options(ct);
                 // 確かな選択のうち、素材と白っぽい別のものの混色の輪は確かな選択から外す(IsBoundaryBandMixture)。判定は strength・α・
@@ -541,17 +600,22 @@ namespace Iroca {
                 Parallel.For(sy0, sy1 + 1, po, y => {
                     int rowOff = y * w;
                     int wb = y * wpr;
-                    ulong ws = 0, wa = 0, wu = 0;
+                    ulong ws = 0, wa = 0, wu = 0, wt = 0;
                     for (int x = sx0; x <= sx1; x++) {
                         int i = rowOff + x;
                         bool opaque = originalPixels[i].a > 0;
                         float s = opaque ? strength[i] : 0f;
                         ulong bit = 1UL << (x & 63);
                         // 含める画素は選択には数えるが、素材色の推定(確かな選択)には使わない。
-                        if (s >= MixSolidStrength && (includedPx == null || !includedPx[i])) {
+                        if (s >= MixSolidStrength && !thin.Is(i) && (includedPx == null || !includedPx[i])) {
                             ws |= bit;
                         }
-                        if (s > 0f) {
+                        bool isThin = thinL != null && opaque && thin.Is(i)
+                            && (s > 0f || thin.OnMixtureSegment(i, zoneMaterial.r * 255f, zoneMaterial.g * 255f, zoneMaterial.b * 255f));
+                        if (isThin) {
+                            wt |= bit;
+                        }
+                        if (s > 0f && !isThin) {
                             wa |= bit;
                         } else if (opaque) {
                             wu |= bit;
@@ -559,10 +623,13 @@ namespace Iroca {
                         if ((x & 63) == 63 || x == sx1) {
                             selBits[wb + (x >> 6)] = ws;
                             anyBits[wb + (x >> 6)] = wa;
+                            if (thinL != null) {
+                                thinL[wb + (x >> 6)] = wt;
+                            }
                             if (unselL != null) {
                                 unselL[wb + (x >> 6)] = wu;
                             }
-                            ws = 0; wa = 0; wu = 0;
+                            ws = 0; wa = 0; wu = 0; wt = 0;
                         }
                     }
                 });
@@ -582,7 +649,7 @@ namespace Iroca {
                                 continue;
                             }
                             int i = rowOff + x;
-                            if (originalPixels[i].a > 0 && !(strength[i] > 0f)) {
+                            if (originalPixels[i].a > 0 && !(strength[i] > 0f && !thin.Is(i))) {
                                 unselL[wb + (x >> 6)] |= 1UL << (x & 63);
                             }
                         }
@@ -675,7 +742,7 @@ namespace Iroca {
                             int rx0 = Mathf.Max(0, xs - R), rx1 = Mathf.Min(w - 1, xe + R);
                             int areaR = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
                             bool skipSeg = CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) >= areaR
-                                || (CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1,
+                                || ((thinBits == null || CountBitsInRect(thinBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) <= 0) && CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1,
                                         Mathf.Max(0, xs - B), by0, Mathf.Min(w - 1, xe + B), by1) <= 0
                                     && CountBitsInRect(anyBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) <= 0);
                             if (skipSeg) {
@@ -688,6 +755,11 @@ namespace Iroca {
                         for (int x = xs; x <= xe; x++) {
                             int i = row + x;
                             mixAlpha[i] = -1f;
+                            // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
+                            // (素材そのもの・混色と判定して全強度に固めると、帯が段差に戻る)。ふつうの経路が強さのぶんだけ塗る。
+                            if (interiorMix.Active && interiorMix.IsSettled(i)) {
+                                continue;
+                            }
                             ulong xBit = 1UL << (x & 63);
                             bool wasSolid = (selBits[y * wpr + (x >> 6)] & xBit) != 0;
                             // 境の帯の混色の輪として確かな選択から外した画素は 2 回調べる。1 回目は外す前のまま(確かな選択として、
@@ -712,7 +784,9 @@ namespace Iroca {
                                 // ±R 以内にあるものだけを調べる。
                                 int nBi = CountBitsInRect(sb, wpr, sx0, sy0, sx1, sy1, x - B, y - B, x + B, y + B);
                                 if (!isSolid && nBi < minSolidNear
-                                    && CountBitsInRect(anyBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) <= 0) {
+                                    && CountBitsInRect(anyBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) <= 0
+                                    && !(thinBits != null && CountBitsInRect(thinBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) > 0
+                                        && !IsFlat3x3(originalPixels, w, h, x, y))) {
                                     continue;
                                 }
                                 if (includedPx != null && includedPx[i]) {
@@ -775,11 +849,21 @@ namespace Iroca {
                                     lc2 = SqLen3(lcR, lcG, lcB);
                                     // 素材色を推定した画素の色度のばらつき(ノイズ・質感の大きさ)。
                                     float v = 0f;
+                                    // 向きに依らない版(orientFree)は倍精度で足す(setIdx は走査の順で、上下を反転すると並びが変わる。
+                                    // float の和は順で丸めが変わる)。
+                                    double vd = 0.0;
                                     for (int k = 0; k < setN; k++) {
                                         Color32 o = originalPixels[setIdx[k]];
                                         float oM = (o.r + o.g + o.b) * (1f / 3f);
                                         float dr = o.r - oM - lcR, dg = o.g - oM - lcG, db = o.b - oM - lcB;
-                                        v += dr * dr + dg * dg + db * db;
+                                        if (orientFree) {
+                                            vd += dr * dr + dg * dg + db * db;
+                                        } else {
+                                            v += dr * dr + dg * dg + db * db;
+                                        }
+                                    }
+                                    if (orientFree) {
+                                        v = (float)vd;
                                     }
                                     lNoise = Mathf.Sqrt(v * inv);
                                     // 無彩に近い素材(ごく暗い陰・淡い明部): α を色度で測れないので解析しない(上のコメント参照)。
@@ -836,7 +920,7 @@ namespace Iroca {
                                                 continue;
                                             }
                                             int j = r2 + xx;
-                                            if (strength[j] > 0f) {
+                                            if (strength[j] > 0f && !thin.Is(j)) {
                                                 continue;
                                             }
                                             Color32 o = originalPixels[j];
@@ -870,7 +954,7 @@ namespace Iroca {
                                                         if (k == j) {
                                                             continue;
                                                         }
-                                                        if (strength[k] > 0f) { flat = false; break; }
+                                                        if (strength[k] > 0f && !thin.Is(k)) { flat = false; break; }
                                                         Color32 q = originalPixels[k];
                                                         float qM = (float)((q.r + q.g + q.b) * (1f / 3f));
                                                         float eR0 = (float)((float)(q.r - qM) - ocR);
@@ -917,7 +1001,7 @@ namespace Iroca {
                                     // 未選択でも、選択に囲まれた小さな穴(8 方向それぞれ B 以内に確かな選択がある)なら同じく
                                     // 全強度で塗る。色のばらつきで主マッチから漏れた素材の点・列を残さないため。囲まれている
                                     // ことを条件にするので選択の外側へは広がらない(境界の外の画素は外向きの方向に選択が無い)。
-                                    if (!isSolid && (st > 0f || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
+                                    if (!isSolid && (st > 0f || (thinBits != null && (thinBits[y * wpr + (x >> 6)] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
                                         mixAlpha[i] = MixAsMaterial;
                                         chunk.Add(new MixPaint { Index = i, Kind = MixPaintMaterial });
                                     }
@@ -940,6 +1024,24 @@ namespace Iroca {
                                 // ここでは素材色 F と、F' に要る領域の明るさ(塗り先に依らない)だけを並べる。
                                 if (useLocal) {
                                     int fAt = setIdx[0];
+                                    if (orientFree && regMidMap != null) {
+                                        // 向きに依らない版は、素材色の画素の並びの先頭(走査の順で先の画素。上下を反転すると変わる)ではなく、
+                                        // 領域の地図の値(明るさ・上端)が最小の画素から引く。
+                                        int best = -1;
+                                        for (int k = 0; k < setN; k++) {
+                                            int j = setIdx[k];
+                                            if (!(regMidMap[j] >= 0f)) {
+                                                continue;
+                                            }
+                                            if (best < 0 || regMidMap[j] < regMidMap[best]
+                                                || (regMidMap[j] == regMidMap[best] && regUpMap != null && regUpMap[j] < regUpMap[best])) {
+                                                best = j;
+                                            }
+                                        }
+                                        if (best >= 0) {
+                                            fAt = best;
+                                        }
+                                    }
                                     bool hasMapL = regMidMap != null && regMidMap[fAt] >= 0f;
                                     chunk.Add(new MixPaint {
                                         Index = i, Alpha = alpha, Kind = MixPaintLocal,
@@ -974,6 +1076,9 @@ namespace Iroca {
                 }
                 if (unselBits != null) {
                     s_bytePool.Return((byte*)unselBits);
+                }
+                if (thinBits != null) {
+                    s_bytePool.Return((byte*)thinBits);
                 }
                 if (anyBits != null) {
                     s_bytePool.Return((byte*)anyBits);

@@ -138,7 +138,8 @@ namespace Iroca {
             CancellationToken cancellationToken = default,
             IDebugCapture debug = null,
             SelectionCache selectionCache = null,
-            Color32[] sourcePixels = null) {
+            Color32[] sourcePixels = null,
+            ProxyFromFull proxyFrom = null) {
             // 引数検証。長さの足りない配列をポインタで読み書きすると範囲の外を触るので、固定する前に確かめる。
             // 作業配列を借りるより前に投げるので、借りたものが返らないままになることも無い。
             if (pixels == null) {
@@ -163,7 +164,7 @@ namespace Iroca {
             fixed (Color32* px = pixels)
             fixed (Color32* src = sourcePixels) {
                 ProcessPixelsArrayCore(px, w, h, masks, sortedZones, in settings,
-                    cancellationToken, debug, selectionCache, src);
+                    cancellationToken, debug, selectionCache, src, proxyFrom: proxyFrom);
             }
         }
 
@@ -181,7 +182,8 @@ namespace Iroca {
             CancellationToken cancellationToken = default,
             IDebugCapture debug = null,
             SelectionCache selectionCache = null,
-            Color32* sourcePixels = null) {
+            Color32* sourcePixels = null,
+            ProxyFromFull proxyFrom = null) {
             if (pixels == null) {
                 throw new System.ArgumentNullException(nameof(pixels));
             }
@@ -190,7 +192,7 @@ namespace Iroca {
                 throw new System.ArgumentException("sourcePixels must not be the pixels buffer itself", nameof(sourcePixels));
             }
             ProcessPixelsArrayCore(pixels, w, h, masks, sortedZones, in settings,
-                cancellationToken, debug, selectionCache, sourcePixels);
+                cancellationToken, debug, selectionCache, sourcePixels, proxyFrom: proxyFrom);
         }
 
         /// <summary>
@@ -293,7 +295,8 @@ namespace Iroca {
             IDebugCapture debug,
             SelectionCache selectionCache,
             Color32* sourcePixels,
-            SelectionSink selectionOnly = null) {
+            SelectionSink selectionOnly = null,
+            ProxyFromFull proxyFrom = null) {
             // 全体設定を同じ名前のローカルへ展開する。in 引数はラムダから参照できないので、
             // 本体(ラムダを含む)はこのローカルだけを読み、settings は以降参照しない。
             float edgeFeather = settings.edgeFeather;
@@ -363,6 +366,7 @@ namespace Iroca {
             // 色の種類の表(PixelProcessor.Palette.cs)。色だけで決まる計算を色ごとに 1 回で済ませる。
             // 種類が多い画像では null(画素ごとに計算する)。どちらでも出力はビット単位で同じ。
             ColorPalette palette = null;
+            RunContext runForCleanup = null;
             try {
                 // po を占有率の 0 埋め・HSV 計算 + foreach 内の全 Parallel.For で共用。
                 // MaxDegreeOfParallelism で Unity Editor のスレッドプール圧迫を防ぐ。
@@ -450,13 +454,16 @@ namespace Iroca {
                     PerfZones = _perfZones,
                     Sub = _sub,
                     SelectionOnly = selectionOnly,
+                    FullSource = proxyFrom,
                 };
 
+                runForCleanup = run;
                 foreach (var zone in sortedZones) {
                     RunZone(run, masks, zone);
                 }
 
             } finally {
+                runForCleanup?.Materials?.Dispose();
                 palette?.Release();
                 rb.ReturnAll();
                 if (hsvRented) {

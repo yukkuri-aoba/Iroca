@@ -335,6 +335,9 @@ namespace Iroca {
                 TextureHeight = pixels.Height;
             }
 
+            /// <summary>塗る側の選択キャッシュが持つ領域と素材の地図を借りる(始める前にメインスレッドで。<see cref="AutoTuneFlow.ShareSceneFrom"/>)。</summary>
+            internal void ShareSceneFrom(SelectionCache donor) => _flow.ShareSceneFrom(donor);
+
             /// <summary>調整するゾーンの id(当てるときはこれで引き直す。待っている間に消えたり並びが変わったりする)。</summary>
             public string ZoneId => _flow.Zone.id;
             public Status Status { get; private set; }

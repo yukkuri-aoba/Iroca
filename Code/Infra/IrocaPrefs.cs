@@ -33,6 +33,7 @@ namespace Iroca {
         // 開発者向け(Code/Debug)
         internal const string DebugEnableCapture = "Iroca.Debug.EnableCapture";
         internal const string DebugMasterEnabled = "Iroca.Debug.MasterEnabled";
+        internal const string DebugMaterialSelection = "Iroca.Debug.MaterialSelection";
         internal const string DebugWindowMode = "Iroca.Debug.Mode";
         internal const string DebugSelectedStage = "Iroca.Debug.SelectedStage";
         internal const string DebugSelectedZone = "Iroca.Debug.SelectedZone";

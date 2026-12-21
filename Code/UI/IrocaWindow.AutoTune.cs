@@ -198,6 +198,7 @@ namespace Iroca {
                     return;
                 }
                 _autoTuneHandoff = handoff;
+                run.ShareSceneFrom(handoff?.cache);
                 if (run.ConventionalReason == AutoTuneService.ReasonNoSamplePosition) {
                     ShowNotification(new GUIContent(Localization.AutoTuneNoSamplePosition));
                 }
@@ -296,6 +297,7 @@ namespace Iroca {
                 }
                 _autoTune = run;
                 _autoTuneHandoff = handoff;
+                run.ShareSceneFrom(handoff?.cache);
                 _pickTune = new PickTune {
                     newZone = repick ? null : tuneZone,
                     zoneId = repick ? existing.id : null,

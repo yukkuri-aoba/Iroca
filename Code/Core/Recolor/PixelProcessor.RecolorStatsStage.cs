@@ -33,23 +33,25 @@ namespace Iroca {
                     out float zSL, out float zSa, out float zSb);
                 bool zOkGray = Mathf.Sqrt(zSa * zSa + zSb * zSb) <= 1e-4f;
                 var st = new StatsAnalysis { RegLmid = 0.5f };
+                // 新しい選択では、境の帯の升の画素(混色の画素を除く)で 0 < 強さ < 1 のものを統計に入れない(選んだ領域だけで決める)。
+                BandPixels statsMix = MaterialBandOf(run, z);
                 // 基準色の推定と彩度の分位は同じコア画素を数えるので、色の表があれば 1 回だけ数える
                 // (AnchorCoreCounts。出力は変わらない。個数の配列はここの終わりで返す)。
                 using (var anchorCounts = zone.autoRecolorAnchor && !zOkGray
                     ? AnchorCoreCounts.Count(originalPixels, strength, w, ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        run.Buf.Claimed, cancellationToken, palette)
+                        run.Buf.Claimed, cancellationToken, palette, statsMix)
                     : null) {
                     if (zone.autoRecolorAnchor && !zOkGray &&
                         TryComputeRecolorAnchor(originalPixels, strength, w,
                             ppMinX, ppMinY, ppMaxX, ppMaxY, out float anchorL, out float anchorC,
                             zSL, zSa, zSb,
-                            run.Buf.Claimed, cancellationToken, palette, anchorCounts)) {
+                            run.Buf.Claimed, cancellationToken, palette, anchorCounts, statsMix)) {
                         st.Anchored = true;
                         st.AnchorL = anchorL;
                         st.AnchorC = anchorC;
                         ComputeCoreChromaMedianAndPercentile(originalPixels, strength, w,
                             ppMinX, ppMinY, ppMaxX, ppMaxY, run.Buf.Claimed, cancellationToken, palette,
-                            AchromaDeepChromaPercentile, out st.CoreMedianC, out st.DeepC, anchorCounts);
+                            AchromaDeepChromaPercentile, out st.CoreMedianC, out st.DeepC, anchorCounts, statsMix);
                     }
                 }
                 _sub.Mark(SpAnchor);
@@ -57,7 +59,7 @@ namespace Iroca {
                 if (z.AchromaWeight > AchromaWeightActiveMin) {
                     st.HasRegL = TryComputeRegionLRange(originalPixels, strength, w,
                         ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        out st.RegLmid, cancellationToken, palette);
+                        out st.RegLmid, cancellationToken, palette, statsMix);
                     _sub.Mark(SpRegionLRange);
                 }
                 z.Memo.Stats = st;
@@ -244,10 +246,37 @@ namespace Iroca {
                 // zRegLmid(全体中央値)へフォールバック。
                 float* zRegMidMap = null;
                 float* zRegUpMap = null;
+                // 成分の地図は帯の前の(硬い)選択で作る: 帯の升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
+                // 強さの写しは作業配列のプールから借りる(ゾーンの強さと同じ持ち方。この段の終わりで返す)。強さは Scan の外で 0 なので、書き換えるのは Scan の中だけ。
+                float* mapStrength = strength;
+                float* mapCopy = null;
+                BandPixels bm = default;
+                if (zHasRegL) {
+                    bm = MaterialBandOf(run, z);
+                }
+                void FillHardMap(bool afterInclude) {
+                    long bytes = (long)run.Len * sizeof(float);
+                    System.Buffer.MemoryCopy(strength, mapCopy, bytes, bytes);
+                    if (z.Scan.Has) {
+                        for (int y = z.Scan.MinY; y <= z.Scan.MaxY; y++) {
+                            for (int x = z.Scan.MinX; x <= z.Scan.MaxX; x++) {
+                                int i = y * w + x;
+                                if (bm.Is(i)) {
+                                    mapCopy[i] = strength[i] > 0f && (bm.SelectedAt(i) || (afterInclude && includedPx != null && includedPx[i])) ? 1f : 0f;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (bm.Active) {
+                    mapCopy = s_floatPool.Rent(run.Len);
+                    FillHardMap(false);
+                    mapStrength = mapCopy;
+                }
                 if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
-                    zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                    zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
                         out zRegUpMap, cancellationToken, palette);
                     zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                 }
@@ -264,17 +293,23 @@ namespace Iroca {
                 // 違う所がなだらかにつながる所を選択の境が横切ると、境に濃淡の逆転したぎざぎざの段差が出た。
                 // 含めるマスクのある無彩寄りのゾーンでだけ、地図をもう 1 回数える。
                 if (zHasRegL && includedPx != null && z.IncludedBox.Has) {
+                    if (mapCopy != null) {
+                        FillHardMap(true);   // 含めた後の強さで写し直す(含めた画素は選ばれた扱い)
+                    }
                     if (zRegMidMap != null) {
-                        BuildComponentMedianLMap(originalPixels, strength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                        BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
                             out _, cancellationToken, palette, zRegMidMap, zRegUpMap);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
-                        zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                        zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
                             out zRegUpMap, cancellationToken, palette);
                         zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                     }
                 }
 
+                if (mapCopy != null) {
+                    s_floatPool.Return(mapCopy);
+                }
                 _sub.Mark(SpMedianLMap);
                 _phaseTicks[PhRegionStats] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
 

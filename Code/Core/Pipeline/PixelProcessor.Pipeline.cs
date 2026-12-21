@@ -42,7 +42,12 @@ namespace Iroca {
             // 穴埋め・境界回復は行わない)、境界の混色は再着色の直前に被覆率で塗る(PixelProcessor.MixtureBand.cs の
             // AnalyzeMixtureBand)。緩和マッチは選択を縁から一定の幅だけ広げるので、素材でない地まで拾うと
             // パーツの周りに輪が出る。
-            bool zMixMode = IsMixtureBandZone(zone, useDecontamination, edgeFeather);
+            // 新しい選択のゾーンは、素材の色(素材の地図の地色)で決める(クリックした濃淡に依らない。IsMixtureBandMaterial)。
+            bool zMaterialSelected = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick;
+            Color zMaterialColor = zMaterialSelected ? MaterialColorOf(run, zone) : zone.sampleColor;
+            bool zMixMode = zMaterialSelected
+                ? IsMixtureBandMaterial(zone, zMaterialColor, useDecontamination, edgeFeather)
+                : IsMixtureBandZone(zone, useDecontamination, edgeFeather);
             long _tZone = Stopwatch.GetTimestamp();
             run.Tp = _tZone;
             _sub.Restart();
@@ -131,7 +136,10 @@ namespace Iroca {
 
                 // 選択。マスクを掛ける前の強度と後段の範囲を返す。強度の配列はゾーンの作業配列(zb)の
                 // 持ち物で、ゾーンの終わりに返す。
-                var sel = RunSelection(run, zone, zb, zoneMaskLayer, zMixMode, sampH, sampS, sampV);
+                // 新しい選択(T5。切り替えを立てたときの色で選ぶゾーンだけ)は同じ形(SelectionResult)で返す。
+                var sel = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick
+                    ? RunMaterialSelection(run, zone, zb, zoneMaskLayer, zMixMode)
+                    : RunSelection(run, zone, zb, zoneMaskLayer, zMixMode, sampH, sampS, sampV);
                 float* strength = sel.Strength;
 
                 // マスクの契約の 1 つ目(除外の掛け直し)。含めるは ApplyInclude(再着色では RecolorStatsStage の中)。
@@ -150,6 +158,8 @@ namespace Iroca {
                     Buffers = zb,
                     ZoneMask = zoneMask,
                     MixMode = zMixMode,
+                    MaterialSelected = zMaterialSelected,
+                    MaterialColor = zMaterialColor,
                     SampS = sampS,
                     IncludedPx = includedPx,
                     IncludedBox = includedBox,

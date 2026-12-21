@@ -17,7 +17,7 @@ namespace Iroca {
                 // 内部を full strength に固め、AA 縁(侵食で除いた帯)の taper だけ残す。有彩ターゲット
                 // (achromaWeight≈0)では no-op = byte 不変。
                 if (z.AchromaWeight > AchromaWeightActiveMin) {
-                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct);
+                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct, MaterialBandOf(run, z));
                     run.Debug?.RecordStage(z.Zone.id, DebugStages.AchromaSolidify, ToManaged(z.Strength, run.Len), run.W, run.H);
                 }
 

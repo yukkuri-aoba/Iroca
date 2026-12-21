@@ -1,0 +1,1123 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace Iroca
+{
+    /// <summary>領域の層の決め方。</summary>
+    internal struct RegionMapSettings
+    {
+        /// <summary>隣り合う画素をつなぐ色の差の上限(RGBA の各成分の差の最大)。</summary>
+        public int StepMax;
+        /// <summary>なだらかな接触と見る辺の色の差の上限(<see cref="StepMax"/> から分けた役。値は同じ)。</summary>
+        public int SoftStepMax;
+        /// <summary>1 つの領域の中の色の幅の上限(RGB の各成分の最大と最小の差)。なだらかなグラデが別の色へ続くときはここで分かれる。</summary>
+        public int WidthMax;
+        /// <summary>これより画素の少ない塊は領域にせず、縁や点として周りの領域へ割り当てる。</summary>
+        public int MinArea;
+
+        public static RegionMapSettings Default => new RegionMapSettings
+        {
+            StepMax = RegionMap.DefaultStepMax,
+            SoftStepMax = RegionMap.DefaultSoftStepMax,
+            WidthMax = RegionMap.DefaultWidthMax,
+            MinArea = RegionMap.DefaultMinArea,
+        };
+    }
+
+    /// <summary>1 つの領域の表。番号は 1 から。</summary>
+    internal struct RegionInfo
+    {
+        public int Area;
+        /// <summary>縁や点として割り当てられた画素を除いた数。</summary>
+        public int InteriorArea;
+        public int MinX, MinY, MaxX, MaxY;
+        /// <summary>内側の画素の平均の色(0〜255)。内側が無ければ全部の画素の平均。</summary>
+        public float R, G, B;
+        /// <summary>色の範囲。R | G &lt;&lt; 8 | B &lt;&lt; 16 に詰める。</summary>
+        public int BoxMin, BoxMax;
+        /// <summary>
+        /// 領域の中に、8 近傍がすべて同じ領域の画素(芯)が 1 つでもあるか。無ければ幅 2 画素以下の細い領域(1 画素幅の縁の列・線)で、
+        /// 隣の 2 つの領域の混色の縁かもしれない(<see cref="RegionMap.ThinRegions"/>)。
+        /// </summary>
+        public bool HasCore;
+    }
+
+    /// <summary>隣り合う 2 つの領域(A &lt; B)。</summary>
+    internal struct RegionAdjacency
+    {
+        public int A, B;
+        /// <summary>接している辺の数。</summary>
+        public int Contact;
+        /// <summary>そのうち、どちらかの画素が 2 つの領域の混色のもの。</summary>
+        public int MixtureContact;
+        /// <summary>
+        /// そのうち、色の差が <see cref="RegionMapSettings.StepMax"/> 以下の辺(なだらかな接触)。幅の上限で帯に切れたグラデの境目はここに入る。
+        /// 同じ素材の陰影の強い手掛かり(別の素材の境目は、ふつう色が飛ぶか輪郭線を挟む)。
+        /// </summary>
+        public int SoftContact;
+    }
+
+    /// <summary>
+    /// 選択の再設計(T5)の L1: テクスチャを色の境目で区切った領域の地図。テクスチャごとに 1 回作り、中身は画素の色だけで決まる。
+    /// 領域は「差が <see cref="RegionMapSettings.StepMax"/> 以下の隣でつながり、色の幅が <see cref="RegionMapSettings.WidthMax"/> 以下の塊」で、
+    /// 差の小さい辺から順につなぐので、走査の向きの偏りが出にくい。幅の上限があるので、グラデは帯に分かれることがあるが、
+    /// 別の色まで 1 つの領域に飲み込まない(分かれすぎは判断の単位が増えるだけで、飲み込みは後の段で直せない)。
+    /// <see cref="RegionMapSettings.MinArea"/> より小さい塊は縁や点とみなし、近くの 2 領域の混色なら被覆率の高い側へ、
+    /// そうでなければ色の近い隣へ割り当てる。
+    /// 中身はヒープの外に持つので、使い終わったら <see cref="Dispose"/> する。
+    /// </summary>
+    internal sealed unsafe class RegionMap : IDisposable
+    {
+        internal const int DefaultStepMax = 12;
+        internal const int DefaultSoftStepMax = 12;
+        internal const int DefaultWidthMax = 16;
+        internal const int DefaultMinArea = 4;
+        // 背景(余白)の判定: 隣り合う画素の各チャンネルの差がこの階調以内なら同じ面(8 bit の 1 階調)。
+        internal const int BackgroundStep = 1;
+        // 混色の相手を探す窓の半径(縁のにじみの幅)。
+        internal const int MixtureWindowRadius = 2;
+        // 2 色を結ぶ線分からの色のずれがこれ以下なら混色とみなす。
+        internal const int MixtureResidualMax = 8;
+        // 両端の色の差がこれより小さいと、混色と揺れを区別できない。
+        internal const int MixtureEndsMin = 24;
+
+        /// <summary><see cref="Mix"/> の値: 領域の内側。</summary>
+        internal const byte MixInterior = 0;
+        /// <summary><see cref="Mix"/> の値: 混色でない小さな塊の画素。128 以上は、割り当てた領域の被覆率(値 / 255)。</summary>
+        internal const byte MixThin = 1;
+
+        /// <summary><see cref="Mix"/> の値の下限: 128 以上は、割り当てた領域の被覆率(値 / 255)。128 未満は <see cref="MixInterior"/>・<see cref="MixThin"/> などの印。</summary>
+        internal const byte MixCoverageMin = 128;
+
+        /// <summary>過半: 半分以上を「多数の側」と見る。混色の画素をどちらの領域へ割り当てるか(被覆率)・領域の半分以上が AI 提案の中か・近くの色の票の過半(境の帯の強さが 1 になる所)で使う。</summary>
+        internal const float MajorityShare = 0.5f;
+
+        private const int MaxMixtureCandidates = 4;
+
+        public readonly int Width, Height;
+        private readonly NativeBuffer _labels;
+        private readonly NativeBuffer _mix;
+        private NativeBuffer _regions;
+        private NativeBuffer _mixtureIndex, _mixturePartner, _adjacency;
+
+        /// <summary>領域の数(番号は 1〜RegionCount)。</summary>
+        public int RegionCount { get; private set; }
+        /// <summary>画素 → 領域の番号。0 は透明(α = 0)。並びは画素と同じ。</summary>
+        public int* Labels => (int*)_labels.Ptr;
+        /// <summary>画素の種類(<see cref="MixInterior"/>・<see cref="MixThin"/>・128 以上は被覆率)。</summary>
+        public byte* Mix => (byte*)_mix.Ptr;
+        /// <summary>混色の画素の位置(<see cref="MixturePixels"/> 個)。</summary>
+        public int* MixtureIndex => _mixtureIndex != null ? (int*)_mixtureIndex.Ptr : null;
+        /// <summary>混色の画素の、割り当てなかった側の領域(<see cref="MixtureIndex"/> と同じ並び)。</summary>
+        public int* MixturePartner => _mixturePartner != null ? (int*)_mixturePartner.Ptr : null;
+        /// <summary>領域の表。添字は領域の番号(0 は使わない)。</summary>
+        public RegionInfo* Regions => (RegionInfo*)_regions.Ptr;
+
+        /// <summary>隣り合う領域の組(<see cref="AdjacencyCount"/> 個)。</summary>
+        public RegionAdjacency* Adjacency => _adjacency != null ? (RegionAdjacency*)_adjacency.Ptr : null;
+        public int AdjacencyCount { get; private set; }
+        /// <summary>隣り合う見える画素の組の、色の差の分布(添字が差)。テクスチャの揺れの推定に使う。</summary>
+        public readonly long[] StepHistogram = new long[256];
+        /// <summary>同じ色の塊の数。</summary>
+        public int FlatCount { get; private set; }
+        /// <summary>小さな塊の画素の数。</summary>
+        public int SmallPixels { get; private set; }
+        /// <summary>そのうち 2 領域の混色と分かった画素の数。</summary>
+        public int MixturePixels { get; private set; }
+        /// <summary>芯の無い細い領域(<see cref="RegionInfo.HasCore"/> が偽)の数。</summary>
+        public int ThinRegions { get; private set; }
+        /// <summary>段ごとの時間(ms): 同じ色の塊・つなぐ・小さな塊・表。</summary>
+        public readonly long[] PhaseMs = new long[4];
+
+        private RegionMap(int width, int height)
+        {
+            Width = width;
+            Height = height;
+            _labels = new NativeBuffer((long)width * height * sizeof(int), NativeUsage.Selection);
+            _mix = new NativeBuffer((long)width * height, NativeUsage.Selection);
+        }
+
+        public void Dispose()
+        {
+            _labels.Release();
+            _mix.Release();
+            _regions?.Release();
+            _regions = null;
+            _mixtureIndex?.Release();
+            _mixturePartner?.Release();
+            _adjacency?.Release();
+            _mixtureIndex = _mixturePartner = _adjacency = null;
+        }
+
+        /// <summary>
+        /// 背景(UV の余白)の領域。隣り合う画素の差が 8 bit の 1 階調以内(<see cref="BackgroundStep"/>)でつながる面のうち、画像の 4 辺すべてに届く面のうち最大のものを背景とし、
+        /// 画素の過半(<see cref="MajorityShare"/>)がその面にある領域を背景の領域とする(縁として割り当てられた少数の画素は面の外でもよい)。
+        /// 色のしきいは使わない。背景が無ければ(全部透明など)null。透明な画素は領域に入らないので、もともと背景の外。
+        /// 平らな 1 色の服が画像の端に届くテクスチャでは、その服も背景になりうる(画素だけでは余白と見分けられない)。
+        /// </summary>
+        public bool[] FindBackground(Color32* px)
+        {
+            int w = Width, h = Height, len = w * h;
+            if (len <= 0) return null;
+            using var scratch = new WorkScratch();
+            int* parent = scratch.Int(len, clear: false);
+            for (int i = 0; i < len; i++) parent[i] = i;
+            for (int y = 0, i = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++, i++)
+                {
+                    if (px[i].a == 0) continue;
+                    if (x > 0 && NearColor(px[i], px[i - 1])) Union(parent, i, i - 1);
+                    if (y > 0 && NearColor(px[i], px[i - w])) Union(parent, i, i - w);
+                }
+            }
+            int* area = scratch.Int(len, clear: true);
+            for (int i = 0; i < len; i++)
+            {
+                if (px[i].a != 0) area[Find(parent, i)]++;
+            }
+            // 4 辺すべてに届く面だけが余白(枠のように画像全体へ広がる)。1 つの辺にしか届かない平らな布は、余白と見ない。
+            var top = RootsOf(px, parent, 0, 1, w);
+            var bottom = RootsOf(px, parent, (h - 1) * w, 1, w);
+            var left = RootsOf(px, parent, 0, w, h);
+            var right = RootsOf(px, parent, w - 1, w, h);
+            int best = -1;
+            foreach (int root in top)
+            {
+                if (!bottom.Contains(root) || !left.Contains(root) || !right.Contains(root)) continue;
+                if (best < 0 || area[root] > area[best] || (area[root] == area[best] && root < best)) best = root;
+            }
+            if (best < 0) return null;
+            int n = RegionCount;
+            var count = new long[n + 1];
+            int* labels = Labels;
+            for (int i = 0; i < len; i++)
+            {
+                int label = labels[i];
+                if (label > 0 && Find(parent, i) == best) count[label]++;
+            }
+            RegionInfo* table = Regions;
+            bool[] background = null;
+            for (int r = 1; r <= n; r++)
+            {
+                if (table[r].Area > 0 && count[r] >= MajorityShare * table[r].Area)
+                {
+                    background ??= new bool[n + 1];
+                    background[r] = true;
+                }
+            }
+            return background;
+        }
+
+        private static HashSet<int> RootsOf(Color32* px, int* parent, int start, int step, int count)
+        {
+            var roots = new HashSet<int>();
+            for (int k = 0, i = start; k < count; k++, i += step)
+            {
+                if (px[i].a != 0) roots.Add(Find(parent, i));
+            }
+            return roots;
+        }
+
+        private static bool NearColor(Color32 a, Color32 b)
+        {
+            return Math.Abs(a.r - b.r) <= BackgroundStep && Math.Abs(a.g - b.g) <= BackgroundStep
+                && Math.Abs(a.b - b.b) <= BackgroundStep && Math.Abs(a.a - b.a) <= BackgroundStep;
+        }
+
+        private static void Union(int* parent, int a, int b)
+        {
+            int ra = Find(parent, a), rb = Find(parent, b);
+            if (ra != rb) parent[Math.Max(ra, rb)] = Math.Min(ra, rb);
+        }
+
+        private static int Find(int* parent, int a)
+        {
+            while (parent[a] != a)
+            {
+                parent[a] = parent[parent[a]];
+                a = parent[a];
+            }
+            return a;
+        }
+
+        private static int PackRgb(Color32 c) => c.r | (c.g << 8) | (c.b << 16);
+
+        private static int ColorStep(Color32 a, Color32 b)
+        {
+            int d = Math.Abs(a.r - b.r);
+            d = Math.Max(d, Math.Abs(a.g - b.g));
+            d = Math.Max(d, Math.Abs(a.b - b.b));
+            return Math.Max(d, Math.Abs(a.a - b.a));
+        }
+
+        private static int RgbDistance(Color32 a, Color32 b)
+        {
+            int d = Math.Abs(a.r - b.r);
+            d = Math.Max(d, Math.Abs(a.g - b.g));
+            return Math.Max(d, Math.Abs(a.b - b.b));
+        }
+
+        /// <summary>
+        /// 画素(並びは GetPixels32 と同じ)から領域の地図を作る。呼び出し側が <see cref="Dispose"/> する。
+        /// 地図の作り方は、辺をつなぐ順・小さな塊の割り当ての同点を画素の走査順で決めるので、上下や左右を反転した画像では結果が変わる。
+        /// 画像の向きに依らないよう、そのまま・上下反転・左右反転・180 度回転の 4 通りのうち、画素を走査順に読んだ列が辞書順で最小の向きで作る
+        /// (<see cref="ImageOrientation.Canonical"/>)。向きを替えたときは、並べ替えた複製で作り、できた地図を元の向きへ戻す。
+        /// 90 度回転(転置)は幅と高さが入れ替わり、画像の形そのものが変わるので含めない。
+        /// </summary>
+        public static RegionMap Build(Color32* px, int w, int h, in RegionMapSettings settings)
+        {
+            if (w <= 0 || h <= 0) throw new ArgumentOutOfRangeException(nameof(w), $"invalid size: {w}x{h}");
+            int orientation = ImageOrientation.Canonical(px, w, h);
+            if (orientation == 0) return BuildCore(px, w, h, settings);
+            // 原本の画素は別のスレッドも読むので、その場で並べ替えずに複製する。
+            using var moved = new NativeBuffer((long)w * h * sizeof(Color32), NativeUsage.Work);
+            Color32* mp = (Color32*)moved.Ptr;
+            ImageOrientation.Copy(px, mp, w, h, orientation);
+            RegionMap map = BuildCore(mp, w, h, settings);
+            try
+            {
+                map.Reorient(orientation);
+                return map;
+            }
+            catch
+            {
+                map.Dispose();
+                throw;
+            }
+        }
+
+        // 向きを替えて作った地図を、元の向きへ戻す(画素の並びを持つ表・混色の画素の位置・領域の範囲)。向きの入れ替えは 2 回で元に戻るので、同じ操作。
+        // 領域の番号と隣り合う組は向きに依らない。
+        private void Reorient(int orientation)
+        {
+            int w = Width, h = Height;
+            bool flipV = (orientation & 1) != 0, flipH = (orientation & 2) != 0;
+            int* labels = Labels;
+            byte* mix = Mix;
+            Parallel.For(0, h, CoreParallelism.Options(), y =>
+            {
+                int y2 = flipV ? h - 1 - y : y;
+                for (int x = 0; x < w; x++)
+                {
+                    int x2 = flipH ? w - 1 - x : x;
+                    long i = (long)y * w + x, j = (long)y2 * w + x2;
+                    if (i >= j) continue;
+                    int t = labels[i]; labels[i] = labels[j]; labels[j] = t;
+                    byte m = mix[i]; mix[i] = mix[j]; mix[j] = m;
+                }
+            });
+            for (int k = 0; k < MixturePixels; k++)
+            {
+                int i = MixtureIndex[k];
+                int y = i / w, x = i % w;
+                MixtureIndex[k] = (flipV ? h - 1 - y : y) * w + (flipH ? w - 1 - x : x);
+            }
+            RegionInfo* table = Regions;
+            for (int r = 1; r <= RegionCount; r++)
+            {
+                int minX = table[r].MinX, minY = table[r].MinY;
+                if (flipH)
+                {
+                    table[r].MinX = w - 1 - table[r].MaxX;
+                    table[r].MaxX = w - 1 - minX;
+                }
+                if (flipV)
+                {
+                    table[r].MinY = h - 1 - table[r].MaxY;
+                    table[r].MaxY = h - 1 - minY;
+                }
+            }
+        }
+
+        private static RegionMap BuildCore(Color32* px, int w, int h, in RegionMapSettings settings)
+        {
+            var map = new RegionMap(w, h);
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                using (var scratch = new WorkScratch())
+                {
+                    int flatCount = LabelFlat(px, w, h, map.Labels, scratch);
+                    map.FlatCount = flatCount;
+                    map.PhaseMs[0] = sw.ElapsedMilliseconds;
+                    sw.Restart();
+
+                    int* parent = scratch.Int(Math.Max(1, flatCount), clear: false);
+                    int* area = scratch.Int(Math.Max(1, flatCount), clear: true);
+                    MergeFlat(px, w, h, map.Labels, flatCount, parent, area, settings, map.StepHistogram, scratch);
+                    map.PhaseMs[1] = sw.ElapsedMilliseconds;
+                    sw.Restart();
+
+                    map.AssignSmall(px, parent, area, flatCount, settings.MinArea, scratch);
+                    map.PhaseMs[2] = sw.ElapsedMilliseconds;
+                    sw.Restart();
+                }
+                map.BuildTables(px, settings.SoftStepMax);
+                map.PhaseMs[3] = sw.ElapsedMilliseconds;
+                return map;
+            }
+            catch
+            {
+                map.Dispose();
+                throw;
+            }
+        }
+
+        // 同じ色(RGBA)でつながる画素に 0 からの番号を振る。透明な画素は -1。戻り値は塊の数。
+        private static int LabelFlat(Color32* px, int w, int h, int* labels, WorkScratch scratch)
+        {
+            int len = w * h;
+            int* parent = scratch.Int(len, clear: false);
+            int next = 0;
+            for (int y = 0, i = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++, i++)
+                {
+                    if (px[i].a == 0) { labels[i] = -1; continue; }
+                    uint c = *(uint*)(px + i);
+                    int left = x > 0 && *(uint*)(px + i - 1) == c ? labels[i - 1] : -1;
+                    int down = y > 0 && *(uint*)(px + i - w) == c ? labels[i - w] : -1;
+                    if (left < 0 && down < 0)
+                    {
+                        parent[next] = next;
+                        labels[i] = next++;
+                    }
+                    else if (left >= 0 && down >= 0)
+                    {
+                        int a = Find(parent, left), b = Find(parent, down);
+                        if (a != b) parent[Math.Max(a, b)] = Math.Min(a, b);
+                        labels[i] = Math.Min(a, b);
+                    }
+                    else
+                    {
+                        labels[i] = Math.Max(left, down);
+                    }
+                }
+            }
+
+            // 根の番号順に詰める(親は必ず自分より小さい番号なので、順に見れば根まで解決できる)。
+            int count = 0;
+            for (int k = 0; k < next; k++)
+                parent[k] = parent[k] == k ? -(++count) : parent[parent[k]];
+            // 画素ごとの付け替え(読むのは根の番号の表だけ)は、行の帯ごとに並列に回す。
+            int rowsPerBlockL = Math.Max(8, (h + 127) / 128);
+            int blocksL = (h + rowsPerBlockL - 1) / rowsPerBlockL;
+            Parallel.For(0, blocksL, CoreParallelism.Options(), b =>
+            {
+                int i0 = b * rowsPerBlockL * w, i1 = Math.Min(h, (b + 1) * rowsPerBlockL) * w;
+                for (int i = i0; i < i1; i++)
+                    if (labels[i] >= 0) labels[i] = -parent[labels[i]] - 1;
+            });
+            return count;
+        }
+
+        // 同じ色の塊を、差の小さい辺から順につなぐ。つないだ先の色の幅が上限を超える辺は使わない。
+        private static void MergeFlat(Color32* px, int w, int h, int* labels, int flatCount,
+            int* parent, int* area, in RegionMapSettings s, long[] hist, WorkScratch scratch)
+        {
+            int len = w * h;
+            int stepMax = Math.Min(s.StepMax, 255);
+            int* boxMin = scratch.Int(Math.Max(1, flatCount), clear: false);
+            int* boxMax = scratch.Int(Math.Max(1, flatCount), clear: false);
+            for (int k = 0; k < flatCount; k++) parent[k] = k;
+            // 1 回目の走査(塊の面積・色の範囲・隣の差の分布)と 2 回目(差の小さい順に並べる辺の書き出し)を、行の帯ごとに並列に回す。
+            // 辺の並びは、差ごとに「画素の走査順」で決まる(つなぐ順が結果に効く)ので、帯ごとの辺の数を先に数え、帯の置き場を
+            // 前の帯の数の合計のあとに決めて書く。並びは直列のときと 1 つも違わない。面積は帯をまたぐので Interlocked で足す
+            // (同じ塊の画素は行の中で続くので、続きを 1 回にまとめて足す)。色の範囲は塊の中で同じ値なので、どの帯が書いても同じ。
+            int rowsPerBlock = Math.Max(8, (h + 127) / 128);
+            int blocks = (h + rowsPerBlock - 1) / rowsPerBlock;
+            var blockHist = new long[blocks][];
+            var po = CoreParallelism.Options();
+            Parallel.For(0, blocks, po, b =>
+            {
+                var hh = new long[256];
+                int y0 = b * rowsPerBlock, y1 = Math.Min(h, y0 + rowsPerBlock);
+                for (int y = y0; y < y1; y++)
+                {
+                    int i = y * w;
+                    int runLabel = -1, runLen = 0;
+                    for (int x = 0; x < w; x++, i++)
+                    {
+                        int a = labels[i];
+                        if (a < 0)
+                        {
+                            if (runLen > 0) System.Threading.Interlocked.Add(ref area[runLabel], runLen);
+                            runLabel = -1;
+                            runLen = 0;
+                            continue;
+                        }
+                        if (a == runLabel)
+                        {
+                            runLen++;
+                        }
+                        else
+                        {
+                            if (runLen > 0) System.Threading.Interlocked.Add(ref area[runLabel], runLen);
+                            runLabel = a;
+                            runLen = 1;
+                            boxMin[a] = boxMax[a] = PackRgb(px[i]);
+                        }
+                        if (x + 1 < w && labels[i + 1] >= 0)
+                            hh[labels[i + 1] == a ? 0 : ColorStep(px[i], px[i + 1])]++;
+                        if (y + 1 < h && labels[i + w] >= 0)
+                            hh[labels[i + w] == a ? 0 : ColorStep(px[i], px[i + w])]++;
+                    }
+                    if (runLen > 0) System.Threading.Interlocked.Add(ref area[runLabel], runLen);
+                }
+                blockHist[b] = hh;
+            });
+            for (int b = 0; b < blocks; b++)
+                for (int d = 0; d < 256; d++) hist[d] += blockHist[b][d];
+
+            // 差ごとの置き場所を決める。差 0 は塊の内側なのでつなぐ辺に入らない。
+            var offset = new long[stepMax + 2];
+            long total = 0;
+            for (int d = 1; d <= stepMax; d++)
+            {
+                offset[d] = total;
+                total += hist[d];
+            }
+            offset[stepMax + 1] = total;
+            if (total == 0) return;
+            if (total > int.MaxValue / 2)
+                throw new InvalidOperationException($"edges too many: {total}");
+            int* ends = scratch.Int((int)total * 2, clear: false);
+            // 帯 b の差 d の最初の置き場所 = 差 d の置き場所 + 前の帯の差 d の辺の数の合計。
+            var blockFill = new long[blocks][];
+            var running = (long[])offset.Clone();
+            for (int b = 0; b < blocks; b++)
+            {
+                blockFill[b] = (long[])running.Clone();
+                for (int d = 1; d <= stepMax; d++) running[d] += blockHist[b][d];
+            }
+            Parallel.For(0, blocks, po, b =>
+            {
+                long[] fill = blockFill[b];
+                int y0 = b * rowsPerBlock, y1 = Math.Min(h, y0 + rowsPerBlock);
+                for (int y = y0; y < y1; y++)
+                {
+                    int i = y * w;
+                    for (int x = 0; x < w; x++, i++)
+                    {
+                        int a = labels[i];
+                        if (a < 0) continue;
+                        if (x + 1 < w && labels[i + 1] >= 0 && labels[i + 1] != a)
+                        {
+                            int d = ColorStep(px[i], px[i + 1]);
+                            if (d <= stepMax)
+                            {
+                                long at = fill[d]++ * 2;
+                                ends[at] = a;
+                                ends[at + 1] = labels[i + 1];
+                            }
+                        }
+                        if (y + 1 < h && labels[i + w] >= 0 && labels[i + w] != a)
+                        {
+                            int d = ColorStep(px[i], px[i + w]);
+                            if (d <= stepMax)
+                            {
+                                long at = fill[d]++ * 2;
+                                ends[at] = a;
+                                ends[at + 1] = labels[i + w];
+                            }
+                        }
+                    }
+                }
+            });
+
+            int widthMax = s.WidthMax;
+            for (long e = 0; e < total; e++)
+            {
+                int ra = Find(parent, ends[e * 2]);
+                int rb = Find(parent, ends[e * 2 + 1]);
+                if (ra == rb) continue;
+                int minA = boxMin[ra], minB = boxMin[rb], maxA = boxMax[ra], maxB = boxMax[rb];
+                int rMin = Math.Min(minA & 255, minB & 255), rMax = Math.Max(maxA & 255, maxB & 255);
+                if (rMax - rMin > widthMax) continue;
+                int gMin = Math.Min((minA >> 8) & 255, (minB >> 8) & 255), gMax = Math.Max((maxA >> 8) & 255, (maxB >> 8) & 255);
+                if (gMax - gMin > widthMax) continue;
+                int bMin = Math.Min((minA >> 16) & 255, (minB >> 16) & 255), bMax = Math.Max((maxA >> 16) & 255, (maxB >> 16) & 255);
+                if (bMax - bMin > widthMax) continue;
+                if (area[ra] < area[rb]) { int t = ra; ra = rb; rb = t; }
+                parent[rb] = ra;
+                area[ra] += area[rb];
+                boxMin[ra] = rMin | (gMin << 8) | (bMin << 16);
+                boxMax[ra] = rMax | (gMax << 8) | (bMax << 16);
+            }
+        }
+
+        // 塊に領域の番号を付ける。小さな塊の画素は、混色なら被覆率の高い側へ、そうでなければ色の近い隣へ割り当てる。
+        private void AssignSmall(Color32* px, int* parent, int* area, int flatCount, int minArea, WorkScratch scratch)
+        {
+            const int Pending = -2, InFrontier = -3;
+            int w = Width, h = Height, len = w * h;
+            int* labels = Labels;
+            byte* mix = Mix;
+            int* regionOf = scratch.Int(Math.Max(1, flatCount), clear: false);
+            int regions = 0;
+            for (int k = 0; k < flatCount; k++)
+            {
+                int root = Find(parent, k);
+                if (root != k) continue;
+                regionOf[k] = area[k] >= minArea ? ++regions : Pending;
+            }
+
+            // 根でない塊も、根と同じ番号を表に持たせる(画素ごとの付け替えは表を読むだけにして、並列に回す)。
+            for (int k = 0; k < flatCount; k++)
+                regionOf[k] = regionOf[Find(parent, k)];
+            int rowsPerBlock = Math.Max(8, (h + 127) / 128);
+            int blocks = (h + rowsPerBlock - 1) / rowsPerBlock;
+            var smallOf = new int[blocks];
+            Parallel.For(0, blocks, CoreParallelism.Options(), b =>
+            {
+                int i0 = b * rowsPerBlock * w, i1 = Math.Min(h, (b + 1) * rowsPerBlock) * w;
+                int n0 = 0;
+                for (int i = i0; i < i1; i++)
+                {
+                    int flat = labels[i];
+                    if (flat < 0) { labels[i] = 0; mix[i] = MixInterior; continue; }
+                    int region = regionOf[flat];
+                    labels[i] = region;
+                    mix[i] = MixInterior;
+                    if (region == Pending) n0++;
+                }
+                smallOf[b] = n0;
+            });
+            int small = 0;
+            for (int b = 0; b < blocks; b++) small += smallOf[b];
+            SmallPixels = small;
+            if (small == 0) { RegionCount = regions; return; }
+
+            int* list = scratch.Int(small, clear: false);
+            int* assigned = scratch.Int(small, clear: false);
+            int n = 0;
+            for (int i = 0; i < len; i++)
+                if (labels[i] == Pending) list[n++] = i;
+
+            // 窓の中で見るのは大きな領域の画素だけ(割り当ての順で結果が変わらないように、書き戻しは後で)。
+            // 小さな塊の画素ごとの混色の判定は、この時点の領域の番号(labels。この間は書かない)だけを読み、自分の位置にだけ書くので、並列に回せる。
+            int mixture = 0;
+            int* partners = scratch.Int(small, clear: false);
+            int smallBlock = 1 << 12;
+            int smallBlocks = (n + smallBlock - 1) / smallBlock;
+            var mixtureOf = new int[smallBlocks];
+            Parallel.For(0, smallBlocks, CoreParallelism.Options(), b => {
+                int count = 0;
+                for (int k = b * smallBlock, end = Math.Min(n, k + smallBlock); k < end; k++) {
+                    int i = list[k];
+                    if (TryMixture(px, labels, w, h, i % w, i / w, out int label, out int partner, out byte coverage)) {
+                        assigned[k] = label;
+                        partners[k] = partner;
+                        mix[i] = coverage;
+                        count++;
+                    } else {
+                        assigned[k] = Pending;
+                        mix[i] = MixThin;
+                    }
+                }
+                mixtureOf[b] = count;
+            });
+            for (int b = 0; b < smallBlocks; b++) {
+                mixture += mixtureOf[b];
+            }
+            MixturePixels = mixture;
+            if (mixture > 0)
+            {
+                _mixtureIndex = new NativeBuffer((long)mixture * sizeof(int), NativeUsage.Selection);
+                _mixturePartner = new NativeBuffer((long)mixture * sizeof(int), NativeUsage.Selection);
+                int at = 0;
+                for (int k = 0; k < n; k++)
+                {
+                    if (mix[list[k]] < MixCoverageMin) continue;
+                    MixtureIndex[at] = list[k];
+                    MixturePartner[at] = partners[k];
+                    at++;
+                }
+            }
+            for (int k = 0; k < n; k++)
+                labels[list[k]] = assigned[k];
+
+            // 残りは外側から順に、色の近い隣の領域へ。
+            int* cur = scratch.Int(small, clear: false);
+            int* next = scratch.Int(small, clear: false);
+            int nCur = 0;
+            for (int k = 0; k < n; k++)
+            {
+                int i = list[k];
+                if (labels[i] != Pending) continue;
+                int x = i % w, y = i / w;
+                if ((x > 0 && labels[i - 1] > 0) || (x + 1 < w && labels[i + 1] > 0)
+                    || (y > 0 && labels[i - w] > 0) || (y + 1 < h && labels[i + w] > 0))
+                {
+                    labels[i] = InFrontier;
+                    cur[nCur++] = i;
+                }
+            }
+            while (nCur > 0)
+            {
+                for (int k = 0; k < nCur; k++)
+                {
+                    int i = cur[k], x = i % w, y = i / w;
+                    int best = 0, bestDist = int.MaxValue;
+                    if (x > 0) Consider(px, labels, i, i - 1, ref best, ref bestDist);
+                    if (x + 1 < w) Consider(px, labels, i, i + 1, ref best, ref bestDist);
+                    if (y > 0) Consider(px, labels, i, i - w, ref best, ref bestDist);
+                    if (y + 1 < h) Consider(px, labels, i, i + w, ref best, ref bestDist);
+                    assigned[k] = best;
+                }
+                for (int k = 0; k < nCur; k++)
+                    labels[cur[k]] = assigned[k];
+                int nNext = 0;
+                for (int k = 0; k < nCur; k++)
+                {
+                    int i = cur[k], x = i % w, y = i / w;
+                    if (x > 0 && labels[i - 1] == Pending) { labels[i - 1] = InFrontier; next[nNext++] = i - 1; }
+                    if (x + 1 < w && labels[i + 1] == Pending) { labels[i + 1] = InFrontier; next[nNext++] = i + 1; }
+                    if (y > 0 && labels[i - w] == Pending) { labels[i - w] = InFrontier; next[nNext++] = i - w; }
+                    if (y + 1 < h && labels[i + w] == Pending) { labels[i + w] = InFrontier; next[nNext++] = i + w; }
+                }
+                int* swap = cur; cur = next; next = swap;
+                nCur = nNext;
+            }
+
+            // どの領域にも届かない小さな塊(透明に囲まれた小さな島)は、それぞれ 1 つの領域にする。
+            for (int k = 0; k < n; k++)
+            {
+                if (labels[list[k]] != Pending) continue;
+                int id = ++regions;
+                int top = 0;
+                cur[top++] = list[k];
+                labels[list[k]] = id;
+                while (top > 0)
+                {
+                    int i = cur[--top], x = i % w, y = i / w;
+                    if (x > 0 && labels[i - 1] == Pending) { labels[i - 1] = id; cur[top++] = i - 1; }
+                    if (x + 1 < w && labels[i + 1] == Pending) { labels[i + 1] = id; cur[top++] = i + 1; }
+                    if (y > 0 && labels[i - w] == Pending) { labels[i - w] = id; cur[top++] = i - w; }
+                    if (y + 1 < h && labels[i + w] == Pending) { labels[i + w] = id; cur[top++] = i + w; }
+                }
+            }
+            RegionCount = regions;
+        }
+
+        private static void Consider(Color32* px, int* labels, int i, int neighbor, ref int best, ref int bestDist)
+        {
+            int l = labels[neighbor];
+            if (l <= 0) return;
+            int d = RgbDistance(px[i], px[neighbor]);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = l;
+            }
+        }
+
+        // 窓の中の 2 つの領域の色(いちばん近い画素の色。グラデの中でもその場の色になる)を結ぶ線分に乗っていれば混色。
+        /// <summary>
+        /// 色 p が、2 色 a・b を結ぶ線分の上(各成分の差の最大 <see cref="MixtureResidualMax"/> 以下)にあるか。両端が
+        /// <see cref="MixtureEndsMin"/> 以上離れているときだけ(離れていないと割合が決まらない)。t は a の割合(0〜1)、
+        /// residual は線分からの残差。領域の地図の小さな塊の混色(<see cref="TryMixture"/>)・細い領域の縁・混色帯の細い線が、
+        /// 同じ判定で「2 つの色の混色か」を決める(判定を 1 か所にする)。
+        /// </summary>
+        internal static bool OnMixtureSegment(Color32 p, float ar, float ag, float ab, float br, float bg, float bb,
+            out float t, out float residual)
+        {
+            t = 0f;
+            residual = float.MaxValue;
+            float dr = ar - br, dg = ag - bg, db = ab - bb;
+            if (Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) < MixtureEndsMin) return false;
+            t = ((p.r - br) * dr + (p.g - bg) * dg + (p.b - bb) * db) / (dr * dr + dg * dg + db * db);
+            t = t < 0f ? 0f : t > 1f ? 1f : t;
+            residual = Math.Max(Math.Abs(p.r - (br + t * dr)),
+                Math.Max(Math.Abs(p.g - (bg + t * dg)), Math.Abs(p.b - (bb + t * db))));
+            return residual <= MixtureResidualMax;
+        }
+
+        private static bool TryMixture(Color32* px, int* labels, int w, int h, int x, int y, out int label, out int partner, out byte coverage)
+        {
+            label = 0;
+            partner = 0;
+            coverage = 0;
+            int* candLabel = stackalloc int[MaxMixtureCandidates];
+            int* candDist = stackalloc int[MaxMixtureCandidates];
+            int* candIndex = stackalloc int[MaxMixtureCandidates];
+            int count = 0;
+            int y0 = Math.Max(0, y - MixtureWindowRadius), y1 = Math.Min(h - 1, y + MixtureWindowRadius);
+            int x0 = Math.Max(0, x - MixtureWindowRadius), x1 = Math.Min(w - 1, x + MixtureWindowRadius);
+            for (int ny = y0; ny <= y1; ny++)
+            {
+                for (int nx = x0; nx <= x1; nx++)
+                {
+                    int ni = ny * w + nx;
+                    int l = labels[ni];
+                    if (l <= 0) continue;
+                    int dist = Math.Abs(nx - x) + Math.Abs(ny - y);
+                    int found = -1;
+                    for (int c = 0; c < count; c++)
+                        if (candLabel[c] == l) { found = c; break; }
+                    if (found >= 0)
+                    {
+                        if (dist < candDist[found]) { candDist[found] = dist; candIndex[found] = ni; }
+                    }
+                    else if (count < MaxMixtureCandidates)
+                    {
+                        candLabel[count] = l;
+                        candDist[count] = dist;
+                        candIndex[count] = ni;
+                        count++;
+                    }
+                }
+            }
+            if (count < 2) return false;
+
+            Color32 p = px[y * w + x];
+            float bestResidual = float.MaxValue, bestT = 0f;
+            int bestA = 0, bestB = 0;
+            for (int a = 0; a < count; a++)
+            {
+                Color32 ca = px[candIndex[a]];
+                for (int b = a + 1; b < count; b++)
+                {
+                    Color32 cb = px[candIndex[b]];
+                    if (!OnMixtureSegment(p, ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, out float t, out float res)) continue;
+                    if (res < bestResidual)
+                    {
+                        bestResidual = res;
+                        bestT = t;
+                        bestA = candLabel[a];
+                        bestB = candLabel[b];
+                    }
+                }
+            }
+            if (bestResidual > MixtureResidualMax) return false;
+            label = bestT >= MajorityShare ? bestA : bestB;
+            partner = bestT >= MajorityShare ? bestB : bestA;
+            float cover = Math.Max(bestT, 1f - bestT);
+            coverage = (byte)Math.Max(MixCoverageMin, Math.Min(255, (int)(cover * 255f + 0.5f)));
+            return true;
+        }
+
+        private void BuildTables(Color32* px, int stepMax)
+        {
+            int w = Width, h = Height, count = RegionCount;
+            int* labels = Labels;
+            byte* mix = Mix;
+            _regions = new NativeBuffer((long)(count + 1) * sizeof(RegionInfo), NativeUsage.Selection);
+            RegionInfo* table = Regions;
+            new Span<RegionInfo>(table, count + 1).Clear();
+            using var sums = new NativeBuffer((long)(count + 1) * 6 * sizeof(long), NativeUsage.Work);
+            long* sum = (long*)sums.Ptr;
+            new Span<long>(sum, (count + 1) * 6).Clear();
+            for (int r = 1; r <= count; r++)
+            {
+                table[r].MinX = w;
+                table[r].MinY = h;
+                table[r].MaxX = -1;
+                table[r].MaxY = -1;
+                table[r].BoxMin = 255 | (255 << 8) | (255 << 16);
+            }
+            using var pairs = new PairTable();
+            // 隣り合う組の数え上げ(辺の出現順に並ぶ表)は、行の帯ごとに自分の表へ並列に数え、帯の順に本体の表へ足す
+            // (表の並びは「画素の走査順で最初に現れた順」なので、帯を順に足せば直列のときと同じ並びになる)。
+            int rowsPerBlock = Math.Max(8, (h + 127) / 128);
+            int blocks = (h + rowsPerBlock - 1) / rowsPerBlock;
+            var locals = new PairTable[blocks];
+            Parallel.For(0, blocks, CoreParallelism.Options(), b =>
+            {
+                var local = new PairTable();
+                locals[b] = local;
+                int y0 = b * rowsPerBlock, y1 = Math.Min(h, y0 + rowsPerBlock);
+                for (int y = y0; y < y1; y++)
+                {
+                    int i = y * w;
+                    for (int x = 0; x < w; x++, i++)
+                    {
+                        if (labels[i] <= 0) continue;
+                        if (x + 1 < w) NotePair(px, i, i + 1, labels, mix, local, stepMax);
+                        if (y + 1 < h) NotePair(px, i, i + w, labels, mix, local, stepMax);
+                    }
+                }
+            });
+            for (int b = 0; b < blocks; b++)
+            {
+                pairs.MergeFrom(locals[b]);
+                locals[b].Dispose();
+                locals[b] = null;
+            }
+            // 領域ごとの面積・範囲・色の合計は、画素の足し算・最小・最大・論理和だけなので、行の帯ごとに自分の表へ並列に集めて、あとで足し合わせても
+            // 直列のときと 1 ビットも違わない。帯ごとの表の合計が、画素の領域の層(labels と同じ大きさ)を超えない数まで帯を分ける(1 つなら直列のまま)。
+            long perBand = (long)(count + 1) * (sizeof(RegionInfo) + 6 * sizeof(long));
+            int bandCount = (int)Math.Max(1L, Math.Min(Math.Min(CoreParallelism.Max(), h), (long)w * h * sizeof(int) / Math.Max(1L, perBand)));
+            if (bandCount == 1) {
+                AccumulateRegions(px, labels, mix, w, h, 0, h, table, sum);
+            } else {
+                var extraTables = new NativeBuffer[bandCount];
+                try {
+                    Parallel.For(0, bandCount, CoreParallelism.Options(), b => {
+                        int y0 = (int)((long)h * b / bandCount), y1 = (int)((long)h * (b + 1) / bandCount);
+                        if (b == 0) {
+                            AccumulateRegions(px, labels, mix, w, h, y0, y1, table, sum);
+                            return;
+                        }
+                        var buffer = extraTables[b] = new NativeBuffer(perBand, NativeUsage.Work);
+                        RegionInfo* local = (RegionInfo*)buffer.Ptr;
+                        long* localSum = (long*)((byte*)buffer.Ptr + (long)(count + 1) * sizeof(RegionInfo));
+                        InitRegionTable(local, localSum, count, w, h);
+                        AccumulateRegions(px, labels, mix, w, h, y0, y1, local, localSum);
+                    });
+                    for (int b = 1; b < bandCount; b++) {
+                        RegionInfo* local = (RegionInfo*)extraTables[b].Ptr;
+                        long* localSum = (long*)((byte*)extraTables[b].Ptr + (long)(count + 1) * sizeof(RegionInfo));
+                        for (int r = 1; r <= count; r++) {
+                            ref RegionInfo into = ref table[r];
+                            ref RegionInfo from = ref local[r];
+                            into.Area += from.Area;
+                            into.InteriorArea += from.InteriorArea;
+                            into.HasCore |= from.HasCore;
+                            if (from.MinX < into.MinX) {
+                                into.MinX = from.MinX;
+                            }
+                            if (from.MaxX > into.MaxX) {
+                                into.MaxX = from.MaxX;
+                            }
+                            if (from.MinY < into.MinY) {
+                                into.MinY = from.MinY;
+                            }
+                            if (from.MaxY > into.MaxY) {
+                                into.MaxY = from.MaxY;
+                            }
+                            into.BoxMin = Math.Min(into.BoxMin & 255, from.BoxMin & 255) | (Math.Min((into.BoxMin >> 8) & 255, (from.BoxMin >> 8) & 255) << 8)
+                                | (Math.Min((into.BoxMin >> 16) & 255, (from.BoxMin >> 16) & 255) << 16);
+                            into.BoxMax = Math.Max(into.BoxMax & 255, from.BoxMax & 255) | (Math.Max((into.BoxMax >> 8) & 255, (from.BoxMax >> 8) & 255) << 8)
+                                | (Math.Max((into.BoxMax >> 16) & 255, (from.BoxMax >> 16) & 255) << 16);
+                            for (int k = r * 6, end = k + 6; k < end; k++) {
+                                sum[k] += localSum[k];
+                            }
+                        }
+                    }
+                } finally {
+                    for (int b = 1; b < bandCount; b++) {
+                        extraTables[b]?.Release();
+                    }
+                }
+            }
+            int thinRegions = 0;
+            for (int r = 1; r <= count; r++)
+            {
+                ref RegionInfo info = ref table[r];
+                if (!info.HasCore && info.Area > 0) thinRegions++;
+                int at = r * 6;
+                int offset = info.InteriorArea > 0 ? 3 : 0;
+                float n = Math.Max(1, info.InteriorArea > 0 ? info.InteriorArea : info.Area);
+                info.R = sum[at + offset] / n;
+                info.G = sum[at + offset + 1] / n;
+                info.B = sum[at + offset + 2] / n;
+            }
+            ThinRegions = thinRegions;
+            _adjacency = pairs.TakeEntries();
+            AdjacencyCount = pairs.Count;
+        }
+
+        // 領域の表(と、色の合計の表)を空の状態にする(範囲は反対の端から・色の範囲は単位元から)。
+        private static void InitRegionTable(RegionInfo* table, long* sum, int count, int w, int h) {
+            new Span<RegionInfo>(table, count + 1).Clear();
+            new Span<long>(sum, (count + 1) * 6).Clear();
+            for (int r = 1; r <= count; r++) {
+                table[r].MinX = w;
+                table[r].MinY = h;
+                table[r].MaxX = -1;
+                table[r].MaxY = -1;
+                table[r].BoxMin = 255 | (255 << 8) | (255 << 16);
+            }
+        }
+
+        // 行 y0〜y1-1 の画素を、領域の表と色の合計へ集める。
+        private static void AccumulateRegions(Color32* px, int* labels, byte* mix, int w, int h, int y0, int y1, RegionInfo* table, long* sum) {
+            for (int y = y0, i = y0 * w; y < y1; y++) {
+                for (int x = 0; x < w; x++, i++) {
+                    int l = labels[i];
+                    if (l <= 0) {
+                        continue;
+                    }
+                    ref RegionInfo info = ref table[l];
+                    Color32 c = px[i];
+                    info.Area++;
+                    if (!info.HasCore && x > 0 && x + 1 < w && y > 0 && y + 1 < h
+                        && labels[i - 1] == l && labels[i + 1] == l
+                        && labels[i - w - 1] == l && labels[i - w] == l && labels[i - w + 1] == l
+                        && labels[i + w - 1] == l && labels[i + w] == l && labels[i + w + 1] == l) {
+                        info.HasCore = true;
+                    }
+                    if (x < info.MinX) {
+                        info.MinX = x;
+                    }
+                    if (x > info.MaxX) {
+                        info.MaxX = x;
+                    }
+                    if (y < info.MinY) {
+                        info.MinY = y;
+                    }
+                    if (y > info.MaxY) {
+                        info.MaxY = y;
+                    }
+                    int at = l * 6;
+                    sum[at] += c.r;
+                    sum[at + 1] += c.g;
+                    sum[at + 2] += c.b;
+                    if (mix[i] == MixInterior) {
+                        info.InteriorArea++;
+                        sum[at + 3] += c.r;
+                        sum[at + 4] += c.g;
+                        sum[at + 5] += c.b;
+                        info.BoxMin = Math.Min(info.BoxMin & 255, c.r) | (Math.Min((info.BoxMin >> 8) & 255, c.g) << 8)
+                            | (Math.Min((info.BoxMin >> 16) & 255, c.b) << 16);
+                        info.BoxMax = Math.Max(info.BoxMax & 255, c.r) | (Math.Max((info.BoxMax >> 8) & 255, c.g) << 8)
+                            | (Math.Max((info.BoxMax >> 16) & 255, c.b) << 16);
+                    }
+                }
+            }
+        }
+
+        private static void NotePair(Color32* px, int i, int j, int* labels, byte* mix, PairTable pairs, int stepMax)
+        {
+            int a = labels[i], b = labels[j];
+            if (a == b || b <= 0) return;
+            if (a > b) { int t = a; a = b; b = t; }
+            RegionAdjacency* e = pairs.GetOrAdd(a, b);
+            e->Contact++;
+            if (mix[i] >= MixCoverageMin || mix[j] >= MixCoverageMin) e->MixtureContact++;
+            if (ColorStep(px[i], px[j]) <= stepMax) e->SoftContact++;
+        }
+
+        // 隣り合う領域の組の表。組の数は領域の多いテクスチャで数百万になるのでヒープの外に置く(開番地のハッシュ表)。
+        // 組は最初に現れた順に並ぶので、結果は画素の並びだけで決まる。
+        private sealed class PairTable : IDisposable
+        {
+            private const int InitialBits = 12;
+            private NativeBuffer _slots;     // 組の添字 + 1。0 は空き
+            private NativeBuffer _entries;
+            private int _bits;
+            private int _entryCapacity;
+
+            public int Count { get; private set; }
+
+            public PairTable()
+            {
+                AllocateSlots(InitialBits);
+                _entryCapacity = 1 << (InitialBits - 1);
+                _entries = new NativeBuffer((long)_entryCapacity * sizeof(RegionAdjacency), NativeUsage.Selection);
+            }
+
+            private void AllocateSlots(int bits)
+            {
+                _bits = bits;
+                _slots?.Release();
+                _slots = new NativeBuffer((long)sizeof(int) << bits, NativeUsage.Work);
+                new Span<int>((void*)_slots.Ptr, 1 << bits).Clear();
+            }
+
+            private int SlotOf(int a, int b)
+            {
+                ulong key = ((ulong)(uint)a << 32) | (uint)b;
+                return (int)((key * 0x9E3779B97F4A7C15UL) >> (64 - _bits));
+            }
+
+            // 直前に引いた組(境界に沿って同じ組が続くので、ハッシュを引かずに済む)。
+            private int _lastA = -1, _lastB = -1, _lastIndex;
+
+            public RegionAdjacency* GetOrAdd(int a, int b)
+            {
+                int* slots = (int*)_slots.Ptr;
+                var entries = (RegionAdjacency*)_entries.Ptr;
+                if (a == _lastA && b == _lastB) return entries + _lastIndex;
+                int mask = (1 << _bits) - 1;
+                int at = SlotOf(a, b);
+                while (slots[at] != 0)
+                {
+                    RegionAdjacency* e = entries + (slots[at] - 1);
+                    if (e->A == a && e->B == b)
+                    {
+                        _lastA = a; _lastB = b; _lastIndex = slots[at] - 1;
+                        return e;
+                    }
+                    at = (at + 1) & mask;
+                }
+                if (Count == _entryCapacity) entries = GrowEntries();
+                // 半分より埋まったら広げる(開番地は埋まるほど遅くなる)。
+                if ((Count + 1) * 2L > 1L << _bits)
+                {
+                    GrowSlots();
+                    slots = (int*)_slots.Ptr;
+                    mask = (1 << _bits) - 1;
+                    at = SlotOf(a, b);
+                    while (slots[at] != 0) at = (at + 1) & mask;
+                }
+                slots[at] = Count + 1;
+                RegionAdjacency* added = entries + Count;
+                *added = new RegionAdjacency { A = a, B = b };
+                _lastA = a; _lastB = b; _lastIndex = Count;
+                Count++;
+                return added;
+            }
+
+            private RegionAdjacency* GrowEntries()
+            {
+                int capacity = _entryCapacity * 2;
+                var grown = new NativeBuffer((long)capacity * sizeof(RegionAdjacency), NativeUsage.Selection);
+                Buffer.MemoryCopy((void*)_entries.Ptr, (void*)grown.Ptr, (long)capacity * sizeof(RegionAdjacency), (long)Count * sizeof(RegionAdjacency));
+                _entries.Release();
+                _entries = grown;
+                _entryCapacity = capacity;
+                return (RegionAdjacency*)grown.Ptr;
+            }
+
+            private void GrowSlots()
+            {
+                AllocateSlots(_bits + 1);
+                int* slots = (int*)_slots.Ptr;
+                var entries = (RegionAdjacency*)_entries.Ptr;
+                int mask = (1 << _bits) - 1;
+                for (int k = 0; k < Count; k++)
+                {
+                    int at = SlotOf(entries[k].A, entries[k].B);
+                    while (slots[at] != 0) at = (at + 1) & mask;
+                    slots[at] = k + 1;
+                }
+            }
+
+            /// <summary>別の表の組を、その並びの順に足す(数は足し合わせる。新しい組はこの表の後ろに並ぶ)。</summary>
+            public void MergeFrom(PairTable other)
+            {
+                var src = (RegionAdjacency*)other._entries.Ptr;
+                for (int k = 0; k < other.Count; k++)
+                {
+                    RegionAdjacency* e = GetOrAdd(src[k].A, src[k].B);
+                    e->Contact += src[k].Contact;
+                    e->MixtureContact += src[k].MixtureContact;
+                    e->SoftContact += src[k].SoftContact;
+                }
+            }
+
+            /// <summary>組の並びを手放す(以後の持ち主が <see cref="NativeBuffer.Release"/> する)。</summary>
+            public NativeBuffer TakeEntries()
+            {
+                NativeBuffer taken = _entries;
+                _entries = null;
+                return taken;
+            }
+
+            public void Dispose()
+            {
+                _slots?.Release();
+                _entries?.Release();
+                _slots = _entries = null;
+            }
+        }
+    }
+}
