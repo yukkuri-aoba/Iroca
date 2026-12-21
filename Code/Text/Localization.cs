@@ -114,19 +114,19 @@ namespace Iroca {
         // ④ は NDMF があれば非破壊の登録、無ければテクスチャへの書き出し(エクスポート欄の主ボタンと揃える)。
 #if IROCA_NDMF_PRESENT
         public static string WorkflowHint => IsJapanese
-            ? "① 元テクスチャを選ぶ（Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ アバターに非破壊で登録"
-            : "1. Pick a source texture (or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Register to Avatar (Non-Destructive)";
+            ? "① 元テクスチャを選ぶ（このウィンドウへドラッグ＆ドロップ、または Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ アバターに非破壊で登録"
+            : "1. Pick a source texture (or drop it onto this window, or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Register to Avatar (Non-Destructive)";
 #else
         public static string WorkflowHint => IsJapanese
-            ? "① 元テクスチャを選ぶ（Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ 適用して保存"
-            : "1. Pick a source texture (or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Apply & Save";
+            ? "① 元テクスチャを選ぶ（このウィンドウへドラッグ＆ドロップ、または Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ 適用して保存"
+            : "1. Pick a source texture (or drop it onto this window, or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Apply & Save";
 #endif
 
         public static string SourceTexture => IsJapanese ? "元テクスチャ" : "Source Texture";
         public static string Texture => IsJapanese ? "テクスチャ" : "Texture";
         public static string TextureTooltip => IsJapanese
-            ? "色を変えたいテクスチャをここにドラッグ＆ドロップするか、右の◎から選びます。\nゾーンとマスクはテクスチャごとに保存され、切り替えると読み戻されます。"
-            : "Drag & drop the texture you want to recolor here, or pick it with the ◎ button.\nZones and masks are saved per texture and restored when you switch back.";
+            ? "色を変えたいテクスチャをここにドラッグ＆ドロップするか、右の◎から選びます。ウィンドウのどこへ落としても受け付けます（アバターの FBX・Prefab を落とすとメッシュとして使います）。\nゾーンとマスクはテクスチャごとに保存され、切り替えると読み戻されます。"
+            : "Drag & drop the texture you want to recolor here, or pick it with the ◎ button. Dropping anywhere on this window works (an avatar FBX or prefab is used as the mesh).\nZones and masks are saved per texture and restored when you switch back.";
         public static string CloseTexture => "×";
         public static string CloseTextureTooltip => IsJapanese
             ? "このテクスチャを閉じます。ゾーンとマスクは保存され、また開くと戻ります。\n閉じた後に Scene でモデルをクリックすると、クリックした部分のテクスチャが開きます。"
@@ -529,7 +529,7 @@ namespace Iroca {
         public static string MeshSourceTooltip => IsJapanese
             ? "このテクスチャを使っているメッシュ（FBX・Prefab）。右クリックメニューの「メッシュの形で」と、UV の島の表示に使います。\n"
               + "開いているシーン → テクスチャと同じ素材フォルダの Prefab の順に自動で探します。\n"
-              + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへドラッグするか、◎ で選びます。\n"
+              + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへ（窓のどこへ落としても可）ドラッグするか、◎ で選びます。\n"
               + "欄を空にする（選んで Delete）と自動に戻ります"
             : "The meshes (FBX or prefab) that use this texture. Used by the \"By Mesh Shape\" items of the right-click menu and to show the UV islands.\n"
               + "Searched automatically in the open scene, then in prefabs in the texture's asset folder.\n"
@@ -805,6 +805,15 @@ namespace Iroca {
             ? "「{0}」の編集内容をファイルに保存できませんでした（ほかのソフトが使っている・ディスクの空きが無いなど）。保存せずに切り替えると、その編集は Ctrl+Z で戻ったときにしか残らず、窓か Unity を閉じると消えます。"
             : "The edits of '{0}' could not be saved to a file (another app may be using it, or the disk may be full). If you switch without saving, they remain only in Ctrl+Z, and are lost when the window or Unity closes.");
         public static string Retry => IsJapanese ? "再試行" : "Retry";
+
+        // ウィンドウへのドラッグ＆ドロップ(テクスチャ・アバターの FBX / Prefab)。{0} = 今開いているテクスチャ、{1} = 落とされたテクスチャ。
+        public static string DropSwitchConfirmFormat => IsJapanese
+            ? "「{0}」を開いています。「{1}」に切り替えますか？\n「{0}」の編集内容は保存され、また開くと戻ります。"
+            : "'{0}' is open. Switch to '{1}'?\nThe edits of '{0}' are saved and come back when you open it again.";
+        public static string DropSwitch => IsJapanese ? "切り替える" : "Switch";
+        public static string DropMeshNeedsTexture => IsJapanese
+            ? "先にテクスチャを開いてください（メッシュはテクスチャごとに探します）"
+            : "Open a texture first (meshes are matched per texture)";
         public static string SwitchWithoutSaving => IsJapanese ? "保存せずに切り替える" : "Switch Without Saving";
         public static string EditLoadFailedBanner => IsJapanese
             ? "保存してあった編集内容のファイルを読めなかったので、読めた分だけで開いています（ほかのソフトが使っていた・壊れているなど）。元のファイルは残してあり、上書きするときは .bak に残します（場所: プロジェクトの UserSettings/Iroca）。読めるようになっていれば、テクスチャを選び直すと読み込めます。"

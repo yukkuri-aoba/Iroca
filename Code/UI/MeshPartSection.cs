@@ -216,6 +216,9 @@ namespace Iroca {
             _host.RequestRepaint();
         }
 
+        /// <summary>窓へのドラッグ＆ドロップで渡された物を、欄で選んだときと同じに使う(IrocaWindow.DropTarget)。</summary>
+        internal void UseDropped(GameObject dropped) => Pick(dropped);
+
         // 「探し直す」(手動の指定も外す)。
         private void Rescan() {
             var parts = _maskView.MeshParts;

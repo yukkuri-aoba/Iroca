@@ -105,5 +105,8 @@ namespace Iroca {
 
         /// <summary>メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。</summary>
         public void ApplyLabelWidth(float labelWidth) => _mesh.ApplyLabelWidth(labelWidth);
+
+        /// <summary>窓へ落とされたメッシュ(FBX・Prefab・シーンのオブジェクト)を、メッシュ欄で選んだときと同じに使う。</summary>
+        internal void UseDroppedMesh(GameObject dropped) => _mesh.UseDropped(dropped);
     }
 }

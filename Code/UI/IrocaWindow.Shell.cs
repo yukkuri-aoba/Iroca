@@ -54,6 +54,7 @@ namespace Iroca {
             root.Clear();
             IrocaStyles.AddWindowSheet(root);
             root.AddToClassList("iroca-window");
+            RegisterDropTarget(root);
 
             // ツールバー。言語の切り替え・クレジットはジョブ中でも押せる(リセットは RefreshToolbar で無効にする)。
             root.Add(BuildToolbar());

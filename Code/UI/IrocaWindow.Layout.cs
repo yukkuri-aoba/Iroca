@@ -440,6 +440,7 @@ namespace Iroca {
             if (tex != SourceTexture) {
                 SwitchSourceTexture(tex, interactive: true);
             }
+            ApplyPendingDropMesh();
         }
 
         // ───────────── 閉じられるお知らせ(縦が足りなければ 1 行にまとめる) ─────────────
