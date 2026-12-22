@@ -1770,13 +1770,7 @@ namespace Iroca
             }
             long pixels = (long)w * h;
             long maxEntries = SoftEdgeSourceMemo.MaxEntriesFor(pixels);
-            long estimate = 0;
-            RegionInfo* table = _regions.Regions;
-            for (int r = 1; r <= _regions.RegionCount; r++) {
-                if (edge.Start[r + 1] > edge.Start[r]) {
-                    estimate += table[r].Area;
-                }
-            }
+            long estimate = SoftEdgePixelEstimate(edge);
             if (estimate == 0 || estimate > maxEntries) {
                 return null;
             }
@@ -1811,7 +1805,98 @@ namespace Iroca
             }
         }
 
-        /// <summary>画素ごとの F の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
+        // 帯の升の領域の画素の数(領域の表の面積から、画素を数えずに見積もる)。領域の数だけ回るので、同じ帯(一覧 Start が同じ)の間は直前の値を使い回す
+        // (手ごとに 2 回借りる。領域の数が多い地図の Mono では、1 回で数 ms かかる)。値は領域の表と Start だけで決まる。
+        private sealed class PixelEstimateMemo {
+            public int[] Start;
+            public long Value;
+        }
+
+        private PixelEstimateMemo _pixelEstimate;
+
+        private long SoftEdgePixelEstimate(SoftEdge edge) {
+            PixelEstimateMemo known = System.Threading.Volatile.Read(ref _pixelEstimate);
+            if (known != null && ReferenceEquals(known.Start, edge.Start)) {
+                return known.Value;
+            }
+            long estimate = 0;
+            RegionInfo* table = _regions.Regions;
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (edge.Start[r + 1] > edge.Start[r]) {
+                    estimate += table[r].Area;
+                }
+            }
+            System.Threading.Volatile.Write(ref _pixelEstimate, new PixelEstimateMemo { Start = edge.Start, Value = estimate });
+            return estimate;
+        }
+
+        // 組の控え((領域, 色) → (強さ, F)。新しい順。空の控えは「組が多すぎて作れない」の印。<see cref="SoftEdgePairMemo"/>)。画素ごとの控えが作れない帯だけ。
+        private readonly object _pairGate = new object();
+        private readonly List<SoftEdgePairMemo> _pairMemos = new List<SoftEdgePairMemo>();
+
+        /// <summary>
+        /// 帯 edge(画像 w × h。rgba は画素ごとの 4 バイト R, G, B, A = Color32 の並び)の、組の控え((領域, 色) → (強さ, F))を借りる(使い終わったら <see cref="SoftEdgePairMemo.Release"/>)。
+        /// 画素ごとの控え(<see cref="AcquireSoftSource"/>)が作れる帯・近くの領域が無い帯・組が多すぎる帯(表が上限を超える・1 つの組が平均
+        /// <see cref="SoftEdgePairMemo.PixelsPerPairMin"/> 画素に満たない)は null(呼ぶ側は画素ごとの控え、それも作れなければ今までどおりのスレッドごとの控えへ落ちる)。
+        /// 同じ帯の控えがあればそれを、無ければ作って一覧へ入れる。組が多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
+        /// </summary>
+        internal SoftEdgePairMemo AcquireSoftPairs(SoftEdge edge, byte* rgba, int w, int h) {
+            if (edge == null || edge.Near.Length == 0) {
+                return null;
+            }
+            long pixels = (long)w * h;
+            long estimate = SoftEdgePixelEstimate(edge);
+            // 画素ごとの控えが作れる帯(上限に収まる)は、そちらを使う(今までどおり)。組の控えは、画素ごとの控えが上限を超える帯のためのもの
+            // (画素ごとの控えが作れる帯で組の控えを先に使うと、許容範囲の手が遅くなる被写体があった。実測は dev_safe の記録)。
+            if (estimate <= SoftEdgeSourceMemo.MaxEntriesFor(pixels)) {
+                return null;
+            }
+            lock (_pairGate) {
+                SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
+                if (known != null) {
+                    return known.IsEmpty ? null : known.AddRef();
+                }
+            }
+            // 組の数の上限: 表が 32MB に収まり、かつ 1 つの組が平均 PixelsPerPairMin 画素以上を受け持つこと(組が画素に近い帯は、集めるだけ損)。
+            int maxPairs = estimate == 0 ? 0 : (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), estimate / SoftEdgePairMemo.PixelsPerPairMin);
+            SoftEdgePairMemo built = SoftEdgePairMemo.TryBuild(edge.Start, edge.NearSelected, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
+            lock (_pairGate) {
+                SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
+                if (known != null) {
+                    // 別の仕事が先に同じ控えを入れていた: そちらを使う。
+                    built.Release();
+                    return known.IsEmpty ? null : known.AddRef();
+                }
+                _pairMemos.Insert(0, built);
+                long budget = SoftEdgePairMemo.BudgetBytesFor(pixels);
+                long held = 0;
+                for (int k = 0; k < _pairMemos.Count; k++) {
+                    held += _pairMemos[k].Bytes;
+                }
+                while (_pairMemos.Count > 1 && (_pairMemos.Count > SoftEdgePairMemo.MaxHeld || held > budget)) {
+                    SoftEdgePairMemo old = _pairMemos[_pairMemos.Count - 1];
+                    _pairMemos.RemoveAt(_pairMemos.Count - 1);
+                    held -= old.Bytes;
+                    old.Release();
+                }
+                return built.IsEmpty ? null : built.AddRef();
+            }
+        }
+
+        // 一覧から同じ鍵の控えを探し、あれば先頭へ移して返す(_pairGate を持って呼ぶ)。
+        private SoftEdgePairMemo FindPairMemoLocked(SoftEdge edge, int w, int h) {
+            for (int k = 0; k < _pairMemos.Count; k++) {
+                if (_pairMemos[k].Matches(edge.Start, edge.NearSelected, edge.Width, edge.Lambda, w, h)) {
+                    SoftEdgePairMemo hit = _pairMemos[k];
+                    _pairMemos.RemoveAt(k);
+                    _pairMemos.Insert(0, hit);
+                    return hit;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>画素ごとの F の控えと組の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
         internal void ReleaseSoftSources() {
             lock (_sourceGate) {
                 for (int k = 0; k < _sourceMemos.Count; k++) {
@@ -1819,6 +1904,13 @@ namespace Iroca
                 }
                 _sourceMemos.Clear();
             }
+            lock (_pairGate) {
+                for (int k = 0; k < _pairMemos.Count; k++) {
+                    _pairMemos[k].Release();
+                }
+                _pairMemos.Clear();
+            }
+            System.Threading.Volatile.Write(ref _pixelEstimate, null);
         }
 
         /// <summary>

@@ -2776,5 +2776,135 @@ namespace Iroca.UnitRun {
                 "島が多い地図が 4 バイトのままでない");
             UvCheckSame(full, baked, fast, W, H, radius, "島 67,601 個");
         }
+
+        // ─────────────── 組の控え(SoftEdgePairMemo。(領域, 色) → (強さ, F)) ───────────────
+        // 集めた鍵が全部引け、帯の外の領域・集めていない色は引けないこと(衝突の多い鍵の並びでも)。印の初期値(強さ = 符号ビット・F = 0)。
+        // 組が多すぎれば空の控えになること。同じ組へ同時に同じ値を書いても割れないこと。
+
+        // 画素の並び(領域・色)から控えを作る。ポインタを読むのはここだけ(テストのメソッドには unsafe を付けない)。
+        private static unsafe SoftEdgePairMemo BuildPairs(int[] start, int[] labels, byte[] rgba, int w, int h, int maxPairs) {
+            fixed (int* l = labels)
+            fixed (byte* c = rgba) {
+                return SoftEdgePairMemo.TryBuild(start, new bool[1], 1.0, 1.0, l, c, w, h, maxPairs);
+            }
+        }
+
+        private static unsafe uint BitsOfStrength(SoftEdgePairMemo m, int slot) => *(uint*)m.StrengthAt(slot);
+        private static unsafe uint SourceOf(SoftEdgePairMemo m, int slot) => *m.SourceAt(slot);
+        private static unsafe void WriteBoth(SoftEdgePairMemo m, int slot, float strength, uint source) {
+            *m.StrengthAt(slot) = strength;
+            *m.SourceAt(slot) = source;
+        }
+
+        // 領域 1..regions のうち、番号が 3 の倍数でないものが帯の升。色は、少ない色数(重なりを多く)と、広い色(衝突を多く)の混ぜ。
+        private static void PairImage(int seed, int w, int h, int regions, out int[] start, out int[] labels, out byte[] rgba, out HashSet<long> inBandKeys, out HashSet<long> outBandKeys) {
+            var rng = new Random(seed);
+            start = new int[regions + 2];
+            for (int r = 1; r <= regions; r++) {
+                start[r + 1] = start[r] + (r % 3 == 0 ? 0 : 2);
+            }
+            labels = new int[w * h];
+            rgba = new byte[w * h * 4];
+            inBandKeys = new HashSet<long>();
+            outBandKeys = new HashSet<long>();
+            for (int i = 0; i < labels.Length; i++) {
+                int label = 1 + rng.Next(regions);
+                bool few = rng.Next(4) != 0;
+                int r = few ? rng.Next(6) * 40 : rng.Next(256), g = few ? rng.Next(6) * 40 : rng.Next(256), b = few ? rng.Next(4) * 60 : rng.Next(256);
+                labels[i] = label;
+                rgba[i * 4] = (byte)r; rgba[i * 4 + 1] = (byte)g; rgba[i * 4 + 2] = (byte)b; rgba[i * 4 + 3] = (byte)rng.Next(256);
+                long key = SoftEdgePairMemo.KeyOf(label, r, g, b);
+                if (start[label + 1] > start[label]) {
+                    inBandKeys.Add(key);
+                } else {
+                    outBandKeys.Add(key);
+                }
+            }
+        }
+
+        public static void PairMemo_FindsCollectedKeysOnly() {
+            long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
+            foreach (int degree in new[] { 0, 1, 7 }) {
+                int saved = CoreParallelism.Override;
+                CoreParallelism.Override = degree;
+                try {
+                    PairImage(20261222 + degree, 211, 157, 60, out var start, out var labels, out var rgba, out var inKeys, out var outKeys);
+                    using var m = BuildPairs(start, labels, rgba, 211, 157, 1 << 20);
+                    Check.True(!m.IsEmpty, "控えが作れる");
+                    Check.Equal(inKeys.Count, m.Count, $"並列度 {degree}: 組の数が、帯の升の画素の異なる (領域, 色) の数と同じ");
+                    foreach (long key in inKeys) {
+                        int slot = m.Find(key);
+                        Check.True(slot >= 0, $"並列度 {degree}: 集めた鍵が引ける");
+                        Check.Equal(0xFFFFFFFFu, BitsOfStrength(m, slot), "強さの初期値は印(全ビット 1)");
+                        Check.Equal(0u, SourceOf(m, slot), "F の初期値は印(0)");
+                    }
+                    foreach (long key in outKeys) {
+                        Check.True(m.Find(key) < 0, $"並列度 {degree}: 帯の外の領域の鍵は引けない");
+                    }
+                    var rng = new Random(7);
+                    for (int t = 0; t < 2000; t++) {
+                        long absent = SoftEdgePairMemo.KeyOf(1 + rng.Next(60), 255 - rng.Next(3), rng.Next(256), 255);
+                        if (!inKeys.Contains(absent)) {
+                            Check.True(m.Find(absent) < 0, "集めていない鍵は引けない");
+                        }
+                    }
+                } finally {
+                    CoreParallelism.Override = saved;
+                }
+            }
+            Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "控えの領域が残っていない");
+        }
+
+        public static void PairMemo_TooManyPairsIsEmpty() {
+            PairImage(11, 128, 128, 40, out var start, out var labels, out var rgba, out var inKeys, out _);
+            Check.True(inKeys.Count > 100, "テストの前提: 組が 100 より多い");
+            using var tooMany = BuildPairs(start, labels, rgba, 128, 128, inKeys.Count - 1);
+            Check.True(tooMany.IsEmpty, "上限を 1 つ超える組は空の控え");
+            Check.Equal(0L, tooMany.Bytes, "空の控えは領域を持たない");
+            using var justFits = BuildPairs(start, labels, rgba, 128, 128, inKeys.Count);
+            Check.True(!justFits.IsEmpty, "上限ちょうどの組は作れる");
+            using var none = BuildPairs(new int[42], labels, rgba, 128, 128, 1000);
+            Check.True(none.IsEmpty, "帯の升が無ければ空の控え");
+            Check.Equal(0, SoftEdgePairMemo.MaxPairsFor(16), "表が 2 枠に満たなければ作らない");
+            Check.True(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes * 4) * (long)SoftEdgePairMemo.BytesPerSlot * 2 <= SoftEdgePairMemo.MaxTableBytes, "組の上限は表の上限に収まる");
+        }
+
+        public static void PairMemo_ConcurrentSameWritesAreWhole() {
+            PairImage(5, 64, 64, 20, out var start, out var labels, out var rgba, out var inKeys, out _);
+            using var m = BuildPairs(start, labels, rgba, 64, 64, 1 << 20);
+            var keys = inKeys.ToArray();
+            System.Threading.Tasks.Parallel.For(0, 8, t => {
+                for (int k = 0; k < keys.Length; k++) {
+                    int slot = m.Find(keys[k]);
+                    WriteBoth(m, slot, (keys[k] & 0xFFFF) * 0.25f, SoftEdgePairMemo_Packed(keys[k]));
+                }
+            });
+            foreach (long key in keys) {
+                int slot = m.Find(key);
+                Check.Equal((key & 0xFFFF) * 0.25f, BitConverter.UInt32BitsToSingle(BitsOfStrength(m, slot)), "強さが割れない");
+                Check.Equal(SoftEdgePairMemo_Packed(key), SourceOf(m, slot), "F が割れない");
+            }
+        }
+
+        private static uint SoftEdgePairMemo_Packed(long key) => 0x01000000u | (uint)(key & 0xFFFFFF);
+
+        public static void PairMemo_MatchesByReferenceAndValue() {
+            PairImage(3, 32, 32, 10, out var start, out var labels, out var rgba, out _, out _);
+            var near = new bool[4];
+            unsafe {
+                fixed (int* l = labels)
+                fixed (byte* c = rgba) {
+                    using var m = SoftEdgePairMemo.TryBuild(start, near, 12.0, 1.5, l, c, 32, 32, 1 << 20);
+                    Check.True(m.Matches(start, near, 12.0, 1.5, 32, 32), "同じ鍵");
+                    Check.True(!m.Matches((int[])start.Clone(), near, 12.0, 1.5, 32, 32), "別の一覧(同じ中身でも参照が違う)は別の鍵");
+                    Check.True(!m.Matches(start, new bool[4], 12.0, 1.5, 32, 32), "別の NearSelected は別の鍵");
+                    Check.True(!m.Matches(start, near, 12.5, 1.5, 32, 32), "幅が違えば別の鍵");
+                    Check.True(!m.Matches(start, near, 12.0, 2.0, 32, 32), "倍率が違えば別の鍵");
+                    Check.True(!m.Matches(start, near, 12.0, 1.5, 32, 33), "寸法が違えば別の鍵");
+                    m.AddRef();
+                    m.Release();
+                }
+            }
+        }
     }
 }

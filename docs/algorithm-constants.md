@@ -148,6 +148,7 @@
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs` | 0 |
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
+| `Code/Core/Selection/Material/SoftEdgePairMemo.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgeSourceMemo.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
@@ -581,6 +582,20 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `ThinLeftoverMargin` | `(int)Math.Ceiling((1f - MixAlphaPure) * 255f)` | 計算 | — | 細い縁の画素が選ばれた領域の色の箱に入るとみなす余白（各成分 26）。被覆率が「素材そのもの」（`MixAlphaPure` = 0.9。再着色側の定数の流用）とみなせる範囲 = 素材から 1 − 0.9 の割合。`MixAlphaPure` を動かすとここも動く（以前は式が直書きだった） |
+
+## `Code/Core/Selection/Material/SoftEdgePairMemo.cs`
+
+境の帯の (領域, 画素の色) → (強さ, F) の控え。出力は控えが無いときと 1 ビットも変わらない（持つ上限は速さと使う量の取り引きだけ）。
+控えの順は、組の控え → 画素ごとの控え（`SoftEdgeSourceMemo`）→ スレッドごとの控え。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MaxHeld` | `3` | 設計 | — | 持つ控え（空の控えを含む）の数の上限。色だけ変えた手が同じ帯を続けて使うので、直近の数個で足りる（画素ごとの控えの `MaxHeld` と同じ）。速さと使う量の取り引きで、出力には効かない |
+| `MaxTableBytes` | `32L << 20` | 設計 | — | 組の表 1 つの大きさの上限（枠 2M・組 1M まで）。組は帯の升の画素の 1% 前後（実測で 105k 組・表 3.4MB）。速さと使う量の取り引きで、出力には効かない |
+| `BytesPerSlot` | `16` | 計算 | — | 表の 1 枠の大きさ（鍵 8 + 強さ 4 + F 4 バイト。隣り合わせに置く）。上限の換算に使うだけ |
+| `PixelsPerPairMin` | `8` | 設計 | — | 組を持つ帯の、1 組あたりの画素数の下限（組の数 ≤ 帯の升の画素 / 8）。組 1 つが平均 8 画素に満たない帯は、組を集める手間に対して計算を省ける量が小さい。このとき表（負荷 0.5 で組あたり 32 バイト）は帯の升の画素 × 4 バイトで、画素ごとの控え（画素あたり 8 バイト）の半分に収まる。実測した組の割合は帯の升の画素の 1〜3%（4 つの帯）、組が多すぎて持てなかったのは約 15% 以上の 1 つ。境の値で、出力には効かない（速さと量だけ） |
+| `RecentBits` | `10` | 設計 | — | 組を集めるときの、スレッドごとの「直近に見た鍵」の直接写像の大きさ（2^10 = 1024 枠 = 8KB で L1 に収まる）。同じ鍵を表へ引き直さないためだけで、集めた組の集合には効かない |
+| `RecentSlots` | `1 << RecentBits` | 計算 | — | 上の枠の数 |
 
 ## `Code/Core/Selection/Material/SoftEdgeSourceMemo.cs`
 

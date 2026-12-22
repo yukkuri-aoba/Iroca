@@ -55,7 +55,9 @@ namespace Iroca {
                 bool remixActive = band.Active;
                 // 帯の升の画素の F(選んだ側の色)の画素ごとの控え。色だけ変えた手では同じ帯なので、F の計算(近くの領域の数だけ exp)を
                 // やり直さない。選択キャッシュが無い処理(地図を使い回さない)では作らない。参照はこのメソッドの終わりで返す。
-                using SoftEdgeSourceMemo remixSource = remixActive && rcMaxX >= 0 && run.SelectionCache != null ? band.Map.AcquireSoftSource(band.Edge, w, h) : null;
+                // 組の控え((領域, 色) → F)があればそれを、無ければ画素ごとの控え、それも無ければ今までどおり計算する(選択の段と同じ順)。
+                using SoftEdgePairMemo remixPairs = remixActive && rcMaxX >= 0 && run.SelectionCache != null ? band.Map.AcquireSoftPairs(band.Edge, (byte*)originalPixels, w, h) : null;
+                using SoftEdgeSourceMemo remixSource = remixActive && rcMaxX >= 0 && run.SelectionCache != null && remixPairs == null ? band.Map.AcquireSoftSource(band.Edge, w, h) : null;
 
                 // 再着色色は画素の色(RGBA と色から求めた V)とゾーン定数だけで決まる。成分別 L マップ
                 // (無彩パス)を使わないゾーンでは色ごとに 1 回だけ求めて配る。表の大きさが再着色の
@@ -93,6 +95,8 @@ namespace Iroca {
                     Parallel.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegMidMap == null ? new RemixMemo() : null, (y, loopState, remixMemo) => {
                         int rowOff = y * w;
                         long lastRemixKey = -1L;
+                        long lastPairKey = -1L;
+                        int lastPairSlot = -1;
                         float lastRemixMid = float.NaN, lastRemixUp = float.NaN;
                         RemixDelta lastRemix = default;
                         // メモは行の初めに 1 回だけ取り出す。直前の画素と同じ(色番号, 地色基準 L)なら、その結果をそのまま使う
@@ -198,7 +202,21 @@ namespace Iroca {
                                     RemixDelta rd;
                                     long rkey = ((long)bandLabel << 32) | ((long)((op.r << 16) | (op.g << 8) | op.b) << 8) | op.a;
                                     // この画素の F の控えの置き場(色移りの升は F が塗り先と無関係な別の式なので使わない)。
-                                    uint* fSlot = remixSource != null && !(band.Edge.TintOn != null && band.Edge.TintOn[bandLabel]) ? remixSource.SlotAt(x, y) : null;
+                                    uint* fSlot = null;
+                                    if ((remixPairs != null || remixSource != null) && !(band.Edge.TintOn != null && band.Edge.TintOn[bandLabel])) {
+                                        if (remixPairs != null) {
+                                            long pairKey = SoftEdgePairMemo.KeyOf(bandLabel, op.r, op.g, op.b);
+                                            if (pairKey != lastPairKey) {
+                                                lastPairKey = pairKey;
+                                                lastPairSlot = remixPairs.Find(pairKey);
+                                            }
+                                            if (lastPairSlot >= 0) {
+                                                fSlot = remixPairs.SourceAt(lastPairSlot);
+                                            }
+                                        } else {
+                                            fSlot = remixSource.SlotAt(x, y);
+                                        }
+                                    }
                                     if (remixMemo != null) {
                                         rd = remixMemo.Get(rkey, band, bandLabel, op, in rcParams, regMid, regUp, fSlot);
                                     } else if (rkey == lastRemixKey && regMid == lastRemixMid && regUp == lastRemixUp) {

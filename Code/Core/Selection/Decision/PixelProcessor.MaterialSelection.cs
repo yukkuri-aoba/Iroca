@@ -190,10 +190,15 @@ namespace Iroca
             // 加えて、画素ごとの強さの控え(SoftEdgeSourceMemo。F の控えと同じ帯の鍵・同じ索引)を借りる。同じ帯の間(許容範囲だけ動かした手・
             // 色だけ変えた手)は、強さが (帯・領域・画素の色) だけで決まるので、手をまたいで使い回して exp の和を回さない。
             // 選択キャッシュが無い処理(地図を使い回さない)・上限を超える帯は null で、今までどおり計算する。
-            using SoftEdgeSourceMemo pixelMemo = edge != null && run.SelectionCache != null ? map.AcquireSoftSource(edge, w, h) : null;
-            Parallel.For(0, h, run.Po, () => edge != null ? new MaterialMap.SoftEdgeMemo() : null, (y, loopState, memo) =>
+            // さらにその前に、組の控え((領域, 色) → 強さ。帯の画素の 1% ほどの組で足りるので、画素ごとの控えの上限を超える帯でも持てる)を借りる。
+            // 組の控えがあれば画素ごとの控えは借りない(組の控えが作れなかった帯・組が多すぎる帯だけが、画素ごとの控え → スレッドごとの控えへ落ちる)。
+            using SoftEdgePairMemo pairMemo = edge != null && run.SelectionCache != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
+            using SoftEdgeSourceMemo pixelMemo = edge != null && run.SelectionCache != null && pairMemo == null ? map.AcquireSoftSource(edge, w, h) : null;
+            Parallel.For(0, h, run.Po, () => edge != null && pairMemo == null ? new MaterialMap.SoftEdgeMemo() : null, (y, loopState, memo) =>
             {
                 int rowOff = y * w;
+                long lastPairKey = -1L;
+                int lastPairSlot = -1;
                 for (int x = 0; x < w; x++)
                 {
                     int i = rowOff + x;
@@ -220,13 +225,25 @@ namespace Iroca
                             strengthLocal[i] = 0f;
                             continue;
                         }
-                        // 画素ごとの控えに強さがあれば使う。無ければ計算して書く(同じ画素へ別の仕事が書いても同じ値。SoftEdgeSourceMemo.StoreStrength)。
-                        float* slot = pixelMemo != null ? pixelMemo.StrengthSlotAt(x, y) : null;
+                        // 組の控え(領域, 色)か画素ごとの控えに強さがあれば使う。無ければ計算して書く(同じ組・画素へ別の仕事が書いても同じ値。SoftEdgeSourceMemo.StoreStrength)。
+                        float* slot = null;
+                        if (pairMemo != null) {
+                            long pairKey = SoftEdgePairMemo.KeyOf(label, c.r, c.g, c.b);
+                            if (pairKey != lastPairKey) {
+                                lastPairKey = pairKey;
+                                lastPairSlot = pairMemo.Find(pairKey);
+                            }
+                            if (lastPairSlot >= 0) {
+                                slot = pairMemo.StrengthAt(lastPairSlot);
+                            }
+                        } else if (pixelMemo != null) {
+                            slot = pixelMemo.StrengthSlotAt(x, y);
+                        }
                         if (slot != null && SoftEdgeSourceMemo.TryGetStrength(slot, out float known)) {
                             strengthLocal[i] = known;
                             continue;
                         }
-                        float computed = memo.Strength(map, edge, label, c.r, c.g, c.b);
+                        float computed = memo != null ? memo.Strength(map, edge, label, c.r, c.g, c.b) : map.SoftEdgeStrength(edge, label, c.r, c.g, c.b);
                         if (slot != null) {
                             SoftEdgeSourceMemo.StoreStrength(slot, computed);
                         }
