@@ -288,6 +288,44 @@ namespace Iroca {
                 Check(same && ma[margin], "クリックが余白なら従来どおり");
             }
 
+            // 管: 選んだ素材のなだらかな階調の途中と先は(階調の先の色は追加のサンプルで素材に入れる)、管の幅を超えるだけでは抜けない。戻すのは芯の明度の範囲の中だけで、その外と硬い境の先は抜けたまま。
+            const int RampW = 188, RampH = 16;
+            var tubeRamp = new Color32[RampW * RampH];
+            var tubeStep = new Color32[RampW * RampH];
+            for (int y = 0; y < RampH; y++) {
+                for (int x = 0; x < RampW; x++) {
+                    tubeRamp[y * RampW + x] = Rgb(200, 80 + Mathf.Clamp(x - 63, 0, 60), 60);
+                    tubeStep[y * RampW + x] = x < RampW / 2 ? Rgb(200, 80, 60) : Rgb(200, 140, 60);
+                }
+            }
+            OkLab.RgbToOklab(200f / 255f, 80f / 255f, 60f / 255f, out float coreL, out float coreA, out float coreB);
+            OkLab.RgbToOklab(200f / 255f, 140f / 255f, 60f / 255f, out float endL, out float endA, out float endB);
+            float[] Tube(float lightHigh) => new[] { (float)MaterialMap.TubeWidthFloor, coreL - 0.3f, lightHigh, coreL, coreA, coreB };
+            ColorZone TubeZone(float[] tube) => new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = new Color(200f / 255f, 80f / 255f, 60f / 255f, 1f), sampleUV = new Vector2(8.5f / RampW, 8.5f / RampH), materialTube = tube, extraSamples = new System.Collections.Generic.List<Color> { new Color(200f / 255f, 140f / 255f, 60f / 255f, 1f) } };
+            var full = Tube(coreL + 0.3f);
+            double endOff = MaterialMap.TubeResidual(full, endL, endA, endB, out double endChroma, out _);
+            Check(endOff > Math.Max(MaterialMap.TubeWidthFloor, MaterialMap.TubeChromaShare * endChroma), "管の試験: 階調の先は管の幅の外");
+            using (var m = Build(tubeRamp, RampW, RampH, s0)) {
+                var map = MaterialMap.Build(m);
+                int core = m.Labels[8 * RampW + 8], end = m.Labels[8 * RampW + RampW - 8];
+                Check(core != end, "管の試験: 階調の両端は別の領域");
+                var sel = map.SelectedRegions(TubeZone(full), RampW, RampH);
+                bool all = true;
+                for (int r = 1; r <= m.RegionCount; r++) all &= sel[r];
+                Check(all, "なだらかな階調は、幅だけでは抜けない");
+                Check(endL - coreL > 0.08f, "管の試験: 階調の先は明るい");
+                var narrow = map.SelectedRegions(TubeZone(Tube(coreL + 0.08f)), RampW, RampH);
+                Check(narrow[core] && !narrow[end], "明度の範囲の外は、なだらかにつながっても抜けたまま");
+                var rim = map.SelectedRegions(TubeZone(Tube(endL + 0.03f)), RampW, RampH);
+                Check(rim[core] && !rim[end], "芯の明度の範囲の外(管の明度の余白)は、幅の外なら抜けたまま");
+            }
+            using (var m = Build(tubeStep, RampW, RampH, s0)) {
+                var map = MaterialMap.Build(m);
+                int core = m.Labels[8 * RampW + 8], end = m.Labels[8 * RampW + RampW - 8];
+                var sel = map.SelectedRegions(TubeZone(full), RampW, RampH);
+                Check(sel[core] && !sel[end], "硬い境の先の、幅の外の色は抜けたまま");
+            }
+
             // 投票: 縁・点(隣の面へ寄せられる小さな領域)をクリックしたときだけ、AI 提案の中でいちばん多い素材へ移る
             const int Big = 1024, Split = 600;
             var bigImage = new Color32[Big * Big];

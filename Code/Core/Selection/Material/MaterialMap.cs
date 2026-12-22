@@ -621,8 +621,9 @@ namespace Iroca
                 }
             }
             if (zone.materialTube != null && zone.materialTube.Length >= 3) {
+                var beforeTube = (bool[])selected.Clone();
                 ApplyTube(selected, zone.materialTube, trace);
-                KeepCoreAndSoftlyJoined(selected, zone.materialTube, trace);
+                KeepCoreAndSoftlyJoined(selected, zone.materialTube, trace, beforeTube);
                 if (ladderExtra != null) {
                     for (int r = 1; r <= n; r++) if (ladderExtra[MaterialOfRegion[r]] && (skipBackground == null || !skipBackground[r])) selected[r] = true;
                 }
@@ -1965,8 +1966,9 @@ namespace Iroca
         // 管を 2 段に使う。芯 = AI 提案が直接支える範囲(色相の向きの外れが提案から測った幅まで・明度が提案の見た範囲 ± TubeSeenLightMargin)は
         // そのまま選ぶ。芯の外で管に入るだけの領域(幅の下限・彩度の割合・明度の広い余白で入った分)は、選んだ所から「なだらかな接触」で
         // つながる分だけ選ぶ。陰影やグラデーションの続きは境なしで選び、離れた所にある色相や明るさの違う別の色は選ばない。
+        // 管の段(ApplyTube)が幅だけで落とした領域(beforeTube にあって、明度は管の範囲の中)も、同じ「なだらかな接触」でつながれば戻す。
         // つながりは到達できるかだけで決まるので、領域の番号(走査の順)に依らない。
-        private void KeepCoreAndSoftlyJoined(bool[] selected, float[] tube, MaterialTrace trace = null) {
+        private void KeepCoreAndSoftlyJoined(bool[] selected, float[] tube, MaterialTrace trace = null, bool[] beforeTube = null) {
             double lo = tube[1] + TubeLightMargin - TubeSeenLightMargin;
             double hi = tube[2] - TubeLightMargin + TubeSeenLightMargin;
             double hueWidth = Math.Max(tube[0], TubeHueFloor);
@@ -1974,6 +1976,8 @@ namespace Iroca
             var queue = new Queue<int>();
             for (int r = 1; r < selected.Length; r++) {
                 if (!selected[r]) {
+                    // 管の幅が落とした領域も、芯からぼけでつながれば戻す(なだらかな階調の途中の色が、測った幅をわずかに超えてまだらに残るのを防ぐ)。明度の範囲の外は戻さない。
+                    if (beforeTube != null && beforeTube[r] && _lab[r * 3] >= lo && _lab[r * 3] <= hi) outside[r] = true;
                     continue;
                 }
                 double L = _lab[r * 3];
