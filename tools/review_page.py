@@ -137,7 +137,12 @@ def build(keep: int, max_panels: int) -> int:
     entries = _load(ep) if ep.exists() else []
     entries = [e for e in entries if e.get("id") != eid] + [entry]
     entries.sort(key=lambda e: e["id"], reverse=True)
-    kept, dropped = entries[:max(1, keep)], entries[max(1, keep):]
+    # 残す件数は、絵のある件と無い件で別に数える(変化 0 の承認が続いても、ユーザーがまだ見ていない絵のある件を押し出さない)。
+    kept, dropped, count = [], [], {True: 0, False: 0}
+    for e in entries:
+        has_panels = bool(e.get("panels"))
+        count[has_panels] += 1
+        (kept if count[has_panels] <= max(1, keep) else dropped).append(e)
 
     live = {p["file"] for e in kept for p in e["panels"]}
     for f in (PAGE / "p").glob("*.jpg"):  # 外した件・上限で減らした件の絵
@@ -159,7 +164,8 @@ def build(keep: int, max_panels: int) -> int:
     files = [{"as": "index.html", "path": str(PAGE / "index.html")}]
     for e in kept:
         for p in e["panels"]:
-            files.append({"as": p["file"], "path": str(PAGE / p["file"])})
+            if (PAGE / p["file"]).exists():  # 手元に無い絵は、ページに載せてある物をそのまま使う
+                files.append({"as": p["file"], "path": str(PAGE / p["file"])})
     plan = {"files": files, "remove": remove}
     (PAGE / "publish_plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[review_page] 件 {len(kept)}(外した {len(dropped)})/ 今回 {eid}: 絵 {len(out_panels)} 枚"
@@ -444,7 +450,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="承認の記録からページの元を作る")
-    b.add_argument("--keep", type=int, default=8, help="残す件数(新しい順)")
+    b.add_argument("--keep", type=int, default=8, help="残す件数(新しい順。絵のある件と無い件で別に数える)")
     b.add_argument("--max-panels", type=int, default=24, help="1 件に載せる絵の上限")
     args = ap.parse_args()
     if args.cmd == "build":
