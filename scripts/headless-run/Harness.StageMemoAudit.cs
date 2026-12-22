@@ -32,6 +32,12 @@ namespace Iroca {
         public float[] aboveSample { get; set; }
         // (1) の無彩のサンプル(無ければ灰)。
         public float[] achromaSample { get; set; }
+        // true なら、操作中の道(元の解像度で選んで縮小の画素へ写す。PixelProcessor.TryCreateProxyFromFull)で回す。
+        // 「控えあり」= 元の解像度の選択キャッシュと縮小用の選択キャッシュを手の間で持ち越す(製品の窓と同じ)。
+        // 「控えなし」= 手ごとに元の解像度の選択キャッシュを作り直し(地図だけ先に作る)、縮小用の選択キャッシュは渡さない。
+        // 入力は縮小寸法(ProxyMaxSize)より大きいこと。手ごとに同じ入力で 4 コマ回し(縮小後の強さの控えと段の控えが使われる)、
+        // 4 コマとも「控えなし」と食い違わないことを見る。
+        public bool proxy { get; set; }
     }
 
     internal static partial class Harness {
@@ -70,6 +76,17 @@ namespace Iroca {
             int targetHits = 0;
             using var on = new SelectionCache { KeepAttachments = true };
             using var off = new SelectionCache { KeepAttachments = false };
+            // 操作中の道(spec.proxy)のとき、「控えあり」が手の間で持ち越す元の解像度の選択キャッシュ(on は縮小用)。
+            using var onFull = new SelectionCache();
+            int proxyW = w, proxyH = h;
+            Color32[] proxyRaw = null;
+            if (spec.proxy) {
+                PixelProcessor.ComputeFitSize(w, h, IrocaConsts.Preview.ProxyMaxSize, out proxyW, out proxyH, out float proxyScale);
+                if (proxyW == w && proxyH == h) {
+                    throw new InvalidOperationException("--stagememo-audit: proxy の入力は縮小寸法より大きいこと");
+                }
+                proxyRaw = PixelProcessor.BoxDownsample(basePixels, w, h, proxyW, proxyH, proxyScale);
+            }
 
             // マスク: 含める・除外は画像の一部の四角(検査用に作る。中身は画像に依らない)。
             NativeBitMask Rect(float x0, float y0, float x1, float y1) {
@@ -80,6 +97,35 @@ namespace Iroca {
                     }
                 }
                 return NativeBitMask.FromBools(m, mw, mh);
+            }
+
+            // 操作中の道(製品の PreviewPipeline.ScheduleProxyPreview と同じ組み立て): 元の解像度の地図があれば、選択を元の解像度で決めて
+            // 縮小の画素へ写す。cache が on なら、元の解像度の選択キャッシュを持ち越し、縮小用に cache を渡す。off なら手ごとに作り直す。
+            unsafe Color32[] RunProxyLikeProduct(SelectionCache cache, MaskSnapshot masks, List<ColorZone> zones, RecolorSettings st) {
+                var fullCache = ReferenceEquals(cache, on) ? onFull : new SelectionCache();
+                try {
+                    var px = (Color32[])proxyRaw.Clone();
+                    fixed (Color32* fullPx = basePixels) {
+                        Color32* scenePx = fullPx;
+                        int sw = w, sh = h;
+                        fullCache.AcquireScene(sw, sh, () => new PixelProcessor.MaterialScene(scenePx, sw, sh)).Dispose();
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in st, masks, fullCache);
+                        if (from == null) {
+                            throw new InvalidOperationException("--stagememo-audit: 新しい選択が無効(IROCA_MATERIAL_SELECTION=1 で回す)");
+                        }
+                        try {
+                            PixelProcessor.ProcessPixelsArray(px, proxyW, proxyH, masks, zones, st,
+                                selectionCache: ReferenceEquals(cache, on) ? cache : null, sourcePixels: proxyRaw, proxyFrom: from);
+                        } finally {
+                            masks.Release();
+                        }
+                    }
+                    return px;
+                } finally {
+                    if (!ReferenceEquals(fullCache, onFull)) {
+                        fullCache.Dispose();
+                    }
+                }
             }
 
             // 1 手: 両方の選択キャッシュで回し、出力を比べる。
@@ -105,6 +151,9 @@ namespace Iroca {
                         live.Add(z.id);
                     }
                     cache.RetainOnly(live);
+                    if (spec.proxy) {
+                        return RunProxyLikeProduct(cache, masks, zones, st);
+                    }
                     var px = (Color32[])basePixels.Clone();
                     try {
                         PixelProcessor.ProcessPixelsArray(px, w, h, masks, zones, st,
@@ -115,13 +164,20 @@ namespace Iroca {
                     return px;
                 }
                 int before = on.AttachmentHits;
-                var a = Run(on);
+                // 操作中の道は、縮小後の強さの控え(2 コマ目で作り、3 コマ目から使う)と段の控え(4 コマ目から使う)が働くまで、同じ手を 4 コマ回す。
+                int reps = spec.proxy ? 4 : 1;
+                var aList = new List<Color32[]>();
+                for (int rep = 0; rep < reps; rep++) {
+                    aList.Add(Run(on));
+                }
                 int hits = on.AttachmentHits - before;
                 var b = Run(off);
                 int diff = 0;
-                for (int i = 0; i < a.Length; i++) {
-                    if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) {
-                        diff++;
+                foreach (var a in aList) {
+                    for (int i = 0; i < a.Length; i++) {
+                        if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) {
+                            diff++;
+                        }
                     }
                 }
                 steps++;
@@ -183,6 +239,27 @@ namespace Iroca {
                 foreach (var (name, t) in sweep) {
                     Step("target", "achroma_sample_" + name, WithTarget(gz, zi, t), baseSettings);
                 }
+            }
+
+            // ── (1b) 操作中の道だけ: 選択が大きく変わる許容範囲・サンプル色(縮小後の強さの控えが古いまま使われれば、出力が食い違う) ──
+            // (2) の項目の変え方は小さく、選択が変わらないことがあるので、ここで大きく動かす。
+            if (spec.proxy) {
+                List<ColorZone> WithTolerance(List<ColorZone> src, int idx, float tol, Color t) {
+                    var l = WithTarget(src, idx, t);
+                    l[idx].tolerance = tol;
+                    return l;
+                }
+                foreach (var tol in new[] { 0.08f, 0.55f, 0.95f, 0.08f, 0.55f, 0.2f }) {
+                    Step("tol", $"tol_{tol:F2}_a", WithTolerance(baseZones, zi, tol, ta), baseSettings);
+                    Step("tol", $"tol_{tol:F2}_b", WithTolerance(baseZones, zi, tol, tb), baseSettings);
+                }
+                var sampleZones = CloneAll(baseZones);
+                sampleZones[zi].sampleColor = spec.aboveSample != null ? C(spec.aboveSample) : new Color(0.2f, 0.4f, 0.8f, 1f);
+                sampleZones[zi].sampleColorSet = true;
+                Step("tol", "sample_other_a", WithTarget(sampleZones, zi, ta), baseSettings);
+                Step("tol", "sample_other_b", WithTarget(sampleZones, zi, tb), baseSettings);
+                Step("tol", "sample_back_a", WithTarget(baseZones, zi, ta), baseSettings);
+                Step("tol", "sample_back_b", WithTarget(baseZones, zi, tb), baseSettings);
             }
 
             // ── (2) ゾーンの項目・全体の設定を 1 つずつ ──

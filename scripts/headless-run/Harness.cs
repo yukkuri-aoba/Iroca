@@ -1359,11 +1359,24 @@ namespace Iroca {
         // 選択キャッシュにあれば選択を元の解像度で決めて縮小の画素へ写し(PixelProcessor.TryCreateProxyFromFull)、無ければ縮小の道。
         // 製品は確定の処理か自動調整の受け渡しが地図を作った後に操作中を回すので、ここでも地図だけを先に作る(--proxy-first-call で省いて
         // 最初の 1 回の道を測る)。IROCA_PROXY_REPEAT 回(既定 1)、同じ選択キャッシュで繰り返し、最後の回の出力を返す(2 回目 = 選択も温まった後)。
+        // IROCA_PROXY_SELCACHE=1: 製品の _proxySelectionCache と同じく、縮小した画像用の選択キャッシュを回の間で持ち越す。
+        // IROCA_PROXY_VARY: 2 回目以降に動かすもの。1 = 許容範囲(+IROCA_PROXY_TOLSTEP ずつ。既定 0.01)、color = 塗り先の色、mixed = 色 4 コマ → 許容 4 コマ → 色 4 コマ → 元へ。
+        // IROCA_PROXY_HASH=1: 回ごとの出力の sha256 を "PROXY_HASH <回> <hex>" で出す(前後の版の出力を回ごとに突き合わせる)。
         private static unsafe Color32[] ProcessProxyLikeProduct(Color32[] fullPixels, int w, int h, Color32[] proxyPixelsIn, Color32[] proxyRaw, int proxyW, int proxyH,
                                                                 MaskSnapshot masks, List<ColorZone> zoneList, SettingsCfg st, bool warmMap) {
             int repeat = int.TryParse(Environment.GetEnvironmentVariable("IROCA_PROXY_REPEAT"), out int rp) && rp > 1 ? rp : 1;
+            bool hashEach = Environment.GetEnvironmentVariable("IROCA_PROXY_HASH") == "1";
+            string varyMode = Environment.GetEnvironmentVariable("IROCA_PROXY_VARY");
+            // IROCA_PROXY_TOLSTEP: 許容範囲を動かす刻み(既定 0.01。小さい刻みでは出力が変わらない被写体があるので、大きくも回せる)。
+            float tolStep = float.TryParse(Environment.GetEnvironmentVariable("IROCA_PROXY_TOLSTEP"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float ts) && ts > 0f ? ts : 0.01f;
             Color32[] result = null;
             var fullCache = new SelectionCache();
+            var proxySel = Environment.GetEnvironmentVariable("IROCA_PROXY_SELCACHE") == "1" ? new SelectionCache() : null;
+            Color ColorAt(int k) {
+                float f = (k * 0.07f) % 1f;
+                return new Color(0.9f - 0.6f * f, 0.2f + 0.5f * f, 0.3f + 0.3f * ((k * 0.13f) % 1f), 1f);
+            }
             try {
                 fixed (Color32* fullPx = fullPixels) {
                     if (warmMap && DebugCaptureHooks.UseMaterialSelection) {
@@ -1373,21 +1386,51 @@ namespace Iroca {
                     for (int it = 0; it < repeat; it++) {
                         var settings = st.ToRecolorSettings();
                         var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, fullCache);
-                        // IROCA_PROXY_VARY=1: 2 回目以降は許容範囲を動かす(つまみを動かしている最中。選択は作り直し、地図は温まったまま)。
                         var zones = zoneList;
-                        if (it > 0 && Environment.GetEnvironmentVariable("IROCA_PROXY_VARY") == "1") {
-                            zones = zoneList.ConvertAll(z => {
-                                var c = z.Clone();
-                                c.tolerance = Math.Min(1f, c.tolerance + 0.01f * it);
-                                return c;
-                            });
+                        if (it > 0 && varyMode != null) {
+                            // 動かす量: tolK = 許容範囲を足す刻み(0.01 の倍数)、colK = 塗り先の色の番号(0 = 元のまま)。
+                            int tolK = 0, colK = 0;
+                            if (varyMode == "1") {
+                                tolK = it;
+                            } else if (varyMode == "color") {
+                                colK = it;
+                            } else if (varyMode == "mixed") {
+                                int phase = (it - 1) / 4, k = (it - 1) % 4 + 1;
+                                if (phase == 0) {
+                                    colK = k;
+                                } else if (phase == 1) {
+                                    colK = 4;
+                                    tolK = k;
+                                } else if (phase == 2) {
+                                    colK = 4 + k;
+                                    tolK = 4;
+                                }
+                            }
+                            if (tolK != 0 || colK != 0) {
+                                zones = zoneList.ConvertAll(z => {
+                                    var c = z.Clone();
+                                    if (tolK != 0) {
+                                        c.tolerance = Math.Min(1f, c.tolerance + tolStep * tolK);
+                                    }
+                                    if (colK != 0) {
+                                        c.targetColor = ColorAt(colK);
+                                    }
+                                    return c;
+                                });
+                            }
                         }
                         result = (Color32[])proxyRaw.Clone();
-                        ProcessZones(result, proxyW, proxyH, masks, zones, st, source: proxyRaw, proxyFrom: from);
+                        ProcessZones(result, proxyW, proxyH, masks, zones, st, selectionCache: proxySel, source: proxyRaw, proxyFrom: from);
+                        if (hashEach) {
+                            using var sha = System.Security.Cryptography.SHA256.Create();
+                            byte[] hash = sha.ComputeHash(System.Runtime.InteropServices.MemoryMarshal.AsBytes(result.AsSpan()).ToArray());
+                            Console.Error.WriteLine($"PROXY_HASH {it} {Convert.ToHexString(hash).ToLowerInvariant()} {(from != null ? 1 : 0)}");
+                        }
                     }
                 }
             } finally {
                 fullCache.Dispose();
+                proxySel?.Dispose();
             }
             return result;
         }
