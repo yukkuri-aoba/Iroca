@@ -86,7 +86,7 @@ namespace Iroca
                     int regionCount = selected.Length - 1;
                     edge = new MaterialMap.SoftEdge {
                         Start = new int[regionCount + 2], Near = new int[0], Selected = (bool[])selected.Clone(), InBand = new bool[regionCount + 1],
-                        NearWeight = new double[0], NearR = new float[0], NearG = new float[0], NearB = new float[0], NearSelected = new bool[0],
+                        NearWeight = new int[0], NearR = new float[0], NearG = new float[0], NearB = new float[0], NearSelected = new bool[0],
                         Width = MaterialBandWidth(),
                     };
                 }

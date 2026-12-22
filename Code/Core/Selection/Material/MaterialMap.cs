@@ -1419,8 +1419,8 @@ namespace Iroca
             public bool[] Selected;
             /// <summary>帯の升か(領域の数の配列。Start が空でないことと同じ)。</summary>
             public bool[] InBand;
-            // Near と同じ並びの値(強さの和が領域の表を引かないように前もって入れる): 重み min(面積, 上限)・代表色・選んだか。
-            public double[] NearWeight;
+            // Near と同じ並びの値(強さの和が領域の表を引かないように前もって入れる): 重み(領域の面積。整数のまま持ち、使う所で double に直す。和は変わらない)・代表色・選んだか。
+            public int[] NearWeight;
             public float[] NearR, NearG, NearB;
             public bool[] NearSelected;
             public double Width;
@@ -1466,35 +1466,46 @@ namespace Iroca
             return soft && _neighborContact[k] >= SoftEdgeMinContactEdges;
         }
 
-        // 並列の仕事ごとの探索の控え(stamp は領域の数の配列。呼ぶたびに Mark を進めて使い回す)。
+        // 並列の仕事ごとの探索の控え。持ち主は SoftEdgeBandCompute の Parallel.For の仕事(スレッド)ごとで、寿命は 1 回の SoftEdgeBandCompute の間だけ
+        // (領域の数の配列 2 本。領域ごとの List を作らず、SoftEdgeBandCompute の 2 回の Parallel.For で袋に戻して使い回す)。Stamp は呼ぶたびに Mark を進めて使い回す。
         private sealed class SoftReachScratch {
             public readonly int[] Stamp;
+            /// <summary>届いた領域の並び(番号の昇順に直した先頭 Count 個)。1 つの探索で届く領域は重ならないので、領域の数を超えない。</summary>
+            public readonly int[] Found;
+            /// <summary>塊の結果を詰める作業用の並び(倍々に伸ばし、塊をまたいで使い回す。塊が終わるたびにちょうどの長さへ写す)。</summary>
+            public int[] Chunk = new int[1024];
             public int Mark;
+            public int Count;
 
             public SoftReachScratch(int regionCount) {
                 Stamp = new int[regionCount + 1];
+                Found = new int[regionCount + 1];
             }
         }
 
         // origin から、なだらかな接触だけを伝って届く領域(選んだ・選んでいないを問わない)のうち、origin の箱との隙間が reach より小さいもの(origin 自身を含む)。
-        // 結果は番号の昇順。stamp は領域の数の配列(呼ぶたびに mark を変えて使い回す)。
-        private List<int> SoftReach(int origin, double reach, int[] stamp, int mark) {
+        // 結果は scratch.Found の先頭 scratch.Count 個に、番号の昇順で入る。
+        private void SoftReach(int origin, double reach, SoftReachScratch scratch) {
             RegionInfo* table = _regions.Regions;
-            var found = new List<int> { origin };
+            int[] stamp = scratch.Stamp;
+            int[] found = scratch.Found;
+            int mark = ++scratch.Mark;
+            int count = 0;
+            found[count++] = origin;
             stamp[origin] = mark;
-            for (int head = 0; head < found.Count; head++) {
+            for (int head = 0; head < count; head++) {
                 int at = found[head];
                 for (int k = _neighborStart[at]; k < _neighborStart[at + 1]; k++) {
                     int nb = _neighbors[k];
                     if (SoftEdgeContact(k) && stamp[nb] != mark
                         && BoxGap(table[nb].BoxMin, table[nb].BoxMax, table[origin].BoxMin, table[origin].BoxMax) < reach) {
                         stamp[nb] = mark;
-                        found.Add(nb);
+                        found[count++] = nb;
                     }
                 }
             }
-            found.Sort();
-            return found;
+            Array.Sort(found, 0, count);
+            scratch.Count = count;
         }
 
         /// <summary>
@@ -1556,50 +1567,84 @@ namespace Iroca
             if (!any) {
                 return null;
             }
-            // 領域ごとの届く先の探索は互いに独立なので、領域の範囲ごとに並列に回す(探索の控え stamp は並列の仕事ごと)。
-            // 帯の升への印は true を書くだけ。一覧は領域の番号の順に並べ直すので、結果は直列のときと 1 つも違わない。
+            // 領域ごとの届く先の探索は互いに独立なので、領域の範囲ごとに並列に回す(探索の控えは並列の仕事ごと)。
+            // 帯の升への印は true を書くだけ。一覧は領域の番号の順に並べるので、結果は直列のときと 1 つも違わない。
+            // 一覧の合計は領域の数の 2 乗で増え(8192 で 1 億項目)、領域ごとの List・倍々の伸び・ToArray の写しで GB を捨てていた。
+            // 探索は 2 回: (a) 境から帯の升の印、(b) 帯の升ごとの一覧を、連続した領域の塊ごとに 1 本の並び(塊の中は番号の昇順)へ詰める。
+            // 塊の長さが分かったら一覧の始まりの位置が決まるので、結果の配列を正しい大きさで 1 回だけ確保し、塊の並びをそのまま写す。
             var inBand = new bool[regionCount + 1];
-            var reachOf = new List<int>[regionCount + 1];
             var po = CoreParallelism.Options();
-            Parallel.For(1, regionCount + 1, po, () => new SoftReachScratch(regionCount), (o, state, scratch) => {
+            // 探索の控えは 2 回の Parallel.For で使い回す(持ち主はこの呼び出し。終われば捨てる)。
+            var scratchPool = new System.Collections.Concurrent.ConcurrentBag<SoftReachScratch>();
+            Parallel.For(1, regionCount + 1, po, () => scratchPool.TryTake(out var pooled) ? pooled : new SoftReachScratch(regionCount), (o, state, scratch) => {
                 if (boundary[o]) {
-                    foreach (int x in SoftReach(o, reach, scratch.Stamp, ++scratch.Mark)) {
-                        inBand[x] = true;
+                    SoftReach(o, reach, scratch);
+                    for (int i = 0; i < scratch.Count; i++) {
+                        inBand[scratch.Found[i]] = true;
                     }
                 }
                 return scratch;
-            }, scratch => { });
-            Parallel.For(1, regionCount + 1, po, () => new SoftReachScratch(regionCount), (x, state, scratch) => {
-                if (inBand[x]) {
-                    reachOf[x] = SoftReach(x, reach, scratch.Stamp, ++scratch.Mark);
+            }, scratch => scratchPool.Add(scratch));
+            // 帯の升ごとの一覧の長さは start[x + 1] に仮置きし、あとで累積して始まりの位置にする。
+            var start = new int[regionCount + 2];
+            int chunkSize = Math.Max(16, regionCount / (Math.Max(1, Environment.ProcessorCount) * 8));
+            int chunkCount = (regionCount + chunkSize - 1) / chunkSize;
+            // 塊ごとの結果(ちょうどの長さ)。持ち主はこの呼び出しで、結果の配列へ写したら捨てる。
+            var chunkOut = new int[chunkCount][];
+            Parallel.For(0, chunkCount, po, () => scratchPool.TryTake(out var pooled) ? pooled : new SoftReachScratch(regionCount), (c, state, scratch) => {
+                int lo = 1 + c * chunkSize, hi = Math.Min(regionCount + 1, lo + chunkSize);
+                int pos = 0;
+                for (int x = lo; x < hi; x++) {
+                    if (!inBand[x]) {
+                        continue;
+                    }
+                    SoftReach(x, reach, scratch);
+                    if (pos + scratch.Count > scratch.Chunk.Length) {
+                        Array.Resize(ref scratch.Chunk, Math.Max(scratch.Chunk.Length * 2, pos + scratch.Count));
+                    }
+                    Array.Copy(scratch.Found, 0, scratch.Chunk, pos, scratch.Count);
+                    pos += scratch.Count;
+                    start[x + 1] = scratch.Count;
                 }
+                var exact = new int[pos];
+                Array.Copy(scratch.Chunk, exact, pos);
+                chunkOut[c] = exact;
                 return scratch;
-            }, scratch => { });
-            var edge = new SoftEdge { Start = new int[regionCount + 2], Selected = (bool[])selected.Clone(), InBand = inBand, Width = width };
-            var near = new List<int>();
+            }, scratch => scratchPool.Add(scratch));
             for (int x = 1; x <= regionCount; x++) {
-                edge.Start[x] = near.Count;
-                if (reachOf[x] != null) {
-                    near.AddRange(reachOf[x]);
-                }
+                start[x + 1] += start[x];
             }
-            edge.Start[regionCount + 1] = near.Count;
-            edge.Near = near.ToArray();
-            int total = edge.Near.Length;
-            edge.NearWeight = new double[total];
-            edge.NearR = new float[total];
-            edge.NearG = new float[total];
-            edge.NearB = new float[total];
-            edge.NearSelected = new bool[total];
+            int total = start[regionCount + 1];
+            var edge = new SoftEdge { Start = start, Selected = (bool[])selected.Clone(), InBand = inBand, Width = width };
+            var nearIds = new int[total];
+            var nearWeight = new int[total];
+            var nearR = new float[total];
+            var nearG = new float[total];
+            var nearB = new float[total];
+            var nearSelected = new bool[total];
             RegionInfo* infos = _regions.Regions;
-            for (int i = 0; i < total; i++) {
-                int o = edge.Near[i];
-                edge.NearWeight[i] = infos[o].Area;
-                edge.NearR[i] = infos[o].R;
-                edge.NearG[i] = infos[o].G;
-                edge.NearB[i] = infos[o].B;
-                edge.NearSelected[i] = selected[o];
-            }
+            // 書き込み先は塊ごとに重ならない範囲(start[lo]..start[hi])。値は領域の表から引くだけ。
+            Parallel.For(0, chunkCount, po, c => {
+                int lo = 1 + c * chunkSize, hi = Math.Min(regionCount + 1, lo + chunkSize);
+                int at = start[lo];
+                int[] ids = chunkOut[c];
+                Array.Copy(ids, 0, nearIds, at, ids.Length);
+                for (int i = 0; i < ids.Length; i++, at++) {
+                    int o = ids[i];
+                    nearWeight[at] = infos[o].Area;
+                    nearR[at] = infos[o].R;
+                    nearG[at] = infos[o].G;
+                    nearB[at] = infos[o].B;
+                    nearSelected[at] = selected[o];
+                }
+                chunkOut[c] = null;
+            });
+            edge.Near = nearIds;
+            edge.NearWeight = nearWeight;
+            edge.NearR = nearR;
+            edge.NearG = nearG;
+            edge.NearB = nearB;
+            edge.NearSelected = nearSelected;
             return edge;
         }
 
