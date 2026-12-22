@@ -122,6 +122,7 @@
 | `Code/Core/Pipeline/PixelProcessor.Bounds.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.Pipeline.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.Run.cs` | 0 |
+| `Code/Core/Pipeline/PixelProcessor.ScenePrefetch.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.cs` | 1 |
 | `Code/Core/Recolor/PixelProcessor.Achroma.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs` | 0 |

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Iroca {
     /// <summary>
@@ -157,6 +158,18 @@ namespace Iroca {
         // 新しい選択(T5)の領域と素材の地図(テクスチャの色だけで決まる)。原本が替われば呼び出し側が Clear するので、寸法だけで
         // 見分ける(覚えたハッシュと同じ決まり)。Clear・Dispose で手放す。
         private ISharedScene _scene;
+        // 地図を背景で作っている途中(BeginSceneBuild)。持ち主は作っているタスク(出来たら _scene へ置く)。Clear・Dispose で外す
+        // (待っていた側は、外された物の完了を待ってから、地図が無ければ自分で作る)。
+        private PendingScene _pending;
+        // 自動調整の流れ専用のキャッシュが、塗る側のキャッシュ(_lentDonor)の作りかけを借りる約束(ShareSceneFrom)。
+        // AcquireScene が作りかけの完了を待ち、出来た地図を donor から借りる。メインスレッドでは待たない。
+        private PendingScene _lentPending;
+        private SelectionCache _lentDonor;
+
+        private sealed class PendingScene {
+            public int W, H;
+            public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
+        }
 
         /// <summary>除外マスクが保存時と違っていたが、判定を通って使い回した回数(検証用)。</summary>
         internal int MaskReuseCount => Volatile.Read(ref _maskReuseCount);
@@ -550,6 +563,9 @@ namespace Iroca {
                 }
                 _byZone.Clear();
                 ReleaseScene();
+                _pending = null;
+                _lentPending = null;
+                _lentDonor = null;
             }
         }
 
@@ -569,10 +585,35 @@ namespace Iroca {
         /// </summary>
         internal T AcquireScene<T>(int w, int h, Func<T> build) where T : class, ISharedScene {
             int epoch;
+            PendingScene wait = null;
+            SelectionCache lentDonor = null;
             lock (_gate) {
                 if (_scene is T held && held.Width == w && held.Height == h) {
                     held.AddRef();
                     return held;
+                }
+                if (_pending != null && _pending.W == w && _pending.H == h) {
+                    wait = _pending;
+                } else if (_lentPending != null && _lentPending.W == w && _lentPending.H == h) {
+                    wait = _lentPending;
+                    lentDonor = _lentDonor;
+                }
+            }
+            if (wait != null) {
+                // 背景で作っている途中の地図を、重複して作らずに待って使う(作るのは数秒。待つのは呼び出し側のワーカーのスレッド)。
+                wait.Done.Wait();
+                if (lentDonor != null) {
+                    ShareSceneFrom(lentDonor, w, h);
+                }
+            }
+            lock (_gate) {
+                if (ReferenceEquals(_lentPending, wait) && wait != null) {
+                    _lentPending = null;
+                    _lentDonor = null;
+                }
+                if (_scene is T held2 && held2.Width == w && held2.Height == h) {
+                    held2.AddRef();
+                    return held2;
                 }
                 epoch = _epoch;
             }
@@ -589,6 +630,71 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 寸法が w×h の地図を背景のスレッドで作り始め、出来たら自分(塗る側のキャッシュ)へ置く(スポイトを構えた時点の先読み)。
+        /// 既に同じ寸法の地図を持つ・作っている途中・破棄済みなら何もせず false(build は呼ばない)。true を返したら build は
+        /// ちょうど 1 回、背景で呼ばれる(build の中で、元の画素の参照を足して持ち・終わりに返すのは呼び出し側。
+        /// <see cref="PixelProcessor.PrefetchMaterialScene"/>)。作っている間に <see cref="AcquireScene{T}"/> が来たら、それを待って使う
+        /// (重複して作らない)。作っている間に Clear・Dispose が来たら、出来た地図は置かずに手放す(古い画素の地図を新しい原本に
+        /// 使わない)。作る処理の取り消しは無い(要らなくなった地図は、出来た後で捨てるだけ)。
+        /// </summary>
+        internal bool BeginSceneBuild<T>(int w, int h, Func<T> build) where T : class, ISharedScene {
+            PendingScene p;
+            int epoch;
+            lock (_gate) {
+                if (_disposed || (_scene != null && _scene.Width == w && _scene.Height == h)
+                    || (_pending != null && _pending.W == w && _pending.H == h)) {
+                    return false;
+                }
+                p = new PendingScene { W = w, H = h };
+                _pending = p;
+                epoch = _epoch;
+            }
+            try {
+                Task.Run(() => {
+                    T built = null;
+                    try {
+                        built = build();
+                    } catch {
+                        built = null;   // 作れなかった。待っていた側は自分で作り直す(同じ失敗はそちらで出る)
+                    } finally {
+                        bool kept = false;
+                        lock (_gate) {
+                            if (ReferenceEquals(_pending, p)) {
+                                _pending = null;
+                            }
+                            if (built != null && !_disposed && epoch == _epoch
+                                && !(_scene != null && _scene.Width == w && _scene.Height == h)) {
+                                ReleaseScene();
+                                _scene = built;   // 作った側の参照 1 つをそのままキャッシュの持ち分にする
+                                kept = true;
+                            }
+                        }
+                        if (!kept && built != null) {
+                            built.Dispose();
+                        }
+                        p.Done.Set();
+                    }
+                });
+            } catch {
+                lock (_gate) {
+                    if (ReferenceEquals(_pending, p)) {
+                        _pending = null;
+                    }
+                }
+                p.Done.Set();
+                throw;
+            }
+            return true;
+        }
+
+        /// <summary>寸法が w×h の地図を背景で作っている途中か(テスト・確認用)。</summary>
+        internal bool IsBuildingScene(int w, int h) {
+            lock (_gate) {
+                return _pending != null && _pending.W == w && _pending.H == h;
+            }
+        }
+
+        /// <summary>
         /// <paramref name="donor"/>(塗る側のキャッシュ)が持つ地図(寸法が w×h のもの)を、自分(自動調整の流れ専用のキャッシュ)が
         /// 持っていなければ、参照を足して借りる(自動調整が地図を作り直さない)。メインスレッドで、流れを始める前に呼ぶ。
         /// 原本が替われば呼び出し側が Clear する決まりなので、donor の地図は今の原本から作ったもの。
@@ -598,13 +704,25 @@ namespace Iroca {
                 return;
             }
             ISharedScene s = null;
+            PendingScene pending = null;
             lock (donor._gate) {
                 if (!donor._disposed && donor._scene != null && donor._scene.Width == w && donor._scene.Height == h) {
                     donor._scene.AddRef();
                     s = donor._scene;
+                } else if (!donor._disposed && donor._pending != null && donor._pending.W == w && donor._pending.H == h) {
+                    pending = donor._pending;
                 }
             }
             if (s == null) {
+                if (pending != null) {
+                    // donor が背景で作っている途中。待たずに約束だけ控え、地図が要る時点(AcquireScene。ワーカーのスレッド)で待つ。
+                    lock (_gate) {
+                        if (!_disposed && _scene == null) {
+                            _lentPending = pending;
+                            _lentDonor = donor;
+                        }
+                    }
+                }
                 return;
             }
             lock (_gate) {
@@ -701,6 +819,9 @@ namespace Iroca {
                 }
                 _byZone.Clear();
                 ReleaseScene();
+                _pending = null;
+                _lentPending = null;
+                _lentDonor = null;
             }
         }
 

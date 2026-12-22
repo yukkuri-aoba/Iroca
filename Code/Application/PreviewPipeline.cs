@@ -264,6 +264,17 @@ namespace Iroca {
         /// <summary>表示中のプレビューを作った選択(右クリックの「いま塗っているゾーン」が読む)。閉じた後は null。</summary>
         internal SelectionCache Selection => _selectionCache;
 
+        /// <summary>
+        /// スポイトを構えた時点で、新しい選択(<see cref="DebugCaptureHooks.UseMaterialSelection"/>)の領域と素材の地図を背景で
+        /// 作り始める(<see cref="PixelProcessor.PrefetchMaterialScene"/>)。原本(<see cref="TrueSource"/>)を読んだ後に呼ぶ。
+        /// 出来た地図は塗る側の選択キャッシュが持つ。原本が替われば <see cref="InvalidateSourceCache"/> の Clear が世代を進めるので、
+        /// 古い画素の地図は置かれない。旧い選択・原本なし・既に持つか作っている途中なら何もしない。作ったら true。
+        /// </summary>
+        internal bool PrefetchMaterialScene() {
+            var source = TrueSource;
+            return source != null && PixelProcessor.PrefetchMaterialScene(_selectionCache, source, TrueSourceW, TrueSourceH);
+        }
+
         // ── 原本 ─────────────────────────────────────────────
 
         // プレビュー処理に使う原本の画素(作業解像度。SourcePixelCache)。持ち主は編集中の文書(EditingSession)で、

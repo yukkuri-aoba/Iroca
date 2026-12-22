@@ -224,6 +224,10 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
   元の画素・マスク・キャッシュは持ち主（`PreviewPipeline`）が参照を足してジョブが返るまで保つ（`ProxyFromFull` 自身は持たない・足さない）。
   元の解像度の強さの作業配列（4K で 64MB・8K で 256MB）は `s_floatPool` から借りて、その場で返す。地図が無い最初の 1 回は縮小の道で出す
   （作ると 4K で 0.4〜1.1 秒、操作が止まる）。キャッシュは lock で守られ、地図は参照を数えるので、確定のジョブと同時に使っても取り合わない。
+- 作りかけの地図（スポイトを構えた時点の先読み。`PixelProcessor.PrefetchMaterialScene` → `SelectionCache.BeginSceneBuild`）の
+  持ち主は、それを作る背景のタスクと、その寸法の `PendingScene` を持つ選択キャッシュ（出来たら地図をキャッシュへ置き、作った側の参照 1 つがそのままキャッシュの持ち分）。
+  元の画素は作り終えるまで `NativePixels` に参照を足して保つ。`Clear`・`Dispose` は作りかけを外し、世代が進んだ後に出来た地図は置かずに手放す
+  （作る処理の取り消しは無い。出来た後で捨てる）。`AcquireScene` と自動調整の `ShareSceneFrom` は作りかけを待って使い（待つのはワーカーのスレッド。メインでは待たない）、重複して作らない。
 - 選択キャッシュの項目には、再着色の段の控え（`StageMemo`。`SelectionCache.Attachment` の子。0.5.0 の E1）を 1 つ添える。
   中身は判定の後の強さ（`NativeRunLengthFloats`）と塗りの並び（`PaintList<T>`。用途は `NativeUsage.Selection`）と少しの値で、
   成分の地図のような画素数の大きさの配列は持たない。持ち主は 1 つ: 処理中はゾーン（`ZoneState.Memo`）、終わったら選択の項目。

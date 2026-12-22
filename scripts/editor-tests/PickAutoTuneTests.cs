@@ -568,6 +568,30 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0, _svc.requests, "温めるだけで提案を求めた");
         }
 
+        // スポイトのボタンを押したら、新しい選択では領域と素材の地図を背景で作り始め、塗る側の選択キャッシュが持つ
+        // (最初のクリックで作らせない)。自動調整をオフにしても作る。旧い選択では作らない。
+        [UnityTest]
+        public IEnumerator ArmingTheEyedropper_PrefetchesTheMaterialScene_OnlyWithTheNewSelection() {
+            var pipeline = _win.Preview.Pipeline;
+            IrocaWindow.AutoTuneOnPick = false;
+            _win.ArmEyedropper(IrocaWindow.NewZoneEyedropperId);
+            _win.WarmAiForPick();
+            for (int i = 0; i < 5; i++) {
+                yield return null;
+            }
+            Assert.IsFalse(pipeline.Selection.HasScene(pipeline.TrueSourceW, pipeline.TrueSourceH), "旧い選択なのに地図を作った");
+
+            using (MaterialSelectionFlag.On()) {
+                _win.WarmAiForPick();
+                var end = System.DateTime.UtcNow.AddSeconds(60);
+                while (System.DateTime.UtcNow < end
+                       && !(pipeline.TrueSourceW > 0 && pipeline.Selection.HasScene(pipeline.TrueSourceW, pipeline.TrueSourceH))) {
+                    yield return null;
+                }
+                Assert.IsTrue(pipeline.Selection.HasScene(pipeline.TrueSourceW, pipeline.TrueSourceH), "地図を作らなかった");
+            }
+        }
+
         [UnityTest]
         public IEnumerator ArmingTheEyedropper_DoesNothing_WhenOffOrTheAiFailed() {
             IrocaWindow.AutoTuneOnPick = false;

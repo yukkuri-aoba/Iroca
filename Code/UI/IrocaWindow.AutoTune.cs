@@ -313,17 +313,20 @@ namespace Iroca {
 
         /// <summary>
         /// スポイトのボタンを押したとき(設定がオンなら)、クリックの後の待ちを短くするため、AI のモデルの読み込みと元の画像の
-        /// 埋め込みの計算を先に始める。AI が無い・エラー中なら何もしない(知らせも出さない)。
+        /// 埋め込みの計算を先に始める。AI が無い・エラー中なら AI の準備はしない(知らせも出さない)。新しい選択なら、AI の有無・
+        /// 自動調整の設定に関わらず、領域と素材の地図も背景で作り始める(出来た地図はプレビューと自動調整が使い回す)。
         /// </summary>
         internal void WarmAiForPick() {
-            if (!AutoTuneOnPick || _previewView == null || SourceTexture == null) {
+            if (_previewView == null || SourceTexture == null) {
                 return;
             }
             var svc = MaskSuggestBridge.Service;
-            if (svc == null || svc.Phase == MaskSuggestPhase.NoModel || svc.Phase == MaskSuggestPhase.Error) {
+            bool aiWanted = AutoTuneOnPick && svc != null && svc.Phase != MaskSuggestPhase.NoModel && svc.Phase != MaskSuggestPhase.Error;
+            // 新しい選択なら、AI が無くても領域と素材の地図の先読みは始める(WarmAiSource の中。旧い選択では何もしない)。
+            if (!aiWanted && !DebugCaptureHooks.UseMaterialSelection) {
                 return;
             }
-            _previewView.WarmAiSource(SourceTexture);
+            _previewView.WarmAiSource(SourceTexture, aiWanted);
         }
 
         // 届いた自動調整の結果を、スポイトのクリックの当て先へ書く(「元に戻す」1 回分: 新しいゾーンの追加・取った色と位置・

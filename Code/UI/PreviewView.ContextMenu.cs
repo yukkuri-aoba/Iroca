@@ -337,15 +337,24 @@ namespace Iroca {
         /// 先に始める。クリックの後の自動調整は同じ元(同じ鍵)の埋め込みを使い回す。モデルの読み込みは同期で重い(初回は進捗バーを
         /// 出して数秒止まる)ので、押したボタンの描き直しを先に済ませ、次のエディタの更新で始める(delayCall はテストランナーの
         /// 数フレームでは回らなかったので、毎回回る update を 1 回だけ使う。RequestNewZoneFromSample と同じ)。そのときもう武装を
-        /// 解いていた・テクスチャが替わった・窓を閉じた・AI が使えない(モデルが無い・エラー中)なら何もしない。
+        /// 解いていた・テクスチャが替わった・窓を閉じた・AI が使えない(モデルが無い・エラー中)なら AI の準備はしない。
+        /// 同じ時点で、新しい選択なら領域と素材の地図の先読みも始める(<see cref="PreviewPipeline.PrefetchMaterialScene"/>。AI の有無に
+        /// 関わらない。<paramref name="aiWanted"/> が false なら AI の準備だけを飛ばす)。
         /// </summary>
-        internal void WarmAiSource(Texture2D texture) {
+        internal void WarmAiSource(Texture2D texture, bool aiWanted = true) {
             EditorApplication.CallbackFunction once = null;
             once = () => {
                 EditorApplication.update -= once;
                 var host = _host;
                 if (host == null || texture == null || host.SourceTexture != texture
                     || string.IsNullOrEmpty(host.EyedropperZoneId)) {
+                    return;
+                }
+                // 新しい選択の領域と素材の地図の先読み(AI の有無・自動調整の設定に関わらず。旧い選択なら何もしない)。
+                if (DebugCaptureHooks.UseMaterialSelection && EnsureTrueSource(texture)) {
+                    _pipeline.PrefetchMaterialScene();
+                }
+                if (!aiWanted) {
                     return;
                 }
                 var svc = MaskSuggestBridge.Service;

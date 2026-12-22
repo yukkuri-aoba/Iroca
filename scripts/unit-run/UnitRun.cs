@@ -2467,6 +2467,136 @@ namespace Iroca.UnitRun {
             Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
         }
 
+        // ─────────────── 領域と素材の地図の先読み(SelectionCache.BeginSceneBuild・AcquireScene・ShareSceneFrom) ───────────────
+        // スポイトを構えた時点で背景に作り始めた地図を、作りかけのうちに要った道が重複して作らずに待って使うこと、
+        // 作っている間に Clear・Dispose が来たら置かずに手放すこと、塗る側の作りかけを自動調整の流れ専用のキャッシュが
+        // メインスレッドで待たずに借りられることを見る。地図の中身は持たない(参照の数だけの代用品)。
+
+        private sealed class FakeScene : SelectionCache.ISharedScene {
+            private int _refs = 1;
+            public int Width { get; }
+            public int Height { get; }
+            public bool Disposed => System.Threading.Volatile.Read(ref _refs) <= 0;
+            public FakeScene(int w, int h) { Width = w; Height = h; }
+            public void AddRef() => System.Threading.Interlocked.Increment(ref _refs);
+            public void Dispose() => System.Threading.Interlocked.Decrement(ref _refs);
+        }
+
+        private static void WaitUntil(Func<bool> cond, string what) {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (!cond()) {
+                Check.True(sw.ElapsedMilliseconds < 20000, what);
+                System.Threading.Thread.Sleep(2);
+            }
+        }
+
+        // gate が開くまで作り終えない代用の構築。作った数を数える。
+        private sealed class GatedBuild {
+            public readonly System.Threading.ManualResetEventSlim Gate = new System.Threading.ManualResetEventSlim(false);
+            public int Built;
+            public FakeScene Scene;
+            public FakeScene Build(int w, int h) {
+                System.Threading.Interlocked.Increment(ref Built);
+                Gate.Wait();
+                Scene = new FakeScene(w, h);
+                return Scene;
+            }
+        }
+
+        public static void SelectionCacheScene_AcquireWaitsForThePrefetchAndDoesNotBuildTwice() {
+            using (var c = new SelectionCache()) {
+                var g = new GatedBuild();
+                Check.True(c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作り始める");
+                Check.True(c.IsBuildingScene(4, 3), "作っている途中");
+                Check.True(!c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作っている間は重ねて作り始めない");
+                Check.True(!c.HasScene(4, 3), "出来るまでは持たない");
+                FakeScene got = null;
+                int ownBuilds = 0;
+                var t = new System.Threading.Thread(() => got = c.AcquireScene(4, 3, () => { ownBuilds++; return new FakeScene(4, 3); }));
+                t.Start();
+                System.Threading.Thread.Sleep(50);
+                Check.True(got == null, "作りかけを待っている(自分では作らない)");
+                g.Gate.Set();
+                t.Join();
+                Check.True(ReferenceEquals(got, g.Scene), "先読みの地図をそのまま使う");
+                Check.Equal(0, ownBuilds, "重複して作らない");
+                Check.Equal(1, g.Built, "作ったのは 1 回");
+                Check.True(c.HasScene(4, 3) && !c.IsBuildingScene(4, 3), "出来た地図をキャッシュが持つ");
+                Check.True(!c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "持っていれば作り始めない");
+                got.Dispose();
+                Check.True(!g.Scene.Disposed, "キャッシュの持ち分が残る");
+            }
+            // Dispose で手放す(上の using の後)ことは別の場面で見る。
+        }
+
+        public static void SelectionCacheScene_ClearDuringBuildDropsTheStaleScene() {
+            using (var c = new SelectionCache()) {
+                var g = new GatedBuild();
+                Check.True(c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作り始める");
+                c.Clear();   // 原本が替わった
+                Check.True(!c.IsBuildingScene(4, 3), "Clear で作りかけを外す");
+                g.Gate.Set();
+                WaitUntil(() => g.Scene != null && g.Scene.Disposed, "古い画素の地図を手放す");
+                Check.True(!c.HasScene(4, 3), "古い画素の地図を新しい原本に使わない");
+                // 新しい原本では作り直せる。
+                var g2 = new GatedBuild();
+                g2.Gate.Set();
+                Check.True(c.BeginSceneBuild(4, 3, () => g2.Build(4, 3)), "Clear の後は作り始められる");
+                WaitUntil(() => c.HasScene(4, 3), "新しい地図を持つ");
+            }
+        }
+
+        public static void SelectionCacheScene_DisposeDuringBuildReleasesTheScene() {
+            var c = new SelectionCache();
+            var g = new GatedBuild();
+            Check.True(c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作り始める");
+            c.Dispose();
+            g.Gate.Set();
+            WaitUntil(() => g.Scene != null && g.Scene.Disposed, "窓を閉じた後に出来た地図を手放す");
+            Check.True(!c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "破棄した後は作り始めない");
+        }
+
+        public static void SelectionCacheScene_FlowCacheBorrowsAnInFlightSceneWithoutBlocking() {
+            using (var donor = new SelectionCache())
+            using (var flow = new SelectionCache()) {
+                var g = new GatedBuild();
+                Check.True(donor.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "塗る側が作り始める");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                flow.ShareSceneFrom(donor, 4, 3);   // メインスレッド: 待たずに約束だけ
+                Check.True(sw.ElapsedMilliseconds < 1000, "借りる約束で待たない");
+                Check.True(!flow.HasScene(4, 3), "まだ持たない");
+                FakeScene got = null;
+                int ownBuilds = 0;
+                var t = new System.Threading.Thread(() => got = flow.AcquireScene(4, 3, () => { ownBuilds++; return new FakeScene(4, 3); }));
+                t.Start();
+                System.Threading.Thread.Sleep(50);
+                Check.True(got == null, "流れが地図を要る時点(ワーカー)で待つ");
+                g.Gate.Set();
+                t.Join();
+                Check.True(ReferenceEquals(got, g.Scene), "塗る側の地図を借りて使う");
+                Check.Equal(0, ownBuilds, "流れも重複して作らない");
+                Check.Equal(1, g.Built, "作ったのは 1 回");
+                got.Dispose();
+                Check.True(!g.Scene.Disposed, "塗る側の持ち分が残る");
+            }
+        }
+
+        public static void SelectionCacheScene_BorrowedPromiseFallsBackToBuildingWhenTheDonorIsCleared() {
+            using (var donor = new SelectionCache())
+            using (var flow = new SelectionCache()) {
+                var g = new GatedBuild();
+                Check.True(donor.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "塗る側が作り始める");
+                flow.ShareSceneFrom(donor, 4, 3);
+                donor.Clear();   // 待つ間に原本が替わった
+                g.Gate.Set();
+                int ownBuilds = 0;
+                var got = flow.AcquireScene(4, 3, () => { ownBuilds++; return new FakeScene(4, 3); });
+                Check.Equal(1, ownBuilds, "借りられなければ自分の画素で作る(古い地図を使わない)");
+                Check.True(!ReferenceEquals(got, g.Scene), "古い地図を使わない");
+                got.Dispose();
+            }
+        }
+
         // ─────────────── UV の地図: 作る間も 2 バイトで持つ道(UvChartMap.BuildBaked) ───────────────
         // BuildBaked は、島が 65535 未満ならラスタと距離を 2 バイトで持って描き・にじみ代を割り当てる。結果(各画素の持ち主・
         // 半径の外を落とすこと・同じ距離のときの持ち主の決まり方)が、4 バイトの道(Build → AssignPaddingBaked)と、
