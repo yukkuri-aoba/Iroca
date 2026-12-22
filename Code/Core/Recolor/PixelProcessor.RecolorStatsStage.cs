@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Diagnostics;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -254,19 +255,27 @@ namespace Iroca {
                 if (zHasRegL) {
                     bm = MaterialBandOf(run, z);
                 }
+                // 行ごとに並列で書く。順序に依らない理由: mapCopy[i] を書くのは画素 i の行を受け持つ 1 本だけ(行は重ならない)で、
+                // 値は strength[i]・bm の読み取り(領域の番号の表と領域ごとの選択の印。どれも書かれない)・includedPx[i] だけから決まる。
+                // ほかの画素の mapCopy・書いた値を読まない(読むのは strength で、これは書かない)ので、行を回す順・本数が変わっても
+                // 同じ値が書かれる(逐次の 2 重ループと同じ出力)。まず行ごとに強さをそのまま写し、走査範囲の中だけ帯の升の画素を 0 / 1 に直す。
                 void FillHardMap(bool afterInclude) {
-                    long bytes = (long)run.Len * sizeof(float);
-                    System.Buffer.MemoryCopy(strength, mapCopy, bytes, bytes);
-                    if (z.Scan.Has) {
-                        for (int y = z.Scan.MinY; y <= z.Scan.MaxY; y++) {
-                            for (int x = z.Scan.MinX; x <= z.Scan.MaxX; x++) {
+                    float* src = strength, dst = mapCopy;
+                    bool scanHas = z.Scan.Has;
+                    int scanMinX = z.Scan.MinX, scanMaxX = z.Scan.MaxX, scanMinY = z.Scan.MinY, scanMaxY = z.Scan.MaxY;
+                    long rowBytes = (long)w * sizeof(float);
+                    Parallel.For(0, run.H, run.Po, y => {
+                        long rowOff = (long)y * w;
+                        System.Buffer.MemoryCopy(src + rowOff, dst + rowOff, rowBytes, rowBytes);
+                        if (scanHas && y >= scanMinY && y <= scanMaxY) {
+                            for (int x = scanMinX; x <= scanMaxX; x++) {
                                 int i = y * w + x;
                                 if (bm.Is(i)) {
-                                    mapCopy[i] = strength[i] > 0f && (bm.SelectedAt(i) || (afterInclude && includedPx != null && includedPx[i])) ? 1f : 0f;
+                                    dst[i] = src[i] > 0f && (bm.SelectedAt(i) || (afterInclude && includedPx != null && includedPx[i])) ? 1f : 0f;
                                 }
                             }
                         }
-                    }
+                    });
                 }
                 if (bm.Active) {
                     mapCopy = s_floatPool.Rent(run.Len);
