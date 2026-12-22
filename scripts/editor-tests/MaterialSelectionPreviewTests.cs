@@ -119,6 +119,57 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 選択の境がなだらかな所(赤 → 青のぼかし)は、確定では「選んだ色だけを塗り先へ写して混ぜ直す」。操作中(元の解像度の選択を縮めた強さ)が
+        // 境の帯を持たないと、混ぜ直さずに塗って色がずれる(帯を捨てていたときの最大の差は 69)。
+        [Test]
+        public unsafe void ProxyFromFull_SoftEdge_IsRemixedLikeTheFinalOutput() {
+            using (MaterialSelectionFlag.On()) {
+                var image = new Color32[W * H];
+                for (int y = 0; y < H; y++) {
+                    for (int x = 0; x < W; x++) {
+                        image[y * W + x] = Color32.Lerp(new Color32(200, 60, 60, 255), new Color32(60, 60, 200, 255), (x - 300) / 400f);
+                    }
+                }
+                var zone = new ColorZone {
+                    name = "se", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
+                    sampleColor = new Color(200f / 255f, 60f / 255f, 60f / 255f, 1f), sampleColorSet = true,
+                    targetColor = new Color(0.9f, 0.6f, 0.1f, 1f), targetColorSet = true,
+                    sampleUV = new Vector2(0.1f, 0.5f),
+                };
+                zone.EnsureId();
+                var zones = new List<ColorZone> { zone };
+                var settings = RecolorSettings.Default;
+                PixelProcessor.ComputeFitSize(W, H, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float pscale);
+                var fullOut = (Color32[])image.Clone();
+                var raw = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
+                var cache = new SelectionCache();
+                try {
+                    fixed (Color32* fp = image) {
+                        // 確定の処理が、元の解像度の地図とゾーンの選択を控える。
+                        PixelProcessor.ProcessPixelsArray(fullOut, W, H, null, zones, in settings, default, selectionCache: cache, sourcePixels: image);
+                        var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in settings, null, cache);
+                        Assert.IsNotNull(from, "テストの前提: 元の解像度の選択で操作中を回す");
+                        var stats = new Color32[pw * ph];
+                        fixed (Color32* sp = stats) {
+                            PixelProcessor.PointSampleInto(fp, W, H, sp, pw, ph, pscale);
+                        }
+                        var proxy = (Color32[])raw.Clone();
+                        PixelProcessor.ProcessPixelsArray(proxy, pw, ph, null, zones, in settings, default, sourcePixels: raw, proxyFrom: from, statsPixels: stats);
+                        var want = PixelProcessor.BoxDownsample(fullOut, W, H, pw, ph, pscale);
+                        Assert.Greater(Changed(want, raw), 0, "テストの前提: 確定の出力が変わっている");
+                        int worst = 0;
+                        for (int i = 0; i < want.Length; i++) {
+                            worst = Math.Max(worst, Math.Max(Math.Abs(want[i].r - proxy[i].r),
+                                Math.Max(Math.Abs(want[i].g - proxy[i].g), Math.Abs(want[i].b - proxy[i].b))));
+                        }
+                        Assert.LessOrEqual(worst, 8, "操作中の境の色が確定と違う");
+                    }
+                } finally {
+                    cache.Dispose();
+                }
+            }
+        }
+
         // ───────────── 窓: 確定の出力・ドラッグの追従 ─────────────
 
         [Test]

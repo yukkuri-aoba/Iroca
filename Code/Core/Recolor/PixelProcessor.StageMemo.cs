@@ -25,7 +25,7 @@ namespace Iroca {
         /// 処理の間はいつも 1 つある(<see cref="ZoneState.Memo"/>)。判定の段はここへ書き、塗りの段はここから読む。
         /// <list type="bullet">
         /// <item>判定(塗り先を読まない): 無彩の固めとデコンタミの後の強さ、デコンタミの縁の並び、基準色と領域 L(<see cref="StatsAnalysis"/>)、
-        ///   混色帯の並びと範囲、無彩のフチ消しの並び。</item>
+        ///   混色帯の並びと範囲、無彩のフチ消しの並び、操作中の境の帯の写し(<see cref="SampledBand"/>)。</item>
         /// <item>塗り(塗り先で決まる最後の式): デコンタミの縁の色、成分の地図(作り直す。持つと 4K で 128MB)と含めるの適用、
         ///   再着色のパラメータ、混色帯の塗り、合成、フチ消しの塗り。</item>
         /// </list>
@@ -57,6 +57,7 @@ namespace Iroca {
             internal PaintList<MixPaint> Mix;              // 混色帯の並び(混色帯が走らなければ null)
             internal int MixMinX, MixMinY, MixMaxX, MixMaxY; // 混色帯が書いた範囲(mixAlpha を作り直す範囲)
             internal PaintList<EdgePaint> Fringe;         // 無彩のフチ消し(走らなければ null)
+            internal SampledBand Band;                    // 操作中に元の解像度の地図から引いた境の帯(それ以外の道・まだ引いていないなら null)
 
             private int _released;
 
@@ -82,7 +83,7 @@ namespace Iroca {
 
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
             internal override long Bytes =>
-                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (Fringe?.Bytes ?? 0);
+                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Band?.Bytes ?? 0);
 
             internal override void Release() {
                 if (Interlocked.Exchange(ref _released, 1) != 0) {
@@ -92,11 +93,13 @@ namespace Iroca {
                 Decontam?.Release();
                 Mix?.Release();
                 Fringe?.Release();
+                Band?.Release();
                 _include?.Release();
                 Strength = null;
                 Decontam = null;
                 Mix = null;
                 Fringe = null;
+                Band = null;
             }
 
             // 2 つのマスクの中身が同じか(どちらも null なら同じ。片方だけ null なら違う)。

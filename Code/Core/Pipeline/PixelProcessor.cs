@@ -484,6 +484,7 @@ namespace Iroca {
 
             } finally {
                 runForCleanup?.Materials?.Dispose();
+                runForCleanup?.FullMaterials?.Dispose();
                 palette?.Release();
                 rb.ReturnAll();
                 if (hsvRented) {
@@ -563,24 +564,29 @@ namespace Iroca {
                     $"invalid downsample params: src={srcW}x{srcH} dst={dstW}x{dstH} scale={scale}");
             }
             Parallel.For(0, dstH, CoreParallelism.Options(), y => {
-                int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
-                int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
                 Color32* row = dst + (long)y * dstW;
                 for (int x = 0; x < dstW; x++) {
-                    int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
-                    int sx1 = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
-                    // (x, y) を混ぜたハッシュ(MurmurHash3 の仕上げ)。上位と下位の 16bit を横と縦の位置に使う。
-                    uint n = unchecked(((uint)x * 73856093u) ^ ((uint)y * 19349663u));
-                    n ^= n >> 16;
-                    n = unchecked(n * 0x85EBCA6Bu);
-                    n ^= n >> 13;
-                    n = unchecked(n * 0xC2B2AE35u);
-                    n ^= n >> 16;
-                    int sx = sx0 + (int)((n & 0xFFFFu) * (uint)(sx1 - sx0 + 1) >> 16);
-                    int sy = sy0 + (int)((n >> 16) * (uint)(sy1 - sy0 + 1) >> 16);
-                    row[x] = src[(long)sy * srcW + sx];
+                    row[x] = src[PointSampleIndex(x, y, srcW, srcH, scale)];
                 }
             });
+        }
+
+        // 縮小した画像の画素 (x, y) が抜く、元の画像の画素の番号(PointSampleInto の説明)。
+        private static int PointSampleIndex(int x, int y, int srcW, int srcH, float scale) {
+            int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
+            int sx1 = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
+            int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
+            int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
+            // (x, y) を混ぜたハッシュ(MurmurHash3 の仕上げ)。上位と下位の 16bit を横と縦の位置に使う。
+            uint n = unchecked(((uint)x * 73856093u) ^ ((uint)y * 19349663u));
+            n ^= n >> 16;
+            n = unchecked(n * 0x85EBCA6Bu);
+            n ^= n >> 13;
+            n = unchecked(n * 0xC2B2AE35u);
+            n ^= n >> 16;
+            int sx = sx0 + (int)((n & 0xFFFFu) * (uint)(sx1 - sx0 + 1) >> 16);
+            int sy = sy0 + (int)((n >> 16) * (uint)(sy1 - sy0 + 1) >> 16);
+            return sy * srcW + sx;
         }
 
         /// <summary>

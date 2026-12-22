@@ -42,6 +42,8 @@ namespace Iroca {
             public SelectionCache SelectionCache;
             // 新しい選択(T5)の領域と素材の地図(使うときに作り、処理の終わりに手放す。RunMaterialSelection)。
             public MaterialScene Materials;
+            // 操作中の処理が、元の解像度で選んだゾーンの境の帯を引くための、元の解像度の地図(MaterialBandOf。持ち方は Materials と同じ)。
+            public MaterialScene FullMaterials;
             // 段の控え(StageMemo)の鍵の 1 つ: 処理を終えた上のゾーンの控えの番号(上から順。添えない控えは 0)。
             // 上のゾーンの占有率(Claimed)が控えの判定に入るので、上が同じ控えのときだけ下の控えを使う。
             public List<long> MemoChain = new List<long>();
@@ -113,6 +115,9 @@ namespace Iroca {
             /// 取り出しと取り出しの間に項目が替わっても、強さを写した項目の番号になるよう、取り出すたびに書き直す。
             /// </summary>
             public long EntryId;
+            /// <summary>選択を計算し直したときの、境の帯(BandKnown が偽なら計算していない。Band の null は「帯が無い」)。</summary>
+            public MaterialMap.SoftEdge Band;
+            public bool BandKnown;
         }
 
         /// <summary>
@@ -169,6 +174,9 @@ namespace Iroca {
             // 新しい選択の境の帯(選択が決めたもの。選択キャッシュから戻したときは BandKnown が偽で、後の段が作り直す)。
             public MaterialMap.SoftEdge Band;
             public bool BandKnown;
+            // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。境の帯も元の解像度の地図から引き、縮小の画素への写し
+            // (SampledBand)を段の控えに持つ(MaterialBandOf)。Band・BandKnown は元の解像度の帯を指す。
+            public bool BandFromFull;
             // 混色帯の被覆率(AnalyzeMixtureBand の出力。混色帯モードのゾーンだけ)。解析が書いた範囲だけを合成の段が読む。
             // この 2 つも、ゾーンの中で書いてから読み、ゾーンの後に読む所は無い。2026-11-13 まで 1 回の処理の終わりまで
             // 持っていたので、続くゾーンの選択の間も寝ていた(4K で最大 80MB・8K で最大 320MB)。

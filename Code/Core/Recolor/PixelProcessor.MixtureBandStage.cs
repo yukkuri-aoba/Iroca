@@ -1,5 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -15,7 +16,13 @@ namespace Iroca {
             /// <summary>帯(一覧つき)と地図。合成の段が、選んでいない升の画素の「選んだ側の色」を引く。帯が無ければ null。</summary>
             public readonly MaterialMap.SoftEdge Edge;
             public readonly MaterialMap Map;
-            public BandPixels(int* labels, byte* mix, bool[] inBand, MaterialMap.SoftEdge edge, MaterialMap map) {
+            /// <summary>
+            /// 縮小の画素へ抜いた写し(<see cref="SampledBandPixels"/>)の、画素ごとの F の控え。写しでなければ null。
+            /// 写しでは、地図の控え(元の解像度の領域番号で引く)の代わりにこれを使う。
+            /// </summary>
+            public readonly uint* Sources;
+            public BandPixels(int* labels, byte* mix, bool[] inBand, MaterialMap.SoftEdge edge, MaterialMap map, uint* sources = null) {
+                Sources = sources;
                 _labels = labels;
                 _mix = mix;
                 _inBand = inBand;
@@ -48,15 +55,113 @@ namespace Iroca {
             }
             Color32* original = run.Original;
             int w = run.W, h = run.H;
+            ZoneBuffers zb = z.Buffers;
+            if (zb.BandFromFull) {
+                return MaterialBandFromFull(run, z);
+            }
             var scene = run.Materials ??= run.SelectionCache != null
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
                 : new MaterialScene(original, w, h);
-            ZoneBuffers zb = z.Buffers;
             if (!zb.BandKnown) {
                 zb.Band = MaterialBandFor(scene, z.Zone, w, h, original);
                 zb.BandKnown = true;
             }
             return zb.Band == null ? default : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
+        }
+
+        /// <summary>
+        /// 操作中の処理で、元の解像度で選んだゾーンの境の帯を、縮小の画素へ写したもの。帯(領域の数の表)は元の解像度の地図のものを参照し、
+        /// 画素ごとの値は <see cref="SampledBandPixels"/> が持つ。段の控え(<see cref="StageMemo"/>)に入れるので、選択が同じ間
+        /// (塗り先の色だけ変えたコマ)は作り直さない。
+        /// </summary>
+        private sealed class SampledBand {
+            internal readonly MaterialMap.SoftEdge Edge;   // null = このゾーンに帯は無い
+            internal readonly MaterialMap Map;
+            internal readonly SampledBandPixels Pixels;     // 参照を 1 つ持つ(Edge が null なら null)
+
+            internal SampledBand(MaterialMap.SoftEdge edge, MaterialMap map, SampledBandPixels pixels) {
+                Edge = edge;
+                Map = map;
+                Pixels = pixels;
+            }
+            internal long Bytes => Pixels?.Bytes ?? 0;
+            internal void Release() => Pixels?.Release();
+        }
+
+        /// <summary>
+        /// 縮小の画素ごとの、元の解像度の地図の領域番号・種類(1 画素ずつ抜いた写し。<see cref="PointSampleIndex"/>)と、合成の段が求めた
+        /// 「選んだ側の色 F」(<see cref="SoftEdgeSourceMemo.Pack"/>。0 = まだ)。F は (帯の一覧・幅・倍率, 領域, 縮小の画素の色) だけで決まり、
+        /// 縮小の画素の色は原本と寸法で決まるので、帯の一覧が同じ間(許容範囲だけ動かして選ぶ領域が変わらないコマ)は使い回せる。
+        /// 控えは元の解像度の地図(<see cref="MaterialScene"/>)が持ち、地図と一緒に手放す。同じ画素へ別の処理が書いても同じ値になる。
+        /// </summary>
+        internal sealed class SampledBandPixels {
+            private readonly int[] _start;
+            private readonly bool[] _nearSelected;
+            private readonly double _width, _lambda;
+            private readonly int _w, _h;
+            private readonly NativeBuffer _buffer;          // 領域番号(int)・F(uint)・種類(byte)の順。どれも縮小の画素数ぶん
+
+            internal SampledBandPixels(MaterialMap.SoftEdge edge, RegionMap regions, int fullW, int fullH, int w, int h) {
+                _start = edge.Start;
+                _nearSelected = edge.NearSelected;
+                _width = edge.Width;
+                _lambda = edge.Lambda;
+                _w = w;
+                _h = h;
+                int len = w * h;
+                _buffer = new NativeBuffer((long)len * (sizeof(int) + sizeof(uint) + sizeof(byte)), NativeUsage.Selection);
+                new System.Span<uint>(Sources, len).Clear();
+                float scale = fullW >= fullH ? w / (float)fullW : h / (float)fullH;
+                int* labels = Labels, srcLabels = regions.Labels;
+                byte* mix = Mix, srcMix = regions.Mix;
+                Parallel.For(0, h, CoreParallelism.Options(), y => {
+                    int rowOff = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int s = PointSampleIndex(x, y, fullW, fullH, scale);
+                        labels[rowOff + x] = srcLabels[s];
+                        mix[rowOff + x] = srcMix[s];
+                    }
+                });
+            }
+
+            internal bool Matches(MaterialMap.SoftEdge edge, int w, int h) =>
+                ReferenceEquals(_start, edge.Start) && ReferenceEquals(_nearSelected, edge.NearSelected)
+                && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
+
+            internal int* Labels => (int*)_buffer.Ptr;
+            internal uint* Sources => (uint*)_buffer.Ptr + (long)_w * _h;
+            internal byte* Mix => (byte*)((uint*)_buffer.Ptr + 2L * _w * _h);
+            internal long Bytes => _buffer.Bytes;
+            internal SampledBandPixels AddRef() {
+                _buffer.AddRef();
+                return this;
+            }
+            internal void Release() => _buffer.Release();
+        }
+
+        /// <summary>
+        /// 操作中の処理で、元の解像度で選んだゾーンの境の帯(<see cref="SampledBand"/>)。段の控えにあればそれを使う。無ければ、同じコマの
+        /// 元の解像度の選択が決めた帯(<see cref="ZoneBuffers.Band"/>。選択を控えから取り出したコマは、同じ地図と選択で引き直す)を縮小の画素へ写す。
+        /// </summary>
+        private static BandPixels MaterialBandFromFull(RunContext run, ZoneState z) {
+            SampledBand band = z.Memo.Band;
+            if (band == null) {
+                ZoneBuffers zb = z.Buffers;
+                var fs = run.FullSource;
+                Color32* full = fs.Pixels;
+                int fw = fs.W, fh = fs.H;
+                var scene = run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh));
+                if (!zb.BandKnown) {
+                    zb.Band = MaterialBandFor(scene, z.Zone, fw, fh, full);
+                    zb.BandKnown = true;
+                }
+                band = z.Memo.Band = new SampledBand(zb.Band, scene.Materials,
+                    zb.Band != null ? scene.AcquireSampledBand(zb.Band, run.W, run.H) : null);
+            }
+            if (band.Edge == null) {
+                return default;
+            }
+            return new BandPixels(band.Pixels.Labels, band.Pixels.Mix, band.Edge.InBand, band.Edge, band.Map, band.Pixels.Sources);
         }
 
         /// <summary>

@@ -17,6 +17,11 @@ namespace Iroca {
         /// <see cref="Run"/> がそれを読む(0.5.0 の E1。控えがそろっていれば Analyze は回らない)。
         /// </summary>
         private static class RecolorStatsStage {
+            // 元の解像度の強さを平均で縮めた画素を、成分の地図で「選ばれた画素」と数える下限(半分以上が選ばれている)。
+            // 確定と同じ MatchStrengthFloor(0.05)では、細い境を挟んだ別々の部品が境の画素でつながって 1 つの成分になり、
+            // 明るい方の部品の明るさが基準になって、無彩の面全体が確定より暗く塗られた。
+            private const float DownsampledMemberMin = 0.5f;
+
             /// <summary>
             /// 塗り先に依らない統計(<see cref="StatsAnalysis"/>)を求めて控えに書く。読むのは含める前の強さ(無彩の固めと
             /// デコンタミの後)・占有率・原本だけ(操作中の縮小した画像では、原本の代わりに <see cref="RunContext.StatsPixels"/>)。
@@ -250,6 +255,8 @@ namespace Iroca {
                 float* zRegUpMap = null;
                 // 成分の地図は帯の前の(硬い)選択で作る: 帯の升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
                 // 強さの写しは作業配列のプールから借りる(ゾーンの強さと同じ持ち方。この段の終わりで返す)。強さは Scan の外で 0 なので、書き換えるのは Scan の中だけ。
+                // 元の解像度の選択を縮めた強さ(操作中)は、選んだ領域の外側の画素にも小さな値を持つので、床を過半に上げる(DownsampledMemberMin)。
+                float mapThr = zb.BandFromFull ? DownsampledMemberMin : ColorZone.MatchStrengthFloor;
                 float* mapStrength = strength;
                 float* mapCopy = null;
                 BandPixels bm = default;
@@ -286,7 +293,7 @@ namespace Iroca {
                 if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
-                    zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                    zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
                         out zRegUpMap, cancellationToken, palette);
                     zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                 }
@@ -307,11 +314,11 @@ namespace Iroca {
                         FillHardMap(true);   // 含めた後の強さで写し直す(含めた画素は選ばれた扱い)
                     }
                     if (zRegMidMap != null) {
-                        BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                        BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
                             out _, cancellationToken, palette, zRegMidMap, zRegUpMap);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
-                        zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, ColorZone.MatchStrengthFloor, z.Scan,
+                        zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
                             out zRegUpMap, cancellationToken, palette);
                         zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                     }

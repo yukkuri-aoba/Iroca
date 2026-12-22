@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -35,7 +36,33 @@ namespace Iroca
             {
                 if (Interlocked.Decrement(ref _refs) == 0) {
                     Materials.ReleaseSoftSources();
+                    lock (_sampledBands) {
+                        foreach (var held in _sampledBands) {
+                            held.Release();
+                        }
+                        _sampledBands.Clear();
+                    }
                     Regions.Dispose();
+                }
+            }
+
+            // 操作中の縮小の画素への、境の帯の写し(新しい順。SampledBandPixels)。数の上限は、地図の画素ごとの控えと同じ。
+            private readonly List<SampledBandPixels> _sampledBands = new List<SampledBandPixels>();
+
+            /// <summary>帯 edge を縮小の画素(w × h)へ写したものを借りる(使い終わったら Release)。同じ帯の写しがあればそれを返す。</summary>
+            internal SampledBandPixels AcquireSampledBand(MaterialMap.SoftEdge edge, int w, int h) {
+                lock (_sampledBands) {
+                    int k = _sampledBands.FindIndex(b => b.Matches(edge, w, h));
+                    SampledBandPixels band = k >= 0 ? _sampledBands[k] : new SampledBandPixels(edge, Regions, Width, Height, w, h);
+                    if (k >= 0) {
+                        _sampledBands.RemoveAt(k);
+                    }
+                    _sampledBands.Insert(0, band);
+                    if (_sampledBands.Count > SoftEdgeSourceMemo.MaxHeld) {
+                        _sampledBands[_sampledBands.Count - 1].Release();
+                        _sampledBands.RemoveAt(_sampledBands.Count - 1);
+                    }
+                    return band.AddRef();
                 }
             }
         }
@@ -197,6 +224,10 @@ namespace Iroca
             }
             zb.Band = edge;
             zb.BandKnown = true;
+            if (run.SelectionOnly?.Probe is FullSelectionProbe bandTo) {
+                bandTo.Band = edge;
+                bandTo.BandKnown = true;
+            }
             MaterialMap map = scene.Materials;
             float* strength = zb.Strength = s_floatPool.Rent(len);
             var strengthLocal = strength;
@@ -366,7 +397,9 @@ namespace Iroca
 
         /// <summary>
         /// 元の解像度で選択を決め(<see cref="SimulateSelection"/>。確定の処理と同じ道・同じ強度)、縮小した画素の強さにする
-        /// (<see cref="BoxDownsampleStrength"/>)。縮小した画像の領域の地図は選択に使わない。境の帯は強さに入っているので持たない。
+        /// (<see cref="BoxDownsampleStrength"/>)。縮小した画像の領域の地図は選択に使わない。
+        /// 境の帯は元の解像度の地図から引く(<see cref="MaterialBandOf"/>)。帯を捨てると、帯の升の画素の混ぜ直しと統計の数え方が確定と変わり、
+        /// 選んでいない淡い所まで塗り先の色で塗られたり、無彩の面の明るさが変わったりする。
         ///
         /// 縮小後の強さは、縮小用の選択キャッシュ(<see cref="RunContext.SelectionCache"/>)の項目に控える。鍵は
         /// 「元の解像度の選択キャッシュの項目の番号 + 縮小側の選択の鍵」(<see cref="ProxyStrengthKey"/>)。項目の番号は選択キャッシュを
@@ -423,8 +456,11 @@ namespace Iroca
             } finally {
                 s_floatPool.Return(full);
             }
-            zb.Band = null;
-            zb.BandKnown = true;
+            zb.BandFromFull = true;   // 境の帯は、要る段が元の解像度の地図から引く(MaterialBandOf)
+            if (probe != null && probe.BandKnown) {
+                zb.Band = probe.Band;   // このコマで選び直したなら、選択が決めた帯をそのまま使う
+                zb.BandKnown = true;
+            }
             if (served) {
                 return new SelectionResult { Strength = strength, Box = servedBox, CacheEntryId = servedEntryId };
             }
