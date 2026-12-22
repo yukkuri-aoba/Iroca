@@ -31,7 +31,15 @@ namespace Iroca.EditorTests {
         // session = true: 製品経路(自動化)の代わりに、プレビューの確定段と同じ呼び方(原本の控え + 選択キャッシュを
         // 持ち越す)で、色だけを変えた 1 手を repeats 回測る。1 回目は選択キャッシュが空(外れ)、2 回目以降は当たり。
         // 名前に "+session" を付けて書く。
-        [Serializable] private class CasesDto { public int repeats = 5; public int[] threads = { 0 }; public bool session = false; public List<CaseDto> cases = new List<CaseDto>(); }
+        // steps = true: プレビューの確定段と同じ呼び方で、窓の操作の手の並び(最初 → 同じ設定 → 色だけ × colorSteps → 許容範囲を
+        // tolStep ずつ上げる × tolSteps)を、選択キャッシュを作り直して repeats 回測る。material = true なら新しい選択で測る
+        // (DebugCaptureHooks.UseMaterialSelection。終わったら元へ戻す)。名前に "+steps" を付け、手の名前を "step" に書く。
+        [Serializable]
+        private class CasesDto {
+            public int repeats = 5; public int[] threads = { 0 }; public bool session = false;
+            public bool steps = false; public bool material = false; public int colorSteps = 3; public int tolSteps = 3; public float tolStep = 0.02f;
+            public List<CaseDto> cases = new List<CaseDto>();
+        }
 
         private TestAssets _assets;
 
@@ -60,6 +68,18 @@ namespace Iroca.EditorTests {
             DebugCaptureHooks.OnPerfReport += OnReport;
             var sb = new StringBuilder();
             try {
+                if (cfg.steps) {
+                    bool before = DebugCaptureHooks.UseMaterialSelection;
+                    DebugCaptureHooks.UseMaterialSelection = cfg.material;
+                    try {
+                        foreach (var c in cfg.cases) {
+                            RunStepsCase(c, cfg, () => last, () => last = null, sb);
+                        }
+                    } finally {
+                        DebugCaptureHooks.UseMaterialSelection = before;
+                    }
+                    return;
+                }
                 if (cfg.session) {
                     foreach (var c in cfg.cases) {
                         RunSessionCase(c, cfg, () => last, () => last = null, sb);
@@ -121,6 +141,67 @@ namespace Iroca.EditorTests {
                                 input.Settings, default, debug: null, selectionCache: selection, sourcePixels: src.Ptr);
                             Assert.IsNotNull(last(), $"{c.name}: PerfReport が届きませんでした");
                             sb.Append(ToJsonLine(c.name + "+session", threads, k, last())).Append('\n');
+                        }
+                    }
+                }
+            } finally {
+                work?.Release();
+                src.Release();
+                input.ReleaseMasks();
+            }
+        }
+
+        // 窓の操作の手の並び(CasesDto.steps)。1 回 = 新しい選択キャッシュで、最初(キャッシュも地図も無い)から順に回す。
+        // 手ごとに、PerfReport の時間と段・呼び出しの外から測った時間・Mono のヒープ(使用中と確保済み)・GC の回数の差を書く。
+        private static unsafe void RunStepsCase(CaseDto c, CasesDto cfg, Func<PerfReport> last, Action reset, StringBuilder sb) {
+            var warnings = new List<string>();
+            var state = IrocaAutomation.StateFromZonesJson(File.ReadAllText(c.zones), warnings, out string error);
+            Assert.IsNotNull(state, $"{c.name}: {error}");
+            var input = RecolorInput.FromSaved(state);
+            Assert.IsNotNull(input, $"{c.name}: 有効なゾーンがありません");
+            Assert.IsTrue(ExportPipeline.HasPixels(ExportPipeline.ReadSource(c.png, null, workingSize: false, out NativePixels src, out _)),
+                $"{c.name}: PNG を読めません: {c.png}");
+            NativePixels work = null;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            try {
+                work = NativePixels.Allocate(src.Width, src.Height);
+                var baseTargets = input.Zones.Select(z => z.targetColor).ToList();
+                var baseTols = input.Zones.Select(z => z.tolerance).ToList();
+                var steps = new List<(string name, int hue, int tol)> { ("first", 0, 0), ("same", 0, 0) };
+                for (int k = 1; k <= cfg.colorSteps; k++) {
+                    steps.Add(($"color{k}", k, 0));
+                }
+                for (int k = 1; k <= cfg.tolSteps; k++) {
+                    steps.Add(($"tol{k}", 0, k));
+                }
+                foreach (int threads in cfg.threads) {
+                    DebugCaptureHooks.ParallelismOverride = threads;
+                    for (int rep = 0; rep < Math.Max(1, cfg.repeats); rep++) {
+                        using (var selection = new SelectionCache()) {
+                            foreach (var st in steps) {
+                                for (int zi = 0; zi < input.Zones.Count; zi++) {
+                                    Color.RGBToHSV(baseTargets[zi], out float hh, out float ss, out float vv);
+                                    var t = Color.HSVToRGB(Mathf.Repeat(hh + 0.05f * st.hue, 1f), ss, vv);
+                                    t.a = baseTargets[zi].a;
+                                    input.Zones[zi].targetColor = t;
+                                    input.Zones[zi].tolerance = baseTols[zi] + cfg.tolStep * st.tol;
+                                }
+                                work.CopyFrom(src);
+                                reset();
+                                int gc0 = GC.CollectionCount(0);
+                                var sw = System.Diagnostics.Stopwatch.StartNew();
+                                PixelProcessor.ProcessPixelsNative(work.Ptr, src.Width, src.Height, input.Masks, input.Zones,
+                                    input.Settings, default, debug: null, selectionCache: selection, sourcePixels: src.Ptr);
+                                sw.Stop();
+                                Assert.IsNotNull(last(), $"{c.name}: PerfReport が届きませんでした");
+                                string line = ToJsonLine(c.name + "+steps", threads, rep, last());
+                                line = line.Substring(0, line.Length - 1)
+                                    + $",\"step\":\"{st.name}\",\"wall\":{sw.Elapsed.TotalMilliseconds.ToString("F2", inv)}"
+                                    + $",\"monoUsedMB\":{(UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() / 1048576.0).ToString("F1", inv)}"
+                                    + $",\"monoHeapMB\":{(UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong() / 1048576.0).ToString("F1", inv)}"
+                                    + $",\"gc0\":{GC.CollectionCount(0) - gc0},\"material\":{(cfg.material ? "true" : "false")}}}";
+                                sb.Append(line).Append('\n');
+                            }
                         }
                     }
                 }
