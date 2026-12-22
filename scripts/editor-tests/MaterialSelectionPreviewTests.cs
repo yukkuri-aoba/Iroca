@@ -15,7 +15,8 @@ namespace Iroca.EditorTests {
     /// batchmode は EditorPrefs を読まないので、ほかの EditMode は旧い選択でしか回らない。ここでテストの中だけ立てて戻す
     /// (<see cref="MaterialSelectionFlag"/>)。
     /// <list type="bullet">
-    /// <item>操作中と確定の一致(ProxyFromFull): 元の解像度の地図が無い最初の 1 回は作らず、地図ができたら作る。作ったときの操作中の変化画素は、
+    /// <item>操作中と確定の一致(ProxyFromFull): 元の解像度の地図が無い最初の 1 回は作らず、地図ができたら作る。地図があっても、そのゾーンを
+    /// 元の解像度で一度も選んでいない最初の 1 回は縮小の道と同じ出力(粗くても先に出す)。一度選んだ後の操作中の変化画素は、
     /// 確定の出力を同じ縮小の鎖で縮めたものの変化画素と重なり、縮小した画像で選ぶ道より遠くならない。</item>
     /// <item>窓の確定段の出力は、新しい選択でも SessionRecolor.Apply に同じ(ドラッグの追従と 2 回目以降の選択キャッシュを挟んで)。</item>
     /// <item>ドラッグ中のテクスチャの切り替え・ゾーンの削除で例外が出ず、借りた作業配列が全部返る(貸し出し中が元に戻る)。</item>
@@ -96,6 +97,15 @@ namespace Iroca.EditorTests {
                         cache.AcquireScene(W, H, () => new PixelProcessor.MaterialScene(scenePx, W, H)).Dispose();
                         var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache);
                         Assert.IsNotNull(from, "元の解像度の地図があれば元の解像度で選ぶ");
+                        // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の道で先に出す(同じ出力)。
+                        var firstTime = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
+                        PixelProcessor.ProcessPixelsArray(firstTime, pw, ph, null, zones, in settings, default, sourcePixels: rawSmall, proxyFrom: from);
+                        Assert.AreEqual(0, CountUnequal(plain, firstTime), "元の解像度で一度も選んでいないゾーンは、縮小の道と同じ出力");
+                        // 元の解像度で一度選ぶと(確定の処理が控える)、次からは元の解像度で選んで縮める。
+                        var fullSel = new float[W * H];
+                        fixed (float* fs = fullSel) {
+                            PixelProcessor.SimulateSelection(fp, W, H, zone, in st, null, null, fs, default, cache);
+                        }
                         var viaFull = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
                         PixelProcessor.ProcessPixelsArray(viaFull, pw, ph, null, zones, in settings, default, sourcePixels: rawSmall, proxyFrom: from);
                         double iouFull = Iou(viaFull, fullSmall, rawSmall);
@@ -243,6 +253,17 @@ namespace Iroca.EditorTests {
             int n = 0;
             for (int i = 0; i < raw.Length; i++) {
                 if (Differs(a[i], raw[i])) {
+                    n++;
+                }
+            }
+            return n;
+        }
+
+        // 1 成分でも違う画素の数(ビット一致の確かめ)。
+        private static int CountUnequal(Color32[] a, Color32[] b) {
+            int n = 0;
+            for (int i = 0; i < a.Length; i++) {
+                if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a) {
                     n++;
                 }
             }

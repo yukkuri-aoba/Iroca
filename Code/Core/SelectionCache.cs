@@ -580,6 +580,19 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// ゾーン zoneId の、寸法が w×h の選択を一度でも控えたか(鍵は問わない。作らない・参照も足さない)。操作中の処理が、
+        /// そのゾーンを元の解像度で選ぶか(一度も選んでいない最初の 1 回は縮小の道。<see cref="PixelProcessor.TryCreateProxyFromFull"/>)を決めるのに使う。
+        /// </summary>
+        internal bool HasZoneSelection(string zoneId, int w, int h) {
+            if (string.IsNullOrEmpty(zoneId)) {
+                return false;
+            }
+            lock (_gate) {
+                return !_disposed && _byZone.TryGetValue(zoneId, out var e) && e.W == w && e.H == h;
+            }
+        }
+
+        /// <summary>
         /// 新しい選択(T5)の領域と素材の地図を、原本が替わるまで使い回す。無ければ build で作る。返した物の参照は呼び出し側が持つ
         /// (使い終わったら Dispose)。Clear の前に始まった計算の地図は保存しない(Clear の前の画素で作ったものなので)。
         /// </summary>

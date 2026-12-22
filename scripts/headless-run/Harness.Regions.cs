@@ -414,6 +414,21 @@ namespace Iroca {
                         cache.AcquireScene(GlintSize, GlintSize, () => new PixelProcessor.MaterialScene(scenePx, GlintSize, GlintSize)).Dispose();
                         var from = PixelProcessor.TryCreateProxyFromFull(fp, GlintSize, GlintSize, in st, null, cache);
                         Check(from != null, "操作中: 元の解像度の地図があれば元の解像度で選ぶ");
+                        // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の道で先に出す(同じ出力)。
+                        var firstTime = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
+                        PixelProcessor.ProcessPixelsArray(firstTime, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
+                        int unequal = 0;
+                        for (int i = 0; i < plain.Length; i++) {
+                            if (plain[i].r != firstTime[i].r || plain[i].g != firstTime[i].g || plain[i].b != firstTime[i].b || plain[i].a != firstTime[i].a) {
+                                unequal++;
+                            }
+                        }
+                        Check(unequal == 0, $"操作中: 元の解像度で一度も選んでいないゾーンは、縮小の道と同じ出力(違う画素 {unequal})");
+                        // 元の解像度で一度選ぶと(確定の処理が控える)、次からは元の解像度で選んで縮める。
+                        var fullSel = new float[GlintSize * GlintSize];
+                        fixed (float* fullSelPtr = fullSel) {
+                            PixelProcessor.SimulateSelection(fp, GlintSize, GlintSize, zone, in st, null, null, fullSelPtr, default, cache);
+                        }
                         var viaFull = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
                         PixelProcessor.ProcessPixelsArray(viaFull, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
                         double iouFull = IouOf(viaFull);

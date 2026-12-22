@@ -1357,7 +1357,7 @@ namespace Iroca {
         // --stage)はこれを渡し、書き出しと同じく Core に複製させる経路(単発実行)は null のまま。
         // 操作中(--stage proxy)の処理。製品(PreviewPipeline.ScheduleProxyPreview)と同じ道: 新しい選択のときは、元の解像度の地図が
         // 選択キャッシュにあれば選択を元の解像度で決めて縮小の画素へ写し(PixelProcessor.TryCreateProxyFromFull)、無ければ縮小の道。
-        // 製品は確定の処理か自動調整の受け渡しが地図を作った後に操作中を回すので、ここでも地図だけを先に作る(--proxy-first-call で省いて
+        // 製品は確定の処理か自動調整の受け渡しが地図とゾーンの選択を作った後に操作中を回すので、ここでも地図と元の解像度の選択を先に作る(--proxy-first-call で省いて
         // 最初の 1 回の道を測る)。IROCA_PROXY_REPEAT 回(既定 1)、同じ選択キャッシュで繰り返し、最後の回の出力を返す(2 回目 = 選択も温まった後)。
         // IROCA_PROXY_SELCACHE=1: 製品の _proxySelectionCache と同じく、縮小した画像用の選択キャッシュを回の間で持ち越す。
         // IROCA_PROXY_VARY: 2 回目以降に動かすもの。1 = 許容範囲(+IROCA_PROXY_TOLSTEP ずつ。既定 0.01)、color = 塗り先の色、mixed = 色 4 コマ → 許容 4 コマ → 色 4 コマ → 元へ。
@@ -1382,6 +1382,17 @@ namespace Iroca {
                     if (warmMap && DebugCaptureHooks.UseMaterialSelection) {
                         Color32* scenePx = fullPx;
                         fullCache.AcquireScene(w, h, () => new PixelProcessor.MaterialScene(scenePx, w, h)).Dispose();
+                        // 製品の確定の処理が控える、ゾーンごとの元の解像度の選択も先に作る(操作中は、元の解像度で一度選んだゾーンだけを
+                        // 元の解像度で選ぶ。一度も選んでいない最初の 1 回は縮小の道。PixelProcessor.RunMaterialSelection)。
+                        var warmSettings = st.ToRecolorSettings();
+                        var warmStrength = new float[w * h];
+                        fixed (float* warmPtr = warmStrength) {
+                            foreach (var z in zoneList) {
+                                if (z.enabled && z.mode == SelectionMode.ColorPick) {
+                                    PixelProcessor.SimulateSelection(fullPx, w, h, z, in warmSettings, masks, null, warmPtr, default, fullCache);
+                                }
+                            }
+                        }
                     }
                     for (int it = 0; it < repeat; it++) {
                         var settings = st.ToRecolorSettings();

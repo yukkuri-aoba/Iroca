@@ -122,7 +122,11 @@ namespace Iroca
 
         private static SelectionResult RunMaterialSelection(RunContext run, ColorZone zone, ZoneBuffers zb, NativeBitMask zoneMaskLayer, bool zMixMode)
         {
-            if (run.FullSource != null && (run.FullSource.W != run.W || run.FullSource.H != run.H)) {
+            // 操作中で、このゾーンを元の解像度で一度でも選んだ(確定か操作中の写しが控えた)ときだけ、元の解像度で選んで縮める。
+            // 一度も選んでいない最初の 1 回は、地図があっても縮小の道で先に出す(元の解像度の境の帯を作り終えるまで、大きな面では
+            // 数秒なにも出ないため。ユーザーの判断「粗くても先に出す」)。確定が届けば置き換わり、次の操作から元の解像度で選ぶ。
+            if (run.FullSource != null && (run.FullSource.W != run.W || run.FullSource.H != run.H)
+                && run.FullSource.Cache.HasZoneSelection(zone.id, run.FullSource.W, run.FullSource.H)) {
                 return RunMaterialSelectionFromFull(run, zone, zb, zoneMaskLayer, zMixMode);
             }
             int w = run.W, h = run.H, len = run.Len;
@@ -347,7 +351,8 @@ namespace Iroca
         /// 操作中の処理を、元の解像度の選択で行えるなら <see cref="ProxyFromFull"/> を作る(行えなければ null = 縮小した画像で選ぶ今の道)。
         /// 行える条件: 新しい選択が有効で、元の解像度の領域・素材の地図を <paramref name="cache"/> が既に持っている
         /// (確定の処理か自動調整の受け渡しが作ったもの)。地図が無い最初の 1 回は縮小の道で出し、操作を止めない(元の解像度の地図を
-        /// 作ると 4K で 0.4〜1.1 秒かかる)。地図ができた次の回から切り替わる。作った物が指す画素・マスクの持ち主は呼び出し側で、
+        /// 作ると 4K で 0.4〜1.1 秒かかる)。地図ができた次の回から切り替わる。地図があっても、元の解像度で一度も選んでいないゾーンは
+        /// そのゾーンだけ縮小の道で選ぶ(<see cref="RunMaterialSelection"/>。境の帯を作る間、操作を止めない)。作った物が指す画素・マスクの持ち主は呼び出し側で、
         /// 操作中の処理が返るまで保つこと(ここでは参照を足さない)。
         /// </summary>
         internal static ProxyFromFull TryCreateProxyFromFull(Color32* pixels, int w, int h, in RecolorSettings settings,
