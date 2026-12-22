@@ -411,6 +411,57 @@ namespace Iroca {
                     "追跡: 色移りの升に採った仮の選択 E は、入った段 Glint・外した段 Tint・理由 TintTakesGlint");
             }
 
+            // 帯の画素の地色基準: 塗る帯の画素は、ゾーン全体の基準でなく近い部品の基準で塗る(暗く塗れるときだけ。明るい輪を作らない向き)。
+            {
+                const int BW = 9, BH = 5, Len = BW * BH;
+                const float Zone = 0.3f;
+                int* labels = stackalloc int[Len];
+                byte* mix = stackalloc byte[Len];
+                float* str = stackalloc float[Len];
+                float* mid = stackalloc float[Len];
+                float* up = stackalloc float[Len];
+                var scan = new SelectionCache.PostBox { Has = true, MinX = 0, MinY = 0, MaxX = BW - 1, MaxY = BH - 1 };
+                float[] Run(bool flipX, bool flipY) {
+                    for (int y = 0; y < BH; y++) {
+                        for (int x = 0; x < BW; x++) {
+                            int sx = flipX ? BW - 1 - x : x, sy = flipY ? BH - 1 - y : y;
+                            int i = y * BW + x;
+                            // 左端の列 = 明るい基準の部品、右端の列 = 暗い基準の部品、右下の隅 = 中くらいの部品、間は帯。
+                            float v = sx == 0 ? 0.6f : (sx == BW - 1 && sy < BH - 1 ? 0.1f : (sx == BW - 1 ? 0.5f : -1f));
+                            mid[i] = v;
+                            up[i] = v < 0f ? -1f : v / 4f;
+                            labels[i] = v < 0f ? 1 : 0;
+                            mix[i] = 0;
+                            str[i] = sx == 2 && sy == 0 ? 0f : 1f;
+                        }
+                    }
+                    var band = new PixelProcessor.BandPixels(labels, mix, new[] { false, true }, null, null);
+                    PixelProcessor.SpreadComponentRefToBand(str, BW, BH, mid, up, band, Zone, scan, default);
+                    var r = new float[Len * 2];
+                    for (int y = 0; y < BH; y++) {
+                        for (int x = 0; x < BW; x++) {
+                            int i = (flipY ? BH - 1 - y : y) * BW + (flipX ? BW - 1 - x : x);
+                            r[y * BW + x] = mid[i];
+                            r[Len + y * BW + x] = up[i];
+                        }
+                    }
+                    return r;
+                }
+                float[] plain = Run(false, false);
+                float At(int x, int y) => plain[y * BW + x];
+                Check(At(1, 2) == 0.6f && At(3, 2) == 0.6f && plain[Len + 2 * BW + 1] == 0.6f / 4f, "帯の基準: 近い部品の基準(mid・up の組)を配る");
+                Check(At(4, 0) == 0.6f, "帯の基準: 同じ距離なら値の大きい方");
+                Check(At(6, 1) == -1f, "帯の基準: ゾーン全体より暗い基準は配らない(ゾーン全体の基準のまま)");
+                Check(At(7, 4) == 0.5f, "帯の基準: 距離が近い方の部品");
+                Check(At(2, 0) == -1f, "帯の基準: 塗らない画素には書かない");
+                Check(At(0, 0) == 0.6f && At(8, 0) == 0.1f, "帯の基準: 地図にあった画素の値は変えない");
+                bool same = true;
+                foreach (var f in new[] { (true, false), (false, true), (true, true) }) {
+                    same &= plain.AsSpan().SequenceEqual(Run(f.Item1, f.Item2));
+                }
+                Check(same, "帯の基準: 左右・上下の反転で変わらない");
+            }
+
             // 操作中(縮小)と確定が一致する: 元の解像度の地図があるときは、操作中の選択を元の解像度で決めて縮小の画素へ写す
             // (ProxyFromFull)。地図が無いときは作らない(null = 縮小の道。最初の 1 回)。同じ画像・同じゾーンで、操作中の変化画素が
             // 確定の出力を同じ縮小の鎖で縮めたものの変化画素と、縮小の道より近く、IoU 0.95 以上で重なる。

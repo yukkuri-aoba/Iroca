@@ -327,6 +327,10 @@ namespace Iroca {
                 if (mapCopy != null) {
                     s_floatPool.Return(mapCopy);
                 }
+                // 帯の升の画素は地図に入らない(上の硬い地図で 0)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
+                if (bm.Active && zRegMidMap != null) {
+                    SpreadComponentRefToBand(strength, w, h, zRegMidMap, zRegUpMap, bm, zRegLmid, z.Scan, cancellationToken);
+                }
                 _sub.Mark(SpMedianLMap);
                 _phaseTicks[PhRegionStats] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
 
