@@ -69,6 +69,8 @@ namespace Iroca {
             public float* Strength;    // マスクの契約を掛けた後の強度
             // どの照合で選ぶか(SimulateSelection の match)。選択キャッシュの鍵に入る(RunSelection)。
             public SelectionMatch Match;
+            // 操作中の縮小の写し(RunMaterialSelectionFromFull)が、元の解像度の選択の途中へ差し込む口。null = 差し込まない。
+            public FullSelectionProbe Probe;
 
             /// <summary>
             /// マスクの契約の後の強度を書く。後段が読むのは範囲 scan の中だけ(<see cref="ZoneState.Scan"/>)なので、
@@ -94,6 +96,21 @@ namespace Iroca {
                     }
                 });
             }
+        }
+
+        /// <summary>
+        /// 操作中の縮小の写し(<see cref="RunMaterialSelectionFromFull"/>)が、元の解像度の選択(<see cref="SimulateSelection"/>)の
+        /// 途中へ差し込む口。元の解像度の選択キャッシュの項目が合う(取り出す前)と、その項目の番号で <see cref="TryServe"/> を呼ぶ。
+        /// true が返ったら、呼び出し側が縮小後の強さを自分の選択キャッシュから取り出し済みなので、元の解像度の選択はそこで止まる
+        /// (強さを書かず、取り出しも縮小もしない)。
+        /// </summary>
+        private sealed class FullSelectionProbe {
+            public System.Func<long, bool> TryServe;
+            /// <summary>
+            /// 元の解像度の選択が最後に使った(取り出した)項目の番号。0 = 選択を計算し直した(項目の番号が分からない)。
+            /// 取り出しと取り出しの間に項目が替わっても、強さを写した項目の番号になるよう、取り出すたびに書き直す。
+            /// </summary>
+            public long EntryId;
         }
 
         /// <summary>
@@ -274,6 +291,12 @@ namespace Iroca {
             /// 計算し直したとき・キャッシュが無いときは 0。段の控え(<see cref="StageMemo"/>)を取り出す・戻すのに使う。
             /// </summary>
             public long CacheEntryId;
+
+            /// <summary>
+            /// 選択は元の解像度の結果を縮小後の控えから取り出し済みで、強さは書いていない(<see cref="FullSelectionProbe"/>)。
+            /// 元の解像度の選択(選択だけの処理)が、ここで止まるのに使う。
+            /// </summary>
+            public bool Served;
         }
     }
 }

@@ -240,7 +240,16 @@ namespace Iroca {
         internal static void SimulateSelection(Color32* pixels, int w, int h, ColorZone zone,
             in RecolorSettings settings, MaskSnapshot masks, bool* selected, float* strength,
             CancellationToken cancellationToken = default, SelectionCache selectionCache = null,
-            SelectionMatch match = SelectionMatch.Paint) {
+            SelectionMatch match = SelectionMatch.Paint)
+            => SimulateSelectionCore(pixels, w, h, zone, in settings, masks, selected, strength, cancellationToken, selectionCache, match, null);
+
+        /// <summary>
+        /// <see cref="SimulateSelection"/> の本体。probe(null 可)は操作中の縮小の写しが差し込む口(<see cref="FullSelectionProbe"/>)。
+        /// 止まったとき(probe が控えから取り出し済み)は、selected・strength へ何も書かない。
+        /// </summary>
+        private static void SimulateSelectionCore(Color32* pixels, int w, int h, ColorZone zone,
+            in RecolorSettings settings, MaskSnapshot masks, bool* selected, float* strength,
+            CancellationToken cancellationToken, SelectionCache selectionCache, SelectionMatch match, FullSelectionProbe probe) {
             if (pixels == null) {
                 throw new System.ArgumentNullException(nameof(pixels));
             }
@@ -248,7 +257,7 @@ namespace Iroca {
                 throw new System.ArgumentNullException(nameof(zone));
             }
             CheckSize(w, h);
-            var sink = new SelectionSink { Selected = selected, Strength = strength, Match = match };
+            var sink = new SelectionSink { Selected = selected, Strength = strength, Match = match, Probe = probe };
             // 入力の控えに pixels そのものを渡す(選択だけなら pixels へは書かないので、写さない)。
             ProcessPixelsArrayCore(pixels, w, h, masks, new[] { zone }, in settings,
                 cancellationToken, null, selectionCache, pixels, sink);

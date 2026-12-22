@@ -140,6 +140,9 @@ namespace Iroca {
                 var sel = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick
                     ? RunMaterialSelection(run, zone, zb, zoneMaskLayer, zMixMode)
                     : RunSelection(run, zone, zb, zoneMaskLayer, zMixMode, sampH, sampS, sampV);
+                if (sel.Served) {
+                    return;   // 縮小の写しが控えから取り出し済み(FullSelectionProbe)。強さは書かない
+                }
                 float* strength = sel.Strength;
 
                 // マスクの契約の 1 つ目(除外の掛け直し)。含めるは ApplyInclude(再着色では RecolorStatsStage の中)。

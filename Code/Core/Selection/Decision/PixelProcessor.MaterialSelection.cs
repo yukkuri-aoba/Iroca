@@ -123,7 +123,7 @@ namespace Iroca
         private static SelectionResult RunMaterialSelection(RunContext run, ColorZone zone, ZoneBuffers zb, NativeBitMask zoneMaskLayer, bool zMixMode)
         {
             if (run.FullSource != null && (run.FullSource.W != run.W || run.FullSource.H != run.H)) {
-                return RunMaterialSelectionFromFull(run, zone, zb);
+                return RunMaterialSelectionFromFull(run, zone, zb, zoneMaskLayer, zMixMode);
             }
             int w = run.W, h = run.H, len = run.Len;
             Color32* original = run.Original;
@@ -142,11 +142,26 @@ namespace Iroca
                 int antiAliasCleanup = run.AntiAliasCleanup, holeFillPasses = run.HoleFillPasses, holeFillMinNeighbors = run.HoleFillMinNeighbors;
                 selKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses, holeFillMinNeighbors,
                     relaxedSatMin, maskW, maskH, zMixMode, match, material: true);
+                SelectionCache.MaskReuseCheck exclusionUnchanged = (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask);
+                // 操作中の縮小の写し(RunMaterialSelectionFromFull)が元の解像度の選択を回しているときは、項目が合う(取り出す前)ところで
+                // 項目の番号を渡す。縮小後の強さを写し側が持っていれば、ここで止まる(全画素の取り出し・書き出し・縮小をしない)。
+                // 項目が合うかの見方(鍵・除外マスクの比べ直し)は下の取り出しと同じで、値は写さない。
+                var probe = run.SelectionOnly?.Probe;
+                if (probe != null) {
+                    probe.EntryId = 0;
+                    if (selectionCache.TryCopy(zone.id, selKey, w, h, null, run.CommonMask, zoneMaskLayer, exclusionUnchanged,
+                            out _, out long probedEntryId) && probe.TryServe(probedEntryId)) {
+                        probe.EntryId = probedEntryId;
+                        return new SelectionResult { Served = true };
+                    }
+                }
                 float* restored = zb.Strength = s_floatPool.Rent(len);
-                if (selectionCache.TryCopy(zone.id, selKey, w, h, restored, run.CommonMask, zoneMaskLayer,
-                        (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask),
+                if (selectionCache.TryCopy(zone.id, selKey, w, h, restored, run.CommonMask, zoneMaskLayer, exclusionUnchanged,
                         out var cachedBox, out long cachedEntryId))
                 {
+                    if (probe != null) {
+                        probe.EntryId = cachedEntryId;
+                    }
                     return new SelectionResult { Strength = restored, Box = cachedBox, CacheEntryId = cachedEntryId };
                 }
                 s_floatPool.Return(restored);
@@ -347,25 +362,71 @@ namespace Iroca
         /// <summary>
         /// 元の解像度で選択を決め(<see cref="SimulateSelection"/>。確定の処理と同じ道・同じ強度)、縮小した画素の強さにする
         /// (<see cref="BoxDownsampleStrength"/>)。縮小した画像の領域の地図は選択に使わない。境の帯は強さに入っているので持たない。
+        ///
+        /// 縮小後の強さは、縮小用の選択キャッシュ(<see cref="RunContext.SelectionCache"/>)の項目に控える。鍵は
+        /// 「元の解像度の選択キャッシュの項目の番号 + 縮小側の選択の鍵」(<see cref="ProxyStrengthKey"/>)。項目の番号は選択キャッシュを
+        /// 作るたびに進む通し番号で、元の解像度の選択の鍵・除外マスクの中身・原本ごとに別になる(元の解像度の選択が同じ項目を取り出せる
+        /// ときだけ、同じ番号になる)ので、同じ番号 = 縮小前の強さが同じ。縮小の寸法は項目の寸法(<c>W</c>・<c>H</c>)が見る。
+        /// 同じ項目の間(色だけ変えたコマ)は、元の解像度の取り出し・書き出し・縮小を飛ばし、返す項目の番号も渡す
+        /// (<see cref="SelectionResult.CacheEntryId"/>)ので、段の控え(<see cref="StageMemo"/>)も縮小の道と同じに効く。
+        /// 元の解像度の選択を計算し直したコマは項目の番号が分からないので控えない(次のコマで同じ項目を取り出したときに控える)。
+        /// 控えが使えない・使わない場合(縮小用の選択キャッシュが無い・ゾーンに含めるマスクがある)は、いつもの道(控えず、番号は 0)。
+        /// 含めるマスクは、元の解像度の選択の出力(強さ)に掛かる(<see cref="ApplyInclude"/>)のに、項目の番号の鍵に入らないので、
+        /// あるゾーンは控えを使わない。
         /// </summary>
-        private static SelectionResult RunMaterialSelectionFromFull(RunContext run, ColorZone zone, ZoneBuffers zb)
+        private static SelectionResult RunMaterialSelectionFromFull(RunContext run, ColorZone zone, ZoneBuffers zb,
+            NativeBitMask zoneMaskLayer, bool zMixMode)
         {
             var fs = run.FullSource;
             int w = run.W, h = run.H, len = run.Len;
             float* strength = zb.Strength = s_floatPool.Rent(len);
             float* full = s_floatPool.Rent(fs.W * fs.H);
+            var cache = run.SelectionCache;
+            bool keep = cache != null && cache.KeepsWholeSelection && !string.IsNullOrEmpty(zone.id)
+                && !(fs.Masks?.zoneIncludes != null && fs.Masks.zoneIncludes.ContainsKey(zone.id));
+            FullSelectionProbe probe = null;
+            string proxyKeyTail = null;
+            SelectionCache.PostBox servedBox = default;
+            long servedEntryId = 0;
+            bool served = false;
+            if (keep) {
+                int maskW = run.MaskW, maskH = run.MaskH;
+                ulong* commonMask = run.CommonBits;
+                ulong* zoneMask = NativeBitMask.BitsOf(zoneMaskLayer);
+                proxyKeyTail = BuildSelectionKey(zone, run.EdgeFeather, run.AntiAliasCleanup, run.HoleFillPasses, run.HoleFillMinNeighbors,
+                    run.RelaxedSatMin, maskW, maskH, zMixMode, SelectionMatch.Paint, material: true);
+                var commonLayer = run.CommonMask;
+                float* servedInto = strength;
+                probe = new FullSelectionProbe {
+                    TryServe = fullEntryId => {
+                        if (cache.TryCopy(zone.id, ProxyStrengthKey(fullEntryId, proxyKeyTail), w, h, servedInto, commonLayer, zoneMaskLayer,
+                                (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask),
+                                out servedBox, out servedEntryId)) {
+                            served = true;
+                            return true;
+                        }
+                        return false;
+                    },
+                };
+            }
+            SelectionCache.PostBox box;
             try {
-                SimulateSelection(fs.Pixels, fs.W, fs.H, zone, in fs.Settings, fs.Masks, null, full, run.Ct, fs.Cache);
-                BoxDownsampleStrength(full, fs.W, fs.H, strength, w, h, run.Po);
+                SimulateSelectionCore(fs.Pixels, fs.W, fs.H, zone, in fs.Settings, fs.Masks, null, full, run.Ct, fs.Cache, SelectionMatch.Paint, probe);
+                if (!served) {
+                    BoxDownsampleStrength(full, fs.W, fs.H, strength, w, h, run.Po);
+                }
             } finally {
                 s_floatPool.Return(full);
             }
             zb.Band = null;
             zb.BandKnown = true;
+            if (served) {
+                return new SelectionResult { Strength = strength, Box = servedBox, CacheEntryId = servedEntryId };
+            }
             int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt(run.EdgeFeather * GaussianRadiusPerSigma) : 0;
             int margin = run.HoleFillPasses + Mathf.Max(0, run.AntiAliasCleanup) + blurRadius + 2;
             bool has = TryComputeStrengthBBox(strength, w, h, 0f, out int minX, out int minY, out int maxX, out int maxY, run.Ct);
-            var box = new SelectionCache.PostBox
+            box = new SelectionCache.PostBox
             {
                 Has = has,
                 MinX = has ? Mathf.Max(0, minX - margin) : 0,
@@ -373,7 +434,20 @@ namespace Iroca
                 MaxX = has ? Mathf.Min(w - 1, maxX + margin) : 0,
                 MaxY = has ? Mathf.Min(h - 1, maxY + margin) : 0,
             };
+            // 元の解像度の選択が項目を取り出して縮小した(項目の番号が分かる)なら、縮小後の強さを控える。
+            if (probe != null && probe.EntryId != 0) {
+                cache.StoreFrom(zone.id, ProxyStrengthKey(probe.EntryId, proxyKeyTail), strength, box, run.CommonMask, zoneMaskLayer,
+                    run.MaskW, run.MaskH, w, h, run.Ct);
+            }
             return new SelectionResult { Strength = strength, Box = box };
+        }
+
+        /// <summary>
+        /// 縮小後の強さの控え(<see cref="RunMaterialSelectionFromFull"/>)の鍵。先頭の "ff|" で、縮小した画像で選ぶ道の鍵
+        /// (<see cref="BuildSelectionKey"/> は数字で始まる)と取り違えない。
+        /// </summary>
+        private static string ProxyStrengthKey(long fullEntryId, string proxyKeyTail) {
+            return "ff|" + fullEntryId + "|" + proxyKeyTail;
         }
 
         /// <summary>強さの箱平均の縮小(<see cref="BoxDownsampleRegionInto"/> と同じ区切り)。</summary>
