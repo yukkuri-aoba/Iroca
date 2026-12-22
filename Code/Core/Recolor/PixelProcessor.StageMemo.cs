@@ -134,6 +134,7 @@ namespace Iroca {
             sb.Append(mixMode ? '1' : '0').Append(',');
             sb.Append(run.Buf.Claimed != null ? '1' : '0');
             sb.Append(run.Buf.ClaimedFlag != null ? '1' : '0');
+            sb.Append(run.StatsPixels != null ? '1' : '0');   // 統計を数える色(中身は原本と寸法で決まる)
             return sb.ToString();
         }
 

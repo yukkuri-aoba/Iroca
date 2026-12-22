@@ -838,7 +838,7 @@ namespace Iroca {
                         proxyPixels = ProcessProxyLikeProduct(pixels, w, h, proxyPixels, proxyRaw, proxyW, proxyH, masks, zoneList, st,
                             warmMap: System.Array.IndexOf(args, "--proxy-first-call") < 0);
                     } else {
-                        ProcessZones(proxyPixels, proxyW, proxyH, masks, zoneList, st, source: proxyRaw);
+                        ProcessZones(proxyPixels, proxyW, proxyH, masks, zoneList, st, source: proxyRaw, stats: ProxyStatsPixels(pixels, w, h));
                     }
                     // ScheduleProxyPreview と同じ: プロキシ寸法≠表示寸法のときだけ再縮小。
                     bool needsResample = proxyW != prevW || proxyH != prevH;
@@ -1371,6 +1371,7 @@ namespace Iroca {
             float tolStep = float.TryParse(Environment.GetEnvironmentVariable("IROCA_PROXY_TOLSTEP"), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out float ts) && ts > 0f ? ts : 0.01f;
             Color32[] result = null;
+            var statsPixels = ProxyStatsPixels(fullPixels, w, h);
             var fullCache = new SelectionCache();
             var proxySel = Environment.GetEnvironmentVariable("IROCA_PROXY_SELCACHE") == "1" ? new SelectionCache() : null;
             Color ColorAt(int k) {
@@ -1431,7 +1432,7 @@ namespace Iroca {
                             }
                         }
                         result = (Color32[])proxyRaw.Clone();
-                        ProcessZones(result, proxyW, proxyH, masks, zones, st, selectionCache: proxySel, source: proxyRaw, proxyFrom: from);
+                        ProcessZones(result, proxyW, proxyH, masks, zones, st, selectionCache: proxySel, source: proxyRaw, proxyFrom: from, stats: statsPixels);
                         if (hashEach) {
                             using var sha = System.Security.Cryptography.SHA256.Create();
                             byte[] hash = sha.ComputeHash(System.Runtime.InteropServices.MemoryMarshal.AsBytes(result.AsSpan()).ToArray());
@@ -1446,10 +1447,24 @@ namespace Iroca {
             return result;
         }
 
+        // 操作中の処理が統計を数える色(製品の PreviewPipeline.ScheduleProxyPreview と同じ。縮小しないソースでは null)。
+        internal static unsafe Color32[] ProxyStatsPixels(Color32[] full, int w, int h) {
+            PixelProcessor.ComputeFitSize(w, h, IrocaConsts.Preview.ProxyMaxSize, out int proxyW, out int proxyH, out float scale);
+            if (scale >= 1f) {
+                return null;
+            }
+            var stats = new Color32[proxyW * proxyH];
+            fixed (Color32* s = full)
+            fixed (Color32* d = stats) {
+                PixelProcessor.PointSampleInto(s, w, h, d, proxyW, proxyH, scale);
+            }
+            return stats;
+        }
+
         private static void ProcessZones(Color32[] pixels, int w, int h,
                                          MaskSnapshot masks, List<ColorZone> zoneList, SettingsCfg st,
                                          SelectionCache selectionCache = null, Color32[] source = null,
-                                         PixelProcessor.ProxyFromFull proxyFrom = null) {
+                                         PixelProcessor.ProxyFromFull proxyFrom = null, Color32[] stats = null) {
             // --explain: 段ごとの強さを記録し、選択キャッシュは使わない(Harness.Explain.cs)。出力は変わらない。
             ExplainCapture explain = null;
             Color32[] explainOriginal = null;
@@ -1461,7 +1476,7 @@ namespace Iroca {
             var sw = Stopwatch.StartNew();
             PixelProcessor.ProcessPixelsArray(
                 pixels, w, h, masks, zoneList, st.ToRecolorSettings(),
-                selectionCache: selectionCache, debug: (IDebugCapture)explain ?? TakeStageDump(), sourcePixels: source, proxyFrom: proxyFrom);
+                selectionCache: selectionCache, debug: (IDebugCapture)explain ?? TakeStageDump(), sourcePixels: source, proxyFrom: proxyFrom, statsPixels: stats);
             sw.Stop();
             Console.Error.WriteLine($"PROCESS_MS {sw.Elapsed.TotalMilliseconds:F2}");
             if (explain != null) {

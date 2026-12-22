@@ -58,6 +58,8 @@ namespace Iroca {
             public SelectionSink SelectionOnly;
             // 操作中(縮小した画像の)処理で、選択を元の解像度で決めるための入力(ProxyFromFull)。null = その画像の解像度で決める。
             public ProxyFromFull FullSource;
+            // 操作中(縮小した画像の)処理で、再着色の統計を数える色(平均していない色。PointSampleInto。長さ Len)。null = Original で数える。
+            public Color32* StatsPixels;
         }
 
         /// <summary>

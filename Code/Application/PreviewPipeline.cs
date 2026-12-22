@@ -140,11 +140,13 @@ namespace Iroca {
         private readonly PreviewJob<ProxyResult> _proxyJob = new PreviewJob<ProxyResult>();
         private struct ProxyResult {
             public NativePixels processed, raw, proxy;
+            public NativePixels stats;   // 統計を数える色(ProxySourceCache.stats)。縮小しないソースでは null
 
             public void Release() {
                 processed?.Release();
                 raw?.Release();
                 proxy?.Release();
+                stats?.Release();
             }
         }
 
@@ -229,11 +231,13 @@ namespace Iroca {
             // 以下は参照を 1 つずつ持つ(寸法が同じなら display は proxy と同じもので、参照を 2 つ持つ)。
             public NativePixels proxy;   // プロキシ寸法(処理前)
             public NativePixels display; // proxy を表示寸法へ縮小したもの
+            public NativePixels stats;   // 統計を数える色(PixelProcessor.PointSampleInto)。縮小しないソースでは null
 
             public void Release() {
                 proxy?.Release();
                 display?.Release();
-                proxy = display = null;
+                stats?.Release();
+                proxy = display = stats = null;
             }
         }
         private ProxySourceCache _proxySource;
@@ -1159,10 +1163,11 @@ namespace Iroca {
             bool masksHandedOver = false;
             var cachedProxy = cached?.proxy.AddRef();
             var cachedDisplay = cached?.display.AddRef();
+            var cachedStats = cached?.stats?.AddRef();
             _proxyJob.Schedule(
                 work: token => {
                     marks.WorkStart = PreviewLatencyCycle.Now;
-                    NativePixels proxyRaw = null, proxyPixels = null, processedDisplay = null, rawForJob = null;
+                    NativePixels proxyRaw = null, proxyPixels = null, processedDisplay = null, rawForJob = null, stats = null;
                     bool handedOff = false;
                     try {
                         // ソースをプロキシ解像度へ縮小してから処理する(全フェーズが画素数に比例して軽くなる)。
@@ -1179,6 +1184,13 @@ namespace Iroca {
                             PixelProcessor.BoxDownsampleInto(src.Ptr, req.srcW, req.srcH,
                                 proxyRaw.Ptr, proxyW, proxyH, proxyScale);
                         }
+                        // 基準色などの統計は、平均していない色で数える(平均した色で数えると、確定より淡く塗られる)。
+                        if (cachedStats != null) {
+                            stats = cachedStats.AddRef();
+                        } else if (cachedProxy == null && proxyScale < 1f) {
+                            stats = NativePixels.Allocate(proxyW, proxyH);
+                            PixelProcessor.PointSampleInto(src.Ptr, req.srcW, req.srcH, stats.Ptr, proxyW, proxyH, proxyScale);
+                        }
                         proxyPixels = NativePixels.Allocate(proxyW, proxyH);
                         proxyPixels.CopyFrom(proxyRaw);
                         marks.CoreStart = PreviewLatencyCycle.Now;
@@ -1186,7 +1198,8 @@ namespace Iroca {
                         PixelProcessor.ProcessPixelsNative(proxyPixels.Ptr, proxyW, proxyH, jobMasks, req.zonesSnapshot,
                             req.settings, token,
                             debug: null, selectionCache: proxySelCache,
-                            sourcePixels: proxyRaw.Ptr, proxyFrom: fullSrc);
+                            sourcePixels: proxyRaw.Ptr, proxyFrom: fullSrc,
+                            statsPixels: stats != null ? stats.Ptr : null);
                         marks.CoreEnd = PreviewLatencyCycle.Now;
                         marks.CoreReport = DebugCaptureHooks.TakeThreadPerfReport();
 
@@ -1212,12 +1225,13 @@ namespace Iroca {
                         marks.WorkEnd = PreviewLatencyCycle.Now;
                         handedOff = true;
                         masksHandedOver = chainFull;
-                        return new ProxyResult { processed = processedDisplay, raw = rawForJob, proxy = proxyRaw };
+                        return new ProxyResult { processed = processedDisplay, raw = rawForJob, proxy = proxyRaw, stats = stats };
                     } finally {
                         // 処理の写しは結果に渡した分(参照を足した分)を除いて返す。取り消し・例外で結果を渡さなかったときは全部返す。
                         proxyPixels?.Release();
                         if (!handedOff) {
                             proxyRaw?.Release();
+                            stats?.Release();
                             processedDisplay?.Release();
                             rawForJob?.Release();
                         }
@@ -1235,9 +1249,11 @@ namespace Iroca {
                             prevH = req.prevH,
                             proxy = result.proxy.AddRef(),
                             display = result.raw.AddRef(),
+                            stats = result.stats?.AddRef(),
                         });
                     }
                     result.proxy.Release();
+                    result.stats?.Release();
                     // 表示寸法の 2 枚の参照は、表示へ渡すフレームが引き取る。
                     SetPending(new PreviewFrame {
                         Processed = result.processed,
@@ -1273,6 +1289,7 @@ namespace Iroca {
                     src?.Release();
                     cachedProxy?.Release();
                     cachedDisplay?.Release();
+                    cachedStats?.Release();
                     if (!masksHandedOver) {
                         jobMasks?.Release();
                     }

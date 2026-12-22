@@ -115,7 +115,8 @@ namespace Iroca {
                         }
                         try {
                             PixelProcessor.ProcessPixelsArray(px, proxyW, proxyH, masks, zones, st,
-                                selectionCache: ReferenceEquals(cache, on) ? cache : null, sourcePixels: proxyRaw, proxyFrom: from);
+                                selectionCache: ReferenceEquals(cache, on) ? cache : null, sourcePixels: proxyRaw, proxyFrom: from,
+                                statsPixels: ProxyStatsPixels(basePixels, w, h));
                         } finally {
                             masks.Release();
                         }

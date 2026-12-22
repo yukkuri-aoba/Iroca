@@ -130,6 +130,8 @@ namespace Iroca {
         // sourcePixels: 呼び出した時点の pixels と同じ中身の配列(長さ w*h 以上)。処理中は読むだけで、
         //   呼び出し側も書き換えないこと。渡すと入力のスナップショット(4K で 64MB の複製)を作らずにこれを読む。
         //   プレビューはソース画素を pixels へ写してから呼ぶので、写し元をそのまま渡せる。null なら内部で複製する。
+        // statsPixels: 縮小した画像を処理するとき(操作中のプレビュー)だけ渡す、同じ寸法の「平均していない色」(PointSampleInto)。
+        //   基準色などの統計(RecolorStatsStage.Analyze)を、pixels の代わりにこの色で数える。処理中は読むだけ。null なら pixels の色で数える。
         public static void ProcessPixelsArray(
             Color32[] pixels, int w, int h,
             MaskSnapshot masks,
@@ -139,7 +141,8 @@ namespace Iroca {
             IDebugCapture debug = null,
             SelectionCache selectionCache = null,
             Color32[] sourcePixels = null,
-            ProxyFromFull proxyFrom = null) {
+            ProxyFromFull proxyFrom = null,
+            Color32[] statsPixels = null) {
             // 引数検証。長さの足りない配列をポインタで読み書きすると範囲の外を触るので、固定する前に確かめる。
             // 作業配列を借りるより前に投げるので、借りたものが返らないままになることも無い。
             if (pixels == null) {
@@ -160,11 +163,16 @@ namespace Iroca {
                         $"sourcePixels.Length({sourcePixels.Length}) < w*h({lenLong})", nameof(sourcePixels));
                 }
             }
+            if (statsPixels != null && statsPixels.Length < lenLong) {
+                throw new System.ArgumentException(
+                    $"statsPixels.Length({statsPixels.Length}) < w*h({lenLong})", nameof(statsPixels));
+            }
             // 処理の間だけ固定してポインタで読み書きする(出力の配列は呼び出し側の持ち物のまま)。
             fixed (Color32* px = pixels)
-            fixed (Color32* src = sourcePixels) {
+            fixed (Color32* src = sourcePixels)
+            fixed (Color32* stats = statsPixels) {
                 ProcessPixelsArrayCore(px, w, h, masks, sortedZones, in settings,
-                    cancellationToken, debug, selectionCache, src, proxyFrom: proxyFrom);
+                    cancellationToken, debug, selectionCache, src, proxyFrom: proxyFrom, statsPixels: stats);
             }
         }
 
@@ -183,7 +191,8 @@ namespace Iroca {
             IDebugCapture debug = null,
             SelectionCache selectionCache = null,
             Color32* sourcePixels = null,
-            ProxyFromFull proxyFrom = null) {
+            ProxyFromFull proxyFrom = null,
+            Color32* statsPixels = null) {
             if (pixels == null) {
                 throw new System.ArgumentNullException(nameof(pixels));
             }
@@ -192,7 +201,7 @@ namespace Iroca {
                 throw new System.ArgumentException("sourcePixels must not be the pixels buffer itself", nameof(sourcePixels));
             }
             ProcessPixelsArrayCore(pixels, w, h, masks, sortedZones, in settings,
-                cancellationToken, debug, selectionCache, sourcePixels, proxyFrom: proxyFrom);
+                cancellationToken, debug, selectionCache, sourcePixels, proxyFrom: proxyFrom, statsPixels: statsPixels);
         }
 
         /// <summary>
@@ -305,7 +314,8 @@ namespace Iroca {
             SelectionCache selectionCache,
             Color32* sourcePixels,
             SelectionSink selectionOnly = null,
-            ProxyFromFull proxyFrom = null) {
+            ProxyFromFull proxyFrom = null,
+            Color32* statsPixels = null) {
             // 全体設定を同じ名前のローカルへ展開する。in 引数はラムダから参照できないので、
             // 本体(ラムダを含む)はこのローカルだけを読み、settings は以降参照しない。
             float edgeFeather = settings.edgeFeather;
@@ -464,6 +474,7 @@ namespace Iroca {
                     Sub = _sub,
                     SelectionOnly = selectionOnly,
                     FullSource = proxyFrom,
+                    StatsPixels = statsPixels,
                 };
 
                 runForCleanup = run;
@@ -531,6 +542,46 @@ namespace Iroca {
         public static void BoxDownsampleInto(Color32* src, int srcW, int srcH,
             Color32* dst, int dstW, int dstH, float scale)
             => BoxDownsampleRegionInto(src, (long)srcW * srcH, srcW, 0, 0, srcW, srcH, dst, dstW, dstH, scale);
+
+        /// <summary>
+        /// 縮小した画像の画素ごとに、対応する src の範囲(<see cref="BoxDownsampleInto"/> と同じ区切り)から 1 画素だけを抜いて並べる。
+        /// 操作中のプレビューが、再着色の統計(基準色・彩度の分位・領域 L)を数える色に使う。箱平均の色で数えると、暗い輪郭線・縁・柄が
+        /// 中間の色に混ざって数が増え、基準色が元の解像度より暗く淡くなる(プレビューが確定より淡く見えた)。抜いた色は混ざらないので、
+        /// 色の割合が元の解像度と同じになる。
+        /// 抜く位置は範囲の中で画素ごとに散らす(いつも同じ位置だと、織り目など縮小率と同じ周期の柄で片方の色だけを拾う)。
+        /// 位置は (x, y) だけで決まるので、結果は毎回同じ。
+        /// </summary>
+        public static void PointSampleInto(Color32* src, int srcW, int srcH, Color32* dst, int dstW, int dstH, float scale) {
+            if (src == null) {
+                throw new System.ArgumentNullException(nameof(src));
+            }
+            if (dst == null) {
+                throw new System.ArgumentNullException(nameof(dst));
+            }
+            if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0 || !(scale > 0f)) {
+                throw new System.ArgumentOutOfRangeException(nameof(scale),
+                    $"invalid downsample params: src={srcW}x{srcH} dst={dstW}x{dstH} scale={scale}");
+            }
+            Parallel.For(0, dstH, CoreParallelism.Options(), y => {
+                int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
+                int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
+                Color32* row = dst + (long)y * dstW;
+                for (int x = 0; x < dstW; x++) {
+                    int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
+                    int sx1 = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
+                    // (x, y) を混ぜたハッシュ(MurmurHash3 の仕上げ)。上位と下位の 16bit を横と縦の位置に使う。
+                    uint n = unchecked(((uint)x * 73856093u) ^ ((uint)y * 19349663u));
+                    n ^= n >> 16;
+                    n = unchecked(n * 0x85EBCA6Bu);
+                    n ^= n >> 13;
+                    n = unchecked(n * 0xC2B2AE35u);
+                    n ^= n >> 16;
+                    int sx = sx0 + (int)((n & 0xFFFFu) * (uint)(sx1 - sx0 + 1) >> 16);
+                    int sy = sy0 + (int)((n >> 16) * (uint)(sy1 - sy0 + 1) >> 16);
+                    row[x] = src[(long)sy * srcW + sx];
+                }
+            });
+        }
 
         /// <summary>
         /// <see cref="BoxDownsample"/> の、src の一部(左下 (x0, y0)・regionW×regionH、1 行 srcStride 画素)を

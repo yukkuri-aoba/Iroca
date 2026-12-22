@@ -70,6 +70,76 @@ namespace Iroca.EditorTests {
             Assert.Greater(dst[(prevH - 1) * w].r, 250, "元の最後の行まで届いていない");
         }
 
+        // 1 画素ずつ抜く縮小は、色を混ぜない(元の範囲の中にある色だけ)。縮小率と同じ周期の柄でも、両方の色を元の割合どおりに拾う。
+        [Test]
+        public unsafe void PointSample_KeepsColorsUnmixed_EvenForPatternsAtTheSamplingPeriod() {
+            const int w = 1024, h = 512, dw = 128, dh = 64;   // 1/8
+            var a = new Color32(200, 30, 30, 255);
+            var b = new Color32(20, 20, 60, 255);
+            var src = new Color32[w * h];
+            for (int i = 0; i < src.Length; i++) {
+                src[i] = i % w % 8 < 2 ? b : a;   // 8 画素ごとの縦縞(b が 1/4)
+            }
+            var dst = new Color32[dw * dh];
+            fixed (Color32* s = src)
+            fixed (Color32* d = dst) {
+                PixelProcessor.PointSampleInto(s, w, h, d, dw, dh, dw / (float)w);
+            }
+            int nb = 0;
+            foreach (var c in dst) {
+                Assert.IsTrue(c.Equals(a) || c.Equals(b), $"元に無い色 {c}");
+                nb += c.Equals(b) ? 1 : 0;
+            }
+            Assert.AreEqual(0.25, nb / (double)dst.Length, 0.03, "柄の色の割合が元と違う");
+        }
+
+        // 操作中(縮小した画像)の塗りの平らな所が、確定と同じ色になる。細い暗い線の入った布では、箱平均の色で基準色を数えると
+        // 線と地が混ざった暗い色が増え、平らな所が確定より淡く塗られていた。
+        [Test]
+        public unsafe void ProxyRecolor_FlatAreaMatchesTheFullResolutionResult() {
+            const int size = 2048;
+            var ground = new Color32(40, 90, 200, 255);
+            var line = new Color32(12, 26, 60, 255);
+            var src = new Color32[size * size];
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    // 右上の 1/4 は平らな地。ほかは 13 画素ごとに 3 画素の線。
+                    bool flat = x >= size / 2 && y >= size / 2;
+                    src[y * size + x] = !flat && (x % 13 < 3 || y % 13 < 3) ? line : ground;
+                }
+            }
+            var zone = new ColorZone { sampleColor = ground, targetColor = new Color(1f, 0.9f, 0.1f), tolerance = 0.5f };
+            zone.EnsureId();
+            var zones = new System.Collections.Generic.List<ColorZone> { zone };
+            var settings = RecolorSettings.Default;
+            var full = (Color32[])src.Clone();
+            PixelProcessor.ProcessPixelsArray(full, size, size, null, zones, in settings);
+
+            PixelProcessor.ComputeFitSize(size, size, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+            var raw = PixelProcessor.BoxDownsample(src, size, size, pw, ph, scale);
+            var stats = new Color32[pw * ph];
+            fixed (Color32* s = src)
+            fixed (Color32* d = stats) {
+                PixelProcessor.PointSampleInto(s, size, size, d, pw, ph, scale);
+            }
+            var proxy = (Color32[])raw.Clone();
+            PixelProcessor.ProcessPixelsArray(proxy, pw, ph, null, zones, in settings, sourcePixels: raw, statsPixels: stats);
+            var averaged = (Color32[])raw.Clone();
+            PixelProcessor.ProcessPixelsArray(averaged, pw, ph, null, zones, in settings, sourcePixels: raw);
+
+            Color32 want = full[size * 3 / 4 * size + size * 3 / 4];
+            Color32 got = proxy[ph * 3 / 4 * pw + pw * 3 / 4];
+            Color32 before = averaged[ph * 3 / 4 * pw + pw * 3 / 4];
+            TestContext.WriteLine($"平らな所: 確定 {want} / 操作中 {got} / 平均した色で数えたとき {before}");
+            Assert.IsFalse(want.Equals(ground), "テストの前提: 確定の出力が変わっている");
+            Assert.LessOrEqual(MaxDiff(want, got), 4, "操作中の平らな所の色が確定と違う");
+            Assert.LessOrEqual(MaxDiff(want, got), MaxDiff(want, before), "平均した色で数えるより確定から遠い");
+        }
+
+        private static int MaxDiff(Color32 a, Color32 b) {
+            return Mathf.Max(Mathf.Abs(a.r - b.r), Mathf.Max(Mathf.Abs(a.g - b.g), Mathf.Abs(a.b - b.b)));
+        }
+
         [Test]
         public void Region_RejectsOutOfRange() {
             var src = new Color32[100 * 50];

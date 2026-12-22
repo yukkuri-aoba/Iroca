@@ -19,13 +19,14 @@ namespace Iroca {
         private static class RecolorStatsStage {
             /// <summary>
             /// 塗り先に依らない統計(<see cref="StatsAnalysis"/>)を求めて控えに書く。読むのは含める前の強さ(無彩の固めと
-            /// デコンタミの後)・占有率・原本だけ。
+            /// デコンタミの後)・占有率・原本だけ(操作中の縮小した画像では、原本の代わりに <see cref="RunContext.StatsPixels"/>)。
             /// </summary>
             internal static void Analyze(RunContext run, ZoneState z) {
                 int w = run.W;
-                Color32* originalPixels = run.Original;
+                // 操作中(縮小した画像)は、平均していない色で数える(PointSampleInto)。色の表は平均した色のものなので使わない。
+                Color32* originalPixels = run.StatsPixels != null ? run.StatsPixels : run.Original;
                 var cancellationToken = run.Ct;
-                var palette = run.Palette;
+                var palette = run.StatsPixels != null ? null : run.Palette;
                 var _sub = run.Sub;
                 var zone = z.Zone;
                 float* strength = z.Strength;
