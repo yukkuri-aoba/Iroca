@@ -9,6 +9,8 @@ namespace Iroca {
     /// 境の帯の混ぜ直しの「選んだ側の色 F」(<see cref="MaterialMap.SoftEdgeSource"/> を四捨五入した RGB)の、画素ごとの控え。
     /// F は (帯・領域・画素の色) だけで決まり、塗り先の色に依らない。色だけ変えた手は同じ帯を使い回すので、
     /// 近くの領域の数だけ <c>Math.Exp</c> を回す F の計算を、手ごとにやり直さずに済む。
+    /// 同じ索引で、画素ごとの強さ(<see cref="MaterialMap.SoftEdgeStrength"/>。同じ鍵 = 帯・倍率・幅・画像の大きさで決まる)も控える(4 バイト。
+    /// 許容範囲だけ動かした手が、強さの exp の和をやり直さずに済む)。
     /// 控えるのは帯の升の領域(近くの領域の一覧が空でない領域)の画素だけで、1 画素 4 バイトの詰めた並び(ヒープの外)。
     /// 場所は、1 画素 1 ビットの印(行ごとの語)と、語ごとの先頭の通し番号(その語より前の印の数)から引く。
     /// 値は 0 = まだ計算していない、0 でなければ <see cref="Pack"/> した RGB。値は決まっているので、同じ画素へ別の手が同時に
@@ -30,6 +32,8 @@ namespace Iroca {
         private readonly ulong* _bits;
         private readonly int* _wordBase;
         private readonly uint* _entries;
+        private readonly NativeBuffer _strengthBuffer;  // 強さの値(float × 印の数。F と同じ並び・同じ寿命)
+        private readonly float* _strengths;
         private readonly int _wordsPerRow;
         private int _refs = 1;
 
@@ -42,7 +46,7 @@ namespace Iroca {
         /// <summary>この控えがヒープの外に持つバイト数。</summary>
         public long Bytes { get; }
 
-        private SoftEdgeSourceMemo(MaterialMap.SoftEdge edge, int w, int h, NativeBuffer index, NativeBuffer values, int wordsPerRow, long entryCount) {
+        private SoftEdgeSourceMemo(MaterialMap.SoftEdge edge, int w, int h, NativeBuffer index, NativeBuffer values, NativeBuffer strengths, int wordsPerRow, long entryCount) {
             _start = edge.Start;
             _nearSelected = edge.NearSelected;
             _width = edge.Width;
@@ -51,11 +55,13 @@ namespace Iroca {
             _h = h;
             _index = index;
             _values = values;
+            _strengthBuffer = strengths;
             _wordsPerRow = wordsPerRow;
             _bits = (ulong*)index.Ptr;
             _wordBase = (int*)((byte*)index.Ptr + (long)h * wordsPerRow * sizeof(ulong));
             _entries = (uint*)values.Ptr;
-            Bytes = index.Bytes + values.Bytes;
+            _strengths = (float*)strengths.Ptr;
+            Bytes = index.Bytes + values.Bytes + strengths.Bytes;
         }
 
         /// <summary>F を決める入力(帯の一覧・幅・クリックの倍率・画像の大きさ)が同じか。</summary>
@@ -86,6 +92,7 @@ namespace Iroca {
             }
             _index.Release();
             _values.Release();
+            _strengthBuffer.Release();
         }
 
         /// <summary>四捨五入した F(RGB。0〜255)を値にする。0 にならない(印のビットを立てる)。</summary>
@@ -95,13 +102,53 @@ namespace Iroca {
 
         /// <summary>画素 (x, y) の控えの置き場。帯の升の領域の画素でなければ null。</summary>
         public uint* SlotAt(int x, int y) {
+            int index = EntryIndex(x, y);
+            return index < 0 ? null : _entries + index;
+        }
+
+        /// <summary>
+        /// 画素 (x, y) の強さ(<see cref="MaterialMap.SoftEdgeStrength"/>)の控えの置き場(F と同じ印の索引を共有する)。帯の升の領域の画素でなければ null。
+        /// 値の並びは「まだ計算していない」印(符号ビットが立った値)で埋めてあり、<see cref="TryGetStrength"/> / <see cref="StoreStrength"/> で読み書きする。
+        /// </summary>
+        public float* StrengthSlotAt(int x, int y) {
+            int index = EntryIndex(x, y);
+            return index < 0 ? null : _strengths + index;
+        }
+
+        // 強さの未計算の印。強さは 0 以上(t は 0〜1 に収めた smoothstep、境の外れ値は 1f / 0f)なので、符号ビットが立った値は計算した値と混ざらない
+        // (並びは全ビット 1 = 符号つきの NaN で埋める)。計算した値が符号ビットを持つことは無いが、持ってしまったら書かない(印と見分けがつかなくなるため)。
+
+        /// <summary>控えに強さがあれば true(value に入れる)。</summary>
+        public static bool TryGetStrength(float* slot, out float value) {
+            uint bits = *(uint*)slot;
+            if ((bits & 0x80000000u) != 0u) {
+                value = 0f;
+                return false;
+            }
+            value = *slot;
+            return true;
+        }
+
+        /// <summary>
+        /// 計算した強さを控えへ書く。同じ画素へ別の仕事が同時に書いても、強さは (帯・領域・画素の色) だけで決まる(鍵が同じなら同じ値)ので
+        /// 同じビットが書かれるだけで、読む側は「印」か「確定した値」のどちらかを見る(4 バイトの揃った書き込みは割れない)。
+        /// </summary>
+        public static void StoreStrength(float* slot, float value) {
+            if ((*(uint*)&value & 0x80000000u) != 0u) {
+                return;
+            }
+            *slot = value;
+        }
+
+        // 画素 (x, y) の、詰めた並びの中の通し番号。印が無ければ -1。
+        private int EntryIndex(int x, int y) {
             int word = y * _wordsPerRow + (x >> 6);
             ulong bits = _bits[word];
             int bit = x & 63;
             if (((bits >> bit) & 1UL) == 0UL) {
-                return null;
+                return -1;
             }
-            return _entries + _wordBase[word] + Bits.PopCount(bits & ((1UL << bit) - 1UL));
+            return _wordBase[word] + Bits.PopCount(bits & ((1UL << bit) - 1UL));
         }
 
         /// <summary>
@@ -156,7 +203,9 @@ namespace Iroca {
             });
             var values = new NativeBuffer(total * sizeof(uint), NativeUsage.Selection);
             new Span<byte>((void*)values.Ptr, checked((int)values.Bytes)).Clear();
-            return new SoftEdgeSourceMemo(edge, w, h, index, values, wordsPerRow, total);
+            var strengths = new NativeBuffer(total * sizeof(float), NativeUsage.Selection);
+            new Span<byte>((void*)strengths.Ptr, checked((int)strengths.Bytes)).Fill(0xFF);
+            return new SoftEdgeSourceMemo(edge, w, h, index, values, strengths, wordsPerRow, total);
         }
     }
 }

@@ -187,6 +187,10 @@ namespace Iroca
             bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
             // 帯の強さは、同じ領域・同じ色なら同じ値なので、スレッドごとの小さな控え(MaterialMap.SoftEdgeMemo)に覚える。
+            // 加えて、画素ごとの強さの控え(SoftEdgeSourceMemo。F の控えと同じ帯の鍵・同じ索引)を借りる。同じ帯の間(許容範囲だけ動かした手・
+            // 色だけ変えた手)は、強さが (帯・領域・画素の色) だけで決まるので、手をまたいで使い回して exp の和を回さない。
+            // 選択キャッシュが無い処理(地図を使い回さない)・上限を超える帯は null で、今までどおり計算する。
+            using SoftEdgeSourceMemo pixelMemo = edge != null && run.SelectionCache != null ? map.AcquireSoftSource(edge, w, h) : null;
             Parallel.For(0, h, run.Po, () => edge != null ? new MaterialMap.SoftEdgeMemo() : null, (y, loopState, memo) =>
             {
                 int rowOff = y * w;
@@ -212,8 +216,21 @@ namespace Iroca
                     }
                     if (edge != null && edge.Start[label + 1] > edge.Start[label]) {
                         Color32 c = originalLocal[i];
-                        strengthLocal[i] = WithinNarrow(c) && !IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask)
-                            ? memo.Strength(map, edge, label, c.r, c.g, c.b) : 0f;
+                        if (!WithinNarrow(c) || IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask)) {
+                            strengthLocal[i] = 0f;
+                            continue;
+                        }
+                        // 画素ごとの控えに強さがあれば使う。無ければ計算して書く(同じ画素へ別の仕事が書いても同じ値。SoftEdgeSourceMemo.StoreStrength)。
+                        float* slot = pixelMemo != null ? pixelMemo.StrengthSlotAt(x, y) : null;
+                        if (slot != null && SoftEdgeSourceMemo.TryGetStrength(slot, out float known)) {
+                            strengthLocal[i] = known;
+                            continue;
+                        }
+                        float computed = memo.Strength(map, edge, label, c.r, c.g, c.b);
+                        if (slot != null) {
+                            SoftEdgeSourceMemo.StoreStrength(slot, computed);
+                        }
+                        strengthLocal[i] = computed;
                         continue;
                     }
                     bool ok = selected[label] && WithinNarrow(originalLocal[i]) && !IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask);
