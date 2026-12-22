@@ -54,7 +54,33 @@ import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DEV_SAFE = REPO / "dev_safe"
+
+
+def main_checkout(repo: Path) -> Path:
+    """repo が本体の linked worktree なら本体の作業ツリー、そうでなければ repo 自身。"""
+    try:
+        r = subprocess.run(["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True)
+    except OSError:
+        return repo
+    common = Path(r.stdout.decode("utf-8", "replace").strip())
+    return common.parent if r.returncode == 0 and common.name == ".git" else repo
+
+
+def find_dev_safe(repo: Path) -> Path:
+    """送る dev_safe。repo/dev_safe が独立したリポジトリならそれ、無ければ本体の作業ツリーの dev_safe。
+
+    worktree の dev_safe は、無いか、キャッシュだけのフォルダのことがある。そこへ `git -C` すると親の worktree が
+    開き、本体のスナップショットを dev_safe として送っていた。相手の dev_safe が本体の中身で checkout され、
+    続く clean が実行キャッシュ（_harness_cache）を消そうとして失敗し、手元で回っていた（2026-12-23）。"""
+    own = repo / "dev_safe"
+    if (own / ".git").exists():
+        return own
+    shared = main_checkout(repo) / "dev_safe"
+    return shared if (shared / ".git").exists() else own
+
+
+DEV_SAFE = find_dev_safe(REPO)
 AGENT_SRC = Path(__file__).resolve().parent / "remote_test_agent.py"
 AGENT_REMOTE = "iroca-remote/agent.py"
 DEFAULT_HOSTS = ("iroca-remote", "iroca-remote-2")  # 好む順（主・溢れ先）
@@ -290,6 +316,9 @@ def snapshot(repo: Path, tmpdir: Path) -> str:
     （2 回目以降の add -A は 0.2 秒）。前回のスナップショットの索引（stat の記録つき）を HEAD ごとに残し、
     次回はそれから `add -A` する。`add -A` が作る木は作業ツリーの中身で決まるので、始めの索引が違っても同じ木になる
     （無視の規則が動いたときだけ食い違うので、その名前を変えて使わない）。"""
+    # リポジトリの根でないフォルダに git -C すると親のリポジトリが開き、別のものを黙って送ってしまう
+    if not (repo / ".git").exists():
+        raise RuntimeError(f"{repo} は git のリポジトリではない")
     index = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "index"))
     tmp_index = tmpdir / f"index-{repo.name}"
     if index.is_file():
@@ -751,7 +780,7 @@ def _fetch_tar(t: Transport, run_id: str, tar_path: Path, dest: Path, stall_s: f
 
 def guard_wrap(argv: list[str]) -> list[str]:
     """相手で実行する引数を、空きの見張り(cache_gc.py --run)で包む。手元にその入口が無ければ・止められていれば包まない。"""
-    if os.environ.get("IROCA_REMOTE_GUARD", "1") == "0" or not (REPO / GUARD_RUN[0]).is_file():
+    if os.environ.get("IROCA_REMOTE_GUARD", "1") == "0" or not (DEV_SAFE.parent / GUARD_RUN[0]).is_file():
         return argv
     return [*GUARD_RUN, *argv]
 
@@ -769,6 +798,8 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
         dll_refs.append(DLL_REF_PREFIX + sha)
     if dlls:
         log(f"試作の DLL {len(dlls)} 個は、元のソースのコミットを送って相手で作り直します")
+    if DEV_SAFE != REPO / "dev_safe":
+        log(f"この作業ツリーに dev_safe が無いので、本体の {DEV_SAFE} を送ります")
     repos = {}
     for key, repo in (("main", REPO), ("dev_safe", DEV_SAFE)):
         commit = snapshot(repo, tmpdir)
@@ -788,7 +819,10 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
     local = local_data_manifest()
     remote = {k: tuple(v) for k, v in info.get("manifest", {}).items()}
     send = sorted(rel for rel, sig in local.items() if remote.get(rel) != sig)
-    delete = sorted(rel for rel in remote if rel not in local)
+    # worktree の中の dev_safe の複製は、git に無いデータを一部しか持たないことがある。それを基準に消すと相手の
+    # データ（十数 GB）が消えて次の実行で送り直すので、消すのは本体の作業ツリーの dev_safe から送るときだけ
+    own_copy = DEV_SAFE != main_checkout(REPO) / "dev_safe"
+    delete = [] if own_copy else sorted(rel for rel in remote if rel not in local)
     if send:
         total = sum(local[r][0] for r in send)
         log(f"データ {len(send)} 個（{total / 1e9:.2f} GB）を送ります")

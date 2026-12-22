@@ -813,7 +813,9 @@ def _sync_repo(repo: Path, spec: dict, run_dir: Path, git_config: dict[str, str]
         pass
     git(repo, "checkout", "-q", "-f", "--detach", commit)
     # テストが書き換えた追跡ファイルや、消えたファイルを戻す（無視されたキャッシュや .venv は残す）
-    git(repo, "clean", "-q", "-f", "-d")
+    # キャッシュと .venv は、checkout した先の無視の規則に頼らず名指しで外す（違う中身のコミットが届いても、数十 GB の
+    # 実行キャッシュ（スロット 1〜はスロット 0 へのジャンクション）を消さない。2026-12-23）
+    git(repo, "clean", "-q", "-f", "-d", "-e", "_harness_cache", "-e", ".venv")
     try:
         shutil.copyfile(idx, snap_index)
     except OSError:
