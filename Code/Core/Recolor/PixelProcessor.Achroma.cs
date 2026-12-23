@@ -308,7 +308,7 @@ namespace Iroca {
         private static float* BuildComponentMedianLMap(
             Color32* px, float* strength, int w, int h, float thr, in SelectionCache.PostBox scan,
             out float* upMap, CancellationToken ct = default,
-            ColorPalette palette = null, float* preMap = null, float* preUp = null) {
+            ColorPalette palette = null, float* preMap = null, float* preUp = null, float* coreStrength = null) {
             upMap = null;
             int len = w * h;
             var bboxPo = CoreParallelism.Options(ct);
@@ -420,11 +420,15 @@ namespace Iroca {
                 float* medL = med, upL = up;
                 var orderL = order; var runX0L = runX0; var runX1L = runX1; var runYL = runY;
                 float* preMapL = preMap, preUpL = preUp;
-                Parallel.For(0, compCount, bboxPo, () => (new int[256], new int[256]), (c, _, hs) => {
-                    var (hist, histCore) = hs;
+                float* coreL = coreStrength;
+                Parallel.For(0, compCount, bboxPo, () => (new int[256], new int[256], coreL != null ? new int[256] : null), (c, _, hs) => {
+                    var (hist, histCore, histRef) = hs;
                     Array.Clear(hist, 0, 256);
                     Array.Clear(histCore, 0, 256);
-                    int size = 0, coreSize = 0;
+                    if (histRef != null) {
+                        Array.Clear(histRef, 0, 256);
+                    }
+                    int size = 0, coreSize = 0, refSize = 0;
                     // 書き直し(preMap あり)のときは、成分の中の含める前から地図に値があった画素だけで数え、その値が
                     // 1 つだけかも見る。そういう画素が無い成分(足した画素だけで成る)は、全画素で数える(2 周目)。
                     bool uniform = true;
@@ -456,6 +460,7 @@ namespace Iroca {
                                 hist[bin]++;
                                 size++;
                                 if (strength[gi] >= AnchorStrengthMin) { histCore[bin]++; coreSize++; }
+                                if (histRef != null && coreL[gi] >= AnchorStrengthMin) { histRef[bin]++; refSize++; }
                             }
                         }
                         if (size > 0) {
@@ -469,7 +474,10 @@ namespace Iroca {
                         upL[c] = firstUp;
                         return hs;
                     }
-                    medL[c] = Histogram.ValueAtPercentile(hist, size, AchromaRefPercentile, 1f);
+                    // 地色の基準。coreStrength があるときは芯の画素だけで数える(芯が 1 つも無い成分は全画素)。
+                    medL[c] = refSize > 0
+                        ? Histogram.ValueAtPercentile(histRef, refSize, AchromaRefPercentile, 1f)
+                        : Histogram.ValueAtPercentile(hist, size, AchromaRefPercentile, 1f);
                     // 明部の幅はコアマッチ(strength≥AnchorStrengthMin)の画素だけで測る。AA 縁は素材と隣の色の
                     // 混色で、隣が明るいと芯より明るい画素が並ぶが、それは陰影ではない(アンカー推定と同じ除外)。
                     // コアが無い成分(全体が淡い縁など)は全画素で測る。

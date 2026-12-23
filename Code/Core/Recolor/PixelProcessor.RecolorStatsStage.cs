@@ -259,6 +259,9 @@ namespace Iroca {
                 float mapThr = zb.BandFromFull ? DownsampledMemberMin : ColorZone.MatchStrengthFloor;
                 float* mapStrength = strength;
                 float* mapCopy = null;
+                // 新しい選択は縁の混色(隣の色との中間)まで塗るので、成分の地色の基準は芯の画素だけで数える(細い部品の基準が
+                // 縁の明るさへ寄り、芯が部品ごとに違う明るさで塗られる)。硬い地図ではなく、選択の強さそのものを読む。
+                float* coreStrength = z.MaterialSelected ? strength : null;
                 BandPixels bm = default;
                 // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
                 // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
@@ -303,7 +306,7 @@ namespace Iroca {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
                     zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                        out zRegUpMap, cancellationToken, palette);
+                        out zRegUpMap, cancellationToken, palette, coreStrength: coreStrength);
                     zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                 }
 
@@ -324,11 +327,11 @@ namespace Iroca {
                     }
                     if (zRegMidMap != null) {
                         BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                            out _, cancellationToken, palette, zRegMidMap, zRegUpMap);
+                            out _, cancellationToken, palette, zRegMidMap, zRegUpMap, coreStrength);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
                         zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                            out zRegUpMap, cancellationToken, palette);
+                            out zRegUpMap, cancellationToken, palette, coreStrength: coreStrength);
                         zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                     }
                 }
