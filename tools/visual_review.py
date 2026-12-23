@@ -919,6 +919,10 @@ def snapshot_rule(doc: dict, committed: dict) -> str | None:
 # ---------------------------------------------------------------------------
 # compare
 # ---------------------------------------------------------------------------
+# compare がパネルを描くスレッド数(1 で直列)。1 本あたり 4K の変更前・採点の一時配列で約 0.7GB(山は直列 2.1GB・4 本 4.3GB の実測)
+PANEL_WORKERS = max(1, min(3, (os.cpu_count() or 4) // 4))
+
+
 def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external: bool = False) -> None:
     """3列比較パネル（元テクスチャ | 変更前 | 変更後）を全ケース分生成する。
 
@@ -973,37 +977,15 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     perturbed: list[str] = []              # 試験用に出力をわざと変えたケース(承認できない)
     orig_thumb_src: np.ndarray | None = None   # 元テクスチャの縮小を作った入力(同じ被写体のケースで使い回す)
     orig_thumb_raw: np.ndarray | None = None
-    def _read_before(cid: str) -> list:
-        bp = before_paths.get(cid)
-        return [np.array(Image.open(bp).convert("RGBA")) if bp else None]
-
-    def _with_before(items):
-        """ケースと、その変更前の画(PNG のデコード 4K で約 0.2 秒)を、次のケースの分を背景のスレッドで先に読みながら返す
-        (デコードは GIL を放す。同時に持つのは今のケースと次のケースの変更前の 2 枚まで。性能の候補 T1)。
-        変更前は 1 要素のリストに入れて渡す(受け取る側が pop して手放せるように。Future も持ち続けない)。"""
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            prev = None
-            for it in items:
-                cur = (it, pool.submit(_read_before, it["case_id"]))
-                if prev is not None:
-                    yield prev[0], prev[1].result()
-                prev = cur
-            if prev is not None:
-                yield prev[0], prev[1].result()
-
-    for item, before_box in _with_before(_iter_engine(engine, detail=True)):
-        before_rgba: np.ndarray | None = before_box.pop()
+    # 1 ケースぶんのパネルを描いて書く(スレッドで並べて呼ぶ。共有の状態には触らず、結果は返して呼び手が順に取り込む)
+    def _render(item: dict, orig_thumb_raw: np.ndarray) -> dict:
+        bp = before_paths.get(item["case_id"])
+        before_rgba: np.ndarray | None = np.array(Image.open(bp).convert("RGBA")) if bp else None
+        got: dict = {"case_id": item["case_id"], "cond": item["cond"], "contract": None, "regs": None, "change": None}
         case_id, input_rgba, after_rgba = item["case_id"], item["input"], item["output"]
         exclude, shared_diff, cond = item["exclude"], item["shared_diff"], item["cond"]
-        if shared_diff is not None:
-            share_checked.append(case_id)
-            if shared_diff:
-                share_leaks[case_id] = shared_diff
-        n_alpha = alpha_violations(input_rgba, after_rgba)
-        if n_alpha:
-            alpha_contract[case_id] = n_alpha
-        if cond.get("perturbed"):
-            perturbed.append(case_id)
+        got["shared_diff"] = shared_diff
+        got["n_alpha"] = alpha_violations(input_rgba, after_rgba)
         lines = condition_lines(cond)
         if item["kind"] == "autotune":
             after_label = f"変更後: 自動調整の後 / {cond['color']}"
@@ -1013,27 +995,21 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
             # マスク契約: 除外指定した画素は RGBA が 1 ステップも変わってはならない。
             # 目視(512px サムネイル)では絶対に検出できないので、ここで機械的に数える。
             violated = int(np.any(input_rgba[exclude] != after_rgba[exclude], axis=-1).sum())
-            contract[case_id] = violated
+            got["contract"] = violated
             after_label += f" + 除外(違反 {violated:,})"
             lines.append(f"マスク契約: 守った画素 {int(exclude.sum()):,} のうち変わった画素 {violated:,}(0 でなければ承認できない)")
         if item["baseline_key"] is not None and item["metrics"] is not None:
             regs = workflow_review.baseline_regressions("autotune", item["baseline_key"], item["metrics"], baselines)
             if regs is not None:
-                baseline_checked.append(case_id)
-                if regs:
-                    baseline_regs[case_id] = regs
+                got["regs"] = regs
                 m = item["metrics"]
                 lines.append(f"基準({workflow_review.baseline_label('autotune')})との突き合わせ: "
                              f"{'退行 ' + ', '.join(regs) if regs else '退行なし'}  "
                              f"(設計 IoU {m['iou_design']:.3f} 適合 {m['precision_design']:.3f} 再現 {m['recall']:.3f} "
                              f"島 {m['island'] * 100:.2f}%)")
-        conditions[case_id] = cond
-
         # 縮小(4K から LANCZOS で 1 枚約 0.13 秒)は使い回す(性能の候補 T1。パネルの画素は同じ):
         # 元テクスチャは同じ被写体のケースで同じ配列なので被写体ごとに 1 回、変更前が変更後とビット一致なら
         # 変更後の縮小をそのまま使う。ラベルは写しに描く(使い回す縮小を書き換えない)。
-        if input_rgba is not orig_thumb_src:
-            orig_thumb_src, orig_thumb_raw = input_rgba, _make_thumb(input_rgba)
         xy = cond.get("xy")
         orig_thumb = _add_label(
             mark_click(orig_thumb_raw, xy, input_rgba.shape),
@@ -1044,7 +1020,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
         after_thumb = _add_label(
             after_thumb_raw.copy(),
             after_label,
-            (30, 140, 60) if exclude is None or not contract[case_id] else (190, 30, 30),
+            (30, 140, 60) if exclude is None or not got["contract"] else (190, 30, 30),
         )
 
         diff_px = None
@@ -1086,7 +1062,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
         # 質感の潰れは原理的に見えない。変化があるケースだけ足す。
         if before_rgba is not None:
             stats = _classify_change(input_rgba, before_rgba, after_rgba)
-            change_summary[case_id] = stats
+            got["change"] = stats
             if stats["changed"] > 0:
                 diff_px = _changed_px(before_rgba, after_rgba)
                 cy, cx = _densest_change_window(diff_px, CROP_SIZE)
@@ -1114,11 +1090,49 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
 
         out_path = COMPARE_DIR / f"{case_id}_comparison.png"
         Image.fromarray(panel).save(out_path)
-        generated.append(out_path)
-        if before_rgba is None or change_summary[case_id]["changed"] > 0:
-            to_review.append(out_path)
-        print(f"  → {out_path.name}")
-        del item, input_rgba, after_rgba, before_rgba, panel, rows, diff_px
+        got["path"] = out_path
+        got["review"] = before_rgba is None or got["change"]["changed"] > 0
+        return got
+
+
+    def _take(got: dict) -> None:
+        case_id = got["case_id"]
+        if got["shared_diff"] is not None:
+            share_checked.append(case_id)
+            if got["shared_diff"]:
+                share_leaks[case_id] = got["shared_diff"]
+        if got["n_alpha"]:
+            alpha_contract[case_id] = got["n_alpha"]
+        if got["cond"].get("perturbed"):
+            perturbed.append(case_id)
+        if got["contract"] is not None:
+            contract[case_id] = got["contract"]
+        if got["regs"] is not None:
+            baseline_checked.append(case_id)
+            if got["regs"]:
+                baseline_regs[case_id] = got["regs"]
+        conditions[case_id] = got["cond"]
+        if got["change"] is not None:
+            change_summary[case_id] = got["change"]
+        generated.append(got["path"])
+        if got["review"]:
+            to_review.append(got["path"])
+        print(f"  → {got['path'].name}")
+
+    # 描くのは並べ、取り込むのはケースの順(JSON の並びと表示の順は直列のときと同じ)。同時に持つケースは
+    # PANEL_WORKERS + 1 まで(全ケースを抱えて 10GB を超えた事故の対策を崩さない)
+    with ThreadPoolExecutor(max_workers=PANEL_WORKERS) as pool:
+        pending: list = []
+        for item in _iter_engine(engine, detail=True):
+            # 元テクスチャの縮小は同じ被写体のケースで使い回す(性能の候補 T1)
+            if item["input"] is not orig_thumb_src:
+                orig_thumb_src, orig_thumb_raw = item["input"], _make_thumb(item["input"])
+            pending.append(pool.submit(_render, item, orig_thumb_raw))
+            del item
+            while len(pending) > PANEL_WORKERS:
+                _take(pending.pop(0).result())
+        for f in pending:
+            _take(f.result())
 
     # 古いファイルを掃除（今回生成していないもの）
     for old in COMPARE_DIR.glob("*_comparison.png"):
@@ -1435,6 +1449,9 @@ def _run_on_remote(argv: list[str], command: str) -> int | None:
 
 
 def main() -> None:
+    # ハーネスを常駐させて、起動と JIT の固定費を省く(dev_safe の harness_server.py。出力は毎回起動とビット一致。
+    # 汎化レポート・色の物差しと同じ)。0 にすると毎回起動
+    os.environ.setdefault("IROCA_HARNESS_SERVER", "1")
     if len(sys.argv) > 1 and sys.argv[1] == "_warm":
         # 状態 (b) のキャッシュを温める子のプロセス(_warm_in_children が起こす)
         sys.exit(_warm_main(sys.argv[2:]))
