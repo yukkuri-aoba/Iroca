@@ -1,11 +1,18 @@
 <h2>AI エージェントから使う（MCP）</h2>
 
-<p>Claude Code や Cursor などの AI エージェントに「この衣装を紺色にして」と頼むと、AI がいろかを操作して色替えし、アバターに非破壊で登録します。仕上げは、いつもどおりいろかのウィンドウで手直しできます。AI と Unity をつなぐ <a href="https://github.com/CoplayDev/unity-mcp" target="_blank" rel="noopener">MCP for Unity</a> を使います。Unity 6 のプロジェクトなら、公式の Unity CLI でもつなげます（→「<a href="#mcp-unity-cli" class="xref">Unity 6 なら公式の Unity CLI からも使える</a>」）。</p>
+<p>Claude Code や Cursor などの AI エージェントに「この衣装を紺色にして」と頼むと、AI がいろかを操作して色替えし、アバターに非破壊で登録します。仕上げは、いつもどおりいろかのウィンドウで手直しできます。AI と Unity のつなぎ方は、Unity の版で変わります。</p>
+
+<ul>
+  <li><strong>Unity 6</strong>: Unity 公式の Unity CLI がおすすめです（→「<a href="#mcp-unity-cli" class="xref">Unity 6 では公式の Unity CLI を使う</a>」）。</li>
+  <li><strong>Unity 2022.3</strong>（今の VRChat の正式な SDK）: <a href="https://github.com/CoplayDev/unity-mcp" target="_blank" rel="noopener">MCP for Unity</a> を使います。公式の Unity CLI では、開いているエディタを操作できません。</li>
+</ul>
+
+<p>MCP for Unity は Unity の公式のツールではありません。<a href="https://unity.com/legal/terms-of-service" target="_blank" rel="noopener">Unity の利用規約</a>には、AI からの操作についての決まりがあります。Unity の担当者は 2026 年 7 月に、公式でない MCP を禁じるのが目的ではなく、確認が済むまでは自己責任で使うよう<a href="https://discussions.unity.com/t/new-terms-of-service-is-unity-restricting-local-ai-tools-and-ai-training/1724661/21" target="_blank" rel="noopener">フォーラムで説明しています</a>（正式な見解ではありません）。使う前に、最新の規約を確かめてください。</p>
 
 <h3 id="mcp-requirements">必要なもの</h3>
 
 <ul>
-  <li><strong>MCP for Unity（バージョン 10）</strong>: 導入と AI エージェントへの接続は、MCP for Unity の説明に従ってください。いろかの側に設定はありません。MCP for Unity が入っていれば、いろかの道具（ツール）が AI に自動で見えます。</li>
+  <li><strong>MCP for Unity（バージョン 10）</strong>（Unity 6 で公式の Unity CLI を使うなら要りません）: 導入と AI エージェントへの接続は、MCP for Unity の説明に従ってください。いろかの側に設定はありません。MCP for Unity が入っていれば、いろかの道具（ツール）が AI に自動で見えます。</li>
   <li>MCP に対応した AI エージェント（Claude Code・Cursor など）。</li>
   <li>アバターへの登録には <strong>NDMF</strong> が要ります（インストーラで入れると一緒に入ります）。NDMF が入っていない・バージョンが合わないプロジェクトでは、AI はアバターに登録せず、PNG への書き出しを勧めます。</li>
   <li>あると良いもの: <strong>AI マスク提案の Sentis とモデル</strong>（→「<a href="#ai" class="xref">AI マスク提案</a>」）。AI の色替えにも、ウィンドウの「自動調整」と同じ調整がかかります。入っていないと、スポイトした場所で決める色替えは自動調整を飛ばし（新しいゾーンの初期値のまま）、AI にそう伝えます。テクスチャごとの初回は画像の解析に少し時間がかかります。</li>
@@ -66,9 +73,9 @@
 
 <p>MCP for Unity のウィンドウの Tools で、<code>iroca_</code> で始まる 3 つのチェックを外します。この設定はこの PC の全プロジェクトに効きます。</p>
 
-<h3 id="mcp-unity-cli">Unity 6 なら公式の Unity CLI からも使える</h3>
+<h3 id="mcp-unity-cli">Unity 6 では公式の Unity CLI を使う</h3>
 
-<p>Unity 6（6000.0 以降）のプロジェクトでは、Unity が出している公式の Unity CLI の MCP サーバー（<code>unity mcp</code>）からも、同じ 3 つの道具を使えます。MCP for Unity は要りません。</p>
+<p>Unity 6（6000.0 以降）のプロジェクトでは、Unity が出している公式の Unity CLI の MCP サーバー（<code>unity mcp</code>）から、同じ 3 つの道具を使えます。MCP for Unity は要りません。</p>
 
 <ol>
   <li>Unity CLI を入れます（入れ方は Unity の説明に従ってください）。</li>
