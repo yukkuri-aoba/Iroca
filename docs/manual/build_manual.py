@@ -10,7 +10,7 @@ manual.css・manual.js、原稿が参照する素材の写し（fonts/・img/・
 
 標準ライブラリだけで動く（Pages の CI でも手元と同じ出力になるように）。
 同じ原稿からは毎回同じバイト列を出す（作り直しても差分が出ないように）。CSS・JS・素材の URL には
-中身のハッシュを付ける（?v=…）ので、作り直した版を開いたときにブラウザの古い写しが混ざらない。
+中身のハッシュを付ける（?v=…）ので、作り直したページを開いたときにブラウザの古いキャッシュが混ざらない。
 
 原稿の書き方は docs/manual/README.md。画像素材は build_assets.py が作る。
 """
@@ -38,7 +38,7 @@ LANG_ORDER = ("ja", "en")
 # 載せてよい素材の形式
 ASSET_SUFFIXES = (".webp", ".png", ".jpg", ".jpeg", ".mp4", ".webm", ".woff2")
 
-# 出力のページに入れる印。出力先にこの印の無い index.html があれば、別物とみて消さずに止める。
+# 出力のページに入れる目印。出力先にこの目印の無い index.html があれば、別物とみて消さずに止める。
 GENERATOR = "Iroca docs/manual/build_manual.py"
 
 # 書体は宣伝画像（dev_safe/promo/booth_iroca）の和文と同じ M PLUS Rounded 1c（2026-12-05 まで Noto Sans JP、
@@ -356,7 +356,7 @@ class Renderer:
             raise SystemExit(f"動画の寸法を読めません（MP4 の映像トラックが要ります）: {src}")
         poster = f' poster="{asset_url(a["poster"])}"' if a.get("poster") else ""
         cap = f"<figcaption>{caption.strip()}</figcaption>" if caption.strip() else ""
-        # wide は本文の幅を越えて元の大きさまで広げる（UI の文字を縮めて潰さないため。CSS の .clip.wide）
+        # wide は本文の幅を越えて元の大きさまで広げる（UI の文字が縮んでつぶれないように。CSS の .clip.wide）
         if "wide" in a:
             cls, style = "clip wide", f"--clip-w:{wh[0]}px"
         else:
@@ -400,7 +400,7 @@ def ids_for_lang(body: str, lang: str, default: str) -> str:
 
 # ── 和文の改行の位置 ───────────────────────────────────────────────
 # 本文は CSS の word-break: keep-all で和文の字の間では改行させず、文節の切れ目に置いた <wbr> でだけ改行させる
-# （「確｜認画面」のように語の途中で切れないように）。組み立てるときに入れるので、どのブラウザでも同じに効く
+# （「確｜認画面」のように語の途中で切れないように）。組み立てるときに入れるので、どのブラウザでも同じ結果になる
 # （CSS の word-break: auto-phrase は 2026 年の時点で Chrome 系だけ）。文節の切れ目は字の種類の変わり目から決める:
 # 句読点・閉じ括弧の後、開き括弧の前、ひらがなの後に漢字・カタカナ・英数字が来る所（「画像を｜使う」）。
 # 入らないほど長い語は CSS の overflow-wrap: anywhere で途中で切る。
@@ -412,7 +412,7 @@ _CLOSE = "」』）】〕］〉》”’)]、。，．！？：；…‥・"
 _RE_HIRA = re.compile(f"[{_HIRA}]")
 _RE_WORD = re.compile(f"[{_KATA}{_KANJI}A-Za-z0-9]")
 _RE_CJK = re.compile(f"[{_HIRA}{_KATA}{_KANJI}]")
-# 中では改行の印を入れない要素（コードと、文でない中身）
+# 中では改行の目印を入れない要素（コードと、文でない中身）
 _NO_BREAK_TAGS = {"code", "pre", "kbd", "samp", "script", "style", "svg", "textarea", "title", "math"}
 _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -448,7 +448,7 @@ def phrase_breaks(text: str) -> str:
 
 
 def zw_breaks(text: str) -> str:
-    """phrase_breaks の印を幅の無い空白（U+200B）にしたもの（タグを入れられない所の文字列用）。"""
+    """phrase_breaks の目印を幅の無い空白（U+200B）にしたもの（タグを入れられない所の文字列用）。"""
     return phrase_breaks(text).replace("<wbr>", "​")
 
 
@@ -472,7 +472,7 @@ def add_phrase_breaks(body: str) -> str:
         elif _NO_BREAK_TAGS.intersection(stack):
             out.append(tok)
         else:
-            # 文字参照（&amp; など）は 1 字として扱い、間に印を入れない
+            # 文字参照（&amp; など）は 1 字として扱い、間に目印を入れない
             parts = re.split(r"(&#?\w+;)", tok)
             out.append("".join(p if p.startswith("&") and p.endswith(";") else phrase_breaks(p) for p in parts))
     return "".join(out)
@@ -511,7 +511,7 @@ def build() -> dict[str, bytes]:
     data = {
         "langs": list(langs),
         "version": version,
-        # 目次の名前は JS が文字として入れるので、文節の切れ目の印は <wbr> でなく幅の無い空白にする
+        # 目次の名前は JS が文字として入れるので、文節の切れ目の目印は <wbr> でなく幅の無い空白にする
         "nav": {lang: [{"id": c.cid, "title": zw_breaks(c.title), "subs": [{"a": a, "t": zw_breaks(t)} for a, t in c.subs]}
                        for c in chs] for lang, chs in langs.items()},
         "index": {lang: [{"id": c.cid, "title": c.title, "text": c.text} for c in chs]
@@ -542,7 +542,7 @@ def build() -> dict[str, bytes]:
 
 
 def write(files: dict[str, bytes], out: Path) -> None:
-    """出力フォルダを作り直す（前の版の素材が残らないよう、中身を消してから書く）。"""
+    """出力フォルダを作り直す（前に出力した素材が残らないよう、中身を消してから書く）。"""
     out = out.resolve()
     src = SRC.resolve()
     if out == src or out in src.parents:
@@ -626,7 +626,7 @@ def serve_preview(port: int, open_browser: bool) -> int:
     lock = threading.Lock()
 
     def fresh_build() -> dict[str, bytes]:
-        """このファイル（組み立ての規則）が起動した後に書き換わっていたら、読み直した版で組み立てる。
+        """このファイル（組み立ての規則）が起動した後に書き換わっていたら、読み直した内容で組み立てる。
         起動した時点の古い規則のまま組み立て続けると、消えた書体を探して止まるなどの食い違いが出るため。"""
         st = Path(__file__).stat().st_mtime_ns
         if st != state.get("self_mtime"):
@@ -678,7 +678,7 @@ def serve_preview(port: int, open_browser: bool) -> int:
                 self.send(404, "text/plain; charset=utf-8", f"ありません: {rel}".encode("utf-8"))
                 return
             ctype = PREVIEW_MIME.get(Path(rel).suffix.lower(), "application/octet-stream")
-            # 動画はブラウザが範囲を指定して読む（応えないとループや移動が効かないことがある）
+            # 動画はブラウザが範囲を指定して読む（応えないとループや再生位置の移動ができないことがある）
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
             if m and (m.group(1) or m.group(2)):
                 size = len(data)

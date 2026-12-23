@@ -1,4 +1,4 @@
-/* いろか マニュアル — 目次・検索・言語切替・実演デモ・動画 */
+/* いろか マニュアルの目次・検索・言語切替・実演デモ・動画 */
 (() => {
   'use strict';
 
@@ -162,7 +162,7 @@
 
   /* ── 現在地 ─────────────────────────────── */
   // スクロール位置より上にある最後の見出しを「現在地」とする。デモや図版が大きくても
-  // 追従が途切れない（帯に入った見出しを拾う方式は、見出し間が長いと外れる）。
+  // 追従が途切れない（帯に入った見出しを検出する方式は、見出し間が長いと外れる）。
   let heads = [];
   let lastCur = null;
 
@@ -196,7 +196,7 @@
       sub?.classList.add('cur');
       rail.querySelector(sel)?.classList.add('cur');
     }
-    // 目次の中だけを送る。scrollIntoView は祖先（＝ページ本体）も動かしてしまう。
+    // 目次の中だけをスクロールする。scrollIntoView は祖先（＝ページ本体）も動かしてしまう。
     const shown = sub && sub.offsetParent ? sub : main;
     if (shown && toc.clientHeight) {
       const r = shown.getBoundingClientRect();
@@ -223,7 +223,7 @@
   }
 
   function highlight(el, needle) {
-    // 語の切れ目の <wbr> は文字の列を分けてしまうので、改行してよい所の印のまま幅の無い空白に置き換え、
+    // 語の切れ目の <wbr> は文字の列を分けてしまうので、改行してよい所の目印のまま幅の無い空白に置き換え、
     // 語がその空白をまたいでも当たるようにする
     $$('wbr', el).forEach(w => w.replaceWith('\u200b'));
     el.normalize();

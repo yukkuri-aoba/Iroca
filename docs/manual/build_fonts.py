@@ -8,8 +8,8 @@
     .venv\\Scripts\\python.exe docs/manual/build_fonts.py            # 書体（と、ロゴの書体が手元にあればロゴ）
     .venv\\Scripts\\python.exe docs/manual/build_fonts.py --logo     # ロゴの SVG だけ作り直す
 
-仮名の詰め（palt）は、宣伝画像と同じ規則にする（dev_safe/promo の make_plain4.py の tighten・make_video.py の draw_text）:
-仮名と約物は字面の幅＋GAP で送り、句読点の後ろは少し空け、漢字は少しだけ詰める。CSS の font-feature-settings: "palt" で効く。
+仮名の詰め（palt）は宣伝画像と同じ規則にする（dev_safe/promo の make_plain4.py の tighten・make_video.py の draw_text）:
+仮名と約物は字面の幅＋GAP で送り、句読点の後ろは少し空け、漢字は少しだけ詰める。CSS の font-feature-settings: "palt" で有効になる。
 
 ロゴ（小文字の iroca）の書体 OTADESIGN Rounded は、書体そのものの配布が許されていない（同梱の ReadMe）ので、ウェブフォントには
 しない。5 字の字形を 1 本のパスにした SVG（img/brand/iroca.svg）だけを作って追跡し、build_manual.py がページに埋め込む。
