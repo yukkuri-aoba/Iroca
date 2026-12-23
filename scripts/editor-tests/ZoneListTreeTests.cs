@@ -10,8 +10,8 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// ゾーンの列(ZoneListSection・ZoneCard。docs/ui-toolkit-migration.md の段 4)の木を組み、文書のゾーンが要素へ写ることと、
-    /// 要素のコールバックが呼ぶ窓の入口が Undo 1 手で書くこと。窓は表示せず(パネルが無いので要素の値の変更はコールバックを呼ばない)、
+    /// ゾーンの列(ZoneListSection・ZoneCard。docs/ui-toolkit-migration.md の段 4)のツリーを組み、文書のゾーンが要素へ写ることと、
+    /// 要素のコールバックが呼ぶウィンドウの入口が Undo 1 手で書くこと。ウィンドウは表示せず(パネルが無いので要素の値の変更はコールバックを呼ばない)、
     /// 入口を直に呼んで、写し直した要素を見る。要素とコールバックのつながりは、実機の入力の確かめ(dev_safe の scripts/ui_input_check の
     /// 段 4)で見る。
     /// </summary>
@@ -97,7 +97,7 @@ namespace Iroca.EditorTests {
         }
 
         // ゾーンの数と順のとおりにカードが並び、名前・有効・色・値が写る。並べ替えてもカードの要素は作り直さない(欄のフォーカスと
-        // 色の窓の行き先がそのゾーンに付いたまま残る。ListView の行の使い回しでは別のゾーンを写した)。
+        // 色のウィンドウの行き先がそのゾーンに付いたまま残る。ListView の行の使い回しでは別のゾーンを写した)。
         [Test]
         public void CardsMirrorZones_AndKeepTheirElementsWhenReordered() {
             AddZones("服", "靴", "帽子");
@@ -265,7 +265,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(1, _win.CurrentZoneIndex, "× を押したら直す対象が替わった");
         }
 
-        // 窓が掴んでいると言うのに欄が何も掴んでいない(掴んだ途中でスクリプトを読み直して欄が作り直された・捕捉を失った通知が
+        // ウィンドウが掴んでいると言うのに欄が何も掴んでいない(掴んだ途中でスクリプトを読み直して欄が作り直された・捕捉を失った通知が
         // 来なかった)ときも、次に ☰ を押せば掴める。
         [Test]
         public void StaleDrag_DoesNotBlockTheNextGrab() {
@@ -320,8 +320,8 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(Section.enabledSelf, "ジョブが終わっても欄が止まったまま");
         }
 
-        // 欄を使っている間(色の窓が出ている・本文の入力欄に打っている途中)は、畳む/開くを替えない(畳むと欄が押せなくなり、
-        // 選んでいる色が黙って捨てられた。dev_safe の docs/uitk_migration/stage4_design.md の 7 章)。実際の色の窓との
+        // 欄を使っている間(色のウィンドウが出ている・本文の入力欄に打っている途中)は、畳む/開くを替えない(畳むと欄が押せなくなり、
+        // 選んでいる色が何も知らせずに捨てられた。dev_safe の docs/uitk_migration/stage4_design.md の 7 章)。実際の色のウィンドウとの
         // つながりは dev_safe の scripts/ui_input_check の zone_picker_collapse で見る。
         [Test]
         public void ExpandedCard_DoesNotChangeWhileItsFieldsAreInUse() {
@@ -336,7 +336,7 @@ namespace Iroca.EditorTests {
 
         // マウスのボタンを押している途中(スライダーのつまみを掴んでいるなど)も使用中。0.4.0 は hotControl で数えていた。UI Toolkit の
         // つまみは hotControl を立てずにパネルの捕捉で押している途中になる(IrocaWindow.PointerHeld。捕捉の側は PointerHeldTests)。
-        // 表示していない窓にはパネルが無いので、ここは IMGUI の側(hotControl)で入口がつながっていることを見る。掴んだまま今のゾーンが
+        // 表示していないウィンドウにはパネルが無いので、ここは IMGUI の側(hotControl)で入口がつながっていることを見る。掴んだまま今のゾーンが
         // 替わってもカードが畳まれないことは、実機の入力の確かめ(dev_safe の scripts/ui_input_check の zone_collapse_while_held)で見る。
         [Test]
         public void HoldingThePointer_CountsAsFieldsInUse() {
@@ -353,7 +353,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.ZoneFieldsInUse(), "離した後も使用中のまま");
         }
 
-        // 欄をたたむと、窓の状態(保存する)に写り、掴んでいるゾーンは離す。
+        // 欄をたたむと、ウィンドウの状態(保存する)に写り、掴んでいるゾーンは離す。
         [Test]
         public void Foldout_FollowsTheWindowState() {
             AddZones("服", "靴");

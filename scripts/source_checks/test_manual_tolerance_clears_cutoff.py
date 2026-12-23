@@ -8,7 +8,7 @@
   1. Core の外（Code/ の UI・自動化・Application・Infra・統合）に、ゾーンの許容範囲へ直接代入する所（`.tolerance =`）が
      無い。比べるための写しなど、利用者のゾーンを書かない所は理由つきで許す。
   2. SetToleranceManually が上限を外している（関数を空にしたら落ちる）。
-  3. ウィンドウの許容範囲のスライダー（ゾーンのカード）が窓の入口 SetZoneTolerance へつながり、入口が
+  3. ウィンドウの許容範囲のスライダー（ゾーンのカード）がウィンドウの入口 SetZoneTolerance へつながり、入口が
      SetToleranceManually を通している。
 
 新しいゾーンの初期化子（`new ColorZone { tolerance = … }`）は、まだ上限を持たないゾーンなので見ない（`.` の付かない代入）。

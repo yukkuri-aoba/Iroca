@@ -11,7 +11,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// いろかウィンドウのタブの「⋮」メニュー(<see cref="IHasCustomMenu"/>)に、Preferences の「いろか」の頁を開く項目があること
     /// (Editor Design System の設定のパターン。dev_safe の docs/unity_best_practices_2026-12-10.md の 2.8)。
-    /// 頁を実際に開くのは Preferences の窓を出すので、ここでは項目が開く関数につながっていることまでを見る。
+    /// 頁を実際に開くのは Preferences のウィンドウを出すので、ここでは項目が開く関数につながっていることまでを見る。
     /// </summary>
     public class WindowMenuTests {
         private LanguageMode _languageBefore;
@@ -31,8 +31,8 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // GenericMenu は項目を読む公開の口を持たないので、中の一覧(m_MenuItems の content と func)を読む。
-        // Unity の版で中の作りが変わったら、項目の数だけを見る。
+        // GenericMenu は項目を読む公開の API を持たないので、中の一覧(m_MenuItems の content と func)を読む。
+        // Unity のバージョンで中の作りが変わったら、項目の数だけを見る。
         private static List<(string text, string method)> Items(GenericMenu menu) {
             var result = new List<(string, string)>();
             var field = typeof(GenericMenu).GetField("m_MenuItems", BindingFlags.Instance | BindingFlags.NonPublic);

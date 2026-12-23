@@ -77,7 +77,7 @@ def test_extraction_is_not_empty():
 
 
 def test_no_duplicate_entries():
-    """辞書の初期化子は [key] = 値 の代入なので、同じキーを 2 回書くと後勝ちで前の文言が黙って消える。"""
+    """辞書の初期化子は [key] = 値 の代入なので、同じキーを 2 回書くと後勝ちで前の文言が何も知らせずに消える。"""
     for name in ("Ja", "En"):
         keys = [k for k, _ in _dictionary(name)]
         dup = sorted({k for k in keys if keys.count(k) > 1})

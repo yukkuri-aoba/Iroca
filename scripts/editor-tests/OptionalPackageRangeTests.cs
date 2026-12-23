@@ -8,10 +8,10 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 任意の依存(AI の Sentis・Inference Engine、MCP for Unity、Unity Pipeline)の asmdef の版の範囲を、Unity がそのとおりに
-    /// 読んでいるか。上限は次の版のベータ版も外すよう "-0" で書く("[10.0.0,11.0.0-0)" なら 11.0.0-beta.1 は外れる)。
-    /// 書き間違えると、確かめていない版に対して連携部分がコンパイルされ、プロジェクト全体のコンパイルが止まる
-    /// (あるいは連携が黙って消える)。入っているパッケージの版から、付くはずの define を出して照らす。
+    /// 任意の依存(AI の Sentis・Inference Engine、MCP for Unity、Unity Pipeline)の asmdef のバージョンの範囲を、Unity がそのとおりに
+    /// 読んでいるか。上限は次のバージョンのベータ版も外すよう "-0" で書く("[10.0.0,11.0.0-0)" なら 11.0.0-beta.1 は外れる)。
+    /// 書き間違えると、確かめていないバージョンに対して連携部分がコンパイルされ、プロジェクト全体のコンパイルが止まる
+    /// (あるいは連携が何も知らせずに消える)。入っているパッケージのバージョンから、付くはずの define を出して照らす。
     /// NDMF の範囲は NdmfSupportTests が見る。
     /// </summary>
     public class OptionalPackageRangeTests {
@@ -32,7 +32,7 @@ namespace Iroca.EditorTests {
             return 0;
         }
 
-        // [lo, hi-0) に入るか。版の比べ方は SemVer(プレリリースは同じ番号の正式版より前。hi-0 は hi のどのベータ版よりも前)。
+        // [lo, hi-0) に入るか。バージョンの比べ方は SemVer(プレリリースは同じ番号の正式版より前。hi-0 は hi のどのベータ版よりも前)。
         static bool InRange(string version, string lo, string hi) {
             if (version == null) {
                 return false;

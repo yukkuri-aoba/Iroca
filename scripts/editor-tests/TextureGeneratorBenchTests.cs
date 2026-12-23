@@ -25,7 +25,7 @@ namespace Iroca.EditorTests {
     /// <item>製品の作り(CreateMatching): 取り込み設定があれば TextureGenerator.GenerateTexture で、取り込みと同じ処理(縮小・ミップの
     ///   フィルタ・Alpha・圧縮)に元の取り込み設定と今のビルド対象のプラットフォーム設定を渡す(2026-11-11 から)。</item>
     /// </list>
-    /// 1 回ごとに、時間・呼び出しの間のプロセスの Private の山(別スレッドで 1ms ごとに読む)・終わった後の残り・Mono のヒープ・
+    /// 1 回ごとに、時間・呼び出しの間のプロセスの Private のピーク(別スレッドで 1ms ごとに読む)・終わった後の残り・Mono のヒープ・
     /// Unity のネイティブの量と、出来たテクスチャの生データが取り込み済みのもの(元テクスチャ)と同じかを書く。
     /// 普段は IROCA_TEXGEN_BENCH_CASES が無いので Ignore。ケースの JSON は dev_safe に置く(公開リポに素材の名前を書かない)。
     /// </summary>
@@ -83,7 +83,7 @@ namespace Iroca.EditorTests {
                 File.Copy(c.png, Path.GetFullPath(assetPath), true);
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
                 var importer = (TextureImporter)AssetImporter.GetAtPath(assetPath);
-                importer.isReadable = true;   // 取り込み済みの生データと比べるため(山と残りは前後の差で見るので、元テクスチャの分は差に入らない)
+                importer.isReadable = true;   // 取り込み済みの生データと比べるため(ピークと残りは前後の差で見るので、元テクスチャの分は差に入らない)
                 importer.mipmapEnabled = true;
                 importer.mipmapFilter = c.mipFilter == "Box" ? TextureImporterMipFilter.BoxFilter : TextureImporterMipFilter.KaiserFilter;
                 importer.maxTextureSize = c.maxSize;

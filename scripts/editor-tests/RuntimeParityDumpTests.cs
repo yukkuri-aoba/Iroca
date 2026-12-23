@@ -10,7 +10,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// 塗りの実行系の突き合わせ(Unity の Mono ↔ ハーネスの .NET 8)の、Unity 側の書き出し。カテゴリ RuntimeParityDump。
     /// 環境変数 IROCA_RT_PARITY_OUT(書き出す置き場)が無ければ Ignore(普段の EditMode では回らない)。
-    /// dev_safe の台本 <c>scripts/runtime_parity.py</c> が、入力(IROCA_RT_PARITY_CASES。被写体の素材は公開リポに持たない)を作り、
+    /// dev_safe のスクリプト <c>scripts/runtime_parity.py</c> が、入力(IROCA_RT_PARITY_CASES。被写体の素材は公開リポに持たない)を作り、
     /// <c>tools/editor_tests.py -TestFilter RuntimeParityDump</c> で回して、.NET 側の同じ書き出しと比べる。中身は
     /// <see cref="RuntimeParityProbe"/>(.NET 側と同じソース)。
     /// </summary>

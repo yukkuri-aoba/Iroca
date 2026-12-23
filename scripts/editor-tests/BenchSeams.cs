@@ -7,7 +7,7 @@ using NUnit.Framework;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 計測（MemoryBenchTests・HiResSmokeTests）が名前で探す製品のメンバーの一覧。
-    /// 計測は同じテストを基準のコミット（メンバーが private のまま・まだ無い版）にも当てて比べるので、直接は呼ばず
+    /// 計測は同じテストを基準のコミット（メンバーが private のまま・まだ無いバージョン）にも当てて比べるので、直接は呼ばず
     /// 名前で探す。名前を変えると計測を回したときに初めて落ちるので、ふだんの EditMode テスト（<see cref="BenchSeamTests"/>）
     /// で、今の製品にその名前があることを確かめる。製品のメンバーを移す・名前を変えるときは、ここも同じコミットで直す。
     /// </summary>
@@ -21,7 +21,7 @@ namespace Iroca.EditorTests {
 
         // ウィンドウの場面: プレビューを作り直し、概要段と確定段のジョブが終わるのを待ち、確定段の出力を読む。
         internal static MethodInfo GeneratePreviewAsync => typeof(PreviewView).GetMethod("GeneratePreviewAsync", Instance);
-        // ジョブと確定段の出力の持ち主。0.4.0 からはプレビューの計算(PreviewView._pipeline)、それより前の版は PreviewView。
+        // ジョブと確定段の出力の持ち主。0.4.0 からはプレビューの計算(PreviewView._pipeline)、それより前のバージョンは PreviewView。
         internal static FieldInfo Pipeline => typeof(PreviewView).GetField("_pipeline", Instance);
         internal static object JobsOwnerOf(object preview) => Pipeline != null ? Pipeline.GetValue(preview) : preview;
         private static Type JobsOwnerType => Pipeline != null ? Pipeline.FieldType : typeof(PreviewView);
@@ -30,7 +30,7 @@ namespace Iroca.EditorTests {
         internal static FieldInfo FullOutput => JobsOwnerType.GetField("_fullOutput", Instance);
         internal static bool IsRunning(object job) => (bool)job.GetType().GetProperty("IsRunning").GetValue(job);
 
-        // 0.3.0 から。基準の版に無ければ、計測は代わりの手で測る（無いことを許す）。
+        // 0.3.0 から。基準のバージョンに無ければ、計測は代わりの方法で測る（無いことを許す）。
         internal static PropertyInfo NativeLiveBytes =>
             typeof(PixelProcessor).Assembly.GetType("Iroca.IrocaNativeMemory")?.GetProperty("LiveBytes", Static);
         internal static MethodInfo ReleaseWorkBuffers =>

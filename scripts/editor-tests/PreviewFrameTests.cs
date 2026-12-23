@@ -153,7 +153,7 @@ namespace Iroca.EditorTests {
             _win = null;
         }
 
-        // 作り直して、概要段・確定段が終わるまでメインスレッドへの戻りを捌く(結果は表示へ渡さずに置いておく)。
+        // 作り直して、概要段・確定段が終わるまでメインスレッドへの戻りを処理する(結果は表示へ渡さずに置いておく)。
         private static void Run(PreviewView preview, bool dragOnly) {
             preview.GeneratePreviewAsync(dragOnly);
             var watch = Stopwatch.StartNew();

@@ -12,7 +12,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// ウィンドウの Undo/Redo が編集内容だけを戻すこと(0.4.0 のフェーズ 5)。Undo の対象は文書の中身で、ウィンドウではない。
     /// ズーム・前後比較・ブラシの大きさ・開閉などは巻き戻らず、いま直しているゾーンはゾーンの並びが戻っても同じゾーンを指す。
-    /// 保存の控え(古い版のレイアウト・ドメインリロードの読み直し)から文書を作り直せること。
+    /// 保存の控え(古いバージョンのレイアウト・ドメインリロードの読み直し)から文書を作り直せること。
     /// </summary>
     public class WindowUndoTests {
         private const int W = 4, H = 4;
@@ -191,7 +191,7 @@ namespace Iroca.EditorTests {
             CleanOther(other);
         }
 
-        // Undo で読めないファイルのテクスチャへ戻ったら、読めなかった印もそのテクスチャのものになる。残っていないと、空の保存で
+        // Undo で読めないファイルのテクスチャへ戻ったら、読めなかったフラグもそのテクスチャのものになる。残っていないと、空の保存で
         // 読めなかったファイルを削除する。
         [Test]
         public void UndoBackToUnreadableTexture_DoesNotDeleteItsFile() {
@@ -298,7 +298,7 @@ namespace Iroca.EditorTests {
             return go;
         }
 
-        // 「いろかで開く」で結び付けたレシピ b に、同じ窓から登録する(レシピ 2 つ・結び付きは開いたときのもの)。
+        // 「いろかで開く」で結び付けたレシピ b に、同じウィンドウから登録する(レシピ 2 つ・結び付きは開いたときのもの)。
         private IrocaRecipe OpenSecondRecipe(out Texture2D texture) {
             AddZones("開く前");
             texture = _win.SourceTexture;
@@ -329,7 +329,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("レシピの内容", RecipeStore.Load(b).zones[0].name, "開く前の内容でレシピを上書きした");
         }
 
-        // 自動化(MCP の色替え)が結び付いたレシピを書き換えて窓を読み直させた後も同じ。
+        // 自動化(MCP の色替え)が結び付いたレシピを書き換えてウィンドウを読み直させた後も同じ。
         [Test]
         public void UndoOfOpeningRecipe_AfterAutomationReload_DoesNotOverwriteTheRecipe() {
             var b = OpenSecondRecipe(out _);
@@ -344,9 +344,9 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("レシピの内容", RecipeStore.Load(b).zones[0].name, "開く前の内容でレシピを上書きした");
         }
 
-        // 結び付いていない窓から、登録先などのレシピを流用して登録すると、レシピの中身を窓の内容で置き換える。Ctrl+Z 1 回で
+        // 結び付いていないウィンドウから、登録先などのレシピを流用して登録すると、レシピの中身をウィンドウの内容で置き換える。Ctrl+Z 1 回で
         // コンポーネント・レシピの中身・結び付きがそろって戻る(結び付きだけ残すと、戻ったレシピを外での書き換えと取り違えて
-        // 読み直し、窓の内容が消える)。
+        // 読み直し、ウィンドウの内容が消える)。
         [Test]
         public void RegisteringFromUnboundWindow_UndoBringsTheRecipeBack() {
             AddZones("窓の内容");
@@ -357,7 +357,7 @@ namespace Iroca.EditorTests {
             string before = recipe.sessionJson;
             Assert.IsNull(_win.BoundRecipe, "テストの前提: 結び付いていない");
 
-            // 確認画面で、中身を置き換えることを知らせる(中身が窓と同じなら知らせない)。
+            // 確認画面で、中身を置き換えることを知らせる(中身がウィンドウと同じなら知らせない)。
             var plan = RegistrationService.Describe(Avatar(), texture, recipe);
             string label = AssetDatabase.GetAssetPath(recipe);
             string overwrite = string.Format(Localization.RegisterRecipeOverwriteFormat, label);
@@ -383,7 +383,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, recipe.sessionJson, "戻したレシピを保存で書き換えた");
         }
 
-        // 登録前に「影の色を合わせる」を押しても登録は始めず、窓の保留に入れてシーンのプレビューにだけ当てる。「アバターに非破壊で
+        // 登録前に「影の色を合わせる」を押しても登録は始めず、ウィンドウの保留に入れてシーンのプレビューにだけ当てる。「アバターに非破壊で
         // 登録」したら、保留をコンポーネントの設定へ書いて空にする。
         [Test]
         public void ShadowMatchBeforeRegistering_IsPendingUntilRegistered() {
@@ -433,7 +433,7 @@ namespace Iroca.EditorTests {
         }
 
         // 別のアバターが使っているレシピを 2 体目に登録するときだけ、同じ色で共有するか新しいレシピを作るかを聞く(登録先に既に
-        // ある・同じアバターの中・新しく作るときは聞かない)。新しく作ると、1 体目のレシピはそのままで、窓は新しいレシピに結び付く。
+        // ある・同じアバターの中・新しく作るときは聞かない)。新しく作ると、1 体目のレシピはそのままで、ウィンドウは新しいレシピに結び付く。
         [Test]
         public void RegisteringToASecondAvatar_AsksAndCanMakeANewRecipe() {
             AddZones("窓の内容");
@@ -461,7 +461,7 @@ namespace Iroca.EditorTests {
                 Assert.AreEqual(2, IrocaWindow.AskRecipeForAnotherAvatar(second, shared));
                 Assert.AreEqual(1, asked);
 
-                // 「このアバター用に新しいレシピを作る」は、新しく作る登録と同じ道。
+                // 「このアバター用に新しいレシピを作る」は、新しく作る登録と同じ経路。
                 Undo.IncrementCurrentGroup();
                 var component = _win.CommitRegistration(RegistrationService.Describe(second, texture, null), null, 0);
                 var recipe = _win.BoundRecipe;
@@ -530,8 +530,8 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(a != null);
         }
 
-        // 「このテクスチャを使うもの」を探す所が共有する組(元のテクスチャと、いろかで書き出したもの)。窓が 1 つ控えていて、
-        // 書き出し物が増えた・消えたときだけ顔ぶれが変わる。関係の無い取り込みでは同じ組のまま(使う側は参照で見る)。
+        // 「このテクスチャを使うもの」を探す所が共有する組(元のテクスチャと、いろかで書き出したもの)。ウィンドウが 1 つ覚えていて、
+        // 書き出し物が増えた・消えたときだけ中身が変わる。関係の無い取り込みでは同じ組のまま(使う側は参照で見る)。
         [Test]
         public void SourceTargets_FollowsExportsBesideTheTexture() {
             var texture = _win.SourceTexture;
@@ -631,7 +631,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(common.Get(5), "ファイルより新しい塗りが消えた");
         }
 
-        // 保存に失敗したことを窓に出す印。直れば下りる。
+        // 保存に失敗したことをウィンドウに出すフラグ。直れば下りる。
         [Test]
         public void SaveFailure_IsKeptUntilASaveSucceeds() {
             AddZones("服");
@@ -649,7 +649,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.LastSaveFailed);
         }
 
-        // 保存に失敗したまま窓の操作でテクスチャを切り替えるときは確かめる(再試行してまだ失敗ならもう一度聞く・やめたら切り替えない)。
+        // 保存に失敗したままウィンドウの操作でテクスチャを切り替えるときは確かめる(再試行してまだ失敗ならもう一度聞く・やめたら切り替えない)。
         // 自動化・テストの入口(interactive なし)は確かめずに切り替える。
         [Test]
         public void SaveFailure_SwitchFromTheWindowAsksFirst() {
@@ -686,7 +686,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 保存に失敗している間だけ、閉じる前に Unity 標準の確認を出す。「保存」で保存をもう一度試し、失敗なら閉じない(印が残る)。
+        // 保存に失敗している間だけ、閉じる前に Unity 標準の確認を出す。「保存」で保存をもう一度試し、失敗なら閉じない(フラグが残る)。
         [Test]
         public void SaveFailure_KeepsTheWindowFromClosingUntilSaved() {
             AddZones("服");
@@ -710,7 +710,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.LastSaveFailed);
         }
 
-        // 開き直した窓の宛先は先頭のゾーン。全ゾーン共通のままだと、右クリックにゾーン宛の項目が出ず、ブラシも共通へ塗る。
+        // 開き直したウィンドウの宛先は先頭のゾーン。全ゾーン共通のままだと、右クリックにゾーン宛の項目が出ず、ブラシも共通へ塗る。
         [Test]
         public void ReopenedWindow_TargetsTheFirstZone() {
             AddZones("服", "靴");
@@ -737,7 +737,7 @@ namespace Iroca.EditorTests {
             Assert.IsNull(_win.EyedropperZoneId, "スポイトと排他でない");
         }
 
-        // 別の窓にフォーカスがあっても Esc で解除できる。
+        // 別のウィンドウにフォーカスがあっても Esc で解除できる。
         [Test]
         public void GlobalEscape_ClearsTheModes() {
             AddZones("服");
@@ -749,7 +749,7 @@ namespace Iroca.EditorTests {
         }
 
         // Esc は段に分ける: ブラシ中で AI の待ちがあれば、1 回目はブラシだけを解除し、2 回目で待ちを取り消す。
-        // 待ちの取り消しは、いろかの窓にフォーカスがあるときだけ(Scene ビューなどの Esc では待ちが残る)。
+        // 待ちの取り消しは、いろかのウィンドウにフォーカスがあるときだけ(Scene ビューなどの Esc では待ちが残る)。
         [Test]
         public void Escape_ClearsTheBrushFirst_ThenTheAiWait() {
             var saved = MaskSuggestBridge.Service;
@@ -779,16 +779,16 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // Esc をエディタ全体で受ける差し込み先(公開されていない EditorApplication.globalEventHandler)が、この Unity の版にある。
-        // 無くなった・型が変わった版では差し込まない(プレビューの窓にフォーカスがあるときだけ効く)ので、ここで気づけるようにする。
+        // Esc をエディタ全体で受ける差し込み先(公開されていない EditorApplication.globalEventHandler)が、この Unity のバージョンにある。
+        // 無くなった・型が変わったバージョンでは差し込まない(プレビューのウィンドウにフォーカスがあるときだけ働く)ので、ここで気づけるようにする。
         [Test]
         public void GlobalEscape_HookIsAvailableOnThisUnity() {
             Assert.IsTrue(IrocaWindow.GlobalEscapeAvailable,
                 "EditorApplication.globalEventHandler が見つからないか型が違う(docs/unity-version-migration.md)");
         }
 
-        // 畳んだカードを押したときに閉じる色の窓は、この窓の色の欄から開いたものだけ(ほかのツールの色の窓を閉じない)。
-        // 持ち主は公開されていないフィールドで見分けるので、この Unity の版で読めることを確かめる。
+        // 畳んだカードを押したときに閉じる色のウィンドウは、このウィンドウの色の欄から開いたものだけ(ほかのツールの色のウィンドウを閉じない)。
+        // 持ち主は公開されていないフィールドで見分けるので、この Unity のバージョンで読めることを確かめる。
         [Test]
         public void ColorPicker_OwnerCanBeReadOnThisUnity() {
             var pickerType = typeof(EditorWindow).Assembly.GetType("UnityEditor.ColorPicker");
@@ -809,7 +809,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(IrocaWindow.SameView(null, null), "表示されていない窓が、色の窓の持ち主になった");
 
             Assert.IsFalse(IrocaWindow.ColorPickerMayBelongTo(null, _win));
-            // 持ち主を読めない窓(Unity の中身が変わったときと同じ)は、以前と同じく閉じる側に倒す。
+            // 持ち主を読めないウィンドウ(Unity の中身が変わったときと同じ)は、以前と同じく閉じる方を選ぶ。
             var unknown = ScriptableObject.CreateInstance<EditorWindow>();
             try {
                 Assert.IsTrue(IrocaWindow.ColorPickerMayBelongTo(unknown, _win));
@@ -830,8 +830,8 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.IsDraggingZone, "Undo の後もドラッグが続いている");
         }
 
-        // 本体が裏のタブ(OnGUI が来ない)でも、別窓のプレビューで「スポイトで色を追加」したらゾーンができる。
-        // CreateInstance の窓は表示されないので、裏のタブと同じ。
+        // 本体が裏のタブ(OnGUI が来ない)でも、別ウィンドウのプレビューで「スポイトで色を追加」したらゾーンができる。
+        // CreateInstance のウィンドウは表示されないので、裏のタブと同じ。
         [UnityTest]
         // スポイトのクリックで自動調整する設定はオフにして見る(オンのときの待ちは PickAutoTuneWindowTests。AI の入ったホストでは、
         // オンのままだと本物の AI を待ってからゾーンができる)。
@@ -891,9 +891,9 @@ namespace Iroca.EditorTests {
         // 枠の辺は高さで決まる辺と幅で決まる辺の小さい方(ここでは幅で決まる辺を 480 とする)。
         [Test]
         public void ClosableNotices_FoldOnlyWhenTwoOrMoreWouldShrinkThePreview() {
-            // 低い窓: 高さで決まる辺が 400 で、お知らせ 130 の分だけ枠が縮む → まとめる。
+            // 低いウィンドウ: 高さで決まる辺が 400 で、お知らせ 130 の分だけ枠が縮む → まとめる。
             Assert.IsTrue(NoticeBox.ShouldCollapse(2, 130f, 400f, 480f), "2 つ＋低い窓");
-            // 高い窓: 高さで決まる辺が 700 なら、130 増えても幅で決まる辺(480)のまま → まとめない。
+            // 高いウィンドウ: 高さで決まる辺が 700 なら、130 増えても幅で決まる辺(480)のまま → まとめない。
             Assert.IsFalse(NoticeBox.ShouldCollapse(2, 130f, 700f, 480f), "2 つ＋高い窓");
             // 縮み始めの際: 高さで決まる辺が 600 で、130 増えると 470 になって 10 縮む → まとめる。
             Assert.IsTrue(NoticeBox.ShouldCollapse(3, 130f, 600f, 480f), "際を越えて縮む");
@@ -917,11 +917,11 @@ namespace Iroca.EditorTests {
         }
 
         // まとめる判断(上部の写し直し。OnGUI の外)で使う SquareFitSides は GUI.skin を読まない。読むと、お知らせが 2 つ以上の
-        // ときに写し直すたびに例外になっていた(2026-12-11)。描画の中で控えた値を使い、控えが無ければ組み込みのスキンの値を使う。
+        // ときに写し直すたびに例外になっていた(2026-12-11)。描画の中で記録した値を使い、記録が無ければ組み込みのスキンの値を使う。
         [Test]
         public void SquareFitSides_WorksOutsideOnGuiWithTheMetricsKeptWhileDrawing() {
             try {
-                // 控え無し: 組み込みのスキンの値で、例外にならない。
+                // 記録無し: 組み込みのスキンの値で、例外にならない。
                 PreviewView.SetScrollMetricsForTest(null);
                 var skin = EditorGUIUtility.GetBuiltinSkin(EditorGUIUtility.isProSkin ? EditorSkin.Scene : EditorSkin.Inspector);
                 var builtin = PreviewView.ScrollMetrics.FromSkin(skin);
@@ -931,7 +931,7 @@ namespace Iroca.EditorTests {
                 Assert.AreEqual(byHeight1, byHeight0, 1e-4f, "控え無しの高さの辺");
                 Assert.AreEqual(byWidth1, byWidth0, 1e-4f, "控え無しの幅の辺");
 
-                // 控えあり: 控えた値を使う。差は余白と縦バーの分だけ。
+                // 記録あり: 記録した値を使う。差は余白と縦バーの分だけ。
                 PreviewView.SetScrollMetricsForTest(new PreviewView.ScrollMetrics(4f, 6f, 13f, 2f));
                 PreviewView.SquareFitSides(800f, 600f, 100f, out float byHeight, out float byWidth);
                 PreviewView.SquareFitSides(800f, 600f, 100f + 1f, out float byHeightTaller, out _);
@@ -940,7 +940,7 @@ namespace Iroca.EditorTests {
                 Assert.AreEqual(byWidth0 - byWidth, (4f + 13f + 2f) - (builtin.PadHorizontal + builtin.VBarWidth + builtin.VBarMarginLeft),
                     1e-4f, "幅の辺は控えた左右の余白と縦バーを引く");
 
-                // お知らせ 2 つの判断がこの値で決まる(低い窓ではまとめ、高い窓ではまとめない)。
+                // お知らせ 2 つの判断がこの値で決まる(低いウィンドウではまとめ、高いウィンドウではまとめない)。
                 PreviewView.SquareFitSides(560f, 600f, 100f, out float lowH, out float lowW);
                 Assert.IsTrue(NoticeBox.ShouldCollapse(2, 130f, lowH, lowW), "低い窓ではまとめる");
                 PreviewView.SquareFitSides(1200f, 600f, 100f, out float highH, out float highW);
@@ -1596,7 +1596,7 @@ namespace Iroca.EditorTests {
         }
 
         // 戻せない版へ同じテクスチャのまま Undo すると、ゾーンは戻るのにマスクは新しいまま。今のゾーンに無いゾーンのマスクは外す
-        // (残すと、消えたゾーンのマスクが保存され、同じゾーンが戻ると黙って効き直す)。
+        // (残すと、消えたゾーンのマスクが保存され、同じゾーンが戻ると何も知らせずにまた適用される)。
         [Test]
         public void UndoToMissingMaskVersion_DropsMasksOfZonesThatAreGone() {
             AddZones("a");
@@ -1650,8 +1650,8 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(doc == null, "閉じたら文書も手放す");
         }
 
-        // 通知の 1 行の上限(全角の文字数)。縮んでも読める大きさで窓に収まる長さを窓の幅から決め、
-        // 狭すぎ・広すぎの窓では下限・上限で止める。
+        // 通知の 1 行の上限(全角の文字数)。縮んでも読める大きさでウィンドウに収まる長さをウィンドウの幅から決め、
+        // 狭すぎ・広すぎのウィンドウでは下限・上限で止める。
         [Test]
         public void NotificationLineUnits_FollowTheWindowWidth() {
             Assert.AreEqual(17f, NotificationText.LineUnits(420f));
@@ -1668,7 +1668,7 @@ namespace Iroca.EditorTests {
             const string text = "プリセットを読み込みました（Ctrl+Z で戻せます）";
             Assert.AreEqual(text, NotificationText.Wrap(text, 1000f));
             Assert.AreEqual(text, NotificationText.Wrap(text, 728f));
-            // 前からある 1 行の知らせは、幅 728 の窓では折らない(少し縮んで出る、前と同じ見た目)。
+            // 前からある 1 行の知らせは、幅 728 のウィンドウでは折らない(少し縮んで出る、前と同じ見た目)。
             const string onlyThis = "「ゾーン 1」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）";
             Assert.AreEqual(onlyThis, NotificationText.Wrap(onlyThis, 728f));
             Assert.AreEqual("あいう\nえお", NotificationText.Wrap("あいう\nえお", 420f));

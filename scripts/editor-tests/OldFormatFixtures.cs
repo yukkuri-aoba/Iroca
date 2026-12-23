@@ -2,8 +2,8 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 古い版のいろかが書いた保存形式の見本（<see cref="OldFormatLoadTests"/> が読む）。手で書き直さないこと。
-    /// 各版の保存するクラス（タグ v0.1.0・v0.3.0 の ColorZone・プリセット・セッション・マスク）の項目をそのまま並べ、
+    /// 古いバージョンのいろかが書いた保存形式の見本（<see cref="OldFormatLoadTests"/> が読む）。手で書き直さないこと。
+    /// 各バージョンの保存するクラス（タグ v0.1.0・v0.3.0 の ColorZone・プリセット・セッション・マスク）の項目をそのまま並べ、
     /// JsonUtility が書くのと同じ形にしてある（v0.1.0 は整形して書いていたが、読みは空白に依らないので詰めた）。
     /// 値は 2 進で割り切れるもの（0.125 など）にして、文字列と C# の値が同じ float になるようにした。
     /// マスクは 16×8。共通の「塗らない」は旧 bitpack（"R:" の付かない、1 画素 1 ビット）、ゾーンのものは RLE。

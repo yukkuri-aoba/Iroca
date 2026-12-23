@@ -117,7 +117,7 @@ namespace Iroca.EditorTests {
 
         // いろかのウィンドウを閉じるとワーカーを手放す。開き直して右クリックのメニューを開くと、モデルの準備
         // (TryEnsureModels)を通らずに元だけが渡される(AiSuggestBroker.Prepare)。そのときも作り直して解析し、
-        // ワーカーが無いことを GPU の失敗と取り違えて CPU へ落ちない(落ちると次のリロードまで遅いまま)。
+        // ワーカーが無いことを GPU の失敗と取り違えて CPU に切り替えない(切り替わると次のリロードまで遅いまま)。
         [UnityTest, Timeout(1200000)]
         public IEnumerator SetSource_AfterReleasingTheWorkers_RecreatesThemWithTheSameBackend() {
             var svc = MaskSuggestBridge.Service;
@@ -147,8 +147,8 @@ namespace Iroca.EditorTests {
         }
 
         // GPU の失敗の扱い。GPU 固有の失敗(ドライバ・シェーダ)は CPU に切り替えてやり直し、ワーカーを手放した後
-        // (いろかの窓を開き直したとき)にもう一度だけ GPU を試す。2 回失敗したら、以後は CPU のまま。
-        // 失敗はテスト専用の印で 1 回ずつ起こす(AI 統合アセンブリの内部なので名前で呼ぶ)。GPU で推論している環境でだけ意味がある。
+        // (いろかのウィンドウを開き直したとき)にもう一度だけ GPU を試す。2 回失敗したら、以後は CPU のまま。
+        // 失敗はテスト専用のフラグで 1 回ずつ起こす(AI 統合アセンブリの内部なので名前で呼ぶ)。GPU で推論している環境でだけ意味がある。
         [UnityTest, Timeout(1200000)]
         public IEnumerator GpuFailures_FallBackToCpu_AndTheGpuIsRetriedOnce() {
             var svc = MaskSuggestBridge.Service;
@@ -192,7 +192,7 @@ namespace Iroca.EditorTests {
                 Assert.AreEqual(0, (int)failEncodes.GetValue(null), "テストの前提: 失敗を起こしていない");
                 Assert.IsTrue(svc.UsesCpuBackend, "GPU のエンコードの失敗の後、CPU に切り替えていない");
 
-                // ワーカーを手放す(窓を閉じる)と、次はもう一度 GPU を試す。
+                // ワーカーを手放す(ウィンドウを閉じる)と、次はもう一度 GPU を試す。
                 svc.ReleaseGpuResources();
                 yield return RunDiscSuggestion(svc, "iroca-test-gpu-retry-" + id);
                 Assert.IsFalse(svc.UsesCpuBackend, "ワーカーを手放した後、GPU を試し直していない(1 回の失敗でずっと CPU のまま)");
@@ -219,7 +219,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 埋め込みの計算の進みは、百分率が変わったときだけ知らせる(知らせるたびに、開いている窓を描き直す)。
+        // 埋め込みの計算の進みは、百分率が変わったときだけ知らせる(知らせるたびに、開いているウィンドウを描き直す)。
         // AI 統合アセンブリの内部なので名前で呼ぶ。
         [Test]
         public void EncodeProgress_IsReportedOnlyWhenThePercentChanges() {
@@ -250,7 +250,7 @@ namespace Iroca.EditorTests {
         // GPU の推論カーネルの準備(プロジェクトで初めて GPU の推論を使うとき、全カーネルのコンパイルでエディタの更新 1 回が
         // 十数秒止まっていたのを、1 回の MoveNext で 1 つずつに割る)。Sentis の Resources の下のコンピュートシェーダを、
         // カーネルの番号の範囲の外まで回して終わること・エラーを出さないこと・進みが 1 まで届くことを見る
-        // (範囲の外の扱いが Unity の版で変わったら、ここで分かる)。AI 統合アセンブリの内部なので名前で呼ぶ。
+        // (範囲の外の扱いが Unity のバージョンで変わったら、ここで分かる)。AI 統合アセンブリの内部なので名前で呼ぶ。
         [Test]
         public void GpuKernelPrewarm_VisitsTheKernelsOfEveryShaderAndEnds() {
             var type = System.Type.GetType("Iroca.SentisIntegration.SentisKernelPrewarm, Iroca.SentisIntegration");

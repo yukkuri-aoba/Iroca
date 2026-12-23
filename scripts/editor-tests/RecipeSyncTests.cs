@@ -8,9 +8,9 @@ using UnityEngine.TestTools;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// いろかの窓が、外(git の pull・バックアップからの復元など)で書き換わったレシピを古い内容で上書きしないこと。
+    /// いろかのウィンドウが、外(git の pull・バックアップからの復元など)で書き換わったレシピを古い内容で上書きしないこと。
     /// 外からの変更は、Unity が .asset を取り込み直してレシピの sessionJson が新しい文字列になるのと同じ形
-    /// (RecipeStore を通さない代入)で再現する。窓自身の保存と、Undo でレシピが前の中身へ戻ったときは
+    /// (RecipeStore を通さない代入)で再現する。ウィンドウ自身の保存と、Undo でレシピが前の中身へ戻ったときは
     /// 外からの変更と取り違えない(編集が消えない)こと。
     /// </summary>
     public class RecipeSyncTests {
@@ -30,7 +30,7 @@ namespace Iroca.EditorTests {
             var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(_tex);
             _recipe = RecipeStore.Create(texture, State("登録した内容"), _assets.Folder);
 
-            // 窓は開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
+            // ウィンドウは開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
             _prefKey = IrocaWindow.LastTextureGuidPrefKey;
             _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
             EditorPrefs.SetString(_prefKey, _guid);
@@ -85,7 +85,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("{ broken", File.ReadAllText(file + ".bak"), "読めなかったファイルを退避していない");
         }
 
-        // マスクのファイルに読めない項目(壊れた文字列・寸法違い)があっても、読めた分で開く。読めなかった項目は黙って捨てず、
+        // マスクのファイルに読めない項目(壊れた文字列・寸法違い)があっても、読めた分で開く。読めなかった項目は何も知らせずに捨てず、
         // 次の保存の前に元のファイルを .bak に残す(捨てたまま保存すると、ファイルからも消える)。
         [Test]
         public void MaskFileWithUnreadableEntry_IsBackedUpBeforeSaving() {
@@ -129,14 +129,14 @@ namespace Iroca.EditorTests {
             _win.ReloadChangedRecipe();
             Assert.AreEqual("Git で取り込んだ内容", ZoneName(), "窓がレシピから読み直していない");
 
-            // 読み直した後は、窓の編集がまたレシピに保存される。
+            // 読み直した後は、ウィンドウの編集がまたレシピに保存される。
             SetZoneName("読み直してから直した内容");
             Save();
             Assert.AreEqual("読み直してから直した内容", RecipeZoneName());
         }
 
-        // 中身の文字列は窓が同期したもののままでも、形式の版だけが新しい版のいろかのものになっていたら、上書きしない
-        // (自動保存は、窓が同期した中身なら読めるかを読み直さないが、形式の版は毎回確かめる)。
+        // 中身の文字列はウィンドウが同期したもののままでも、形式のバージョンだけが新しいバージョンのいろかのものになっていたら、上書きしない
+        // (自動保存は、ウィンドウが同期した中身なら読めるかを読み直さないが、形式のバージョンは毎回確かめる)。
         [Test]
         public void NewerFormatVersion_IsNotOverwrittenByTheWindow() {
             int current = _recipe.formatVersion;
@@ -181,7 +181,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 窓が同期した中身かを、文字列そのもので見る(書き出し欄が、保存のたびに中身を解析し直さないために使う)。
+        // ウィンドウが同期した中身かを、文字列そのもので見る(書き出し欄が、保存のたびに中身を解析し直さないために使う)。
         [Test]
         public void IsSyncedReference_FollowsOwnSavesAndOutsideChanges() {
             Assert.IsTrue(SessionPersistence.IsSyncedReference(_recipe), "開いた直後は同期している");
@@ -194,7 +194,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void ReimportWithTheSameContent_IsNotAnExternalChange() {
-            // 同じ中身で取り込み直された(文字列の参照だけが変わった)なら、窓の編集をそのまま保存する。
+            // 同じ中身で取り込み直された(文字列の参照だけが変わった)なら、ウィンドウの編集をそのまま保存する。
             _recipe.sessionJson = new string(_recipe.sessionJson.ToCharArray());
             SetZoneName("窓で直した内容");
             Save();
@@ -269,13 +269,13 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(withMask, _recipe.sessionJson, "ビルド直前の書き出しで揺れた");
         }
 
-        // 開いただけでは(編集しなければ)レシピを書かない。読んで書き直すと形だけが変わるレシピ(前の版で作った・id の無いゾーン・
+        // 開いただけでは(編集しなければ)レシピを書かない。読んで書き直すと形だけが変わるレシピ(前のバージョンで作った・id の無いゾーン・
         // 手で書いた JSON)は、開くと 2 秒後の自動保存で新しい形に書き直され、git に差分が出ていた。閉じる・再コンパイル・ビルドの
         // 直前の保存も同じ所を通る。編集すれば書き、編集して戻したら戻した中身を書く。
         [Test]
         public void OpeningOnly_DoesNotRewriteTheRecipe() {
             Object.DestroyImmediate(_win);
-            // 前の版で作ったレシピ(ゾーンに id が無く、形式の版も古い)。
+            // 前のバージョンで作ったレシピ(ゾーンに id が無く、形式のバージョンも古い)。
             _recipe.sessionJson = JsonUtility.ToJson(State("登録した内容"));
             _recipe.formatVersion = 1;
             string opened = _recipe.sessionJson;
@@ -298,8 +298,8 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("登録した内容", RecipeZoneName(), "戻した中身がレシピに書かれない");
         }
 
-        // 前の版の仕上がりで確かめたレシピ(RecipeOutputVersion)は、窓で開いただけでは印を変えない(確かめていない)。
-        // 中身を変えて保存すると今の版になり、登録は中身が同じでも今の版にする(窓のプレビュー = 今の版の仕上がりを見て登録した)。
+        // 前のバージョンの仕上がりで確かめたレシピ(RecipeOutputVersion)は、ウィンドウで開いただけでは目印を変えない(確かめていない)。
+        // 中身を変えて保存すると今のバージョンになり、登録は中身が同じでも今のバージョンにする(ウィンドウのプレビュー = 今のバージョンの仕上がりを見て登録した)。
         [Test]
         public void OpeningOnly_DoesNotMarkTheOutputVersion_EditingAndRegisteringDo() {
             Object.DestroyImmediate(_win);

@@ -82,7 +82,7 @@ namespace Iroca.EditorTests {
         private static RenderGroup GroupOf(IEnumerable<RenderGroup> groups, Renderer r)
             => groups.FirstOrDefault(g => IrocaPreviewFilter.IsGroupOf(g, r));
 
-        // アバターのルート(VRChat SDK があれば Avatar Descriptor を付ける。アバターの外の部品は映さないため)。
+        // アバターのルート(VRChat SDK があれば Avatar Descriptor を付ける。アバターの外のコンポーネントは映さないため)。
         private GameObject AvatarRoot() {
             var go = Track(new GameObject("avatar"));
             var descriptor = DescriptorType();
@@ -192,7 +192,7 @@ namespace Iroca.EditorTests {
             }
 
             // ウィンドウで編集中: ウィンドウの色に追従し、NDMF の作り直しは要らない。どのゾーンがどこを塗るかはプレビューの
-            // 確定段が知らせる(ここでは、レシピの計算が控えたものを渡す)。
+            // 確定段が知らせる(ここでは、レシピの計算が記録したものを渡す)。
             LivePreview.SetTarget(src, recipe);
             LivePreview.SetShadowShares(src, RecipeZoneShares.Get(recipe, computeIfMissing: true));
             zones[0].targetColor = new Color(1f, 0.8f, 0.8f);
@@ -221,7 +221,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 登録前(「Iroca Recolor」が無い): 窓が保留している影の色の設定で、ライブの複製の影の色をウィンドウの色に合わせる。
+        // 登録前(「Iroca Recolor」が無い): ウィンドウが保留している影の色の設定で、ライブの複製の影の色をウィンドウの色に合わせる。
         // 保留が変わったら別のグループになる(NDMF がノードを作り直す)。
         [Test]
         public void PendingShadowMatch_BeforeRegistering_MatchesTheLiveClone() {
@@ -237,7 +237,7 @@ namespace Iroca.EditorTests {
             var reddish = new Color(0.85f, 0.62f, 0.6f, 1f);
             mat.SetColor("_ShadowColor", reddish);
             var mesh = Mesh("mesh", mat, AvatarRoot());
-            // どのゾーンがどこを塗るかと色は、登録していないレシピの計算で作る(窓のプレビューの確定段の代わり)。
+            // どのゾーンがどこを塗るかと色は、登録していないレシピの計算で作る(ウィンドウのプレビューの確定段の代わり)。
             var recipe = RedToGreen(src);
             var zones = RecipeStore.LoadZones(recipe);
             var sample = zones[0].sampleColor;
@@ -316,7 +316,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // VRChat SDK のアバターの印(VRCAvatarDescriptor)。テストは SDK を参照しないので名前で探す(無いホストでは null)。
+        // VRChat SDK のアバターの目印(VRCAvatarDescriptor)。テストは SDK を参照しないので名前で探す(無いホストでは null)。
         private static System.Type DescriptorType() {
             foreach (var a in System.AppDomain.CurrentDomain.GetAssemblies()) {
                 var t = a.GetType("VRC.SDK3.Avatars.Components.VRCAvatarDescriptor", false);
@@ -327,7 +327,7 @@ namespace Iroca.EditorTests {
             return null;
         }
 
-        // アバターの外の Iroca Recolor はビルドで効かないので、シーンにも映さない(アバターの中に入れば映す)。
+        // アバターの外の Iroca Recolor はビルドで反映されないので、シーンにも映さない(アバターの中に入れば映す)。
         [Test]
         public void ComponentOutsideAnAvatar_IsNotShown_UntilItIsInside() {
             var descriptor = DescriptorType();
@@ -551,7 +551,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void OpeningAnUnrelatedTexture_KeepsTheGroupAndTheNode() {
             // ウィンドウで関係ないテクスチャを開いても、この Renderer の差し替え先は変わらない。グループが等しければ
-            // NDMF はノードを使い回し、ノード自身もウィンドウの編集対象を見張らない(後段のツールまで作り直させない)。
+            // NDMF はノードを使い回し、ノード自身もウィンドウの編集対象を監視しない(後段のツールまで作り直させない)。
             var (src, mat) = SourceAndMaterial();
             var avatar = AvatarRoot();
             var inside = Mesh("inside", mat, avatar);
@@ -590,7 +590,7 @@ namespace Iroca.EditorTests {
             var registry = new ObjectRegistry(null);
             var proxy = ProxyOf(inside);
             Task<IRenderFilterNode> instantiating;
-            // NDMF はノードを作る間だけ登録簿を有効にする。レシピを待って後から差し替えても、控えた登録簿に知らせる。
+            // NDMF はノードを作る間だけ登録簿を有効にする。レシピを待って後から差し替えても、覚えておいた登録簿に知らせる。
             using (new ObjectRegistryScope(registry)) {
                 instantiating = filter.Instantiate(group, new List<(Renderer, Renderer)> { (inside, proxy) },
                     new ComputeContext("node"));

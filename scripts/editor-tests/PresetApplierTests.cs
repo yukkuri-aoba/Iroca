@@ -9,7 +9,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// プリセットを編集状態へ写す規則(<see cref="PresetApplier"/>)と、UI の読み込み(<see cref="EditingSession.ApplyPreset"/>)。
     /// 古い優先順位の移行・id・マスクの写し方、読み込みが Undo 1 ステップでゾーン・マスクごと戻ること、
-    /// マスクを読み込まないときは今のマスクを残すこと。古い版のファイルそのものは OldFormatLoadTests が見る。
+    /// マスクを読み込まないときは今のマスクを残すこと。古いバージョンのファイルそのものは OldFormatLoadTests が見る。
     /// </summary>
     public class PresetApplierTests {
         private const int W = 6, H = 2;
@@ -199,7 +199,7 @@ namespace Iroca.EditorTests {
         }
 
         // マスクを読み込まなくても、プリセットに無いゾーンのマスクは外す(残すと保存とその後のプリセットへ運ばれ、同じ id のゾーンが
-        // 戻ると黙って効き直す)。共通の除外とプリセットにある id のマスクは残す。Undo 1 回で戻る。
+        // 戻ると何も知らせずにまた適用される)。共通の除外とプリセットにある id のマスクは残す。Undo 1 回で戻る。
         [Test]
         public void ApplyPreset_WithoutMasksDropsMasksOfZonesThatAreGone() {
             _editing.AddZone();

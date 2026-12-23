@@ -7,8 +7,8 @@ using NUnit.Framework;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 編集中のマスクの履歴(<see cref="MaskHistory"/>)。版へ戻すと同じ中身になること、変わらない層は共有して量が増えないこと、
-    /// やり直しの分を手放すこと、上限で古い版を手放すこと、ファイルへ退避して読み戻せること(壊れたファイルは読まない)、
+    /// 編集中のマスクの履歴(<see cref="MaskHistory"/>)。バージョンを戻すと同じ中身になること、変わらない層は共有して量が増えないこと、
+    /// やり直しの分を手放すこと、上限で古いバージョンを手放すこと、ファイルへ退避して読み戻せること(壊れたファイルは読まない)、
     /// 持っているものを全部返すこと。
     /// </summary>
     public class MaskHistoryTests {
@@ -144,7 +144,7 @@ namespace Iroca.EditorTests {
             long oneVersion = _history.Bytes;
             Assert.Greater(oneVersion, 0);
 
-            // 中身の同じ版を重ねても量は増えない。
+            // 中身の同じバージョンを重ねても量は増えない。
             v = Commit(v);
             Assert.AreEqual(oneVersion, _history.Bytes);
             Assert.AreEqual(2, _history.Count);
@@ -196,7 +196,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // ─── 範囲の操作が塗った画素の記録(MaskWorkspace.Patches)も版に載る ───
+        // ─── 範囲の操作が塗った画素の記録(MaskWorkspace.Patches)もバージョンに載る ───
 
         private unsafe void Region(string zoneId, MaskRegionOp op, params int[] on) {
             var region = new bool[W * H];

@@ -109,7 +109,7 @@ namespace Iroca.EditorTests {
             CollectionAssert.AreEqual(texBefore, System.IO.File.ReadAllBytes(TestAssets.Abs(texPath)), "テクスチャのファイルが変わった");
 
             // 差し込まれたテクスチャの中身 = 同じレシピから作り直したもの(GPU を使わずに比べる。
-            // batchmode の -nographics では RenderTexture 経由の読み戻しが効かない)。
+            // batchmode の -nographics では RenderTexture 経由の読み戻しが使えない)。
             var tex = (Texture2D)after.mainTexture;
             Assert.AreEqual((src.width, src.height, src.format, src.mipmapCount),
                 (tex.width, tex.height, tex.format, tex.mipmapCount), "取り込み設定にそろっていない");

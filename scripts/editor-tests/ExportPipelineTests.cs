@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 書き出しの手順（<see cref="ExportPipeline"/>・<see cref="ExportService"/>）。ユーザーのファイルを書き換える唯一の出口なので、
+    /// 書き出しの手順（<see cref="ExportPipeline"/>・<see cref="ExportService"/>）。ユーザーのファイルを書き換える唯一の経路なので、
     /// 「原本を import 設定に左右されず読む」「読めない形式は取り込み済みで代替する」「書いた画素が
     /// そのまま戻る」「import 設定を引き継ぐ」「上書きで GUID（マテリアルからの参照）を保つ」を実機で見る。
     /// </summary>
@@ -72,7 +72,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(guid, AssetDatabase.AssetPathToGUID(src));
         }
 
-        // 元が PNG 以外で隣に同じ名前の PNG があると、それを置き換える。「新規作成」と案内して黙って失わない。
+        // 元が PNG 以外で隣に同じ名前の PNG があると、それを置き換える。「新規作成」と案内して何も知らせずに失わせない。
         [Test]
         public void InPlaceSaveConfirm_NonPngWithExistingPng_AsksToReplaceIt() {
             var png = ExportView.InPlaceSaveConfirm("Assets/Tex/a.png", "Assets/Tex/a.png", outputExists: true);
@@ -129,7 +129,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual("Assets/Tex/foo.v2.png", Norm(ExportPipeline.SingleOutputPath("Assets/Tex/a.png", true, "foo.v2")));
         }
 
-        // 「新規ファイルとして保存」の名前が元と同じなら、窓は書かずに止める。同じかは大小を区別しない。
+        // 「新規ファイルとして保存」の名前が元と同じなら、ウィンドウは書かずに止める。同じかは大小を区別しない。
         [Test]
         public void SingleOutputPath_NewFileWithTheSourceName_IsTheSourceFile() {
             foreach (var name in new[] { "Body", "body", "Body.png", "BODY.PNG" }) {
@@ -151,7 +151,7 @@ namespace Iroca.EditorTests {
         private static ExportPipeline.BatchPlan<string> Plan(params string[] sources)
             => ExportPipeline.PlanBatch(sources, s => s);
 
-        // 元の拡張子を捨てるので、Body.psd と Body.png はどちらも Body_recolored.png に書く(2 つ目が黙って上書きしていた)。
+        // 元の拡張子を捨てるので、Body.psd と Body.png はどちらも Body_recolored.png に書く(2 つ目が何も知らせずに上書きしていた)。
         [Test]
         public void PlanBatch_SameNameWithDifferentExtensions_SharesTheOutput() {
             var plan = Plan("Assets/Tex/Body.psd", "Assets/Tex/Hair.png", "Assets/Tex/Body.png");
@@ -279,8 +279,9 @@ namespace Iroca.EditorTests {
             Assert.IsNull(none);
         }
 
-        // 原本のファイルをほかのアプリがつかんでいて開けないとき: 取り込み済みテクスチャ(縮小・圧縮済み)が読めても、黙って代えない。
-        // Locked と OS の理由を返し、代えるかは呼ぶ側が決める(窓だけが代える。書き出し・ビルド・自動化は止まる)。
+        // 原本のファイルをほかのアプリがつかんでいて開けないとき: 取り込み済みテクスチャ(縮小・圧縮済み)が読めても、
+        // 何も知らせずに代えることはしない。Locked と OS の理由を返し、代えるかは呼ぶ側が決める
+        // (ウィンドウだけが代える。書き出し・ビルド・自動化は止まる)。
         [TestCase(false, TestName = "ReadSource_FileHeldByAnotherApp_ReportsLocked(OriginalSize)")]
         [TestCase(true, TestName = "ReadSource_FileHeldByAnotherApp_ReportsLocked(WorkingSize)")]
         public void ReadSource_FileHeldByAnotherApp_ReportsLocked(bool workingSize) {
@@ -292,7 +293,7 @@ namespace Iroca.EditorTests {
                 Assert.IsNull(none, "開けないのに画素を返した(取り込み済みテクスチャで代えた)");
                 Assert.IsFalse(string.IsNullOrEmpty(openError), "開けなかった理由が無い");
                 Assert.IsFalse(ExportPipeline.HasPixels(ExportPipeline.SourceKind.Locked));
-                // 代わりを取るのは、呼ぶ側が選んだときだけ(窓)。
+                // 代わりを取るのは、呼ぶ側が選んだときだけ(ウィンドウ)。
                 Assert.AreEqual(ExportPipeline.SourceKind.ImportedTexture, ExportPipeline.ReadImported(png, imported, out var fallback));
                 fallback.Release();
             }
@@ -342,7 +343,7 @@ namespace Iroca.EditorTests {
         }
 
         // 自動化（IrocaAutomation）も原本を同じ手順で読むが、取り込み済みテクスチャは渡さない（PNG/JPG のみ）。
-        // 読めない原本では取り込み済みへ逃げず、デコード失敗のエラーを返すこと。
+        // 読めない原本では取り込み済みで代えず、デコード失敗のエラーを返すこと。
         private const string AutomationZones = "{\"zones\":[{\"name\":\"z\"}]}";
 
         [Test]

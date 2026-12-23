@@ -1,4 +1,4 @@
-"""tools/remote_test.py の --code-from（EditMode を試作の版で回す）が、送る木の決まった置き場だけを替えるか（2026-12-20〜）。"""
+"""tools/remote_test.py の --code-from（EditMode を試作のバージョンで回す）が、送る木の決まった置き場だけを替えるか（2026-12-20〜）。"""
 from __future__ import annotations
 
 import io
@@ -66,7 +66,7 @@ class _Sent(Exception):
 
 
 def test_the_commit_reaches_the_bundle_that_is_sent(repo, tmp_path, monkeypatch):
-    """指定が途中で落ちると、黙って作業ツリーのコードを測って合格する（最初の版で起きた）。入口から送る束まで通す。"""
+    """指定が途中で落ちると、何も知らせずに作業ツリーのコードを測って合格する（最初のバージョンで起きた）。入口から送る束まで通す。"""
     _write(repo, {"dev_safe/x": "x"})
     _write(repo, {"Code/a.cs": "trial"})
     trial = rt.snapshot(repo, tmp_path)

@@ -14,9 +14,9 @@ namespace Iroca.EditorTests {
     /// <list type="bullet">
     /// <item>ウィンドウの確定段（プレビューのフル段）の出力 = <see cref="SessionRecolor.Apply(Color32[], int, int, IrocaSessionState, CancellationToken)"/>
     /// （非破壊ビルド・シーンのプレビューの入口）に同じセッションを当てたもの。選択キャッシュに当たる 2 回目も同じ。</item>
-    /// <item>ウィンドウの書き出し（「適用して保存」） = 自動化 API の PNG（iroca_recolor の png。土台は開いている窓の編集内容）。</item>
+    /// <item>ウィンドウの書き出し（「適用して保存」） = 自動化 API の PNG（iroca_recolor の png。土台は開いているウィンドウの編集内容）。</item>
     /// </list>
-    /// マスクは、共通の「塗らない」・ゾーンの「塗らない」・ゾーンの「ここも塗る」を、右クリックと AI 提案と同じ口
+    /// マスクは、共通の「塗らない」・ゾーンの「塗らない」・ゾーンの「ここも塗る」を、右クリックと AI 提案と同じメソッド
     /// （<see cref="MaskPaintView.ApplyRegion"/>）で塗る。ウィンドウは画素を編集用の配列から、ほかの経路は保存形式から
     /// 組み立てるので、その 2 つが同じ規則であることもここで確かめる。
     /// </summary>
@@ -39,7 +39,7 @@ namespace Iroca.EditorTests {
             _guid = AssetDatabase.AssetPathToGUID(_path);
             _texture = AssetDatabase.LoadAssetAtPath<Texture2D>(_path);
 
-            // 窓は開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
+            // ウィンドウは開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
             _prefKey = IrocaWindow.LastTextureGuidPrefKey;
             _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
             EditorPrefs.SetString(_prefKey, _guid);
@@ -110,7 +110,7 @@ namespace Iroca.EditorTests {
             AssertSamePixels(byWindow, byAutomation, "自動化 API の PNG");
         }
 
-        // 幅の狭い窓ではプレビューを描かないが、シーンのアバターの色のために計算は進める。
+        // 幅の狭いウィンドウではプレビューを描かないが、シーンのアバターの色のために計算は進める。
         [Test]
         public void PreviewNotDrawn_StillRunsTheFullStage() {
             var expected = BySessionRecolor(withMasks: true);
@@ -144,7 +144,7 @@ namespace Iroca.EditorTests {
             AssertSamePixels(replaced, after.ToArray(), "上書きした後の原本");
         }
 
-        // 書き出しの途中でスクリプトの再読み込みが始まると、書き込みの予定が消える。黙って失わず、止めて知らせる。
+        // 書き出しの途中でスクリプトの再読み込みが始まると、書き込みの予定が消える。何も知らせずに失うことはせず、止めて知らせる。
         [Test]
         public void ExportRunning_IsStoppedAndReportedBeforeReload() {
             var export = _win._exportView;
@@ -170,7 +170,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(File.Exists(output), "止めた書き出しが書いた");
         }
 
-        // 書き出しの途中で窓を閉じたら、書き出しは捨てるが、黙らずに Console へ残す。
+        // 書き出しの途中でウィンドウを閉じたら、書き出しは捨てるが、何も知らせずには済ませず Console へ残す。
         [Test]
         public void ExportRunning_WindowClosed_IsReportedInConsole() {
             var export = _win._exportView;
@@ -212,7 +212,7 @@ namespace Iroca.EditorTests {
 
         // ───────────── 経路 ─────────────
 
-        // 非破壊ビルドと同じ入口。窓が保存するのと同じく、編集用のマスクを保存形式(maskState)へ書いてから当てる。
+        // 非破壊ビルドと同じ入口。ウィンドウが保存するのと同じく、編集用のマスクを保存形式(maskState)へ書いてから当てる。
         private Color32[] BySessionRecolor(bool withMasks) {
             var state = JsonUtility.FromJson<IrocaSessionState>(JsonUtility.ToJson(_win.Editing.ToSaveState()));
             if (!withMasks) {
@@ -225,7 +225,7 @@ namespace Iroca.EditorTests {
             return px;
         }
 
-        // ウィンドウのプレビューを作り直し、概要段・確定段が終わるまでメインスレッドへの戻りを捌いて、確定段の出力を読む。
+        // ウィンドウのプレビューを作り直し、概要段・確定段が終わるまでメインスレッドへの戻りを処理して、確定段の出力を読む。
         private Color32[] RunFullStage() {
             var preview = _win.Preview;
             preview.GeneratePreviewAsync();
@@ -259,7 +259,7 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
         }
 
-        // 取り込んだ後に、ディスクの原本の画素(IDAT)だけが壊れた(見出しは読める)。書き出しも、窓・非破壊ビルドと同じく取り込み済みの
+        // 取り込んだ後に、ディスクの原本の画素(IDAT)だけが壊れた(ヘッダーは読める)。書き出しも、ウィンドウ・非破壊ビルドと同じく取り込み済みの
         // 画素(Read/Write)から作る(背景で読みに行って失敗したら、メインスレッドで読み直す)。
         [Test]
         public void ExportWithBrokenSourcePixels_UsesTheImportedTexture() {
@@ -282,8 +282,8 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
         }
 
-        // Background Tasks の窓に出している項目の数(BackgroundProgress の控え)。Progress の一覧そのものはエディタの次の更新で
-        // 写るので、ここでは出した・消したの控えを数える(一覧に写ることは BackgroundProgressTests が見る)。テストの中では
+        // Background Tasks のウィンドウに出している項目の数(BackgroundProgress の記録)。Progress の一覧そのものはエディタの次の更新で
+        // 写るので、ここでは出した・消したの記録を数える(一覧に写ることは BackgroundProgressTests が見る)。テストの中では
         // エディタの更新が回らないので、項目の見回りを直に回してから数える。
         private static int ExportProgressItems() {
             BackgroundProgress.TickAll();
@@ -310,7 +310,7 @@ namespace Iroca.EditorTests {
             return DecodePng(output);
         }
 
-        // 変更なしの依頼。土台は開いている窓の編集内容(ゾーン・設定・マスク)。png の仕上げは背景のスレッドで進むので、
+        // 変更なしの依頼。土台は開いているウィンドウの編集内容(ゾーン・設定・マスク)。png の仕上げは背景のスレッドで進むので、
         // エディタのコマを挟まずに問い合わせ直せば終わる(AutomationTests と同じ待ち方)。
         private Color32[] ExportByAutomation(string output) {
             string json = IrocaAutomation.Recolor("{\"texture\":\"" + _path + "\",\"apply\":\"png\",\"changes\":[],"

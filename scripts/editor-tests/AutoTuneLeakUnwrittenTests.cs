@@ -11,7 +11,7 @@ namespace Iroca.EditorTests {
     /// golden の scripts/golden/test_leak_lines.py の _pale_image と同じ場面(そちらでハーネスの --autotune-script に通して確かめてある)。
     /// クリックする水色の部品 A(上から下へ濃くなる陰とツヤの帯。導いたサンプルは陰の中の暗めの水色)と、その上の白い部品 B
     /// (下の端に、サンプルより明るく淡い水色の陰が 40 行)。探り針の照合は明部の免除で B の陰を選んで漏れの塊にし、塗る照合は
-    /// それを芯にしないので B をほとんど選ばない。台本: 証拠 = A、自動・細かい提案 = B。
+    /// それを芯にしないので B をほとんど選ばない。シナリオ: 証拠 = A、自動・細かい提案 = B。
     /// </summary>
     internal static class PaleScene {
         public const int W = 256, H = 256;

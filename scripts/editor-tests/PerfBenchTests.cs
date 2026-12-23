@@ -28,10 +28,10 @@ namespace Iroca.EditorTests {
     [Category("Perf")]
     public class PerfBenchTests {
         [Serializable] private class CaseDto { public string name = ""; public string png = ""; public string zones = ""; }
-        // session = true: 製品経路(自動化)の代わりに、プレビューの確定段と同じ呼び方(原本の控え + 選択キャッシュを
+        // session = true: 製品経路(自動化)の代わりに、プレビューの確定段と同じ呼び方(原本のコピー + 選択キャッシュを
         // 持ち越す)で、色だけを変えた 1 手を repeats 回測る。1 回目は選択キャッシュが空(外れ)、2 回目以降は当たり。
         // 名前に "+session" を付けて書く。
-        // steps = true: プレビューの確定段と同じ呼び方で、窓の操作の手の並び(最初 → 同じ設定 → 色だけ × colorSteps → 許容範囲を
+        // steps = true: プレビューの確定段と同じ呼び方で、ウィンドウの操作の手の並び(最初 → 同じ設定 → 色だけ × colorSteps → 許容範囲を
         // tolStep ずつ上げる × tolSteps)を、選択キャッシュを作り直して repeats 回測る。material = true なら新しい選択で測る
         // (DebugCaptureHooks.UseMaterialSelection。終わったら元へ戻す)。名前に "+steps" を付け、手の名前を "step" に書く。
         [Serializable]
@@ -93,7 +93,7 @@ namespace Iroca.EditorTests {
                         DebugCaptureHooks.ParallelismOverride = threads;
                         for (int k = 0; k < Math.Max(2, cfg.repeats); k++) {
                             // 出力は呼び出しごとに別名にする。同じファイルへ続けて書くと、直前の書き出しの
-                            // 取り込みがファイルを掴んでいて置き換え(File.Replace)が IOException になる。
+                            // 取り込みがファイルを開いたままにしていて置き換え(File.Replace)が IOException になる。
                             string outPath = $"{_assets.Folder}/{c.name}_t{threads}_{k}_out.png";
                             last = null;
                             string json = IrocaAutomation.RecolorWithZones(src, zones, outPath);
@@ -110,7 +110,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // プレビューの確定段(PreviewPipeline.ScheduleFullPreview)と同じ呼び方: 原本は読むだけの控え(sourcePixels)、
+        // プレビューの確定段(PreviewPipeline.ScheduleFullPreview)と同じ呼び方: 原本は読むだけのコピー(sourcePixels)、
         // 出力は毎回原本の写しから、選択キャッシュは持ち越す。1 手ごとに全ゾーンの目標色の色相を少しずらす
         // (目標色は選択の鍵に入らないので、2 回目以降は選択キャッシュに当たる)。
         private static unsafe void RunSessionCase(CaseDto c, CasesDto cfg, Func<PerfReport> last, Action reset, StringBuilder sb) {
@@ -151,7 +151,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 窓の操作の手の並び(CasesDto.steps)。1 回 = 新しい選択キャッシュで、最初(キャッシュも地図も無い)から順に回す。
+        // ウィンドウの操作の手の並び(CasesDto.steps)。1 回 = 新しい選択キャッシュで、最初(キャッシュも地図も無い)から順に回す。
         // 手ごとに、PerfReport の時間と段・呼び出しの外から測った時間・Mono のヒープ(使用中と確保済み)・GC の回数の差を書く。
         private static unsafe void RunStepsCase(CaseDto c, CasesDto cfg, Func<PerfReport> last, Action reset, StringBuilder sb) {
             var warnings = new List<string>();

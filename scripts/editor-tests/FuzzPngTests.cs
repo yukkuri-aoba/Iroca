@@ -21,7 +21,7 @@ namespace Iroca.EditorTests {
     /// 検査する決まり(根拠: PngFileDecoder.TryDecode の説明・PngFileDecoderTests・TextureIOTests): (a) 例外は、ファイルを開けない・読めないときの
     /// IOException と取り消し(OperationCanceledException)だけ。ファイルは開けるので、何か出たら発見。壊れたデータ・扱わない形式は null。
     /// (b) TryDecode が成功したら、LoadImage と寸法・画素がバイト一致(LoadImage が読めないものを TryDecode が読んだら「観察」: LoadImage は
-    /// 仕様の外の PNG にも寛容・厳格のどちらもありうるので、決まりにしない)。(c) null のあと、読み込み口(TextureIO.DecodeSourceFile)は
+    /// 仕様の外の PNG にも寛容・厳格のどちらもありうるので、決まりにしない)。(c) null のあと、読み込みの関数(TextureIO.DecodeSourceFile)は
     /// LoadImage に回って落ちない。(d) ヒープの外の画素を返す(読み終えた・取り消した後に残さない)。
     /// </para>
     /// </summary>
@@ -220,7 +220,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 読み込み口の全体(TextureIO.DecodeSourceFile)。null のあと LoadImage に回って落ちない・TryDecode が読めたものは同じ画素。
+        // 読み込みの関数の全体(TextureIO.DecodeSourceFile)。null のあと LoadImage に回って落ちない・TryDecode が読めたものは同じ画素。
         private static void CheckLoadPath(FuzzRecorder rec, string path, byte[] bytes, NativePixels mine, bool decoded,
             Action<string, string, Exception> find) {
             NativePixels whole = null;

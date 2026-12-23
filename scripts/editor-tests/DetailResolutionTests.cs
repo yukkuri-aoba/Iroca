@@ -100,7 +100,7 @@ namespace Iroca.EditorTests {
 
         // スクロールの上限は、レイアウトが丸めた実際の枠(前の描画で測った大きさ)で求める。指定した 455.8 の枠が 456 に
         // 丸められると、上限は 1585 − 456 = 1129(指定のままだと 1129.2 で、端の先を書いては戻されていた)。測った値が
-        // 丸めの分より離れていれば(窓の大きさが変わった・まだ測っていない)、指定した大きさのまま。
+        // 丸めの分より離れていれば(ウィンドウの大きさが変わった・まだ測っていない)、指定した大きさのまま。
         [Test]
         public void MeasuredFrameSize_UsesTheRoundedFrameOnlyWhenClose() {
             var size = PreviewView.MeasuredFrameSize(new Vector2(400.4f, 455.8f), new Vector2(400.4f, 456f));
@@ -253,7 +253,7 @@ namespace Iroca.EditorTests {
         }
 
         // 差分表示の間に作り始めた切り出しは、同じ範囲の変更前の切り出しを持ってくる(差分はこの 2 枚から GPU で描く。1-2)。
-        // それは「元を表示」と同じ口(EnsureDetailRaw)がその場で作るものと同じ画素で、同じ範囲なら作り直さない。
+        // それは「元を表示」と同じメソッド(EnsureDetailRaw)がその場で作るものと同じ画素で、同じ範囲なら作り直さない。
         [Test]
         public void DiffMode_CropBringsTheSameBeforeCropAsEnsureDetailRaw()
             => AssertCropBringsTheSameBeforeCrop(preview => preview.diffMode = true);
@@ -320,7 +320,7 @@ namespace Iroca.EditorTests {
         }
 
         // 拡大表示はタイルを並べて作る(0.4.0 の計画の 3.5 の案 A)。並べたものはタイルを 1 枚ずつ縮めたものと同じで、
-        // パンでは控えにあるタイルを使う(見えている範囲の周り 1 枚分は先読みしてある)。タイルの並びが変わらなければ
+        // パンではキャッシュにあるタイルを使う(見えている範囲の周り 1 枚分は先読みしてある)。タイルの並びが変わらなければ
         // 作り直さず、確定段の出力が新しくなったら作り直す。
         [Test]
         public void Tiles_AreReusedOnPan_AndRebuiltForANewOutput() {
@@ -342,7 +342,7 @@ namespace Iroca.EditorTests {
             // 同じタイルの並びに収まる範囲なら作り直さない。
             Assert.IsFalse(dv.ScheduleRange(9, 9, 31, 31, 0.5f), "同じタイルの並びなのに作り直した");
 
-            // 1 枚分パンする。並べる 9 枚は控えにあるので作らない(作るのは新しい周りの 9 枚だけ)。
+            // 1 枚分パンする。並べる 9 枚はキャッシュにあるので作らない(作るのは新しい周りの 9 枚だけ)。
             Show(dv, 16, 16, 40, 40);
             Assert.AreEqual(34, cache.ComputedTiles, "パンで、控えにあるタイルを作り直した");
             AssertSamePixels(TilesShrunkAlone(preview.DetailOutput.ToArray(), 2, 2, 5, 5),
@@ -623,7 +623,7 @@ namespace Iroca.EditorTests {
         }
 
         // 別のテクスチャへ切り替えたら、新しいテクスチャの結果が届くまで前のテクスチャの絵を出さない(その上のクリックが
-        // 新しいテクスチャに効く)。届いたら、前のテクスチャで拡大していた倍率と位置は戻し、比較のモードは残す。
+        // 新しいテクスチャに適用される)。届いたら、前のテクスチャで拡大していた倍率と位置は戻し、比較のモードは残す。
         [Test]
         public void SwitchingTexture_HidesTheOldPicture_AndResetsTheZoom() {
             var other = Scene();

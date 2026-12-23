@@ -43,7 +43,7 @@ namespace Iroca.EditorTests {
             // 上のゾーンが 0.6 取ると、下のゾーンは残りの 0.4 しか取れない(合成と同じ)。
             var grid = Grid(new[] { new[] { 0.6f, 0.6f, 0.6f, 0.6f }, new[] { 1f, 1f, 1f, 1f } }, null, "upper", "lower");
             Assert.AreEqual("upper", grid.Choose(null));
-            // 選択を控えていないゾーン(null)は、どこも塗らない。
+            // 選択を記録していないゾーン(null)は、どこも塗らない。
             var missing = Grid(new[] { null, new[] { 1f, 1f, 1f, 1f } }, null, "missing", "b");
             Assert.AreEqual("b", missing.Choose(null));
         }

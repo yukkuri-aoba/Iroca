@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Iroca.EditorTests {
     /// <summary>
     /// Undo の名前(Edit メニューの「元に戻す」に出る)が、言語の設定どおりの <see cref="Localization"/> の文言になること。
-    /// 以前は文書の操作(<see cref="EditingSession"/>)と登録が英語の直書きで、窓の側だけが Localization を通していた。
+    /// 以前は文書の操作(<see cref="EditingSession"/>)と登録が英語の直書きで、ウィンドウの側だけが Localization を通していた。
     /// </summary>
     public class UndoNameTests {
         private LanguageMode _languageBefore;

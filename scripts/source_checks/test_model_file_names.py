@@ -3,7 +3,7 @@
 モデルのファイル名は 2 か所にある:
 
   Code/MaskSuggest/Ops/SamModelFiles.cs          EncoderFileName / DecoderFileName（パスを組む唯一の正。製品の MaskSuggestBridge と
-                                                 ハーネスの推論の口はここを読む）
+                                                 ハーネスの推論の入口はここを読む）
   Code/MaskSuggest/MaskSuggestModelDownload.cs   Files（ファイル名・sha256・バイト数のダウンロード表）
 
 二重定義を定数参照に寄せられないのは、開発用の取得スクリプト scripts/Fetch-Models.ps1 が

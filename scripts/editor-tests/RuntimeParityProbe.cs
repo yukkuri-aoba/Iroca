@@ -14,10 +14,10 @@ namespace Iroca.EditorTests {
     /// 塗り(<see cref="PixelProcessor"/>)の実行系の突き合わせ(Unity の Mono ↔ ハーネスの .NET 8)の書き出しの本体。
     /// 同じソースを Unity の EditMode(<see cref="RuntimeParityDumpTests"/>)と、dev_safe の .NET の小さな実行ファイル
     /// (<c>_spike/runtime_parity/probe</c>)の両方でコンパイルして回し、同じ入力から同じ形のファイルを書く。比べるのは
-    /// dev_safe の台本(<c>scripts/runtime_parity.py</c>)。測るだけで、製品の処理は変えない(診断の口 <see cref="IDebugCapture"/> で
+    /// dev_safe のスクリプト(<c>scripts/runtime_parity.py</c>)。測るだけで、製品の処理は変えない(診断のインターフェース <see cref="IDebugCapture"/> で
     /// 段ごとの強度を受け取る)。
     /// <para>
-    /// 入力(台本が書く。タブ区切りの文字): 1 行 1 件 <c>case &lt;id&gt; &lt;テクスチャの raw&gt; &lt;ゾーンのファイル&gt; &lt;除外の raw か -&gt;</c>。
+    /// 入力(スクリプトが書く。タブ区切りの文字): 1 行 1 件 <c>case &lt;id&gt; &lt;テクスチャの raw&gt; &lt;ゾーンのファイル&gt; &lt;除外の raw か -&gt;</c>。
     /// raw はハーネスの in.raw と同じ形([int32 w][int32 h][画素]。行 0 = 下端)。ゾーンのファイルは 1 行 1 項目で、
     /// 浮動小数は float のビット列の 16 進(文字の読み書きで丸めが変わらないように)。
     /// </para>
@@ -77,7 +77,7 @@ namespace Iroca.EditorTests {
             var zones = new List<ColorZone> { zone };
             var lines = new List<string>();
             try {
-                // 診断の口あり(段ごとの強度)
+                // 診断のインターフェースあり(段ごとの強度)
                 var outDbg = (Color32[])px.Clone();
                 var cap = new StageCapture(dir, lines);
                 var snap = masks.ToSnapshot();
@@ -86,7 +86,7 @@ namespace Iroca.EditorTests {
                 } finally {
                     snap.Release();
                 }
-                // 診断の口なし(製品と同じ呼び方。出力はこちらを書く)
+                // 診断のインターフェースなし(製品と同じ呼び方。出力はこちらを書く)
                 var outPx = (Color32[])px.Clone();
                 snap = masks.ToSnapshot();
                 try {

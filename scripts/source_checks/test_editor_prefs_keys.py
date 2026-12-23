@@ -1,8 +1,8 @@
-"""EditorPrefs / SessionState のキーを、今の一覧から黙って変えないことを機械検査する。
+"""EditorPrefs / SessionState のキーが、今の一覧から気づかないうちに変わっていないことを機械検査する。
 
 0.4.0 の計画（docs/plan-0.4.0.md）の決まり 3「互換を壊さない」と 0-2。EditorPrefs は PC ごとの設定（言語・表示の
 設定・閉じた案内など）を、SessionState はエディタを閉じるまでの状態を、キーの文字列で持つ。キーを変えると、利用者の
-設定が黙って既定に戻り、閉じた案内がまた出る。0.4.0 の 4-1 でキーを `IrocaPrefs` にまとめるときも、文字列は変えない。
+設定が何も知らせずに既定へ戻り、閉じた案内がまた出る。0.4.0 の 4-1 でキーを `IrocaPrefs` にまとめるときも、文字列は変えない。
 
 キーは `Iroca.` / `Iroca_` で始まる文字列リテラルとして書いてある（前置きにパスや GUID を足すものは、その前置き）。
 EditorPrefs か SessionState を呼ぶファイルにある、そういうリテラルを集めて PREFS_KEYS と比べる。
@@ -36,8 +36,8 @@ PREFS_KEYS = {
     "Iroca.AiSuggestPerfLog",
     "Iroca.UpdateCheck.Enabled",
     "Iroca.UpdateCheck.Dismissed",
-    "Iroca.UpdateCheck.Latest:",         # + Unity の版（+ ":pre"）
-    "Iroca.UpdateCheck.CheckedAtUtc:",   # + Unity の版（+ ":pre"）
+    "Iroca.UpdateCheck.Latest:",         # + Unity のバージョン（+ ":pre"）
+    "Iroca.UpdateCheck.CheckedAtUtc:",   # + Unity のバージョン（+ ":pre"）
     "Iroca.Debug.EnableCapture",
     "Iroca.Debug.MasterEnabled",
     "Iroca.Debug.MaterialSelection",
@@ -66,7 +66,7 @@ PREFS_KEYS = {
     "Iroca.LargeSource.Dismissed:",      # + テクスチャのパス
     "Iroca.PngGamma.Dismissed:",         # + テクスチャのパス
     "Iroca.AiSetup.BannerDismissed",
-    # 2026-11-26 追加: 窓の上の閉じられるお知らせを 1 行にまとめているときに、利用者が開いた
+    # 2026-11-26 追加: ウィンドウの上の閉じられるお知らせを 1 行にまとめているときに、利用者が開いた
     "Iroca.TopNotices.Expanded",
     # 2026-11-26 追加: AI が無いのでスポイトで自動調整せずに塗ったことを知らせた(セッションで 1 回)
     "Iroca.AutoTune.PickNeedsAiNotified",

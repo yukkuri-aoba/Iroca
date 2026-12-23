@@ -80,7 +80,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        /// <summary>わざと壊した検査の指定(発見の記録が働くことの確かめ用)。無ければ空。</summary>
+        /// <summary>わざと壊した検査の指定(発見の記録が働くことの確認用)。無ければ空。</summary>
         public static string Break => Environment.GetEnvironmentVariable(BreakVar) ?? "";
     }
 
@@ -234,7 +234,7 @@ namespace Iroca.EditorTests {
     }
 
     /// <summary>
-    /// Debug.LogError・LogException を集める(LogAssert の失敗扱いは外す)。LogException(= Unity が拾った未処理の例外)は
+    /// Debug.LogError・LogException を集める(LogAssert の失敗扱いは外す)。LogException(= Unity が捕まえた未処理の例外)は
     /// 発見にし、LogError は製品が失敗を知らせる決まりの所もあるので観察として数える。
     /// </summary>
     internal sealed class FuzzLogCapture : IDisposable {

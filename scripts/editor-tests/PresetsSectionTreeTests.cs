@@ -12,9 +12,9 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// プリセットの欄(PresetsSection。docs/ui-toolkit-migration.md の段 5c)の木を組み、窓の状態(PresetsView)が要素へ写ることと、
-    /// 要素を通る道(値を変える・ボタンを押す → コールバック → PresetsView の入口)。保存と削除は利用者のフォルダ(全プロジェクト
-    /// 共通)へ、ほかと重ならない名前で書いて、終わったら消す。要素を通る道は、欄をテスト用の表示した窓のパネルへ移して確かめる
+    /// プリセットの欄(PresetsSection。docs/ui-toolkit-migration.md の段 5c)のツリーを組み、ウィンドウの状態(PresetsView)が要素へ写ることと、
+    /// 要素を通る経路(値を変える・ボタンを押す → コールバック → PresetsView の入口)。保存と削除は利用者のフォルダ(全プロジェクト
+    /// 共通)へ、ほかと重ならない名前で書いて、終わったら消す。要素を通る経路は、欄をテスト用の表示したウィンドウのパネルへ移して確かめる
     /// (パネルの無い要素は、値を変えてもコールバックを呼ばない)。
     /// </summary>
     public class PresetsSectionTreeTests {
@@ -88,10 +88,10 @@ namespace Iroca.EditorTests {
         private PresetsSection Section => Q<PresetsSection>(_win.rootVisualElement, "iroca-presets");
         private PresetsView View => _win._presetsView;
 
-        // 表示した窓のパネルへ要素を移す(コールバックが呼ばれるように)。
+        // 表示したウィンドウのパネルへ要素を移す(コールバックが呼ばれるように)。
         private void Mount(VisualElement e) {
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
             // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない。
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
                 LogAssert.ignoreFailingMessages = true;
@@ -101,7 +101,7 @@ namespace Iroca.EditorTests {
             Assert.IsNotNull(e.panel, "テストの前提: 要素がパネルに付いている");
         }
 
-        // ボタンを押す(キーボードの決定と同じ道。Button は押されたときと同じ処理を呼ぶ)。
+        // ボタンを押す(キーボードの決定と同じ経路。Button は押されたときと同じ処理を呼ぶ)。
         private static void Press(Button b) {
             using (var e = new NavigationSubmitEvent()) {
                 e.target = b;
@@ -146,7 +146,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(Q<Foldout>(section, "iroca-presets-foldout").value, "畳んだ状態が写っていない");
         }
 
-        // 要素を通る道: 見出し・保存名・保存先・「詳細」・印を操作すると、窓の状態(PresetsView)に写る。どれも文書ではないので
+        // 要素を通る経路: 見出し・保存名・保存先・「詳細」・チェックボックスを操作すると、ウィンドウの状態(PresetsView)に写る。どれも文書ではないので
         // Undo には載せない。
         [Test]
         public void EditingTheElements_WritesTheViewState() {

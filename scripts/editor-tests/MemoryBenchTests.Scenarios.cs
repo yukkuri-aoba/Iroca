@@ -105,7 +105,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // プレビューを作り直し、概要段・確定段が終わるまでメインスレッドへの戻り(重ね表示の作り直しも)を捌く。
+        // プレビューを作り直し、概要段・確定段が終わるまでメインスレッドへの戻り(重ね表示の作り直しも)を処理する。
         private static void RegeneratePreview(PreviewView pv) {
             pv.GeneratePreviewAsync();
             var sw = Stopwatch.StartNew();
@@ -404,8 +404,8 @@ namespace Iroca.EditorTests {
             return sb.ToString();
         }
 
-        // 呼び出しの間のプロセスの Private の最大(MB)を、別のスレッドで 5ms ごとに読んで覚える。プロセスの山(peakPrivate)は
-        // 起動からの最大なので、ウィンドウのプレビューの山とビルドの山を分けられない。
+        // 呼び出しの間のプロセスの Private の最大(MB)を、別のスレッドで 5ms ごとに読んで記録する。プロセスのピーク(peakPrivate)は
+        // 起動からの最大なので、ウィンドウのプレビューのピークとビルドのピークを分けられない。
         private sealed class PrivatePeakWatch : IDisposable {
             private readonly Thread _thread;
             private volatile bool _stop;

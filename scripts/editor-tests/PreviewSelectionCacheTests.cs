@@ -40,7 +40,7 @@ namespace Iroca.EditorTests {
             _guid = AssetDatabase.AssetPathToGUID(path);
             _texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
 
-            // 窓は開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
+            // ウィンドウは開いたときに「前回のテクスチャ」を読む。テスト用のテクスチャを指しておき、開発者の値は TearDown で戻す。
             _prefKey = IrocaWindow.LastTextureGuidPrefKey;
             _prefBefore = EditorPrefs.HasKey(_prefKey) ? EditorPrefs.GetString(_prefKey) : null;
             EditorPrefs.SetString(_prefKey, _guid);
@@ -93,7 +93,7 @@ namespace Iroca.EditorTests {
             preview.GeneratePreviewAsync();
             var selection = preview.Pipeline.Selection;
             Assert.IsNotNull(selection, "選択キャッシュが無い");
-            // 確定段の計算が選択を保存するまで待つ(メインスレッドへの戻りは捌かないので、apply はまだ)。
+            // 確定段の計算が選択を保存するまで待つ(メインスレッドへの戻りは処理しないので、apply はまだ)。
             var watch = Stopwatch.StartNew();
             while (!HasSelection(selection)) {
                 Assert.Less(watch.Elapsed.TotalSeconds, 30, "確定段が選択を保存しない");
@@ -112,7 +112,7 @@ namespace Iroca.EditorTests {
         private bool HasSelection(SelectionCache selection)
             => selection.TryReadLatest(_zoneId, W, H, new[] { 0 }, new float[1]);
 
-        // 概要段・確定段が終わるまでメインスレッドへの戻りを捌く(WindowOutputParityTests と同じ待ち方)。
+        // 概要段・確定段が終わるまでメインスレッドへの戻りを処理する(WindowOutputParityTests と同じ待ち方)。
         private static void Drain(PreviewView preview) {
             var watch = Stopwatch.StartNew();
             int idle = 0;

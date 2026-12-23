@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 編集中の文書の保存と復元(<see cref="EditingSession"/> の Persistence の部分)。ウィンドウ無しで、ファイルへ書いて読み戻せること、
-    /// 読めなかったファイルを空の保存で消さないこと(読めなかった印)、マスクを読み込む前の保存がマスクのファイルに触らないこと。
+    /// 読めなかったファイルを空の保存で消さないこと(読めなかったフラグ)、マスクを読み込む前の保存がマスクのファイルに触らないこと。
     /// ウィンドウを通した流れ(Undo・再読み込み・レシピ)は PersistenceTests・RecipeSyncTests・WindowUndoTests が見る。
     /// </summary>
     public class EditingSessionPersistenceTests {
@@ -115,7 +115,7 @@ namespace Iroca.EditorTests {
                 Assert.IsTrue(e.SessionLoadFailed, "空の保存で印を下ろした(次の空の保存が消してしまう)");
                 Assert.IsTrue(e.MaskLoadFailed);
 
-                // 確かめ直しても、読めないうちは印を立てたまま。
+                // 確かめ直しても、読めないうちはフラグを立てたまま。
                 e.RecheckSessionFile(adoptMissed: true);
                 e.RecheckMaskFile();
                 Assert.IsTrue(e.SessionLoadFailed);

@@ -11,7 +11,7 @@ Code/Infra に置く（以前は UndoHelper.cs と PreviewJob.cs が Core にあ
 フォルダ構成が食い違っていた）。Core に UnityEditor が 1 行でも入ると、いまハーネスに
 載っていないファイルでも、後で取り込もうとした時点で初めてコンパイルが壊れる。
 
-コメントと文字列リテラルは除いてから見る（doc の「UnityEditor 非依存」を拾わない）。
+コメントと文字列リテラルは除いてから見る（doc の「UnityEditor 非依存」を検出しない）。
 C# ソースを直接読むだけなのでハーネス不要・常時実行。
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ CORE_DIR = REPO_ROOT / "Code" / "Core"
 # 行コメント / ブロックコメント / 文字列リテラル（test_event_subscription_symmetry.py と同じ）。
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"", re.DOTALL)
 # UnityEditor 名前空間への参照。`using UnityEditor;`・`using static UnityEditor.X;`・
-# `UnityEditor.X`・`global::UnityEditor.X`・別名 using・UnityEditorInternal をまとめて拾う。
+# `UnityEditor.X`・`global::UnityEditor.X`・別名 using・UnityEditorInternal をまとめて検出する。
 _EDITOR_REF = re.compile(r"\bUnityEditor(?:Internal)?\b")
 
 

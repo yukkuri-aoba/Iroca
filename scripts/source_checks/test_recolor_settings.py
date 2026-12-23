@@ -119,7 +119,7 @@ def test_field_sets_match(path, cls, non_settings):
     (PRESET_CS, "IrocaPresetData"),
 ], ids=["session", "preset"])
 def test_defaults_reference_single_source(path, cls):
-    """既定値のリテラルを書き戻すと、UI・プリセット・zones JSON で既定が黙ってずれ得る。"""
+    """既定値のリテラルを書き戻すと、UI・プリセット・zones JSON で既定が気づかないうちにずれ得る。"""
     fields = _fields(path, cls)
     bad = {f: fields.get(f) for f in _settings_fields()
            if fields.get(f) != f"RecolorSettings.Default{_pascal(f)}"}
@@ -236,7 +236,7 @@ def test_settings_are_clamped_in_one_place():
         "PresetsView が設定を個別に触っています。丸めや変換は RecolorSettings.From に寄せること")
 
 
-# 選択キャッシュの鍵（PixelProcessor.BuildSelectionKey）に入れない全体設定。保存する選択より後の段だけに効く
+# 選択キャッシュの鍵（PixelProcessor.BuildSelectionKey）に入れない全体設定。保存する選択より後の段だけに影響する
 # ものに限る。ここに足すときは理由を書く。ColorZone 側は scripts/golden/test_selection_key_audit.py が見る。
 SELECTION_IRRELEVANT_SETTINGS = {
     "useDecontamination",     # AA 境界の α 分解。選択キャッシュの保存より後の段

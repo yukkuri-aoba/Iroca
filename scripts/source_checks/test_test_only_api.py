@@ -1,12 +1,12 @@
-"""テスト・ハーネスだけが使う口を、製品のコードが呼んでいないことを機械検査する。
+"""テスト・ハーネスだけが使う API を、製品のコードが呼んでいないことを機械検査する。
 
-製品のアセンブリには、検証のために残してある口がある（bool[] のマスクの見本・配列を受ける版など）。製品はヒープの外の版・
-1 画素 1 ビットの版を使い、これらを呼ばない。黙って呼ばれ始めると、
+製品のアセンブリには、検証のために残してある API がある（bool[] のマスクの見本・配列を受ける版など）。製品はヒープの外の版・
+1 画素 1 ビットの版を使い、これらを呼ばない。気づかないうちに呼ばれ始めると、
 
   1. 画素数の大きさの管理配列が Mono のヒープに積まれる（ヒープは縮まない）
-  2. 見本と製品の 2 つの道の片方だけが直されて、結果が食い違う（見本は保存形式の版も、塗った範囲の記録も書かない）
+  2. 見本と製品の 2 つの経路の片方だけが直されて、結果が食い違う（見本は保存形式のバージョンも、塗った範囲の記録も書かない）
 
-ので、一覧の口が `Code/` から参照されたら落とす。口を足す・消すときは、ここと、その口の説明（「テスト・ハーネス用」）を
+ので、一覧の API が `Code/` から参照されたら落とす。API を足す・消すときは、ここと、その API の説明（「テスト・ハーネス用」）を
 一緒に直す。名前で見分けられない多重定義（`MaskSnapshot.Pack(bool[])`・`MaskPaintView.ApplyRegion(bool[])`・
 `SelectionCache.Store` / `TryGet`）は、ここでは見ない（説明に書いてあるだけ）。
 AI 提案の純計算（`Code/MaskSuggest/Ops`）の配列を受ける版は、製品のアセンブリに置かない（ハーネスの
@@ -22,21 +22,21 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CODE_DIR = REPO_ROOT / "Code"
 
-# 呼び出しの形（正規表現） → その形が出てよいファイル（定義そのものと、同じくテスト・ハーネス用の口の中身）。
+# 呼び出しの形（正規表現） → その形が出てよいファイル（定義そのものと、同じくテスト・ハーネス用の API の中身）。
 TEST_ONLY_CALLS: dict[str, set[str]] = {
     # 保存形式 ⇔ bool[]（製品は MaskWorkspace.EncodeTo / DecodeFrom）
     r"\bMaskStateCodec\.Encode\(": set(),
     r"\bMaskStateCodec\.Decode\(": set(),
     # bool[] 一式 → スナップショット（製品は MaskWorkspace.ToSnapshot / MaskStateCodec.ToSnapshot）
     r"\bMaskSnapshot\.FromBuffers\(": set(),
-    # bool[] の RLE（製品は EncodeBits / DecodeBits の系統）。MaskStateCodec の bool[] の口が中で使う
+    # bool[] の RLE（製品は EncodeBits / DecodeBits の系統）。MaskStateCodec の bool[] の API が中で使う
     r"\bMaskRle\.(?:Encode|Decode|EncodeIfAny)\(": {"Code/Core/MaskStateCodec.cs"},
     # bool[] → ヒープの外のマスク
     r"\bNativeBitMask\.FromBools\(": set(),
     r"\bNativeBools\.CopyOf\(": set(),
 }
 
-# 定義の形（その口がまだあることを確かめる。消したのに一覧が残ると、一覧が嘘になる）。
+# 定義の形（その API がまだあることを確かめる。消したのに一覧が残ると、一覧が嘘になる）。
 DEFINITIONS: dict[str, tuple[str, str]] = {
     r"\bMaskStateCodec\.Encode\(": ("Code/Core/MaskStateCodec.cs", r"public static void Encode\("),
     r"\bMaskStateCodec\.Decode\(": ("Code/Core/MaskStateCodec.cs", r"public static bool Decode\("),

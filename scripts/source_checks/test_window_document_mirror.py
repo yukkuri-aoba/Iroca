@@ -2,7 +2,7 @@
 
 0.4.0 のフェーズ 5 で、編集状態の持ち主をウィンドウから文書（`IrocaEditingDocument`）へ移した。ウィンドウの
 `sourceTexture`・`_session`・`_boundRecipe` は、保存される名前を保つための控えで（`docs/architecture.md` の 6 章）、
-保存の直前に文書を指し直すだけ。ほかのコードがこれを読むと古い内容を黙って見ることになり（Undo の書き戻しで文書の
+保存の直前に文書を指し直すだけ。ほかのコードがこれを読むと気づかないうちに古い内容を見ることになり（Undo の書き戻しで文書の
 中身は別のインスタンスに替わる）、書くと Undo に載らず保存もされない。コンパイラでは止められないのでここで見る。
 
 C# ソースを直接読むだけなのでハーネス不要・常時実行。
@@ -19,7 +19,7 @@ OWNER_FILE = "IrocaWindow.Document.cs"
 # 行コメント / 文字列。
 _COMMENT = re.compile(r"//[^\n]*|\"(?:\\.|[^\"\\\n])*\"")
 # `recipe.sourceTexture` のように別の型のフィールドを読むものは対象外(手前が . のものを除く)。
-# ウィンドウ自身のものを `win.` 越しに読むものは名前で拾う。
+# ウィンドウ自身のものを `win.` 越しに読むものは名前で検出する。
 _MIRROR = re.compile(r"(?<![\w.])(sourceTexture|_session|_boundRecipe)\b|\b(?:win|w)\.(sourceTexture|_session|_boundRecipe)\b")
 
 

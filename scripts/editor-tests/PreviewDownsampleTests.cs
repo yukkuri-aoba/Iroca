@@ -70,7 +70,7 @@ namespace Iroca.EditorTests {
             Assert.Greater(dst[(prevH - 1) * w].r, 250, "元の最後の行まで届いていない");
         }
 
-        // 1 画素ずつ抜く縮小は、色を混ぜない(元の範囲の中にある色だけ)。縮小率と同じ周期の柄でも、両方の色を元の割合どおりに拾う。
+        // 1 画素ずつ抜く縮小は、色を混ぜない(元の範囲の中にある色だけ)。縮小率と同じ周期の柄でも、両方の色が元の割合どおりに出る。
         [Test]
         public unsafe void PointSample_KeepsColorsUnmixed_EvenForPatternsAtTheSamplingPeriod() {
             const int w = 1024, h = 512, dw = 128, dh = 64;   // 1/8

@@ -10,7 +10,7 @@ using UnityEngine;
 namespace Iroca.EditorTests {
     /// <summary>
     /// AI モデルのファイルの扱い。モデルと変換済みのキャッシュは全プロジェクト共有のフォルダ
-    /// (<see cref="MaskSuggestBridge.ModelsDirectory"/>)にあるので、版の違うプロジェクトや同時に開いた別の Unity と
+    /// (<see cref="MaskSuggestBridge.ModelsDirectory"/>)にあるので、バージョンの違うプロジェクトや同時に開いた別の Unity と
     /// ぶつからないこと。本物のモデルと名前がぶつからないよう、置くファイルはテスト用の名前にして必ず片付ける。
     /// AI 統合アセンブリ(Sentis / Inference Engine)が無ければ、その部分は Ignore。
     /// </summary>
@@ -36,8 +36,8 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void OtherVersionCaches_OnlyLongUnusedOnesAreRemoved() {
-            // 版の違うプロジェクト(Unity 2022 の Sentis と Unity 6 の Inference Engine など)は、それぞれの版の
-            // キャッシュを使う。行き来するたびに消し合わないよう、ほかの版は長く使われていないものだけ消す。
+            // バージョンの違うプロジェクト(Unity 2022 の Sentis と Unity 6 の Inference Engine など)は、それぞれのバージョンの
+            // キャッシュを使う。行き来するたびに消し合わないよう、ほかのバージョンは長く使われていないものだけ消す。
             var sweep = Method(Repository(), "DeleteStaleCaches");
             Directory.CreateDirectory(CacheDir);
             string stem = TestStem();
@@ -48,7 +48,7 @@ namespace Iroca.EditorTests {
                 foreach (var f in all) {
                     File.WriteAllText(f, "x");
                 }
-                File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddDays(-60));   // 自分の版は古くても消さない
+                File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddDays(-60));   // 自分のバージョンは古くても消さない
                 File.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddDays(-3));
                 File.SetLastWriteTimeUtc(unused, DateTime.UtcNow.AddDays(-40));
 
@@ -69,7 +69,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void OnnxWithTheSameTimeButOtherContent_GetsAnotherCache() {
             // キャッシュが有効かを日時だけで見ていたので、ONNX を古い日時のまま置き直す(元の時刻のままコピーする)と、
-            // 古い .sentis を使い続けた。キャッシュの名前に ONNX の中身の印(SHA-256 の先頭 8 桁)を入れる。
+            // 古い .sentis を使い続けた。キャッシュの名前に ONNX の中身の目印(SHA-256 の先頭 8 桁)を入れる。
             var cachePathFor = Method(Repository(), "CachePathFor");
             string dir = Path.Combine(Path.GetTempPath(), "iroca_onnx_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -98,7 +98,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void PrefetchedContentTag_IsUsedOnlyWhileTheFileIsUnchanged() {
-            // モデルの読み込みで一番重い中身の印(SHA-256)は、ファイルがあると分かった時点で背景で計算しておき、
+            // モデルの読み込みで一番重い中身の目印(SHA-256)は、ファイルがあると分かった時点で背景で計算しておき、
             // 読み込むときに受け取る。計算した後で同じ大きさ・同じ時刻のまま中身だけ書き換えられたら、受け取らずに
             // その場で計算し直す(取り違えると、別の中身から作った .sentis を使ってしまう)。
             var repo = Repository();

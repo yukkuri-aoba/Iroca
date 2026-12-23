@@ -17,7 +17,7 @@ using VRC.SDKBase.Editor.Api;
 namespace Iroca.EditorTests.Sdk {
     /// <summary>
     /// VRChat SDK のビルド経路(SDK の検証・ビルド前コールバック・NDMF・アセットバンドル化・テクスチャ圧縮)と、Private でのアップロードを
-    /// 通して、いろかの非破壊の色替えがビルド成果物に入ることを確かめる台本。<c>AvatarProcessor.ProcessAvatar</c> を直接呼ぶ
+    /// 通して、いろかの非破壊の色替えがビルド成果物に入ることを確かめるシナリオ。<c>AvatarProcessor.ProcessAvatar</c> を直接呼ぶ
     /// NdmfProcessAvatarTests と Play に入る UndoReloadScenario では、この経路は通らない。
     /// SDK のパネル(IVRCSdkAvatarBuilderApi の持ち主)が要るので batchmode では動かない。UndoReloadScenario と同じく、ランナーなし・
     /// 画面あり(最小化)で起動し、環境変数があるときだけ動いて、結果を 1 行ずつ報告のファイルへ書き、終了コードで終わる
@@ -28,9 +28,10 @@ namespace Iroca.EditorTests.Sdk {
     ///   IROCA_SDK_BUILD_MODE          build(既定: ビルドしてバンドルを読み戻す。アップロードしない) / upload(Private でアップロード)
     ///   IROCA_SDK_UPLOAD_STATE        upload の blueprint ID を覚える JSON のパス(公開リポの外。無ければ新規作成して書く)
     ///   IROCA_SDK_UPLOAD_WAIT_CONSENT 1 のとき、SDK が出す権利の同意の確認を人が押すのを待つ(下の「権利の同意」)
-    ///   IROCA_SDK_BUILD_TIMEOUT_SEC   台本全体の制限時間(既定 1200 秒)
+    ///   IROCA_SDK_BUILD_TIMEOUT_SEC   シナリオ全体の制限時間(既定 1200 秒)
     ///   IROCA_SDK_BUILD_TARGET        期待するビルド対象(Unity の -buildTarget で起動した値。StandaloneWindows64 / Android)。
-    ///                                 Unity がその対象に切り替わっていなければ失敗にする(モジュールが無いと黙って元の対象で開くため)
+    ///                                 Unity がその対象に切り替わっていなければ失敗にする(モジュールが無いと何も知らせずに
+    ///                                 元の対象で開くため)
     ///
     /// Android(Quest)向け: 合成アバターのマテリアルを SDK が許すモバイルのシェーダー(VRChat/Mobile/Toon Lit)にし、
     /// バンドルのテクスチャが Android 向けの圧縮形式(ASTC・ETC)になっていることも確かめる。
@@ -38,8 +39,8 @@ namespace Iroca.EditorTests.Sdk {
     /// 終了コード: 0=通った、1 以上=失敗の数、<see cref="SkipExit"/>=前提が足りず測っていない(失敗ではない。報告に skip の行が出る)。
     ///
     /// 権利の同意: SDK は BuildAndUpload の途中で「アップロードする権利を持っている」という同意(VRCCopyrightAgreement)を求め、
-    /// Unity を起動するたびに 1 回、人が OK を押す作りになっている(サーバーの記録に加えて SessionState にも同意の印が要る)。
-    /// ここでは同意を偽装しない(内部の口を呼ばない・SessionState を書かない)。同意が無ければ skip で止まる。
+    /// Unity を起動するたびに 1 回、人が OK を押す作りになっている(サーバーの記録に加えて SessionState にも同意のフラグが要る)。
+    /// ここでは同意を偽装しない(内部の API を呼ばない・SessionState を書かない)。同意が無ければ skip で止まる。
     /// 人が押す前提で回すなら WAIT_CONSENT=1 にして、SDK の出す確認を人が押す。
     /// </summary>
     [InitializeOnLoad]
@@ -80,7 +81,7 @@ namespace Iroca.EditorTests.Sdk {
             }
             EditorApplication.update -= WaitAndRun;
             if (SessionState.GetBool(Key + "started", false)) {
-                // 途中でスクリプトが再読み込みされた(台本は続きから進まない)。
+                // 途中でスクリプトが再読み込みされた(シナリオは続きから進まない)。
                 _fails++;
                 Line("FAIL 台本の途中でドメインが再読み込みされた(アセットの取り込みやコンパイルが走った?)");
                 _finished = true;
@@ -241,7 +242,7 @@ namespace Iroca.EditorTests.Sdk {
             return true;
         }
 
-        // ─────────────── 台本 ───────────────
+        // ─────────────── シナリオ ───────────────
 
         private static async Task Scenario() {
             bool upload = UploadMode;
@@ -488,7 +489,7 @@ namespace Iroca.EditorTests.Sdk {
             string id = state.avatarId;
             Line($"state: {(string.IsNullOrEmpty(id) ? "blueprint ID なし(新規に作る)" : "blueprint ID を使い回す " + id)}");
 
-            // 権利の同意。SDK は Unity を起動するたびに人の OK を求める。同意の印(SessionState)が無ければ、偽装せずに止まる。
+            // 権利の同意。SDK は Unity を起動するたびに人の OK を求める。同意のフラグ(SessionState)が無ければ、偽装せずに止まる。
             bool waitConsent = Environment.GetEnvironmentVariable("IROCA_SDK_UPLOAD_WAIT_CONSENT") == "1";
             const string consentList = "VRCSdkControlPanel.CopyrightAgreement.ContentList";
             bool sessionAgreed = !string.IsNullOrEmpty(id)

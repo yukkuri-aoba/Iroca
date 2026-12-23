@@ -11,9 +11,9 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// プレビューの見出し(PreviewHeader。docs/ui-toolkit-migration.md の段 6)の木を組み、プレビューの状態(PreviewView)が要素へ
-    /// 写ることと、ボタンを押す道(コールバック → PreviewView の入口)。テストではプレビューを描かないので、描いた後に立つ
-    /// 「操作を出す」の印(_headerShowsControls)は直に立てる。ボタンを押す道は、見出しをテスト用の表示した窓のパネルへ移して
+    /// プレビューの見出し(PreviewHeader。docs/ui-toolkit-migration.md の段 6)のツリーを組み、プレビューの状態(PreviewView)が要素へ
+    /// 写ることと、ボタンを押す経路(コールバック → PreviewView の入口)。テストではプレビューを描かないので、描いた後に立つ
+    /// 「操作を出す」のフラグ(_headerShowsControls)は直に立てる。ボタンを押す経路は、見出しをテスト用の表示したウィンドウのパネルへ移して
     /// 確かめる(パネルの無い要素は、押してもコールバックを呼ばない)。
     /// </summary>
     public class PreviewHeaderTreeTests {
@@ -42,7 +42,7 @@ namespace Iroca.EditorTests {
             _win = ScriptableObject.CreateInstance<IrocaWindow>();
             Assert.AreEqual(tex, AssetDatabase.GetAssetPath(_win.SourceTexture), "窓がテスト用のテクスチャを開いていない");
             typeof(IrocaWindow).GetMethod("CreateGUI", Bf).Invoke(_win, null);
-            // 横並び(本体にプレビューを描く形)にする。表示していない窓の幅は決まっていない。
+            // 横並び(本体にプレビューを描く形)にする。表示していないウィンドウの幅は決まっていない。
             typeof(IrocaWindow).GetField("_stacked", Bf).SetValue(_win, false);
         }
 
@@ -90,15 +90,15 @@ namespace Iroca.EditorTests {
 
         private static bool On(VisualElement e) => e.ClassListContains("iroca-preview-header__button--on");
 
-        // プレビューを描けた後の形にする(描くと Draw が立てる印)。
+        // プレビューを描けた後の形にする(描くと Draw が立てるフラグ)。
         private void PretendDrawn() {
             typeof(PreviewView).GetField("_headerShowsControls", Bf).SetValue(View, true);
         }
 
-        // 表示した窓のパネルへ要素を移す(コールバックが呼ばれるように)。
+        // 表示したウィンドウのパネルへ要素を移す(コールバックが呼ばれるように)。
         private void Mount(VisualElement e) {
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
             // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない。
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
                 LogAssert.ignoreFailingMessages = true;
@@ -108,7 +108,7 @@ namespace Iroca.EditorTests {
             Assert.IsNotNull(e.panel, "テストの前提: 要素がパネルに付いている");
         }
 
-        // ボタンを押す(キーボードの決定と同じ道。Button は押されたときと同じ処理を呼ぶ)。
+        // ボタンを押す(キーボードの決定と同じ経路。Button は押されたときと同じ処理を呼ぶ)。
         private static void Press(Button b) {
             using (var e = new NavigationSubmitEvent()) {
                 e.target = b;
@@ -234,7 +234,7 @@ namespace Iroca.EditorTests {
         }
 
         // 枠より上の高さ(見出しの欄)がまだ配置されていない間は、設定列の幅を比率で分ける(0 を返す)。配置された後の幅は
-        // GUI.skin を読むので描画の中でしか求められない(呼び元は列の Layout)。そちらは撮影と入力の台本で見る。
+        // GUI.skin を読むので描画の中でしか求められない(呼び元は列の Layout)。そちらは撮影と入力のシナリオで見る。
         [Test]
         public void ColumnWidthForSquareFit_ReturnsZeroUntilTheHeaderIsLaidOut() {
             Assert.AreEqual(0f, View.ColumnWidthForSquareFit(700f, 0f), "見出しの高さが分からないのに幅を返した");

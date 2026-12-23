@@ -56,7 +56,7 @@ namespace Iroca.EditorTests {
 
         private static List<ColorZone> LoadZones(string json, out IrocaSessionState state) {
             var req = JsonUtility.FromJson<IrocaAutomation.ZonesRequest>(json);
-            var build = BenchSeams.BuildZone;   // 基準の版でも回るよう名前で探す
+            var build = BenchSeams.BuildZone;   // 基準のバージョンでも回るよう名前で探す
             var zones = new List<ColorZone>();
             state = new IrocaSessionState();
             foreach (var z in req.zones) {

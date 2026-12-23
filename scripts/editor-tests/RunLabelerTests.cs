@@ -7,13 +7,13 @@ using NUnit.Framework;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 連結成分のラベル付けの共通の部品(<see cref="RunLabeler"/>)。乱数の印で、画素を 1 つずつ辿る素朴な 4 近傍の探索と比べる:
-    /// run が印の立った画素をちょうど覆うこと、成分の分け方が同じこと、根が成分でいちばん小さい run であること、成分の番号が
+    /// 連結成分のラベル付けの共通の部品(<see cref="RunLabeler"/>)。乱数のフラグで、画素を 1 つずつ辿る素朴な 4 近傍の探索と比べる:
+    /// run がフラグの立った画素をちょうど覆うこと、成分の分け方が同じこと、根が成分でいちばん小さい run であること、成分の番号が
     /// 最初の画素のラスタ順であること。選択・無彩・ハイライトの帯・閉領域・AI 提案の後処理が、この部品の上に載っている。
     /// </summary>
     public unsafe class RunLabelerTests {
-        // 印の配列は W×H。その中の矩形 (X0, Y0) から BW×BH だけを見る(矩形の外の印は無視されること)。
-        // 小さい寸法は順に結ぶ道、大きい寸法(run が多く行も多い)は帯に分けて並列に結ぶ道を通る(Size で切り替える)。
+        // フラグの配列は W×H。その中の矩形 (X0, Y0) から BW×BH だけを見る(矩形の外のフラグは無視されること)。
+        // 小さい寸法は順に結ぶ経路、大きい寸法(run が多く行も多い)は帯に分けて並列に結ぶ経路を通る(Size で切り替える)。
         private int W = 41, H = 29, X0 = 3, Y0 = 2, BW = 33, BH = 24;
 
         private void Size(bool large) {
@@ -36,7 +36,7 @@ namespace Iroca.EditorTests {
             return m;
         }
 
-        // 矩形の中を、ラスタ順に見つけた順に番号を振る素朴な探索(4 近傍)。印の無い画素は -1。
+        // 矩形の中を、ラスタ順に見つけた順に番号を振る素朴な探索(4 近傍)。フラグの無い画素は -1。
         private int[] NaiveLabels(bool[] mark, out int count) {
             var label = new int[BW * BH];
             for (int i = 0; i < label.Length; i++) {
@@ -76,7 +76,7 @@ namespace Iroca.EditorTests {
         [TestCase(3, 0.60, false)]
         [TestCase(4, 0.85, false)]
         [TestCase(5, 1.00, false)]
-        // 帯に分けて並列に結ぶ道(run が 1.6 万以上・行が 128 以上)。密度 0.6 前後は、帯の境目をまたぐ成分が多い。
+        // 帯に分けて並列に結ぶ経路(run が 1.6 万以上・行が 128 以上)。密度 0.6 前後は、帯の境目をまたぐ成分が多い。
         [TestCase(11, 0.45, true)]
         [TestCase(12, 0.60, true)]
         [TestCase(13, 0.75, true)]
@@ -93,7 +93,7 @@ namespace Iroca.EditorTests {
                     }
                     Assert.AreEqual(BH + 1, runs.RowStart.Length);
                     Assert.AreEqual(runs.Count, runs.RowStart[BH]);
-                    // run は印の立った画素をちょうど覆い、行の中で左から重ならずに並び、途切れるまで続く(最大の区間)。
+                    // run はフラグの立った画素をちょうど覆い、行の中で左から重ならずに並び、途切れるまで続く(最大の区間)。
                     var covered = new bool[BW * BH];
                     for (int ly = 0; ly < BH; ly++) {
                         int last = -2;
@@ -146,7 +146,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 行ごとの列挙を渡す口: run の行(Y)も作れる。行は列挙した側の番号。
+        // 行ごとの列挙を渡す多重定義: run の行(Y)も作れる。行は列挙した側の番号。
         [Test]
         public void Label_WithAScanner_RecordsTheRowOfEachRun() {
             var mark = RandomMarks(7, 0.5);
@@ -173,7 +173,7 @@ namespace Iroca.EditorTests {
                             Assert.AreEqual(ly, runs.Y[k]);
                         }
                     }
-                    // 印の配列を渡す口と同じ結果。
+                    // フラグの配列を渡す多重定義と同じ結果。
                     var byMarks = RunLabeler.Label(p, W, X0, Y0, BW, BH, new ParallelOptions(), CancellationToken.None);
                     try {
                         Assert.AreEqual(byMarks.Count, runs.Count);

@@ -151,8 +151,8 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // NDMF の部品の一覧はエディタのコマを挟んで更新される。同じ実行で前の試験のアバターが残した一覧を引かないよう、組んだ後に
-        // 2 コマ待つ(同期の [Test] だと 2 件目の MA の解析が新しい部品を見つけない)。
+        // NDMF のコンポーネントの一覧はエディタのコマを挟んで更新される。同じ実行で前のテストのアバターが残した一覧を読まないよう、組んだ後に
+        // 2 コマ待つ(同期の [Test] だと 2 件目の MA の解析が新しいコンポーネントを見つけない)。
         [UnityTest]
         public IEnumerator MaterialSetter_SwapsTheMaterial_AndIrocaShowsTheRecolor() {
             var s = Scene();

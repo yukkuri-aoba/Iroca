@@ -63,7 +63,7 @@ namespace Iroca.EditorTests {
 
         private GameObject Avatar() => Track(new GameObject("avatar"));
 
-        // VRChat SDK のアバターの印(VRCAvatarDescriptor)。テストは SDK を参照しないので名前で探す。
+        // VRChat SDK のアバターの目印(VRCAvatarDescriptor)。テストは SDK を参照しないので名前で探す。
         // SDK の無いホストでは null(登録先の候補は、アバターの内側かを見分けない)。
         private static System.Type DescriptorType() {
             foreach (var a in System.AppDomain.CurrentDomain.GetAssemblies()) {
@@ -182,7 +182,7 @@ namespace Iroca.EditorTests {
             CollectionAssert.AreEqual(new[] { mB }, restored[1].shadowMatchMaterials);
         }
 
-        // 先のレシピに負けて落ちたレシピ(同じテクスチャ)の影の設定は、ビルドで効いていなかったので引き継がない。
+        // 先のレシピに負けて落ちたレシピ(同じテクスチャ)の影の設定は、ビルドで使われていなかったので引き継がない。
         [Test]
         public void MergeComponents_DoesNotTakeShadowMatchOfADroppedRecipe() {
             var go = Avatar();
@@ -276,7 +276,7 @@ namespace Iroca.EditorTests {
             return Recipe("other", tex);
         }
 
-        // 窓の登録(確認を取る)は、消えたレシピの欄を外す: 足すレシピは最初の消えた欄の位置へ入り、残りは外れる(同じ Undo)。
+        // ウィンドウの登録(確認を取る)は、消えたレシピの欄を外す: 足すレシピは最初の消えた欄の位置へ入り、残りは外れる(同じ Undo)。
         // ビルドのエラーの案内どおり登録し直しても、欄が残って止まり続けないように。
         [Test]
         public void Attach_ReplaceLost_PutsTheRecipeAtTheFirstLostSlot_AndRemovesTheRest_InOneUndoStep() {
@@ -350,7 +350,7 @@ namespace Iroca.EditorTests {
             var outer = RecipeRegistration.Attach(avatar, Recipe("outer", src));
             var mid = RecipeRegistration.Attach(outfit, Recipe("mid", src));
             RecipeRegistration.Attach(accessory, Recipe("deep", src));
-            // 同じ GameObject に付いた別の部品は、内側ではない(範囲が同じ)。
+            // 同じ GameObject に付いた別のコンポーネントは、内側ではない(範囲が同じ)。
             var sibling = avatar.AddComponent<IrocaRecolor>();
             sibling.recipes.Add(Recipe("sibling", src));
 
@@ -389,7 +389,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 確認を取らない登録(自動化)は、消えたレシピの欄を外さない(ビルドを止める守りを黙って消さない)。
+        // 確認を取らない登録(自動化)は、消えたレシピの欄を外さない(ビルドを止める守りを何も知らせずに消さない)。
         [Test]
         public void Attach_WithoutReplaceLost_KeepsLostSlots() {
             var assets = TestAssets.Create();

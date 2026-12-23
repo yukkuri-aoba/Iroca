@@ -10,9 +10,9 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// マスク編集の窓と 2 つのインスペクターの木(UI Toolkit。docs/ui-toolkit-migration.md の段 3)を組み、状態が要素へ写ること。
-    /// 窓は表示せず、CreateGUI・CreateInspectorGUI を直に呼んで木だけを作る。写すのも、書き込みの入口を呼ぶのも IMGUI の描画の外
-    /// (Event.current の無い所)で、実際の窓でエディタの更新・要素のコールバックから呼ばれるのと同じ。描画の中だけで意味のある状態に
+    /// マスク編集のウィンドウと 2 つのインスペクターの木(UI Toolkit。docs/ui-toolkit-migration.md の段 3)を組み、状態が要素へ写ること。
+    /// ウィンドウは表示せず、CreateGUI・CreateInspectorGUI を直に呼んで木だけを作る。写すのも、書き込みの入口を呼ぶのも IMGUI の描画の外
+    /// (Event.current の無い所)で、実際のウィンドウでエディタの更新・要素のコールバックから呼ばれるのと同じ。描画の中だけで意味のある状態に
     /// 頼った作りが残っていると、ここで例外になるか、写した値が変わらない(段 2 で見つけた罠)。
     /// 木はパネルに付いていないので、要素の変更のコールバックは走らない。コールバックが呼ぶ書き込みの入口を直に呼ぶ。
     /// </summary>
@@ -85,7 +85,7 @@ namespace Iroca.EditorTests {
 
         private static bool Shown(VisualElement e) => e.style.display != DisplayStyle.None;
 
-        // ───── マスク編集の窓 ─────
+        // ───── マスク編集のウィンドウ ─────
 
         private MaskBrushWindow OpenBrushWindow(IrocaWindow host) {
             var brush = Track(ScriptableObject.CreateInstance<MaskBrushWindow>());
@@ -130,7 +130,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.IncludeLayerTooltip, include.tooltip);
 
             mv.SelectIncludeLayer(true);
-            // 武装は ActivateBrush で(ToggleBrushTool の武装は、表示していない本体だと別窓のプレビューを開く)。
+            // 武装は ActivateBrush で(ToggleBrushTool の武装は、表示していない本体だと別ウィンドウのプレビューを開く)。
             mv.ActivateBrush(erase: false);
             mv.SetBrushSize(20);
             brush.RefreshPalette();
@@ -148,7 +148,7 @@ namespace Iroca.EditorTests {
             mv.ToggleBrushTool(erase: true);
             Assert.IsFalse(mv.maskPaintActive);
 
-            // クリアは Undo の 1 手で、描画の外から呼んでも例外にならない。
+            // クリアは Undo 1 回分で、描画の外から呼んでも例外にならない。
             Assert.DoesNotThrow(() => mv.ClearActiveMaskWithUndo());
 
             // AI 提案の欄は、Sentis が載っているときだけ出る。
