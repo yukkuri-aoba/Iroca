@@ -2198,7 +2198,10 @@ namespace Iroca
             if (zone.extraSamples != null) zone.extraSamples.Clear();
             // クリックした領域の色が選んだ素材の色なら、スポイト色も位置もクリックしたまま(基準色は利用者がクリックした色から決める)。
             // 置き換えるのは、クリックの色が選んだ素材の色ではないとき(縁・点を踏んで隣の面の素材へ寄せた・投票で別の素材へ移した)だけ。
-            if (MaterialOfRegion[home] == material) {
+            // 縁の領域は、塗る側(MaterialOfColor)が隣の大きな面へ移して素材を読み直すので、押した領域が選んだ素材でも、読み直しが別の素材
+            // (部品の縁なら余白)になることがある。そのときも地色へ移す。
+            if (MaterialOfRegion[home] == material
+                && MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h) == material) {
                 return;
             }
             RegionInfo* table = _regions.Regions;
