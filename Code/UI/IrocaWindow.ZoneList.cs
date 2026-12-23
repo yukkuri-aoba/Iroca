@@ -5,12 +5,12 @@ using UnityEditor;
 using UnityEngine;
 
 namespace Iroca {
-    // ゾーンの列(追加・削除・並べ替え・値の書き込み)の、窓の側の状態と書き込みの入口。並び順＝優先度。
+    // ゾーンの列(追加・削除・並べ替え・値の書き込み)の、ウィンドウの側の状態と書き込みの入口。並び順＝優先度。
     //
     // 要素の木はゾーンの欄(ZoneListSection・ZoneCard。UI Toolkit。docs/ui-toolkit-migration.md の段 4)で、ここは状態と、要素の
     // コールバックが呼ぶ入口だけを持つ。入口は UI Toolkit のコールバック(IMGUI の描画の外)から呼ばれるので、Event.current・
     // hotControl・GUILayout に頼らない。どの入口も、文書を書く前に Undo を記録し、編集を知らせ(NotifyChanged)、UI の版を進める
-    // (RequestRepaint。殻が欄へ写し直し、プレビューと別窓が描き直す)。
+    // (RequestRepaint。殻が欄へ写し直し、プレビューと別ウィンドウが描き直す)。
     public partial class IrocaWindow {
         [SerializeField] private bool zonesFoldout = true;
 
@@ -64,7 +64,7 @@ namespace Iroca {
 
         /// <summary>
         /// 「スポイトで色を追加」のクリックで、その色のゾーンを作る。クリックはプレビューの入力(IMGUI)の途中なので、作るのはその後の
-        /// エディタの更新(EditorApplication.update を 1 回だけ)。本体が裏のタブでも、別窓のプレビューのクリックで作れる。
+        /// エディタの更新(EditorApplication.update を 1 回だけ)。本体が裏のタブでも、別ウィンドウのプレビューのクリックで作れる。
         /// (delayCall はテストランナーの数フレームでは回らなかったので、毎回回る update を使う。)
         /// </summary>
         internal void RequestNewZoneFromSample(Color picked, Vector2 uv) {
@@ -87,7 +87,7 @@ namespace Iroca {
         }
 
         // ───────────── 並べ替え(☰ のドラッグ) ─────────────
-        // 掴む・離すの入力は欄(ZoneListSection のマニピュレータ。ポインタを捕捉するので窓の外で離しても届く)。ここは掴んでいる番号だけを
+        // 掴む・離すの入力は欄(ZoneListSection のマニピュレータ。ポインタを捕捉するのでウィンドウの外で離しても届く)。ここは掴んでいる番号だけを
         // 持つ(Undo・ゾーンの数の変化・欄をたたんだときに、欄の外からやめさせるため)。
 
         // 保存しない: 掴んだ途中でスクリプトを読み直すと欄(と掴んだ要素)は作り直されるので、掴んだ番号だけ残ると、次に ☰ を
@@ -197,7 +197,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// サンプルカラーの欄で色を選んだ。サンプル指定済みの印を立て、スポイト位置(欄の色はクリック画素の色ではない)と前の島から
+        /// サンプルカラーの欄で色を選んだ。サンプル指定済みのフラグを立て、スポイト位置(欄の色はクリック画素の色ではない)と前の島から
         /// 導いた値を外す(規則は Core の ZoneEdits.SetSampleFromField。--script の set も同じ)。記録が先なので、Undo で色と位置が対で戻る。
         /// </summary>
         internal void SetZoneSampleFromField(ColorZone zone, Color color) {
@@ -212,7 +212,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 変更先カラーの欄で色を選んだ。選んだ印を立てる(規則は Core の ZoneEdits.SetTargetFromField。--script の set も同じ)。
+        /// 変更先カラーの欄で色を選んだ。選んだフラグを立てる(規則は Core の ZoneEdits.SetTargetFromField。--script の set も同じ)。
         /// 変更先を選んだ＝手順の案内を「自動調整」へ進める(白を選んだ場合も既定の白と区別する)。
         /// </summary>
         internal void SetZoneTargetFromField(ColorZone zone, Color color) {
@@ -229,10 +229,10 @@ namespace Iroca {
         // ───────────── 使用中の欄(畳むカードの切り替え) ─────────────
 
         /// <summary>
-        /// この窓のゾーンの欄が使用中か: マウスのボタンを押している途中(スライダーのつまみを掴んでいるなど。<see cref="PointerHeld"/>)、
-        /// この窓の色の欄から開いた色の窓が出ている、カードの本文の入力欄に打っている途中。
-        /// 使用中にその欄のカードを畳むと、欄が押せなくなって、選んでいる色・打ちかけの値が黙って捨てられる(色の欄は中身が IMGUI で、
-        /// 色の窓は選んだ色をこの窓の表示枠へ送り、押せない欄は受け取らない。2026-12-10 に Lite で確かめた)。掴んでいるつまみは
+        /// このウィンドウのゾーンの欄が使用中か: マウスのボタンを押している途中(スライダーのつまみを掴んでいるなど。<see cref="PointerHeld"/>)、
+        /// このウィンドウの色の欄から開いた色のウィンドウが出ている、カードの本文の入力欄に打っている途中。
+        /// 使用中にその欄のカードを畳むと、欄が押せなくなって、選んでいる色・打ちかけの値が何も知らせずに捨てられる(色の欄は中身が IMGUI で、
+        /// 色のウィンドウは選んだ色をこのウィンドウの表示枠へ送り、押せない欄は受け取らない。2026-12-10 に Lite で確かめた)。掴んでいるつまみは
         /// 見えなくなる(0.4.0 は hotControl で押している途中を数えていた。UI Toolkit のつまみは hotControl を立てないので、
         /// 移した後は数えていなかった。2026-12-11)。使用中は畳む/開くを替えない(ZoneListSection.ZoneToExpand)。離したら、殻の
         /// 見回りが描き直しを頼み、欄の写し直しで替わる。
@@ -253,14 +253,14 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// カードの入力欄のフォーカスと、この窓の色の欄から開いた色の窓を手放す。畳んだカードを押して開くカードを替えるとき
+        /// カードの入力欄のフォーカスと、このウィンドウの色の欄から開いた色のウィンドウを手放す。畳んだカードを押して開くカードを替えるとき
         /// (押した人は次へ移った。手放さないと、使用中として切り替えを待ち、押したカードが開かない)に呼ぶ。畳んだカードの欄は
-        /// 押せないので、手放す色の窓は押したカードのものではない。
+        /// 押せないので、手放す色のウィンドウは押したカードのものではない。
         /// </summary>
         internal void ReleaseZoneFields() {
             _zoneSection?.BlurBodyText();
-            // 色の窓(Unity の ColorPicker)はエディタ全体で 1 つ。この窓の色の欄から開いたものだけを閉じる(マテリアルの
-            // インスペクタやほかのツールから開いた色の窓は閉じない)。
+            // 色のウィンドウ(Unity の ColorPicker)はエディタ全体で 1 つ。このウィンドウの色の欄から開いたものだけを閉じる(マテリアルの
+            // インスペクタやほかのツールから開いた色のウィンドウは閉じない)。
             foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>()) {
                 if (w.GetType().Name == ColorPickerTypeName && ColorPickerMayBelongTo(w, this)) {
                     w.Close();
@@ -270,8 +270,8 @@ namespace Iroca {
 
         private const string ColorPickerTypeName = "ColorPicker";
 
-        // 色の窓は、選んだ色を送る先を覚えている。2022.3 の色の欄(中身が IMGUI)は窓の表示枠(GUIView)へ、6000.0 の色の欄は
-        // 欄の受け口(コールバック。持ち主は欄)へ送る。持ち主を知る公開の API は無いので、非公開のフィールドを読む(名前は
+        // 色のウィンドウは、選んだ色を送る先を覚えている。2022.3 の色の欄(中身が IMGUI)はウィンドウの表示枠(GUIView)へ、6000.0 の色の欄は
+        // 欄のコールバック(持ち主は欄)へ送る。持ち主を知る公開の API は無いので、非公開のフィールドを読む(名前は
         // 2022.3・6000.0 で同じ。docs/unity-version-migration.md の「公開されていない API」)。
         private const System.Reflection.BindingFlags PrivateInstance =
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
@@ -281,8 +281,8 @@ namespace Iroca {
         private static System.Reflection.FieldInfo s_pickerCallback;
 
         /// <summary>
-        /// 色の窓 <paramref name="picker"/> が、<paramref name="window"/> の色の欄から開いたものでありうるか。
-        /// 確かめられないとき(将来の Unity で中身が変わった)は true(使用中として扱い、手放すときは閉じる側に倒す)。
+        /// 色のウィンドウ <paramref name="picker"/> が、<paramref name="window"/> の色の欄から開いたものでありうるか。
+        /// 確かめられないとき(将来の Unity で中身が変わった)は true(使用中として扱い、手放すときは閉じる)。
         /// </summary>
         internal static bool ColorPickerMayBelongTo(EditorWindow picker, EditorWindow window) {
             if (picker == null || window == null) {
@@ -298,7 +298,7 @@ namespace Iroca {
                 if (s_pickerView == null || s_windowView == null || s_pickerCallback == null) {
                     return true;
                 }
-                // 送り先が UI Toolkit の欄なら、欄がこの窓にあるか。
+                // 送り先が UI Toolkit の欄なら、欄がこのウィンドウにあるか。
                 if (s_pickerCallback.GetValue(picker) is System.Delegate callback
                     && callback.Target is UnityEngine.UIElements.VisualElement field) {
                     return field.panel != null && field.panel == window.rootVisualElement?.panel;
@@ -309,7 +309,8 @@ namespace Iroca {
             }
         }
 
-        // 表示枠が同じか。どちらかが無い(窓が表示されていない・色の窓がどこにも結び付いていない)なら、この窓のものではない。
+        // 表示枠が同じか。どちらかが無い(ウィンドウが表示されていない・
+        // 色のウィンドウがどこにも結び付いていない)なら、このウィンドウのものではない。
         internal static bool SameView(object pickerView, object windowView)
             => pickerView != null && windowView != null && ReferenceEquals(pickerView, windowView);
 
@@ -421,7 +422,7 @@ namespace Iroca {
         // どれも既定 OFF／内部の距離式そのもので、普段の色替えで触る必要が無いのに詳細設定の項目数を
         // 増やし、どれを触ればよいかを分かりにくくしていたので既定では隠す（2026-10-04）。
         // 切り替えはウィンドウのタブの「⋮」メニュー（AddItemsToMenu）。自動調整はこれらを書き換えないが、
-        // プリセットで既定から変わっているゾーンでは効いている値が見えなくならないよう、設定に関係なく出す。
+        // プリセットで既定から変わっているゾーンでは使われている値が見えなくならないよう、設定に関係なく出す。
         // 開発用のパフォーマンス表示(Code/Debug の PerfView。配布物には入らない)も、これが ON のときだけ出す。
         private const string ShowDeveloperSettingsPrefKey = IrocaPrefs.ShowDeveloperSettings;
         private static bool? s_showDeveloperSettings;
@@ -476,14 +477,14 @@ namespace Iroca {
             && Mathf.Approximately(z.satRampScale, ZoneDefaults.satRampScale);
 
         /// <summary>
-        /// 穴埋めの余白(<see cref="ColorZone.holeFillMargin"/>)が効くか。穴埋めは、縁を混色の割合で塗るゾーン
+        /// 穴埋めの余白(<see cref="ColorZone.holeFillMargin"/>)が使われるか。穴埋めは、縁を混色の割合で塗るゾーン
         /// (境界クリーンアップ ON・エッジぼかし 0・色のあるサンプル。<see cref="PixelProcessor.IsMixtureBandZone"/>)では走らない。
         /// </summary>
         internal static bool HoleFillMarginApplies(ColorZone zone, IrocaSessionState session)
             => session != null
                && ZoneEdits.HoleFillMarginApplies(zone, session.useDecontamination, session.edgeFeather);   // 規則は Core(--script の set も同じ)
 
-        /// <summary>穴埋めの余白のスライダーのツールチップ(効かないときは、その理由)。</summary>
+        /// <summary>穴埋めの余白のスライダーのツールチップ(使われないときは、その理由)。</summary>
         internal static string HoleFillMarginTooltip(bool applies)
             => applies ? Localization.HoleFillMarginTooltip : Localization.HoleFillMarginMixtureBandTooltip;
     }

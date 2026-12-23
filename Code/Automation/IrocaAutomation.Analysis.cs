@@ -14,7 +14,8 @@ namespace Iroca {
         // 各ゾーンの割合を数える画素の数のおよその上限(全画素を読むと画素の大きさの配列が要る)。
         private const int CoverageSamples = 65536;
 
-        // これより小さいゾーンを「ほとんど塗らない」として知らせる割合(標本の 13 画素分くらい。標本が粗いので、0 ちょうどでは見ない)。
+        // これより小さいゾーンを「ほとんど塗らない」として知らせる割合
+        // (標本の 13 画素分くらい。標本が粗いので、0 ちょうどかどうかでは判定しない)。
         private const float NoCoverage = 0.0002f;
 
         private static void FillEnvironment(InspectResult r) {
@@ -40,7 +41,7 @@ namespace Iroca {
             }
         }
 
-        // 見せる編集状態: 窓で開いていれば窓の内容、レシピを指定されていればそれ、このテクスチャのレシピが 1 つならそれ。
+        // 見せる編集状態: ウィンドウで開いていればウィンドウの内容、レシピを指定されていればそれ、このテクスチャのレシピが 1 つならそれ。
         private static IrocaSessionState LoadInspectState(InspectResult r, TextureInfo info, Texture2D tex, IrocaRecipe recipe) {
             var source = MeshUvLocator.EditableSourceOf(tex) ?? tex;
             if (EditingWindows.Current != null && EditingWindows.Current.IsShowing(source, out var shown)
@@ -86,7 +87,7 @@ namespace Iroca {
             return state;
         }
 
-        // 見つけたメッシュを返す(聞かれた場所の島を引くときに使い回す。探索は全 Renderer の UV の読み出しなので 1 回だけ)。
+        // 見つけたメッシュを返す(聞かれた場所の島を調べるときに使い回す。探索は全 Renderer の UV の読み出しなので 1 回だけ)。
         private static MeshUvLocator.Result AddMeshes(InspectResult r, TextureInfo info, Texture2D tex) {
             var found = MeshUvLocator.FindForTexture(MeshUvLocator.EditableSourceOf(tex) ?? tex);
             if (found == null) {
@@ -105,7 +106,7 @@ namespace Iroca {
         }
 
         // 今の色替えを 1 回走らせて、各ゾーンの選択を読み、割合と聞かれた場所の様子を結果へ書く。
-        // 出力は色替えと同じ(選択の控えを取るだけ。プレビューも同じ控えで作っている)。
+        // 出力は色替えと同じ(選択を記録するだけ。プレビューも同じ記録で作っている)。
         private static unsafe void AnalyzeCurrentRecolor(InspectResult r, TextureInfo info, Texture2D tex, NativePixels work,
             IrocaSessionState state, float[] pointsUv, MeshUvLocator.Result found) {
             int w = work.Width, h = work.Height;
@@ -120,9 +121,9 @@ namespace Iroca {
             NativeMemoryLifecycle.WorkStarted();
             try {
                 // 読む画素: 割合を数える粗い格子(先頭の coverageCount 個)と、聞かれた場所(その後ろに 1 つずつ)。
-                // 選択は、この画素の値だけを控える(SelectionCache.ForSamples)。全画素を控えると、ゾーンの数だけ選択を持つ
-                // (行ごとのランレングスで畳むが、大きさは選択の形しだいで、最悪は 1 ゾーン 4K で 64MB・8K で 256MB 余り。全画素の
-                // float で持っていたころは 8K・6 ゾーンで約 1.5GB だった)。控える値は計算した強さそのものなので、結果は同じ。
+                // 選択は、この画素の値だけを記録する(SelectionCache.ForSamples)。全画素を記録すると、ゾーンの数だけ選択を持つ
+                // (行ごとのランレングスで圧縮するが、大きさは選択の形しだいで、最悪は 1 ゾーン 4K で 64MB・8K で 256MB 余り。全画素の
+                // float で持っていたころは 8K・6 ゾーンで約 1.5GB だった)。記録する値は計算した強さそのものなので、結果は同じ。
                 int[] samples = null;
                 int coverageCount = 0;
                 float[][] strengths = null;
@@ -231,7 +232,7 @@ namespace Iroca {
             for (int k = 0; k < zones.Count; k++) {
                 float coverage = (float)(share[k] / count);
                 // 名前でなく id で突き合わせる。同じ名前のゾーンが 2 つあると、名前では先頭の欄に後のゾーンの値が上書きで入り、
-                // 後の欄は測っていない(-1)ままになる(同じ名前は窓・プリセットから入る)。
+                // 後の欄は測っていない(-1)ままになる(同じ名前はウィンドウ・プリセットから入る)。
                 string id = zones[k].id;
                 var zoneInfo = string.IsNullOrEmpty(id)
                     ? info.zones.Find(z => z.name == zones[k].name)
@@ -267,8 +268,8 @@ namespace Iroca {
             }
         }
 
-        // 選択の控えは含めるを掛ける前(除外は掛けて返す)なので、合成と同じく、除外されていない含めるの画素を全強度にする。
-        // selection は indices だけを控える作り(SelectionCache.ForSamples(indices))で、返す並びも indices と同じ。
+        // 選択の記録は含めるを掛ける前(除外は掛けて返す)なので、合成と同じく、除外されていない含めるの画素を全強度にする。
+        // selection は indices だけを記録する作り(SelectionCache.ForSamples(indices))で、返す並びも indices と同じ。
         private static float[] ReadStrength(ColorZone zone, SelectionCache selection, MaskWorkspace masks, int[] indices, int w, int h) {
             var s = new float[indices.Length];
             if (!selection.TryReadSamples(zone.id, w, h, s)) {

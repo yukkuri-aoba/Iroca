@@ -79,7 +79,7 @@ namespace Iroca {
 
         /// <summary>
         /// 手を止めて作業配列の空きを返した後に呼ぶ(タイマーのスレッドから。購読側は lock で守ること)。上の層が使い回しのために
-        /// 置いている大きいもの(プレビューの出力の控え)も、同じ時期に返すため。
+        /// 置いている大きいもの(プレビューの出力バッファなど)も、同じ時期に返すため。
         /// 購読した側は、捨てるときに必ず解除する(発行側はドメインと同じだけ生きる)。
         /// </summary>
         internal static event System.Action IdleTrimmed;
@@ -163,7 +163,7 @@ namespace Iroca {
         /// それが全部終わったときにもう一度返す。
         /// </summary>
         internal static void ReleaseWhenIdle() {
-            // 開発者向けの設定はここ(メインスレッド)で読んで控える(WorkEnded は計算のスレッドから来る)。
+            // 開発者向けの設定はここ(メインスレッド)で読んで覚えておく(WorkEnded は計算のスレッドから来る)。
             Volatile.Write(ref s_reportLive, EditorPrefs.GetBool(DeveloperSettingsPrefKey, false));
             Volatile.Write(ref s_releaseWhenIdle, 1);
             ReleaseAndReport();
@@ -189,7 +189,7 @@ namespace Iroca {
         // 返した後に残っている量をログへ出すか(最後に ReleaseWhenIdle を呼んだときの開発者向けの設定)。
         private static bool s_reportLive;
 
-        // IrocaWindow の「開発者向けの設定を表示」と同じキー(Infra から UI を参照しないので、文字列を写して読む)。
+        // IrocaWindow の「開発者向けの設定を表示」と同じキー(Infra から UI を参照しないので、同じ文字列のキーを Infra 側で読む)。
         private const string DeveloperSettingsPrefKey = IrocaPrefs.ShowDeveloperSettings;
     }
 }

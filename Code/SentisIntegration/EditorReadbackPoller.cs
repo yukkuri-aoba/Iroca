@@ -135,7 +135,7 @@ namespace Iroca.SentisIntegration {
                 return;
             }
             // 完了の通知は読み出しの外で呼ぶ(中で投げたものを読み出しの失敗と取り違えない。以前は Stop が
-            // onError を外した後だったので、黙って捨てられていた)。
+            // onError を外した後だったので、何も知らせずに捨てられていた)。
             if (done != null) {
                 CallGuarded(done);
             }

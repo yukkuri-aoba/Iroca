@@ -37,7 +37,7 @@ namespace Iroca {
                     // Mac は Cmd でも受ける(actionKey。案内の文言は Cmd)。Control+スクロールは OS の画面拡大に取られることがある。
                     if (isInRect && (e.control || EditorGUI.actionKey) && Mathf.Abs(e.delta.y) > ZoomEpsilon) {
                         // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
-                        // 拡大↔縮小で向きが変わったら貯金をリセットし、逆方向の繰り越しが
+                        // 拡大↔縮小で向きが変わったら蓄積をリセットし、逆方向の繰り越しが
                         // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。
                         if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum)) {
                             _zoomScrollAccum = 0f;
@@ -93,7 +93,7 @@ namespace Iroca {
                             // 見えている範囲と倍率が変わるので拡大表示を作り直させる。できるまでは前の切り出しを
                             // 新しい倍率で(元の画像の座標の位置に)描き続ける。
                             DetailView.OnViewMoved();
-                            // 倍率の表示もプレビューの見出し行にあるので、プレビューを描いている窓だけを描き直す。
+                            // 倍率の表示もプレビューの見出し行にあるので、プレビューを描いているウィンドウだけを描き直す。
                             _host.RequestPreviewRepaint();
                         }
 
@@ -156,7 +156,7 @@ namespace Iroca {
                             _previewScrollPos = scroll;
                             // パンで見えている範囲が変わるので拡大表示を作り直させる。
                             DetailView.OnViewMoved();
-                            // 動くのはプレビューの中だけ。切り出しているときに本体の窓全体を描き直さない。
+                            // 動くのはプレビューの中だけ。切り出しているときに本体のウィンドウ全体を描き直さない。
                             _host.RequestPreviewRepaint();
                         }
                     }
@@ -231,7 +231,7 @@ namespace Iroca {
                     if (maskView.isPainting && GUIUtility.hotControl == controlId) {
                         PaintAtScreenPos(e.mousePosition, previewRect);
                         e.Use();
-                        // 塗っている間に変わる表示はプレビューの中だけ(本体とマスク編集の窓は、離したときに描き直す)。
+                        // 塗っている間に変わる表示はプレビューの中だけ(本体とマスク編集のウィンドウは、離したときに描き直す)。
                         _host.RequestPreviewRepaint();
                     }
                     break;
@@ -315,7 +315,7 @@ namespace Iroca {
 
             if (armed) {
                 // 武装したゾーンへ確実に入れる（enabled は問わない。ユーザーがそのゾーンを
-                // 名指ししているので、無効でも値は記録しておき、有効化した時点で効く）。
+                // 名指ししているので、無効でも値は記録しておき、有効にした時点で使われる）。
                 var z = _host.FindZoneById(_host.SeedPickZoneId);
                 if (ZoneEdits.AcceptsFloodFillSeed(z)) {
                     targetZone = z;
@@ -354,7 +354,7 @@ namespace Iroca {
                         _host.Editing.SetFloodFillSeed(targetZone, newSeed);
                         if (armed) {
                             // 一発で武装解除（同じ位置を選び直したときも解除する）。
-                            // ★ここで hotControl を取ってはいけない★ — 武装が解けた次のイベントでは
+                            // ★ここで hotControl を取ってはいけない★。武装が解けた次のイベントでは
                             // このハンドラが呼ばれないことがあり（AI 提案が武装していると呼ばれない）、
                             // MouseUp で解放できずに残る。残った hotControl は以降のマウス入力を
                             // すべて Ignore に落とすため、ウィンドウが固まったように見える。
@@ -422,7 +422,7 @@ namespace Iroca {
                                 }
                             }
                             // one-shot: 取得したら武装解除。
-                            // ★hotControl は取らない★ — 武装解除後は次のイベントでこのハンドラが
+                            // ★hotControl は取らない★。武装解除後は次のイベントでこのハンドラが
                             // 呼ばれないため、MouseUp で解放できずに残る。残った hotControl は以降の
                             // マウス入力を Ignore に落とす。これまでは、呼ばれなくなったぶん後続の
                             // ハンドラへ同じ ID が回り、そちらの MouseUp が偶然解放していただけで、
@@ -446,7 +446,7 @@ namespace Iroca {
                     if (isInRect) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
                         // クリックしたら取れる色の見本。スポイトは 1 画素だけを取るので、縁のなじませた画素や
-                        // 線の上を踏むと狙いと違う色になる。押す前に確かめられるようにする。
+                        // 線の上をクリックすると狙いと違う色になる。押す前に確かめられるようにする。
                         var hoverUv = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
                         if (SampleTrueSourceColor(hoverUv.x, hoverUv.y, srcW, srcH, out Color hover)) {
                             DrawEyedropperSwatch(e.mousePosition, hover);
@@ -524,8 +524,8 @@ namespace Iroca {
 
         /// <summary>
         /// スポイトの見本とブラシのカーソルを、ボタンを押していないときもマウスに付いて動かす。
-        /// エディタの窓はマウスの移動だけでは描き直さないので、プレビューの上で動いたときと出たときに描き直しを頼む。
-        /// 移動のイベントを受け取る設定は、このモードの間だけ窓が立てる(IrocaWindow.TrackDeferredPreview)。
+        /// エディタのウィンドウはマウスの移動だけでは描き直さないので、プレビューの上で動いたときと出たときに描き直しを頼む。
+        /// 移動のイベントを受け取る設定は、このモードの間だけウィンドウがオンにする(IrocaWindow.TrackDeferredPreview)。
         /// </summary>
         private void HandleHoverRepaint(Rect previewRect) {
             var e = Event.current;
@@ -545,7 +545,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// マウスがプレビューを描いている欄(UI Toolkit の IMGUIContainer)から出たときに、殻が呼ぶ。IMGUI の窓だった頃は、
+        /// マウスがプレビューを描いている欄(UI Toolkit の IMGUIContainer)から出たときに、殻が呼ぶ。IMGUI のウィンドウだった頃は、
         /// プレビューの外での移動も同じ OnGUI に届いたので HandleHoverRepaint が見本・カーソルを消せたが、欄に分かれた後は
         /// 外での移動は別の欄に届く。出たことを受けて、前の描画の見本・カーソルを消す。
         /// </summary>

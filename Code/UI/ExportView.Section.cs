@@ -6,11 +6,11 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // 書き出し欄(UI Toolkit。docs/ui-toolkit-migration.md の段 2)。窓の下端に固定で出続けるので、行を少なくする(2026-11-18):
+    // 書き出し欄(UI Toolkit。docs/ui-toolkit-migration.md の段 2)。ウィンドウの下端に固定で出続けるので、行を少なくする(2026-11-18):
     // 見出しは主の操作のボタンの行のラベルにし、テクスチャへの書き出しの設定は 2 行にまとめる。
     //
     // 要素は BuildSection で一度だけ組み、状態は RefreshSection で写す(SetValueWithoutNotify。前と同じなら触らない)。
-    // 値を書くのは要素の変更のコールバックから、このクラスのフィールド(窓に保存される)へ。
+    // 値を書くのは要素の変更のコールバックから、このクラスのフィールド(ウィンドウに保存される)へ。
     internal partial class ExportView {
         [System.NonSerialized] private VisualElement _section;
         [System.NonSerialized] private VisualElement _mainGroup;
@@ -26,13 +26,13 @@ namespace Iroca {
         [System.NonSerialized] private ObjectField _boundRecipeField;
         [System.NonSerialized] private NoticeView _ndmfNotice, _errorNotice;
 
-        /// <summary>欄の要素の木を組む(窓の殻の CreateGUI から)。状態は <see cref="RefreshSection"/> で写す。</summary>
+        /// <summary>欄の要素の木を組む(ウィンドウの殻の CreateGUI から)。状態は <see cref="RefreshSection"/> で写す。</summary>
         internal VisualElement BuildSection() {
             _section = new VisualElement { name = "iroca-export" };
             _section.AddToClassList("iroca-window__export");
             _section.AddToClassList("iroca-export");
 
-            // テクスチャが無いときに止める所(直近のエラーは外に置く。テクスチャを閉じた後も「閉じる」を押せるように)。
+            // テクスチャが無いときに無効にする範囲(直近のエラーは外に置く。テクスチャを閉じた後も「閉じる」を押せるように)。
             _mainGroup = new VisualElement { name = "iroca-export-main" };
             _section.Add(_mainGroup);
 
@@ -187,7 +187,7 @@ namespace Iroca {
             SetText(_heading, Localization.StepPrefixExport + Localization.Export);
             SetText(_primary, Localization.ApplyAndSave);
             SetTooltip(_primary, noTexture ? Localization.ExportDisabledNoTexture : Localization.ApplyAndSaveTooltip);
-            // 狭い窓(縦並び)では、本文を短い文にしてボタンを下に置く(右に置くと本文が何行にも折り返す)。全文はツールチップと、
+            // 狭いウィンドウ(縦並び)では、本文を短い文にしてボタンを下に置く(右に置くと本文が何行にも折り返す)。全文はツールチップと、
             // 「アバターに非破壊で登録」を押したときに出す。
             bool compact = !_host.IsSideBySideLayout;
             _ndmfNotice.Set(compact ? Localization.NdmfUnavailableShort : NdmfUnavailableText, MessageType.Warning,

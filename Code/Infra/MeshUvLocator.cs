@@ -20,7 +20,8 @@ namespace Iroca {
     /// たどれないとき(FBX の既定マテリアルのまま等)は <see cref="FromObject"/> で手動指定する。
     /// </summary>
     internal static class MeshUvLocator {
-        // メインテクスチャかもしれない欄の置き場(MaterialColorSettings.MainTextureCandidates が入れる。メインスレッドだけで使う)。
+        // メインテクスチャかもしれない欄を入れるリスト(MaterialColorSettings.MainTextureCandidates が入れる。
+        // メインスレッドだけで使う)。
         private static readonly List<string> s_mainTextureCandidates = new List<string>();
 
         internal sealed class Found {
@@ -63,8 +64,8 @@ namespace Iroca {
             => texture != null ? FindForTexture(texture, TargetTextures(texture)) : null;
 
         /// <summary>
-        /// <see cref="FindForTexture(Texture2D)"/> の、探すテクスチャの組(<see cref="TargetTextures"/>)を呼び出し側が持つ版
-        /// (編集画面は開いているテクスチャの組を控えているので、同じアセットの検索を繰り返さない)。
+        /// <see cref="FindForTexture(Texture2D)"/> の、探すテクスチャの組(<see cref="TargetTextures"/>)を呼び出し側が持つ多重定義
+        /// (編集画面は開いているテクスチャの組を覚えているので、同じアセットの検索を繰り返さない)。
         /// </summary>
         public static Result FindForTexture(Texture2D texture, HashSet<Texture> targets) {
             if (texture == null || targets == null) {
@@ -148,7 +149,7 @@ namespace Iroca {
 
         // Renderer のマテリアルを持ち得る種類(Prefab・ネストした Prefab・モデルの既定マテリアル・マテリアルの親・
         // ツールが .asset にまとめたマテリアル)。これ以外(.anim・.controller・.shader・.cs など)の先は、Renderer が
-        // 直接使うマテリアルではないので、たどっても Collect で落ちる。
+        // 直接使うマテリアルではないので、たどっても Collect で除かれる。
         private static readonly HashSet<string> MaterialCarriers = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) {
             ".prefab", ".fbx", ".obj", ".dae", ".blend", ".3ds", ".max", ".ma", ".mb", ".dxf", ".mat", ".asset",
         };

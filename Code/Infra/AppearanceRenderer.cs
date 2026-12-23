@@ -89,7 +89,7 @@ namespace Iroca {
         private string _bakerFor;
         // 切り出しを元の位置に貼るのに使うマテリアル(貼る先の作業用の RenderTexture は BakeRegion がその場で借りて返す)。
         private Material _copy;
-        // 色の掛け算の表(チャンネルごと)と、その作り元。
+        // 色の掛け算の表(チャンネルごと)と、表を作ったときの色と色空間。
         private byte[] _lutR, _lutG, _lutB;
         private Color _lutTint;
         private bool _lutLinear, _lutBuilt;
@@ -152,7 +152,7 @@ namespace Iroca {
 
         /// <summary>
         /// マテリアルの値を焼き込みシェーダーへ写す。焼き込みシェーダーにある名前のうち、マテリアルにもあるものを
-        /// 全部写す(lilToon のインスペクタの焼き込みが写すものを含む。版が変わって増えた値も追える)。
+        /// 全部写す(lilToon のインスペクタの焼き込みが写すものを含む。バージョンが変わって増えた値も写せる)。
         /// 照明の後に重ねる層があれば、その分を描く 2 つ目(<see cref="_bakerAfter"/>)も作る(<see cref="SplitByLighting"/>)。
         /// </summary>
         private void PrepareBaker(MaterialColorSettings.Report r) {
@@ -282,7 +282,7 @@ namespace Iroca {
         // 画像全体(UV の 0〜1)を焼き込みシェーダーに通す。lilToon のインスペクタの焼き込みと同じ手順
         // (sRGB のテクスチャ → 既定の読み書きの RenderTexture → ReadPixels)。
         private void BlitBaker(Texture2D src, ref Texture2D dst) {
-            // Blit は描き先を rt にしたまま返るので、前の描き先は先に控えて戻す(ウィンドウの描画中に呼ばれる)。
+            // Blit は描き先を rt にしたまま返るので、前の描き先は先に記録しておいて戻す(ウィンドウの描画中に呼ばれる)。
             var prev = RenderTexture.active;
             var rt = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
             if (_bakerAfter == null) {
@@ -318,8 +318,8 @@ namespace Iroca {
             var scratch = RenderTexture.GetTemporary(sw, sh, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
             scratch.filterMode = FilterMode.Point;
             scratch.wrapMode = TextureWrapMode.Clamp;
-            // 貼るのは Graphics.Blit が使う写しのシェーダー(裏面も描く)。RenderTexture へ描くと上下が返る環境で、
-            // 裏面を落とすシェーダーだと四角が消える。
+            // 貼るのは Graphics.Blit が使うコピー用のシェーダー(裏面も描く)。RenderTexture へ描くと上下が返る環境で、
+            // 裏面を描かないシェーダーだと四角が消える。
             if (_copy == null) {
                 _copy = new Material(Shader.Find("Hidden/BlitCopy") ?? Shader.Find("Unlit/Texture")) { hideFlags = HideFlags.HideAndDontSave };
             }

@@ -10,7 +10,7 @@ namespace Iroca {
     /// PreviewView の補助として動作し、単独のトップレベル状態管理は持たない。
     /// 拡大表示はタイル(<see cref="DetailTileGrid"/>)で作る(0.4.0 の計画の 3.5 の案 A)。見えている範囲を覆うタイルを
     /// 並べた 1 枚をテクスチャにし、差分・「元を表示」・見た目・マスクの重ね表示は、今までの 1 枚の切り出しと同じく
-    /// その範囲と寸法で作る。縮めるタイルは控え(<see cref="DetailTileCache"/>。ヒープの外)に覚え、パンでは新しく
+    /// その範囲と寸法で作る。縮めるタイルはキャッシュ(<see cref="DetailTileCache"/>。ヒープの外)に残し、パンでは新しく
     /// 見えたタイルだけを作る。タイルの並びが変わらないパンでは作り直さない(上げ直しもしない)。
     /// </summary>
     internal unsafe class DetailPreviewView {
@@ -19,7 +19,7 @@ namespace Iroca {
         // ブラシは両方の重ね表示へ直接書くので、詳細の再生成を待たずに塗った所が見える。
         [System.NonSerialized] public Texture2D detailPreviewTexture;
         // 「元を表示」を押している間と差分表示の間だけ持つ、変更前の切り出し(detailPreviewTexture と同じ範囲・寸法)。
-        // 差分は変更後の切り出しとこれから GPU で描く(PreviewDiffDrawer)。どちらも終わったら手放す
+        // 差分はこの切り出しと変更後の切り出しから GPU で描く(PreviewDiffDrawer)。どちらも終わったら手放す
         // (EnsureDetailRaw / ReleaseDetailRaw)ので、拡大中の VRAM が増えるのはその間だけ。
         [System.NonSerialized] public Texture2D detailRawTexture;
         // detailRawTexture を作り直すたびに進める番号(テクスチャは使い回すので、見た目の作り直しの判定に使う)。
@@ -33,11 +33,11 @@ namespace Iroca {
         // 見えている範囲の周り 1 枚分のタイルを、切り出しを出した後に作っておく(次のパンで作らずに済む)。
         // 次の切り出しを始めるときに取り消す(切り出しの計算を待たせない)。
         [System.NonSerialized] private readonly PreviewJob<int> _prefetchJob = new PreviewJob<int>();
-        // 縮めたタイルの控え(変更後・変更前)。
+        // 縮めたタイルのキャッシュ(変更後・変更前)。
         [System.NonSerialized] private readonly DetailTileCache _afterTiles = new DetailTileCache();
         [System.NonSerialized] private readonly DetailTileCache _beforeTiles = new DetailTileCache();
         internal DetailTileCache AfterTiles => _afterTiles;
-        // 先読みが走っているか(テストが、控えの枚数を数える前に終わりを待つ)。
+        // 先読みが走っているか(テストがキャッシュの枚数を数える前に終わりを待つ)。
         internal bool IsPrefetching => _prefetchJob.IsRunning;
 
         [System.NonSerialized] private DetailPreviewResult _pending;
@@ -94,7 +94,7 @@ namespace Iroca {
         // 範囲はこれを覆うタイルの並びまで広がる。
         private const float CropMarginPoints = 96f;
 
-        // 永続的な詳細クロップ原点（詳細プレビュー適用時に設定、レンダラーで読み取られます）
+        // 保持しておく詳細クロップの原点（詳細プレビューを反映するときに設定し、レンダラーが読み取ります）
         [System.NonSerialized] public int detailOriginX, detailOriginY;
         // クロップが覆うソース画素数。表示矩形の計算はこちらを使う（テクスチャ解像度は
         // 縮小表示のとき表示ピクセル数まで落とすので、両者は一致しない）。
@@ -111,7 +111,7 @@ namespace Iroca {
         public bool HasPendingResult => _pending.Processed != null;
 
         /// <summary>
-        /// 表示中の切り出しが、今の土台(確定段の出力)より古い版で作ったものか。拡大している間は作り直しが届くまで
+        /// 表示中の切り出しが今の土台(確定段の出力)より古いバージョンで作ったものか。拡大している間は作り直しが届くまで
         /// 前の切り出しを描き続けてよいが、拡大していない間に古くなったものは、次に拡大した瞬間に前の色で重なる。
         /// </summary>
         internal bool ShownStale {
@@ -139,7 +139,7 @@ namespace Iroca {
 
         /// <summary>
         /// スクロール・ズームで表示範囲(位置・倍率)が変わったときに呼ぶ。拡大表示を作り直させ
-        /// (走っている作り直しが無ければ次の描画で、あればその後すぐ)、体感速度の起点としてこの時刻を控える。
+        /// (走っている作り直しが無ければ次の描画で、あればその後すぐ)、体感速度の起点としてこの時刻を記録する。
         /// </summary>
         internal void MarkViewChanged() {
             lastDetailDirtyTime = EditorApplication.timeSinceStartup;
@@ -191,8 +191,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// スクロールされたプレビューの対応するリージョンと正確に整列する詳細クロップをレンダリングする
-        /// スクリーン空間矩形を返します。
+        /// 詳細クロップを描くスクリーン空間の矩形を返します。矩形はスクロールされたプレビューの対応する
+        /// 領域にぴったり重なります。
         /// </summary>
         public Rect ComputeDetailScreenRect(Rect activePreviewRect, int srcW, int srcH) {
             if (detailPreviewTexture == null) {
@@ -298,7 +298,7 @@ namespace Iroca {
             var grid = DetailTileGrid.For(w, h, pxPerSrc);
             var range = DetailTileRange.Covering(grid, x0, y0, x1, y1, p.DetailOutputVersion);
             var rawRange = range.WithVersion(p.DetailSourceVersion);
-            // 差分表示と前後比較の間は、変更前の切り出しも一緒に作る(差分は変更後の切り出しとこれから描き、前後比較は
+            // 差分表示と前後比較の間は、変更前の切り出しも一緒に作る(差分は変更後と変更前の切り出しから描き、前後比較は
             // 左に並べる)。以前は差分表示だけで、前後比較では、拡大してパンするたびに変更前を描画の途中(メインスレッド)で
             // 組み立てていた。切り替えた直後の切り出しと「元を表示」の変更前は、描くときに EnsureDetailRaw が同じ範囲で作る。
             bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode;
@@ -307,14 +307,14 @@ namespace Iroca {
                 return false;
             }
 
-            // 前の要求の先読みは止める(今の切り出しの計算を待たせない)。控えは今の要求に合わせる(前の要求のジョブが
-            // 後から作ったタイルは控えに入らない)。
+            // 前の要求の先読みは止める(今の切り出しの計算を待たせない)。キャッシュは今の要求に合わせる(前の要求のジョブが
+            // 後から作ったタイルはキャッシュに入らない)。
             _prefetchJob.Cancel();
             _afterTiles.Retarget(grid, range.Version);
             if (needRaw) {
                 _beforeTiles.Retarget(grid, rawRange.Version);
             }
-            // 範囲と先読みの 1 周(SchedulePrefetch)を控えられるように。
+            // 範囲と先読みの 1 周(SchedulePrefetch)の分をキャッシュできるように。
             int tilesWanted = (range.C1 - range.C0 + 2) * (range.R1 - range.R0 + 2);
             _afterTiles.EnsureCapacity(tilesWanted);
             _beforeTiles.EnsureCapacity(tilesWanted);
@@ -371,7 +371,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 並べたタイルの周り 1 枚分(縮めるタイルだけ)を控えへ作っておく。土台がもう替わっていたら作らない。
+        /// 並べたタイルの周り 1 枚分(縮めるタイルだけ)を作ってキャッシュに入れておく。土台がもう替わっていたら作らない。
         /// </summary>
         private void SchedulePrefetch(DetailTileRange range, bool withRaw) {
             var grid = range.Grid;
@@ -457,8 +457,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 見えている範囲(スクロールビューの内容座標)。スクロール位置の控えは、パンやズームの補正で内容の端を
-        /// 越えて動くことがある(IMGUI は表示のときに端へ丸めるが、控えは丸められない)ので、そのまま使うと
+        /// 見えている範囲(スクロールビューの内容座標)。保持しているスクロール位置はパンやズームの補正で内容の端を
+        /// 越えて動くことがある(IMGUI は表示のときに端へ丸めるが、保持している値は丸められない)ので、そのまま使うと
         /// 実際に見えている範囲とずれ、端の見えている部分が切り出しから漏れる(縮小表示のまま残る)。
         /// 内容の端(画像の矩形＋余白)に収まるよう丸める。スクロールバーの分だけ実際の可視範囲は狭いので、
         /// その分は広めに取って、実際に見えている範囲を必ず含むようにする。
@@ -538,7 +538,7 @@ namespace Iroca {
         /// 「元を表示」・差分表示用の変更前の切り出しを、今の切り出し(detailPreviewTexture)と同じタイルの並びで
         /// 拡大表示の変更前の土台(PreviewPipeline.DetailSource)から作る。同じ並び・同じ土台のものがあれば作り直さない。
         /// 切り出しが無い・土台の寸法が合わないときは false。見えている範囲だけなので、押した最初のフレームに
-        /// メインスレッドで作る(縮めたタイルは控えを使う)。
+        /// メインスレッドで作る(縮めたタイルはキャッシュを使う)。
         /// </summary>
         public bool EnsureDetailRaw() {
             if (detailPreviewTexture == null || !_hasShown) {
@@ -577,7 +577,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 縮めたタイルの控えを手放す(拡大表示をやめた・切り出しを捨てた)。表示中の切り出しはそのまま。
+        /// 縮めたタイルのキャッシュを手放す(拡大表示をやめた・切り出しを捨てた)。表示中の切り出しはそのまま。
         /// </summary>
         internal void ReleaseTiles() {
             _prefetchJob.Cancel();

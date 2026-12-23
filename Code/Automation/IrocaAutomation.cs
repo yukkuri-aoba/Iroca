@@ -13,11 +13,11 @@ namespace Iroca {
     /// Unity MCP / AI エージェントから Iroca をヘッドレス駆動するための自動化 API。
     ///
     /// UI（IrocaWindow / ExportView）を介さず、テクスチャ読込 → 再着色 → PNG 出力までを
-    /// 静的メソッド一発で実行できる。ゾーン・処理設定・マスクを編集状態（<see cref="IrocaSessionState"/>）にまとめて、
+    /// 静的メソッドを 1 回呼ぶだけで実行できる。ゾーン・処理設定・マスクを編集状態（<see cref="IrocaSessionState"/>）にまとめて、
     /// 非破壊ビルドと同じ入口 <see cref="SessionRecolor.Apply"/> に通すので、製品の出力と一致する。
     /// 原本の読み方は経路で違う。静的 API とコマンドラインは、元ファイルを元の解像度で読む（製品の書き出しと同じ
-    /// <see cref="ExportService.ReadSource"/>。取り込み済みテクスチャへは落ちないので PNG・JPG だけ）。MCP の
-    /// <see cref="Recolor"/> は、窓のプレビューと同じ作業解像度で読む（<see cref="ExportPipeline.ReadWorkingPixelsNative"/>。
+    /// <see cref="ExportService.ReadSource"/>。取り込み済みテクスチャへはフォールバックしないので PNG・JPG だけ）。MCP の
+    /// <see cref="Recolor"/> は、ウィンドウのプレビューと同じ作業解像度で読む（<see cref="ExportPipeline.ReadWorkingPixelsNative"/>。
     /// PSD・TGA は取り込み済みテクスチャから）。
     ///
     /// 呼び出し経路は 4 つ。1 と 4 は同じ中核（<see cref="RunRecolorCore"/>）を、2 と 3 は同じ <see cref="SessionRecolor.Apply"/> を通る:
@@ -29,7 +29,7 @@ namespace Iroca {
     ///      依存ゼロを保つ。利用者向けの説明はマニュアル「AI エージェントから使う（MCP）」。
     ///      生 C# 実行に非対応のクライアントでも駆動できる（Tools メニューには何も追加しない）。
     ///   3. 公式の Unity CLI（`unity mcp`・`unity command`）のコマンド: <c>Code/PipelineIntegration/IrocaPipelineCommands.cs</c> の
-    ///      <c>iroca inspect</c>・<c>iroca recolor</c>・<c>iroca open</c>（MCP の道具名は 2 と同じ iroca_inspect など。説明文も
+    ///      <c>iroca inspect</c>・<c>iroca recolor</c>・<c>iroca open</c>（MCP のツール名は 2 と同じ iroca_inspect など。説明文も
     ///      2 と同じ <see cref="AutomationToolText"/>）。com.unity.pipeline（Unity 6 以降）導入時のみコンパイルされる別 asmdef
     ///      （IROCA_PIPELINE_PRESENT ゲート）。色替えは途中経過を返さず、<see cref="RecolorStatus(string)"/> を問い合わせ直して
     ///      終わるまで待つ。
@@ -98,8 +98,8 @@ namespace Iroca {
             public int layerIndex = ZonesJsonDefaults.LayerIndex;
             public bool useFloodFill = ZonesJsonDefaults.UseFloodFill;
             // 連続領域モードの上書きシード [u,v]（0-1）。未指定/長さ不足 = 自動アンカリング。
-            // JsonUtility は未知フィールドを無言で捨てるため、ハーネス側だけが持っていた頃は
-            // seedUV 付き zones JSON を製品へ渡しても黙って無視されていた。
+            // JsonUtility は未知フィールドを何も知らせずに捨てるため、ハーネス側だけが持っていた頃は
+            // seedUV 付き zones JSON を製品へ渡しても何も知らせずに無視されていた。
             public float[] seedUV = null;
             // スポイト位置 [u,v]（0-1）。未指定/長さ不足 = 位置なし。この位置を含む連結成分は、
             // 連続領域モードの包絡ゲート（陰影の明度下限など）で落とさない。
@@ -377,7 +377,7 @@ namespace Iroca {
 
             // batchmode の呼び出し側が終了コードで成否を検知できるようにする。
             // -quit だけでは RunFromCommandLine の成否に関わらず Unity は exit 0 で終了し、
-            // 失敗(デコード失敗・ゾーン無し・書き込み失敗等)が握り潰されていた。result.json と
+            // 失敗(デコード失敗・ゾーン無し・書き込み失敗等)が呼び出し側に伝わらなかった。result.json と
             // ログは上で出力済みなので、ここで成否に応じた終了コードで明示終了する。
             // 開いているエディタの中で呼ばれた(AI のコード実行や、利用者の自動処理の途中の 1 段など)ときに
             // 終了すると、保存していないシーンの変更ごと Unity が閉じる。終えるのは batchmode のときだけ。
@@ -394,7 +394,7 @@ namespace Iroca {
         /// 静的 API とコマンドラインの全経路がここを通る（MCP の <see cref="Recolor"/> は通らない。下の最後の段落）。
         /// 原本は製品の書き出しと共有の <see cref="ExportService.ReadSource"/> を
         /// imported=null で呼んで読む（取り込み済みテクスチャへのフォールバックはしない。PNG/JPG のみ）。
-        /// 画素はヒープの外に置く（色替え前の写しと、色替えした画素。0.4.0 の計画の A6）。
+        /// 画素はヒープの外に置く（色替え前のコピーと、色替えした画素。0.4.0 の計画の A6）。
         /// 色替えは非破壊ビルドと同じ入口なので、有効なゾーンだけを並び順のまま、state のマスクを当てて処理する。
         /// 出力先の決まり(Assets/ の下の .png・既にあれば overwrite のときだけ・元と別)と比較画像の置き場は MCP の
         /// <see cref="Recolor"/> と同じ(<see cref="AutomationOutputRules"/>)。出力先は重い色替えの前に確かめる。
@@ -477,7 +477,7 @@ namespace Iroca {
 
         /// <summary>
         /// 色替えした画素を PNG にして <paramref name="abs"/> へ書き、取り込む(出力先は確かめ済み)。PNG もヒープの外に作り、
-        /// 書いたら手放す。取り込み設定は元から引き継ぐ(窓の書き出しの既定と同じ)。エンコードに失敗したら何も書かずに false。
+        /// 書いたら手放す。取り込み設定は元から引き継ぐ(ウィンドウの書き出しの既定と同じ)。エンコードに失敗したら何も書かずに false。
         /// I/O 等の例外は捕まえず呼び出し側へ伝える。
         /// </summary>
         private static bool TryWritePng(NativePixels pixels, string abs, string srcAbs) {
@@ -698,7 +698,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 本体アセンブリのパッケージ版。埋め込み配置などで解決できなければ "unknown"。
+        /// 本体アセンブリのパッケージのバージョン。埋め込み配置などで解決できなければ "unknown"。
         /// GetVersion / DescribeSchema と ReproDump(Debug アセンブリ)が共有する唯一の解決経路。
         /// </summary>
         internal static string ExtractVersion() {

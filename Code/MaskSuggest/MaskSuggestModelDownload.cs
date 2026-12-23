@@ -14,7 +14,7 @@ namespace Iroca {
     /// </summary>
     internal static class MaskSuggestModelDownload {
         // AI モデルは本体と分離した「モデル専用リポジトリ」の main ブランチ直下に置き、
-        // raw で取得する。GitHub Release の儀式(タグ/資産アップロード)が不要で、main へ
+        // raw で取得する。GitHub Release の手順(タグ/資産アップロード)が不要で、main へ
         // push した時点で即配布される。
         // 配布先を変えるときは owner/repo をここだけ直す。
         // 注意: sha256 が本体側(下記 Files)に焼き込まれているため、モデルの差し替えは
@@ -29,7 +29,7 @@ namespace Iroca {
         // リリースへは必ずこのハッシュのファイルをアップロードする。
         // size は「これを超えたら即打ち切る」上限として使う。sha256 は全量を受け取った後でしか
         // 検証できないため、それだけだと配布元異常や経路上の改竄で無制限に書き込まれ得る
-        // (ストール検知は「止まる」側にしか効かず、「流れ続ける」側は素通りする)。
+        // (ストール検知で捕まえられるのは「止まる」場合だけで、「流れ続ける」場合は素通りする)。
         // 正しいファイルはこのサイズちょうどなので、超過した時点で異常と判断してよい。
         static readonly (string file, string sha256, long size)[] Files = {
             ("mobile_sam_encoder.onnx", "25fb1f619027c2e81a7e54425c148e16e99990c8f0d83eefd29a0f4495a75865", 27969755L),
@@ -39,7 +39,7 @@ namespace Iroca {
         // モデルのライセンス表示(Apache-2.0 の全文と、変換の内容を書いた NOTICE)。Apache-2.0 は、モデルを
         // 受け取る人にこの 2 つも渡すことを求めるので、モデルと同じフォルダへ一緒に置く。
         // モデルは main から取るが、こちらはコミットを固定した URL から取る。モデルリポジトリの NOTICE を
-        // 後で書き換えても、出回っている版のハッシュが合わなくなってダウンロード全体が止まることがない。
+        // 後で書き換えても、出回っているバージョンのハッシュが合わなくなってダウンロード全体が止まることがない。
         // 置き場はユーザー共通のフォルダなので、何のライセンスか分かる名前で置く。
         // (Fetch-Models.ps1 は Files の .onnx だけを読むので、こちらは別の表にしておく。)
         const string NoticeCommit = "8e30b7a569fe7f2d33d4260034f3b6ca13c1caea";
@@ -89,7 +89,7 @@ namespace Iroca {
             }
         }
 
-        // 実際に取る順。小さいライセンス表示を先に取り、通信できないときは大きいモデルを落とす前に止める。
+        // 実際に取る順。小さいライセンス表示を先に取り、通信できないときは大きいモデルをダウンロードする前に止める。
         static readonly (string url, string file, string sha256, long size)[] Downloads = BuildDownloads();
 
         static (string url, string file, string sha256, long size)[] BuildDownloads() {
@@ -116,7 +116,7 @@ namespace Iroca {
         }
 
         static UnityWebRequest _request;
-        // Unity の Background Tasks の窓にも出す項目(BackgroundProgress)。ダウンロードの間だけある。
+        // Unity の Background Tasks のウィンドウにも出す項目(BackgroundProgress)。ダウンロードの間だけある。
         static BackgroundProgress s_task;
         static int _fileIndex = -1;
 
@@ -213,7 +213,7 @@ namespace Iroca {
             var (url, file, sha, _) = Downloads[_fileIndex];
 
             // 既に検証済みのファイルが置いてあるなら取り直さない。再試行は常に file 0 から
-            // 始まるため、2 個目で失敗するたびに 1 個目(約 20MB)を落とし直していた
+            // 始まるため、2 個目で失敗するたびに 1 個目(約 20MB)をダウンロードし直していた
             // （レビュー §5 低）。ハッシュ計算は再取得に比べれば桁違いに安い。
             try {
                 string existing = Path.Combine(MaskSuggestBridge.ModelsDirectory, file);
@@ -240,7 +240,7 @@ namespace Iroca {
                 _lastProgressTime = EditorApplication.timeSinceStartup;
             } catch (System.Exception e) {
                 // .download が別プロセス/AV にロックされている等。例外を漏らすと
-                // InProgress=true のままリクエスト無しで固まるため、必ず Fail に落とす。
+                // InProgress=true のままリクエスト無しで固まるため、必ず Fail へ回す。
                 Fail($"{file}: {e.Message}", tmp);
             }
         }
@@ -267,7 +267,7 @@ namespace Iroca {
 
             if (!_request.isDone) {
                 ulong got = _request.downloadedBytes;
-                // サイズ超過検知。sha256 は全量取得後にしか効かないので、その前にここで止める。
+                // サイズ超過検知。sha256 は全量取得後にしか確かめられないので、その前にここで止める。
                 // 放置すると異常な応答でディスクを埋め尽くされる。
                 long expected = Downloads[_fileIndex].size;
                 if (expected > 0 && got > (ulong)expected) {
@@ -302,7 +302,7 @@ namespace Iroca {
             }
             // ハッシュ検証〜配置は IO 例外(AV の一時ロック・別インスタンスとの競合等)が現実的に
             // 起きる区間。例外が Tick から漏れると _request=null のまま InProgress=true が永続し、
-            // 進捗バーが出続けたままエラーも出ない詰み状態になるため、必ず Fail に落とす。
+            // 進捗バーが出続けたままエラーも出ず、先へ進めない状態になるため、必ず Fail へ回す。
             try {
                 string actual = Sha256Of(tmp);
                 if (!string.Equals(actual, sha, System.StringComparison.OrdinalIgnoreCase)) {
@@ -311,9 +311,9 @@ namespace Iroca {
                 }
                 string dst = Path.Combine(MaskSuggestBridge.ModelsDirectory, file);
                 // 別インスタンスが同じ onnx をロード中かもしれない。Delete→Move だと
-                // 「一瞬ファイルが存在しない」窓ができ、読み込み中のファイルを消すことにもなる。
+                // 「一瞬ファイルが存在しない」時間ができ、読み込み中のファイルを消すことにもなる。
                 // Replace は原子的に差し替えるので、読み手は旧か新のどちらかを必ず見る
-                // （ロックされていれば例外 → Fail に落ちる。黙って壊すより良い）。
+                // （ロックされていれば例外 → Fail へ回る。気づかないうちに壊すより良い）。
                 if (File.Exists(dst)) {
                     File.Replace(tmp, dst, null);
                 } else {
@@ -382,7 +382,7 @@ namespace Iroca {
         }
 
         // 一時ファイル名は Unity プロセスごとに分ける。モデル置き場は LOCALAPPDATA の
-        // 全プロジェクト共有なので、"<file>.download" 固定だと、別インスタンスが落としている
+        // 全プロジェクト共有なので、"<file>.download" 固定だと、別インスタンスがダウンロードしている
         // 最中の一時ファイルを開始時の無条件削除で壊していた（レビュー §5 中）。
         // プロセス ID はドメインリロードを跨いでも同じなので、リロード時の後始末とも整合する。
         const string TempMarker = ".download.";
@@ -395,7 +395,7 @@ namespace Iroca {
         /// <summary>
         /// 前にダウンロードの途中で Unity が落ちたときの一時ファイル(&lt;file&gt;.download.&lt;プロセス ID&gt;、
         /// 最大で数十 MB)を消す。落ちると後始末が動かないので、次に始めるときに片付ける。
-        /// 別の Unity が今落としている最中のもの(そのプロセスが動いている)は消さない。ただしプロセス ID は
+        /// 別の Unity が今ダウンロードしている最中のもの(そのプロセスが動いている)は消さない。ただしプロセス ID は
         /// 使い回されることがあるので、1 日以上前のものは消す(ダウンロードは長くても数分で終わる)。
         /// 自分のプロセスの分は <see cref="BeginCurrentFile"/> が消す。失敗は無視する。
         /// </summary>

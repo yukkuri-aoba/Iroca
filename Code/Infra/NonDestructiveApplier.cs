@@ -19,7 +19,7 @@ namespace Iroca {
     /// <item>アニメーションで切り替わるマテリアル(衣装・表情のトグルなどのキーフレーム)も、切り替える先の
     ///   Renderer が範囲内なら同じ規則で差し替える(Renderer と同じマテリアルなら同じ複製を使う)。</item>
     /// <item>入れ子で範囲が重なったら、深い(近い)コンポーネントが勝つ。先に深い方を処理すると、
-    ///   差し替え済みのマテリアルは元テクスチャを参照しなくなるので、浅い方は自然に手を出さない。
+    ///   差し替え済みのマテリアルは元テクスチャを参照しなくなるので、浅い方は自然に何も変えなくなる。
     ///   同じコンポーネントに同じテクスチャのレシピが複数あれば、同じ理由で先のものが勝つ。</item>
     /// <item>ゾーンがすべて無効のレシピ(利用者が色替えを外している)は、その範囲を元の色のまま残す。同じ段で後から
     ///   処理する浅いコンポーネントと、同じコンポーネントの後ろのレシピも、同じ元テクスチャならその範囲を塗らない
@@ -164,7 +164,7 @@ namespace Iroca {
                         continue;
                     }
                     for (int i = 0; i < recipes.Count; i++) {
-                        // 消えたレシピへの参照は、空の欄(利用者が外している)と違って色替えしたかった印。
+                        // 消えたレシピへの参照は、空の欄(利用者が外している)と違って、色替えしたかったことを示す。
                         if (recipes[i] == null && stage != Stage.Late && IsLostReference(component, i)) {
                             host.Report(Problem.LostRecipe, component, null, RecipeTextureBuilder.Failure.None);
                         } else {
@@ -201,7 +201,7 @@ namespace Iroca {
 
         private static int ApplyOne(IrocaRecolor component, IrocaRecipe recipe, IHost host, BuildState state,
             Stage stage, List<(IrocaRecolor component, Texture source)> keptOriginal) {
-            // 設定の問題は 1 回だけ報告する(2 段目では黙って飛ばす)。
+            // 設定の問題は 1 回だけ報告する(2 段目では何も知らせずに飛ばす)。
             bool reportSetup = stage != Stage.Late;
             if (recipe == null) {
                 if (reportSetup) {
@@ -275,7 +275,7 @@ namespace Iroca {
 
             // 影の色を合わせる複製に、そのマテリアルが映す所を一番多く塗ったゾーンの色で影の色を書く(どのゾーンもほとんど
             // 塗っていなければ元の色のまま)。映す所は、このコンポーネントの範囲で元のマテリアル(か、その複製)を使う Renderer から
-            // 求める。どこを塗るかの控えは、テクスチャを作った計算が残したもの(無ければここで 1 回計算する)。
+            // 求める。どこを塗るかの記録は、テクスチャを作った計算が残したもの(無ければここで 1 回計算する)。
             ZoneShareGrid shadowShares = null;
             bool shadowSharesRead = false;
             List<Renderer> shadowScope = null;
@@ -326,7 +326,7 @@ namespace Iroca {
                         }
                         // 元テクスチャが色替え済みテクスチャに置き換わったことを知らせる。TexTransTool の
                         // TextureBlender・TextureConfigurator などは、元テクスチャを指定されると「置き換え前が同じもの」を
-                        // 探すので、知らせないと色替えしたテクスチャを見つけられず黙って何もしない。NDMF は新しい物の参照を
+                        // 探すので、知らせないと色替えしたテクスチャを見つけられず、知らせも出さずに何もしない。NDMF は新しい物の参照を
                         // 一度でも引いた後に登録すると例外を出すので、作った直後(保存より前)に 1 回だけ登録する
                         // (2 段目は作ったものを使い回すので、ここを通らない)。範囲外で元テクスチャを使っている所はそのまま
                         // 元テクスチャなので、TexTransTool の効果が及ぶ範囲は色替えしないときと変わらない。

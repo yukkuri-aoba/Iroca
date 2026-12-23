@@ -28,18 +28,18 @@ namespace Iroca.NdmfIntegration {
     /// <list type="bullet">
     /// <item>対象を探すのは Iroca Recolor の範囲(付けた GameObject とその子)だけ。持ち主のいない Renderer には
     ///   何も映さない規則なので、シーン全体を見るのは、ウィンドウが登録の無いテクスチャを編集している間だけ。
-    ///   アバターの外の Iroca Recolor はビルドで効かないので、無いものとして扱う。</item>
+    ///   アバターの外の Iroca Recolor はビルドで使われないので、無いものとして扱う。</item>
     /// <item>Renderer は素材の並びが変わったか、マテリアルは「候補のテクスチャを含むか」だけを見る(配列を作らない)。</item>
     /// <item>Iroca Recolor の範囲の Renderer には、元の素材が候補のテクスチャを使っていなくても、登録済みの差し替え先が
     ///   あればグループを作る。上流のツール(Modular Avatar の Material Setter・Material Swap など)がプロキシの素材を
     ///   差し替えた先で使うことがあり、NDMF の対象選びからはその差し替えが見えないため(<see cref="Instantiate"/> は
-    ///   プロキシの素材を見るので、グループさえあれば効く)。差し替え先を使わないノードは何もしない(範囲の Renderer
+    ///   プロキシの素材を見るので、グループさえあれば反映される)。差し替え先を使わないノードは何もしない(範囲の Renderer
     ///   1 つにつきノード 1 つの負担は受け入れた)。ウィンドウで編集中のテクスチャも、元の素材が使っていなければ
     ///   レシピの中身(自動保存の後)を映す(開くテクスチャを替えるたびに範囲のノードが作り直されないように)。</item>
     /// <item>どの元テクスチャを何に差し替えるか(<see cref="PreviewTargeting.Routes"/>)は対象を選ぶときに決めて
     ///   グループに持たせる。変われば NDMF が別のグループとしてノードを作り直す。ノード自身が監視するのは、
     ///   自分の Renderer の素材とそのテクスチャ欄、借りたレシピの中身、作業解像度だけ(シーン全体の部品の増減を
-    ///   見張ると、関係ない編集でもノードが作り直され、同じ Renderer に掛かる後段のツールのプレビューまで
+    ///   監視すると、関係ない編集でもノードが作り直され、同じ Renderer に掛かる後段のツールのプレビューまで
     ///   作り直しになる)。</item>
     /// <item>上流の変化がメッシュ・ブレンドシェイプだけなら、ノードを作り直さずに使い回す(<see cref="Node.Refresh"/>)。</item>
     /// </list>
@@ -139,7 +139,7 @@ namespace Iroca.NdmfIntegration {
 
         /// <summary>
         /// 差し替えるものがある Renderer ごとのグループ(差し替え先を持たせてある)。テストからも呼ぶ(テストの
-        /// アセンブリは System.Collections.Immutable を参照しないので、ImmutableList を返す口とは分けてある)。
+        /// アセンブリは System.Collections.Immutable を参照しないので、ImmutableList を返すメソッドとは分けてある)。
         /// </summary>
         internal List<RenderGroup> FindTargets(ComputeContext context) {
             var groups = new List<RenderGroup>();
@@ -277,7 +277,7 @@ namespace Iroca.NdmfIntegration {
         }
 
         // 差し替え先をグループに持たせる。NDMF 1.13 で等価の規則を明示する多重定義が足され、引数 1 つのこれは
-        // 非推奨になったが、下限の 1.8.0 にはこれしか無い。Routes は IEquatable なので、どの版でも Routes.Equals で
+        // 非推奨になったが、下限の 1.8.0 にはこれしか無い。Routes は IEquatable なので、どのバージョンでも Routes.Equals で
         // 比べられる(NDMF 2.0 には対応していない)。
 #pragma warning disable CS0618
         private static RenderGroup WithRoutes(RenderGroup group, PreviewTargeting.Routes routes) => group.WithData(routes);
@@ -299,7 +299,7 @@ namespace Iroca.NdmfIntegration {
             var routes = RoutesOf(group);
             PreviewTargeting.Plan plan = null;
             // NDMF はこのノードを作る間だけ、上流から引き継いだ登録簿を ObjectRegistry.ActiveRegistry にしている
-            // (レシピを待ってから差し替えるときには外れているので、ここで控える)。
+            // (レシピを待ってから差し替えるときには外れているので、ここで覚えておく)。
             var node = new Node(ObjectRegistry.ActiveRegistry);
             var proxies = new List<Renderer>();
             foreach (var (original, proxy) in proxyPairs) {
@@ -360,8 +360,8 @@ namespace Iroca.NdmfIntegration {
                 context.Observe(component, c => SameRecipes(c, recipes) && SameShadowMatch(c, shadowMatch), (a, b) => a == b);
                 // 付け替えると範囲が変わる(ObservePath は呼んだ時点で監視を始める)。
                 context.ObservePath(component.transform);
-                // アバターの外の部品は、ビルド(アバターの中だけを処理する)で効かないので映さない(登録が無いのと同じ扱い)。
-                // 親にアバターの印(Avatar Descriptor)が付く・外れるのは部品の監視では届かないので、値を取り出す監視で拾う
+                // アバターの外の部品は、ビルド(アバターの中だけを処理する)で使われないので映さない(登録が無いのと同じ扱い)。
+                // 親にアバターの目印(Avatar Descriptor)が付く・外れるのは部品の監視では届かないので、値を取り出す監視で検出する
                 // (NDMF はエディタにフォーカスがある間、毎フレーム読み直す)。
                 if (!context.Observe(component, c => RecipeRegistration.IsInsideAvatar(c.transform), (a, b) => a == b)) {
                     continue;
@@ -439,7 +439,7 @@ namespace Iroca.NdmfIntegration {
             private readonly List<string> _recipeKeys = new List<string>();
             // 借りたレシピ(中身が変わったら作り直す)。
             private readonly List<IrocaRecipe> _recipes = new List<IrocaRecipe>();
-            // 取り込み直しを見張っている元テクスチャのパス(最初の ObserveInputs で決め、Dispose で外す)。
+            // 取り込み直しを監視している元テクスチャのパス(最初の ObserveInputs で決め、Dispose で外す)。
             private List<string> _watchedSources;
             // 元の Renderer と、作ったときの素材の並び・各素材のテクスチャ欄(変わったら作り直す)。
             private readonly List<(Renderer renderer, Material[] materials, Texture[][] textures)> _originals =
@@ -517,7 +517,7 @@ namespace Iroca.NdmfIntegration {
 
             /// <summary>
             /// このノードの入力を <paramref name="context"/> で監視する。元の Renderer の素材の並びとテクスチャ欄
-            /// (アニメーションのプレビューでの切り替えなど、NDMF の変更通知が来ない変化も拾う)、借りたレシピの中身と
+            /// (アニメーションのプレビューでの切り替えなど、NDMF の変更通知が来ない変化も検出する)、借りたレシピの中身と
             /// 作業解像度(ウィンドウがレシピへ保存したとき)。
             /// 比べる相手はノードを作ったときの値(使い回すときも同じ)。
             /// </summary>
@@ -536,7 +536,7 @@ namespace Iroca.NdmfIntegration {
                 foreach (var recipe in _recipes) {
                     context.Observe(recipe, r => r.sessionJson);
                 }
-                // 自分の元テクスチャの取り込み直しだけを見る。使い回し(Refresh)でもう一度呼ばれても、見張りは 1 回だけ足す。
+                // 自分の元テクスチャの取り込み直しだけを見る。使い回し(Refresh)でもう一度呼ばれても、監視は 1 回だけ足す。
                 if (_watchedSources == null) {
                     _watchedSources = new List<string>();
                     foreach (var s in _slots) {
@@ -679,7 +679,7 @@ namespace Iroca.NdmfIntegration {
 
             // 置き換えを登録簿に知らせる(ビルドの BuildHost.RegisterReplaced と同じ)。TexTransTool の
             // MaterialModifier・MaterialOverrideTransfer などは、指定されたマテリアルと「置き換え前が同じもの」を
-            // 登録簿で探すので、知らせないと複製を見つけられず、シーンのプレビューでだけ効かなくなる。登録簿は NDMF が
+            // 登録簿で探すので、知らせないと複製を見つけられず、シーンのプレビューでだけ反映されなくなる。登録簿は NDMF が
             // 下流のノードへ引き継ぎ、下流のノードはこのノードの完了後に作られる。テクスチャはノードの間で共有して
             // いるので、登録済みでも例外にならない Try で知らせる。
             private void Register(Object original, Object replacement) {

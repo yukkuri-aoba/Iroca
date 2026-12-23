@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // 窓の上のツールバー(UI Toolkit。docs/ui-toolkit-migration.md の段 2)。
+    // ウィンドウの上のツールバー(UI Toolkit。docs/ui-toolkit-migration.md の段 2)。
     // 言語の切り替え・リセット・マニュアル・クレジット。Unity の標準のツールバーの部品を、標準の見た目のまま使う。
     // 言語の切り替えとクレジットはジョブ中でも押せる(待ち時間に触れて困らない)。リセットはテクスチャが無いときとジョブ中は無効。
     public partial class IrocaWindow {
@@ -43,7 +43,7 @@ namespace Iroca {
             }
             _toolbar.Add(_langToggles);
 
-            // 狭い窓では言語を 1 つのボタンの選択肢にする(3 つ並べると右のボタンが窓の外へ押し出される。2026-11-27)。
+            // 狭いウィンドウでは言語を 1 つのボタンの選択肢にする(3 つ並べると右のボタンがウィンドウの外へ押し出される。2026-11-27)。
             // 選択肢の文言(「自動」は言語で変わる)は RefreshToolbar が入れる。
             _langMenu = new ToolbarMenu { name = "iroca-toolbar-language-menu" };
             NoticeView.SetDisplay(_langMenu, false);

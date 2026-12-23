@@ -10,13 +10,13 @@ namespace Iroca {
     /// <summary>
     /// 「Iroca Recolor」のインスペクタ(UI Toolkit。docs/ui-toolkit-migration.md の段 3)。レシピ(テクスチャごとに 1 つ)の一覧と、
     /// レシピごとに何が起きるか(範囲内の対象マテリアル数)・色替えされない理由(元テクスチャ無し・同じテクスチャの重複・範囲に無い・
-    /// ゾーンがすべて無効・NDMF 無し)をビルド前に見せる。レシピが無い・ゾーンがすべて無効はビルドでは報告しない
-    /// (色替えを外している状態なので)ので、ここだけで知らせる。旧版で同じオブジェクトに複数付いていれば 1 つに
+    /// ゾーンがすべて無効・NDMF 無し)をビルド前に見せる。レシピが無い・ゾーンがすべて無効は、色替えを外している
+    /// 状態なのでビルドでは報告せず、ここだけで知らせる。旧版で同じオブジェクトに複数付いていれば 1 つに
     /// まとめる導線を出す。
     ///
     /// レシピの一覧の欄は、Unity の標準どおり SerializedObject に結び付けた PropertyField(インスペクタが木を結び付ける)。
-    /// Undo・プレハブの上書きの表示は Unity に任せる(以前の IMGUI の PropertyField と同じ書き込みの入口。窓の欄が Bind を使わない
-    /// 理由は、状態が窓と EditingSession にあり書き込みの入口が別にあることで、ここには当たらない)。複数選択には以前どおり対応しない。
+    /// Undo・プレハブの上書きの表示は Unity に任せる(以前の IMGUI の PropertyField と同じ書き込みの入口。ウィンドウの欄が Bind を使わない
+    /// 理由は、状態がウィンドウと EditingSession にあり書き込みの入口が別にあることで、ここには当たらない)。複数選択には以前どおり対応しない。
     /// 影の色を合わせるチェックは、以前どおり Undo.RecordObject を通して書く(一覧のままは見せない欄なので)。
     /// ほかの表示は <see cref="Refresh"/> で写す(一定の間隔と、欄を変えたとき。前と同じなら触らない)。
     /// </summary>
@@ -29,9 +29,9 @@ namespace Iroca {
         private readonly Dictionary<IrocaRecipe, RecipeSummaryCache> _summaries =
             new Dictionary<IrocaRecipe, RecipeSummaryCache>();
 
-        // 範囲(子の全 Renderer の素材)を数えた結果の控え(元テクスチャごと)。写すたびに子の全 Renderer を走査しないよう覚え、
+        // 範囲(子の全 Renderer の素材)を数えた結果のキャッシュ(元テクスチャごと)。写すたびに子の全 Renderer を走査しないよう覚え、
         // 数え直すのは、シーンの Renderer の顔ぶれが変わったか(SceneRendererChanges)、前に数えてから ScopeRefreshSeconds
-        // 経ったとき(素材の中身の変化は版に出ないので、その分だけ遅れて見える)。
+        // 経ったとき(素材の中身が変わっても版の番号は進まないので、その分だけ遅れて見える)。
         private readonly Dictionary<Texture2D, ScopeInfo> _scopes = new Dictionary<Texture2D, ScopeInfo>();
         private int _scopesVersion = -1;
         private double _scopesAt;
@@ -45,7 +45,7 @@ namespace Iroca {
             public readonly List<Material> shadowMaterials = new List<Material>();
             // 子の全 Renderer(影の色を合わせるとき、マテリアルが映す所を求める。ShadowArea)。
             public readonly List<Renderer> scopeRenderers = new List<Renderer>();
-            // どのゾーンがどこを塗るか(ビルドかシーンのプレビューが控えたもの。無ければ null)。数えた後、最初に影の欄を
+            // どのゾーンがどこを塗るか(ビルドかシーンのプレビューが記録したもの。無ければ null)。数えた後、最初に影の欄を
             // 写すときに 1 回だけ読む。
             public ZoneShareGrid shares;
             public bool sharesRead;
@@ -118,7 +118,7 @@ namespace Iroca {
             if (component == null) {
                 return;
             }
-            // 表示中のコンポーネントが消えることがある。インスペクタは Unity が組み直し、消えた後の写しは何もしない(Refresh の頭)。
+            // 表示中のコンポーネントが消えることがある。インスペクタは Unity が組み直し、消えた後の写しは何もしない(Refresh の先頭)。
             // 以前の IMGUI は、ここでこの回の描画を打ち切っていた(GUIUtility.ExitGUI)。
             RecipeRegistration.MergeComponents(component.gameObject);
             Refresh();
@@ -225,7 +225,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// レシピ 1 つ分の欄(名前・前の版の案内・色替えされない理由か範囲の数・影の色を合わせる・「いろかで開く」)。
+        /// レシピ 1 つ分の欄(名前・前のバージョンの案内・色替えされない理由か範囲の数・影の色を合わせる・「いろかで開く」)。
         /// 一覧の並びの何番目かで使い回す(写すたびに作り直さない)。
         /// </summary>
         private sealed class RecipeBlock : VisualElement {
@@ -287,7 +287,7 @@ namespace Iroca {
                 if (source == null) {
                     status = Localization.RecolorNoSource;
                 } else if (!seen.Add(source)) {
-                    // 同じテクスチャは先のレシピしか効かない(ビルドと同じ)。
+                    // 同じテクスチャは先のレシピしか使われない(ビルドと同じ)。
                     status = string.Format(Localization.RecolorDuplicateSourceFormat, source.name);
                 } else if (!_editor.Summary(recipe).Readable(recipe)) {
                     status = Localization.RecolorUnreadable;
@@ -336,7 +336,7 @@ namespace Iroca {
             }
 
             // 設定はこのコンポーネントが持ち、マテリアルそのものは変えない。合わせる色はマテリアルごとに、そのマテリアルが映す所を
-            // 一番多く塗ったゾーンの色(どこを塗るかは、ビルドかシーンのプレビューが控えたもの。まだ無ければ見本を出さない)。
+            // 一番多く塗ったゾーンの色(どこを塗るかは、ビルドかシーンのプレビューが記録したもの。まだ無ければ見本を出さない)。
             private void RefreshShadow(IrocaRecolor component, IrocaRecipe recipe, Texture2D source, ScopeInfo scope) {
                 var materials = scope != null ? scope.shadowMaterials : null;
                 bool shown = materials != null && materials.Count > 0;
@@ -482,7 +482,7 @@ namespace Iroca {
             var info = new ScopeInfo();
             var materials = new HashSet<Material>();
             // 内側(深い)の「Iroca Recolor」が同じテクスチャのレシピを持つ所は、そちらが受け持つ(ビルドでもシーンの
-            // プレビューでも深い方が勝ち、内側のゾーンがすべて無効ならそこは元の色のまま)。このコンポーネントの数から除く。
+            // プレビューでも深い方が優先され、内側のゾーンがすべて無効ならそこは元の色のまま)。このコンポーネントの数から除く。
             // 持ち主の決め方は、シーンのプレビューと同じもの(PreviewTargeting.Plan.TryFindOwner)。内側 = このコンポーネントの
             // GameObject より下に付いた部品。
             var innerPlan = PreviewTargeting.PlanOf(InnerComponents(component));
@@ -535,7 +535,7 @@ namespace Iroca {
     }
 
     /// <summary>
-    /// 前の版のいろかの仕上がりで確かめたレシピ(<see cref="RecipeOutputVersion"/>)の案内と「確かめた」ボタン(UI Toolkit)。
+    /// 前のバージョンのいろかの仕上がりで確かめたレシピ(<see cref="RecipeOutputVersion"/>)の案内と「確かめた」ボタン(UI Toolkit)。
     /// 「Iroca Recolor」とレシピのインスペクタが使う。ボタンは本文の下に全幅で置く(インスペクタは狭いので)。
     /// </summary>
     internal static class RecipeOutputNotice {
@@ -563,7 +563,7 @@ namespace Iroca {
         }
     }
 
-    /// <summary>インスペクタ(UI Toolkit)の要素へ写す小道具。前と同じなら触らない。</summary>
+    /// <summary>インスペクタ(UI Toolkit)の要素へ写す補助の関数。前と同じなら触らない。</summary>
     internal static class InspectorUi {
         public static void SetText(TextElement e, string text) {
             if (e.text != text) {

@@ -13,7 +13,7 @@ namespace Iroca {
     /// <item>外(git など)でのレシピの書き換えの検出(下の「外でのレシピの書き換え」)。</item>
     /// <item>開いただけでは古い形のレシピを書き直さない(下の「開いただけでは書かない」)。</item>
     /// </list>
-    /// ここは読み書きと判断だけ。読んだものを編集中の文書とマスクへ当てる順と、ファイルを読めなかった印は
+    /// ここは読み書きと判断だけ。読んだものを編集中の文書とマスクへ当てる順と、ファイルを読めなかったフラグは
     /// <see cref="EditingSession"/>(EditingSession.Persistence.cs。マスクのファイル MaskFileStore もそこが読み書きする)。
     /// Undo に積む・重ね表示を作り直す・利用者に知らせるのは、いろかのウィンドウ。
     /// メインスレッド専用。
@@ -55,7 +55,7 @@ namespace Iroca {
         /// ドメインリロード)を優先し、無ければそのテクスチャのレシピがちょうど 1 つならそれ(最後に結び付いたのが別のレシピなら
         /// 結び付けない)。複数あれば、このテクスチャで
         /// 最後に結び付いたレシピ(開き直すと前と違う所へ保存しないように)。どれでもなければ null(どれに書くか決められないため。
-        /// インスペクタの「いろかで開く」で選ぶ。窓が案内を出す)。
+        /// インスペクタの「いろかで開く」で選ぶ。ウィンドウが案内を出す)。
         /// </summary>
         internal static IrocaRecipe RecipeFor(Texture2D tex, IrocaRecipe bound) => RecipeFor(tex, bound, out _);
 
@@ -80,7 +80,7 @@ namespace Iroca {
             string guid = SessionFileStore.LoadBoundRecipeGuid(StorageKeyOf(tex));
             if (found.Count == 1) {
                 // このテクスチャで最後に結び付いたのが別のレシピ(消した・ほかのテクスチャ用に替えた)なら、残った 1 つにひとりでに
-                // 結び付けない。それは別のアバター用かもしれず、結び付けると、その古い中身でここまでの編集を置き換える。窓が帯で選ばせる。
+                // 結び付けない。それは別のアバター用かもしれず、結び付けると、その古い中身でここまでの編集を置き換える。ウィンドウが帯で選ばせる。
                 return string.IsNullOrEmpty(guid) || GuidOfAsset(found[0]) == guid ? found[0] : null;
             }
             if (string.IsNullOrEmpty(guid)) {
@@ -125,7 +125,7 @@ namespace Iroca {
 
         /// <summary>
         /// 結び付いたレシピへ編集内容(マスク込み)を書く。マスクは呼び出し側で state へ同期済みであること。
-        /// 外(git など)で書き換わったレシピは窓の古い内容で上書きせず false(呼び出し側がレシピから読み直す)。
+        /// 外(git など)で書き換わったレシピはウィンドウの古い内容で上書きせず false(呼び出し側がレシピから読み直す)。
         /// 読めないレシピ(新しい版で作られた等)は上書きしない。開いたときの内容のまま(編集していない)なら書かない
         /// (<see cref="MarkRecipeOpened"/>)。
         /// </summary>
@@ -133,7 +133,7 @@ namespace Iroca {
             if (RecipeChangedOutside(recipe)) {
                 return false;
             }
-            // ここまで来たら、レシピの中身は窓が最後に同期した(読めた・自分で書いた)ものなので、読めるかは読み直さない。
+            // ここまで来たら、レシピの中身はウィンドウが最後に同期した(読めた・自分で書いた)ものなので、読めるかは読み直さない。
             if (RecipeStore.SaveUnlessUnreadable(recipe, state, json => UnchangedSinceOpened(recipe, json),
                     contentKnownReadable: true)) {
                 // 書いた後のレシピは今の形(次からはいつもの比べ方で足りる)。
@@ -152,8 +152,8 @@ namespace Iroca {
 
         /// <summary>
         /// テクスチャのセッションのファイルへ書く。<paramref name="loadFailed"/> はファイルが「存在するのに読めなかった」
-        /// 印で、立っている間は空保存での削除・無退避の上書きをしない。書けなかったときだけ false。
-        /// <paramref name="wroteContent"/> は中身を書けた(ファイルはもう読めるので、印を下ろしてよい)とき true。
+        /// フラグで、立っている間は空保存での削除・無退避の上書きをしない。書けなかったときだけ false。
+        /// <paramref name="wroteContent"/> は中身を書けた(ファイルはもう読めるので、フラグを下ろしてよい)とき true。
         /// </summary>
         internal static bool SaveToFile(Texture2D tex, IrocaSessionState state, bool loadFailed, out bool wroteContent) {
             wroteContent = false;
@@ -205,20 +205,20 @@ namespace Iroca {
         }
 
         // ─────────────── 外(git など)でのレシピの書き換え ───────────────
-        // 窓は編集内容をレシピへ書き戻す(自動保存・テクスチャの切り替え・閉じる・再コンパイル・ビルドの直前)。
+        // ウィンドウは編集内容をレシピへ書き戻す(自動保存・テクスチャの切り替え・閉じる・再コンパイル・ビルドの直前)。
         // git の pull・checkout やバックアップからの復元でレシピが外から書き換わった後に書き戻すと、取り込んだ
-        // 変更が黙って消え、再生・アップロードにも古い色替えが使われていた。
-        // そこで、窓が最後にレシピと同期した(読んだ・書いた)中身を覚えておき、レシピの中身がそれと違えば外からの
-        // 変更とみなして書き戻さず、レシピから読み直す(窓の Undo に積むので、Ctrl+Z で読み直す前に戻せる)。
-        // 覚える場所は窓の直列化ではなく static と SessionState(ドメインリロードをまたぎ、Unity を閉じると消える。
-        // 起動後はレシピを正として読み直すので要らない)。窓の直列化に置くと、Undo で窓の内容と一緒に巻き戻り、
+        // 変更が気づかないうちに消え、再生・アップロードにも古い色替えが使われていた。
+        // そこで、ウィンドウが最後にレシピと同期した(読んだ・書いた)中身を覚えておき、レシピの中身がそれと違えば外からの
+        // 変更とみなして書き戻さず、レシピから読み直す(ウィンドウの Undo に積むので、Ctrl+Z で読み直す前に戻せる)。
+        // 覚える場所はウィンドウの直列化ではなく static と SessionState(ドメインリロードをまたぎ、Unity を閉じると消える。
+        // 起動後はレシピを正として読み直すので要らない)。ウィンドウの直列化に置くと、Undo でウィンドウの内容と一緒に巻き戻り、
         // 同期済みのレシピを「外で変わった」と取り違える。
-        // 同期したことの無いレシピ(開いたときに読めなかった)には書かない。迷ったら書かずに読み直す側に倒す
+        // 同期したことの無いレシピ(開いたときに読めなかった)には書かない。迷ったら、書かずに読み直す方を選ぶ
         // (読み直しは Undo で戻せるが、上書きしたレシピは戻せない)。
 
         // レシピ(instanceID) → 最後に同期した sessionJson。中身が変わっていなければ参照の比較だけで済む。
-        // 弱い参照で持つ: レシピが今も同じ文字列を持っていれば、レシピが生かしているので比べられる。レシピが別の中身に
-        // なった・読み込みを外された後は、ここだけが古い文字列(4K で数 MB)を生かし続けていた。消えていたらハッシュで比べる。
+        // 弱い参照で持つ: レシピが今も同じ文字列を持っていれば、レシピがその文字列を参照しているので比べられる。レシピが別の中身に
+        // なった・読み込みを外された後は、ここだけが古い文字列(4K で数 MB)を解放させずに持ち続けていた。消えていたらハッシュで比べる。
         private static readonly Dictionary<int, System.WeakReference<string>> s_recipeSyncedJson
             = new Dictionary<int, System.WeakReference<string>>();
 
@@ -234,7 +234,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// レシピの今の中身(文字列そのもの)が、窓が最後に同期したものか。ハッシュは取らない(描画から呼べる軽さ)。
+        /// レシピの今の中身(文字列そのもの)が、ウィンドウが最後に同期したものか。ハッシュは取らない(描画から呼べる軽さ)。
         /// 同じ中身でも、取り込み直しなどで文字列が別物になっていれば false。
         /// </summary>
         internal static bool IsSyncedReference(IrocaRecipe recipe)
@@ -256,7 +256,7 @@ namespace Iroca {
             return value.Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries);
         }
 
-        /// <summary>レシピの今の中身を、窓と同期した中身として覚える(窓がレシピを読んだ・書いた直後に呼ぶ)。</summary>
+        /// <summary>レシピの今の中身を、ウィンドウと同期した中身として覚える(ウィンドウがレシピを読んだ・書いた直後に呼ぶ)。</summary>
         internal static void MarkRecipeSynced(IrocaRecipe recipe) {
             if (recipe == null) {
                 return;
@@ -282,7 +282,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 窓が最後に同期してから、レシピの中身が外で変わったか。同期したことの無いレシピも true。
+        /// ウィンドウが最後に同期してから、レシピの中身が外で変わったか。同期したことの無いレシピも true。
         /// </summary>
         internal static bool RecipeChangedOutside(IrocaRecipe recipe) {
             if (recipe == null) {
@@ -302,17 +302,17 @@ namespace Iroca {
             return false;
         }
 
-        /// <summary>レシピの今の中身が、窓が前に同期したことのある中身か(最後に同期したものより前も含む)。</summary>
+        /// <summary>レシピの今の中身が、ウィンドウが前に同期したことのある中身か(最後に同期したものより前も含む)。</summary>
         internal static bool WasRecipeSyncedBefore(IrocaRecipe recipe)
             => recipe != null && System.Array.IndexOf(RecipeSyncedHashes(recipe), RecipeJsonHash(recipe.sessionJson)) >= 0;
 
         // ─────────────── 開いただけでは書かない ───────────────
-        // 前の版で作った・ゾーンに id が無い・自動化や手で書いた JSON のレシピは、読んで書き直すと文字列が変わる(新しい形になる。
-        // 同じ版で書いたレシピは変わらない)。開いただけで(編集しなくても)自動保存・閉じる・再コンパイル・ビルドの直前の保存が新しい形で
+        // 前のバージョンで作った・ゾーンに id が無い・自動化や手で書いた JSON のレシピは、読んで書き直すと文字列が変わる(新しい形になる。
+        // 同じバージョンで書いたレシピは変わらない)。開いただけで(編集しなくても)自動保存・閉じる・再コンパイル・ビルドの直前の保存が新しい形で
         // 書き、git で管理している .asset に差分が出ていた。
-        // そこで、窓がレシピから読んだ直後に「そのときのレシピの文字列」と「読んだ内容をそのまま書いたらこうなる JSON」のハッシュを覚え、
+        // そこで、ウィンドウがレシピから読んだ直後に「そのときのレシピの文字列」と「読んだ内容をそのまま書いたらこうなる JSON」のハッシュを覚え、
         // 書こうとする JSON が後者のままで、レシピも前者のままなら書かない。編集すれば書き、編集して戻したら(一度書いた後なら)戻した中身を
-        // 書く。覚える場所は同期の印と同じ SessionState(ドメインリロードをまたぐ。Unity を閉じたら、次に開いたときに読み直して覚え直す)。
+        // 書く。覚える場所は同期の記録と同じ SessionState(ドメインリロードをまたぐ。Unity を閉じたら、次に開いたときに読み直して覚え直す)。
 
         private static string RecipeOpenedKey(IrocaRecipe recipe) {
             string guid = recipe != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(recipe)) : null;
@@ -320,8 +320,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 窓がレシピから読んだ直後に呼ぶ。<paramref name="asLoaded"/> は読んだ内容をそのまま保存するときの形(マスク込み。
-        /// <see cref="EditingSession.ToSaveState"/>。ゾーンの id など、窓が読むときに足したものも入っている)。
+        /// ウィンドウがレシピから読んだ直後に呼ぶ。<paramref name="asLoaded"/> は読んだ内容をそのまま保存するときの形(マスク込み。
+        /// <see cref="EditingSession.ToSaveState"/>。ゾーンの id など、ウィンドウが読むときに足したものも入っている)。
         /// </summary>
         internal static void MarkRecipeOpened(IrocaRecipe recipe, IrocaSessionState asLoaded) {
             string key = RecipeOpenedKey(recipe);

@@ -53,12 +53,12 @@ namespace Iroca {
         ///
         /// 2026-09-11 まで、これはウィンドウを開いた瞬間の **モーダルダイアログ** だった
         /// （MaskSuggestSetupPrompt を delayCall で起動）。Editor 全体をブロックするうえ、
-        /// 「あとで」を選ぶと案内ごと消えて、自動調整だけが黙って使えない状態が残った。
+        /// 「あとで」を選ぶと案内ごと消えて、自動調整だけが何も知らせないまま使えない状態で残った。
         /// マスク欄の中にも導線はあったが、欄を畳んでいると見えず、機能の存在にも気づけない。
         /// 常に見える非モーダルの帯へ移し、導入・ダウンロード・再起動をここへ集約している。
         /// 帯は 2 つに分かれる: いつも出す知らせ(<see cref="AiAlertsView"/>。導入直後の再起動の勧め・Burst の失敗)と、閉じられる導入の
-        /// 案内(<see cref="AiSetupView"/>。窓の上のほかの閉じられるお知らせと一緒に、縦が足りなければ 1 行にまとめられる)。
-        /// 知らせは「閉じる」で隠さない — AI が動かない状態そのものであり、隠すと原因不明の不調として残るため。
+        /// 案内(<see cref="AiSetupView"/>。ウィンドウの上のほかの閉じられるお知らせと一緒に、縦が足りなければ 1 行にまとめられる)。
+        /// 知らせは「閉じる」で隠さない。AI が動かない状態そのものであり、隠すと原因不明の不調として残るため。
         /// </summary>
         public static bool SetupBannerShown {
             get {
@@ -76,7 +76,7 @@ namespace Iroca {
         internal static void DismissBannerForSession() => SessionState.SetBool(BannerDismissedKey, true);
 
         /// <summary>
-        /// 手で置いたモデルを拾う(上部を写すたびに、導入の案内を出すかを決める前に呼ぶ)。見るのはファイルがあるかだけで、読み込みは
+        /// 手で置いたモデルを検出する(上部を写すたびに、導入の案内を出すかを決める前に呼ぶ)。見るのはファイルがあるかだけで、読み込みは
         /// 使うときまでしない。以前は読み込んでいたので、ウィンドウが見えているだけで、コンパイルや Play の開始のたびに進捗バーが出て
         /// 一瞬止まっていた。
         /// </summary>
@@ -166,7 +166,7 @@ namespace Iroca {
             // プロジェクトとして開こうとするので、dataPath から確実に導出する。
             string project = System.IO.Path.GetDirectoryName(Application.dataPath);
             // 押したイベントが終わってから呼ぶ。イベントの中で呼ぶと、保存の確認画面がその処理の途中で開く。
-            // 再起動を勧める案内の印(SessionState)はここで消さない。再起動すれば消え、確認でキャンセルしたときは案内が残る。
+            // 再起動を勧める案内のフラグ(SessionState)はここで消さない。再起動すれば消え、確認でキャンセルしたときは案内が残る。
             EditorApplication.delayCall += () => EditorApplication.OpenProject(project);
         }
     }

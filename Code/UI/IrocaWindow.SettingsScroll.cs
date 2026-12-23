@@ -7,17 +7,17 @@ using UnityEngine.UIElements;
 namespace Iroca {
     // 設定列のスクロールの位置を、スクリプトの再読み込み(ドメインの読み直し)をまたいで戻す。
     //
-    // 窓の殻(IrocaWindow.Shell)の設定列は UI Toolkit の ScrollView で、要素の木は再読み込みのたびに CreateGUI で作り直される
-    // ので、位置は木でなく窓のフィールドに持つ(docs/ui-toolkit-migration.md の 3.3。viewDataKey は使わない)。IMGUI の窓だった頃は
-    // スクロールの位置(Vector2)を窓のフィールドに持ち、再読み込みでも Unity が残していたので、殻に移した後も同じにそろえる。
+    // ウィンドウの殻(IrocaWindow.Shell)の設定列は UI Toolkit の ScrollView で、要素の木は再読み込みのたびに CreateGUI で作り直される
+    // ので、位置は木でなくウィンドウのフィールドに持つ(docs/ui-toolkit-migration.md の 3.3。viewDataKey は使わない)。IMGUI のウィンドウだった頃は
+    // スクロールの位置(Vector2)をウィンドウのフィールドに持ち、再読み込みでも Unity が残していたので、殻に移した後も同じにそろえる。
     //
     // 戻すのは、中身が測られて戻す位置までスクロールできる高さになってから(作り直した直後は中身が短く、当てても 0 に切られる)。
     // 戻すまでの間に届く位置の変化(作り直しで 0 になるなど)は覚えない。利用者がホイールかスクロールバーを触ったら、そちらを
-    // 優先して戻すのをやめる。中身が伸びないまま(窓を高くした・ゾーンを消した)待ち続けないよう、待つのは少しの間だけ。
+    // 優先して戻すのをやめる。中身が伸びないまま(ウィンドウを高くした・ゾーンを消した)待ち続けないよう、待つのは少しの間だけ。
     public partial class IrocaWindow {
         // 設定列の縦のスクロールの位置(殻の ScrollView の scrollOffset.y)。
         [SerializeField] private float _settingsScrollY;
-        // 位置を見張っている ScrollView(CreateGUI で作り直されたら付け直す)と、戻すのを待っているか・待ち始めた時刻。
+        // 位置を監視している ScrollView(CreateGUI で作り直されたら付け直す)と、戻すのを待っているか・待ち始めた時刻。
         [System.NonSerialized] private ScrollView _settingsScrollTracked;
         [System.NonSerialized] private bool _settingsScrollRestoring;
         [System.NonSerialized] private double _settingsScrollRestoreSince;
@@ -25,7 +25,7 @@ namespace Iroca {
         // 戻すのを待つ長さ(秒)。作り直しの後、欄の中身が測られるまでのエディタの更新数回で足りる。
         private const double SettingsScrollRestoreWait = 2.0;
 
-        /// <summary>エディタの更新ごとに呼ぶ(TickRepaintWatch)。殻が作り直されたら見張りを付け直し、待っている位置を戻す。</summary>
+        /// <summary>エディタの更新ごとに呼ぶ(TickRepaintWatch)。殻が作り直されたら監視を付け直し、待っている位置を戻す。</summary>
         private void TrackSettingsScroll() {
             var sv = _settingsScroll;
             if (sv == null) {

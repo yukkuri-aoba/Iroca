@@ -120,13 +120,13 @@ namespace Iroca {
         /// <param name="zone">調整するゾーン(値はここで写す。待ち・解析の間に変わってもよい。当て先は id で引き直す)。</param>
         /// <param name="pixels">作業解像度の原本(下原点)。参照を足して持ち、終わったら返す。終わるまで書き換えないこと。</param>
         /// <param name="sourceKey">
-        /// AI の元のキー(ウィンドウのプレビューと同じ形。窓が同じテクスチャを表示していれば埋め込みを使い回す)。
+        /// AI の元のキー(ウィンドウのプレビューと同じ形。ウィンドウが同じテクスチャを表示していれば埋め込みを使い回す)。
         /// null = AI と共有できる元が無い(この画素で同じキーを使うと、別の画素の埋め込みと取り違える)。
         /// </param>
         /// <param name="excluded">除外マスク(共通 ∪ そのゾーン、true=除外)。null = マスク無し。持ち主は自動調整になり、終わったら返す。</param>
         /// <param name="settings">
         /// 全体設定(ウィンドウはセッションの設定、自動化はその依頼の設定)。漏れの確かめで、導いた値の選択を製品が塗るときと
-        /// 同じ道で回すのに使う。
+        /// 同じ経路で回すのに使う。
         /// </param>
         /// <param name="masks">
         /// 選択を回すときのマスク(共通・ゾーン別の除外と含める。<see cref="MaskWorkspace.ToSnapshot"/>)。null = マスク無し。
@@ -161,8 +161,8 @@ namespace Iroca {
         internal sealed class Input {
             public Color sample;          // 導出に渡したサンプル色(正規化前のスポイト色)
             public Color target;
-            // 証拠マスク(下原点、1bit/画素に MaskSnapshot.Pack したもの。null=証拠なし導出、または控えを取っていない)。
-            // bool[] のままだと 4K で 1 ゾーン 16MB を持ち続ける(詰めると 2MB)。控えるのは <see cref="KeepEvidenceForRepro"/> のときだけ。
+            // 証拠マスク(下原点、1bit/画素に MaskSnapshot.Pack したもの。null=証拠なし導出、またはコピーを残していない)。
+            // bool[] のままだと 4K で 1 ゾーン 16MB を持ち続ける(詰めると 2MB)。残すのは <see cref="KeepEvidenceForRepro"/> のときだけ。
             public ulong[] evidence;
             public int evW, evH;
             public int texW, texH;
@@ -179,7 +179,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 解析に渡した証拠を、再現データ書き出し(Code/Debug の ReproDump)のために詰めて控えるか。読むのは ReproDump だけで、
+        /// 解析に渡した証拠を、再現データ書き出し(Code/Debug の ReproDump)のために詰めて残すか。読むのは ReproDump だけで、
         /// Code/Debug は配布しない。配布物では誰も読まないのに、全画素を詰め直す時間が自動調整の待ちに乗り、ゾーンごとに
         /// 4K で 2MB・8K で 8MB を管理ヒープに持ち続けていた。Debug のアセンブリが起動時に立てる(DebugBootstrap)。
         /// </summary>
@@ -246,10 +246,10 @@ namespace Iroca {
         /// ・自動調整済みのゾーン(<paramref name="lastInput"/> がある): その適用値のまま(サンプル色を取り直して、前の島から
         ///   導いた値だけが既定へ戻ったもの・塗り先を変えて模様保持を導き直したものを含む)なら手調整なし
         /// ・それ以外(未調整のゾーン、自動調整の後に Undo で適用前の値へ戻ったゾーン): 新しいゾーンへ入れる初期値
-        ///   （<see cref="EditingSession.NewZoneInitialTolerance"/>）だけが ZoneAutoTuner の既定と違うなら、それは置いた値で
+        ///   （<see cref="EditingSession.NewZoneInitialTolerance"/>）だけが ZoneAutoTuner の既定と違うなら、それは最初に入れた値で
         ///   あって手調整ではない(<see cref="UserOverwrittenSettings"/> が空)。入力は Undo では消えないので、適用値と違う
         ///   からといって手調整とは決めない(以前は決めていて、自動調整 → Undo → 自動調整で確認が出た。点検 自-1)。
-        /// 入力はドメインリロード・窓の開き直しで失われる。そのときは、ゾーンと一緒に保存した自動調整の値の印
+        /// 入力はドメインリロード・ウィンドウの開き直しで失われる。そのときは、ゾーンと一緒に保存した自動調整の値の目印
         /// (<see cref="ColorZone.autoTunedStamp"/>)と今の値が合えば手調整なしとみなす。
         /// </summary>
         internal static bool UntouchedByUser(ColorZone zone, Input lastInput) {
@@ -274,7 +274,7 @@ namespace Iroca {
 
         /// <summary>
         /// 自動調整が上書きする、既定と違う導出パラメータ(上書きの確認に並べる項目)。新しいゾーンへ入れる初期の許容範囲
-        /// (<see cref="EditingSession.NewZoneInitialTolerance"/>)は置いた値なので、既定へ均してから見る。
+        /// (<see cref="EditingSession.NewZoneInitialTolerance"/>)は最初に入れた値なので、既定の値に置き換えてから調べる。
         /// </summary>
         internal static System.Collections.Generic.List<ZoneAutoTuner.TunedSetting> UserOverwrittenSettings(ColorZone zone) {
             if (zone == null) {
@@ -308,7 +308,7 @@ namespace Iroca {
         internal sealed unsafe class Run {
             private readonly string _sourceKey;
             internal bool _retryAiError = true;
-            // 段取り(分岐と順序・持ち物。Core の AutoTuneFlow)。ここは待つ・背景へ投げる・取り消す・期限・進み具合の宿主。
+            // 段取り(分岐と順序・持ち物。Core の AutoTuneFlow)。ここは宿主で、待ち・背景の実行・取り消し・期限・進み具合を受け持つ。
             private readonly AutoTuneFlow _flow;
             private readonly PreviewJobProgress _progress = new PreviewJobProgress();
             private readonly CancellationTokenSource _cts = new CancellationTokenSource();
@@ -350,7 +350,7 @@ namespace Iroca {
             public bool EvidencePreparing => Status == Status.WaitingForEvidence && !_requested;
             /// <summary>進み具合 0..1(待ちの間は AI の準備の進み、解析中は解析の各ステップ、確かめの間は頼んだ提案の数)。</summary>
             public float Progress => _progress.Value;
-            /// <summary>AI に提案を求めたか(求めたなら、窓の無い自動化は使い終わった後に GPU を手放す)。</summary>
+            /// <summary>AI に提案を求めたか(求めたなら、ウィンドウの無い自動化は使い終わった後に GPU を手放す)。</summary>
             public bool AskedAi { get; private set; }
             /// <summary>導出の結果(<see cref="Status.Done"/> のとき)。</summary>
             public ZoneAutoTuner.TuneResult Result => _flow.Result;

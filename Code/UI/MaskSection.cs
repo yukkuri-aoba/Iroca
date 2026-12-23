@@ -9,7 +9,7 @@ namespace Iroca {
     /// (MaskBrushWindow)にあり、ここには入口(「マスクを編集…」)と、いま何を編集する状態かの読み取り専用のまとめと、メッシュの行
     /// (<see cref="MeshPartSection"/>)だけを置く。
     ///
-    /// 状態は窓の <see cref="MaskPaintView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。押したときは
+    /// 状態はウィンドウの <see cref="MaskPaintView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。押したときは
     /// MaskPaintView の入口(<see cref="MaskPaintView.SetFoldout"/>・<see cref="MaskPaintView.OpenEditor"/>)へ。
     /// </summary>
     internal sealed class MaskSection : VisualElement {
@@ -23,7 +23,7 @@ namespace Iroca {
         private readonly Button _edit;
         private readonly MeshPartSection _mesh;
 
-        // まとめの文言の控え(対象の名前・種類・言語が同じなら作り直さない)。
+        // まとめの文言を作ったときの値(対象の名前・種類・言語が同じなら作り直さない)。
         private string _summaryTarget, _summaryLayer;
         private LanguageMode _summaryLang = (LanguageMode)(-1);
 
@@ -63,7 +63,7 @@ namespace Iroca {
             // 畳んでいる間は見えず、機能の存在にも準備が要ることにも気づけなかった(2026-09-11 の UX 見直し)。
         }
 
-        /// <summary>窓の状態を写す(前と同じなら触らない)。</summary>
+        /// <summary>ウィンドウの状態を写す(前と同じなら触らない)。</summary>
         public void Refresh() {
             var mv = Host._maskView;
             if (mv == null) {
@@ -106,7 +106,7 @@ namespace Iroca {
         /// <summary>メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。</summary>
         public void ApplyLabelWidth(float labelWidth) => _mesh.ApplyLabelWidth(labelWidth);
 
-        /// <summary>窓へ落とされたメッシュ(FBX・Prefab・シーンのオブジェクト)を、メッシュ欄で選んだときと同じに使う。</summary>
+        /// <summary>ウィンドウへ落とされたメッシュ(FBX・Prefab・シーンのオブジェクト)を、メッシュ欄で選んだときと同じに使う。</summary>
         internal void UseDroppedMesh(GameObject dropped) => _mesh.UseDropped(dropped);
     }
 }

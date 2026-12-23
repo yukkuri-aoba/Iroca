@@ -27,7 +27,7 @@ namespace Iroca {
         /// <summary>
         /// PNG の出力先を決めて確かめる。エラーなら文言、よければ null と出力先の絶対パス。
         /// 既にファイルがあれば、<paramref name="overwrite"/> が無い限り断る。既定の出力先は「適用して保存」の既定と同じ名前なので、
-        /// 前に書き出してマテリアルに差している画像を黙って置き換えると、それを使うアバターの見た目まで変わる
+        /// 前に書き出してマテリアルに差している画像を何も知らせずに置き換えると、それを使うアバターの見た目まで変わる
         /// (UI の書き出しは同じ場面で確認を出す)。
         /// </summary>
         /// <param name="output">頼まれた出力先(空なら <paramref name="defaultOutput"/>)。</param>
@@ -173,7 +173,7 @@ namespace Iroca {
         /// <summary>
         /// 依頼の [u, v](左下原点、0..1)を読む。無い・短い・範囲の外・NaN なら false。マスク操作・changes の at・
         /// iroca_inspect の points で共有する。JsonUtility は JSON の素の NaN を NaN のまま読むので、比べ方は「範囲の中か」
-        /// にして NaN も落とす(以前の「&lt; 0 か &gt; 1」は NaN を通し、(int)NaN が端へ丸められて別の場所の色を拾った)。
+        /// にして NaN も落とす(以前の「&lt; 0 か &gt; 1」は NaN を通し、(int)NaN が端へ丸められて別の場所の色を読んだ)。
         /// </summary>
         internal static bool TryReadUv(float[] at, out Vector2 uv) {
             uv = new Vector2(-1f, -1f);
@@ -225,7 +225,7 @@ namespace Iroca {
         /// <summary>
         /// 出力パスを絶対パスへ解決する(無くてよい)。プロジェクトの下の .png だけ(自動化からの範囲外への書き込みと、
         /// 画像でないファイルを作るのを防ぐ)。満たさなければ null。名前に使えない文字などがあるときは null に加えて
-        /// <paramref name="invalidName"/> にその理由を返す(生の文字列で見る。GetFullPath は ':' で例外になる版がある)。
+        /// <paramref name="invalidName"/> にその理由を返す(生の文字列で見る。GetFullPath は ':' で例外になるバージョンがある)。
         /// </summary>
         internal static string ResolveOutputPath(string path, out string invalidName) {
             invalidName = null;

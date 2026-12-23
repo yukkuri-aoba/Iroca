@@ -55,7 +55,7 @@ namespace Iroca {
 
         /// <summary>
         /// UV の詳しい表示を重ねる(開発者向けの設定と島の表示が ON のときだけ。島の輪郭より下に敷く)。
-        /// 背景で焼いている間は描き直しを頼み、焼き上がりを拾う。
+        /// 背景で焼いている間は描き直しを頼み、焼き上がった画像を重ねる。
         /// </summary>
         private void DrawUvDetailOverlay(Rect previewRect) {
             var found = UvDetailOverlay.Available ? _host._maskView?.MeshParts?.FoundForDrawing : null;
@@ -137,7 +137,7 @@ namespace Iroca {
             return new Color(c.r / 255f, c.g / 255f, c.b / 255f, 0.95f);
         }
 
-        // マーカーは明るい生地でも暗い生地でも沈まないよう、暗い縁取りの上に本体を重ねる
+        // マーカーは明るい生地でも暗い生地でも見えにくくならないよう、暗い縁取りの上に本体を重ねる
         // （AI 提案の反映待ちドットと同じ方針）。
         private static void DrawMarkerCross(float sx, float sy, Color color) {
             const float armLen = 7f;
@@ -189,7 +189,7 @@ namespace Iroca {
                 float sx = sp.x, sy = sp.y;
                 float alpha = i == 0 ? 0.95f : 0.55f;
                 const float half = 4f;
-                // 明るい生地でも暗い生地でも沈まないよう、暗い縁取りの上に明色ドットを重ねる
+                // 明るい生地でも暗い生地でも見えにくくならないよう、暗い縁取りの上に明色ドットを重ねる
                 EditorGUI.DrawRect(
                     new Rect(sx - half - 1f, sy - half - 1f, (half + 1f) * 2f, (half + 1f) * 2f),
                     new Color(0f, 0f, 0f, alpha * 0.6f));

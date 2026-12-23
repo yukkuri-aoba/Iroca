@@ -10,10 +10,10 @@ namespace Iroca {
     /// ゾーン 1 つ分のカード(UI Toolkit。docs/ui-toolkit-migration.md の段 4)。見出しの行(☰・有効・名前・色の見本・ソロ・×)と、
     /// 本文(色・自動調整・許容範囲・模様保持・出力彩度・「詳細設定」の折りたたみ)。
     ///
-    /// カードはゾーンの id ごとに 1 つで、並べ替えても作り直さない(欄の入力のフォーカス・色の窓の行き先・押している途中のスライダーが
+    /// カードはゾーンの id ごとに 1 つで、並べ替えても作り直さない(欄の入力のフォーカス・色のウィンドウの行き先・押している途中のスライダーが
     /// そのゾーンに付いたまま残る。ListView の行の使い回しでは、外から並びが変わると別のゾーンを写した。dev_safe の
     /// docs/uitk_migration/stage4_design.md)。状態は持たない: 値は <see cref="Refresh"/> で文書のゾーンから写し(SetValueWithoutNotify。
-    /// 前と同じなら触らない)、書くのは要素のコールバックから窓の入口(IrocaWindow.ZoneList)へ。ゾーンは書くたびに id で引き直す
+    /// 前と同じなら触らない)、書くのは要素のコールバックからウィンドウの入口(IrocaWindow.ZoneList)へ。ゾーンは書くたびに id で引き直す
     /// (Undo で文書が書き戻されると、ゾーンの実体が替わる)。
     /// </summary>
     internal sealed class ZoneCard : VisualElement {
@@ -96,7 +96,7 @@ namespace Iroca {
             swatches.Add(arrow);
             swatches.Add(_swatchTo);
             _header.Add(swatches);
-            // ソロ表示: このゾーンだけでプレビューを作り直す。ゾーンが実際にどこを拾っているかを確かめる手段が差分表示(全ゾーン
+            // ソロ表示: このゾーンだけでプレビューを作り直す。ゾーンが実際にどこを選んでいるかを確かめる手段が差分表示(全ゾーン
             // 混在)しか無かったため。表示専用で、保存内容には影響しない。
             _solo = new Button(() => Host.ToggleZoneSolo(Zone)) { name = "iroca-zone-solo" };
             _solo.AddToClassList(UssClass + "__solo");
@@ -212,8 +212,8 @@ namespace Iroca {
         // → 自動調整」の順に並べ、入力が全てボタンの上・書き換わる項目が全て下に揃う)。
         private void BuildColorRows() {
             var sampleRow = Row(UssClass + "__row");
-            // Unity 純正のスポイト(スクリーン色を吸う)は出さない。色取得は実テクスチャ画素を読む独自のスポイトに一本化しており、
-            // 純正のスポイトはガンマ空間のスクリーン色を拾うため精度的に劣り、誤操作の元になる。HDR も出さない。色の α はどこでも
+            // Unity 純正のスポイト(画面の色を取る)は出さない。色取得は実テクスチャ画素を読む独自のスポイトに一本化しており、
+            // 純正のスポイトはガンマ空間のスクリーン色を読むため精度的に劣り、誤操作の元になる。HDR も出さない。色の α はどこでも
             // 使っていないので、透明度の帯を出さない(変更前は出ていた)。
             var sample = new ColorField("-") { name = "iroca-zone-sample-color", showEyeDropper = false, showAlpha = false, hdr = false };
             sample.AddToClassList(UssClass + "__color");
@@ -277,7 +277,7 @@ namespace Iroca {
             AddSlider(parent, "iroca-zone-saturation-guard", 0f, 1f, z => z.saturationGuard,
                 (z, v) => Host.WriteZone(z, zz => zz.saturationGuard = v),
                 () => Localization.SaturationGuard, _ => Localization.SaturationGuardTooltip);
-            // 縁を混色の割合で塗るゾーン(既定の色のあるゾーン)は穴埋めをしないので、余白は効かない(点検 選-4)。押せなくして、
+            // 縁を混色の割合で塗るゾーン(既定の色のあるゾーン)は穴埋めをしないので、余白は使われない(点検 選-4)。押せなくして、
             // ツールチップで理由を出す。
             AddSlider(parent, "iroca-zone-hole-fill-margin", 0f, 1f, z => z.holeFillMargin,
                 (z, v) => Host.WriteZone(z, zz => zz.holeFillMargin = v),
@@ -285,7 +285,7 @@ namespace Iroca {
                 z => IrocaWindow.HoleFillMarginTooltip(IrocaWindow.HoleFillMarginApplies(z, Host.Session)),
                 enabled: z => IrocaWindow.HoleFillMarginApplies(z, Host.Session));
 
-            // ── ハイライト(光沢・明部の拾い方と塗り方) ──
+            // ── ハイライト(光沢・明部の選び方と塗り方) ──
             AddGroup(parent, "iroca-zone-group-highlight", () => Localization.ZoneGroupHighlight, null);
             AddToggle(parent, "iroca-zone-highlight-recovery", z => z.highlightRecovery, (z, v) => z.highlightRecovery = v,
                 () => Localization.HighlightRecovery, _ => Localization.HighlightRecoveryTooltip);
@@ -421,7 +421,7 @@ namespace Iroca {
             System.Func<string> label, System.Func<ColorZone, string> tooltip, System.Func<ColorZone, bool> enabled = null) {
             var slider = new Slider("-", min, max) { name = elementName, showInputField = true };
             slider.AddToClassList(UssClass + "__field");
-            // 数値欄の高さを USS で詰めるための印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
+            // 数値欄の高さを USS で詰めるための目印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
             slider.Q(className: BaseSlider<float>.textFieldClassName)?.AddToClassList(UssClass + "__slider-input");
             // ドラッグなどは 3 桁に丸めて書き、打ち込みは打ったまま書く。見せるのは 3 桁(自動調整が書く桁の長い値も、利用者が
             // 触らない限り変えない。RoundedSliderInput)。
@@ -541,7 +541,7 @@ namespace Iroca {
         /// <summary>
         /// カードのどこかを押した(<paramref name="target"/> = 押した要素。internal はテストも呼ぶため)。押したゾーンを直す対象に
         /// する。× は押したゾーンを消すだけで、直す対象を替えない(替えると、消した後に同じ位置の別のゾーンが直す対象になる)。
-        /// 畳んだカードを押したら、ほかのカードの欄(色の窓・打ちかけの入力)を手放す: 押した人は次へ移った。手放さないと、使用中
+        /// 畳んだカードを押したら、ほかのカードの欄(色のウィンドウ・打ちかけの入力)を手放す: 押した人は次へ移った。手放さないと、使用中
         /// として畳む/開くの切り替えを待ち、押したカードが開かない(ZoneListSection.ZoneToExpand)。
         /// </summary>
         internal void Pressed(VisualElement target) {
@@ -573,7 +573,7 @@ namespace Iroca {
         }
 
         // フォーカスの出入りは本文で見る(パネルの focusedElement は、スライダーの数値欄に打っている間もスライダーを返し、
-        // 数値欄かどうかが分からない。出入りのイベントは打っている要素そのものを指す。2026-12-10 に両方の版で確かめた)。
+        // 数値欄かどうかが分からない。出入りのイベントは打っている要素そのものを指す。2026-12-10 に両方のバージョンで確かめた)。
         private void OnBodyFocusIn(FocusInEvent e) {
             var target = e.target as VisualElement;
             _focusedText = InputFieldOf(target) != null ? target : null;

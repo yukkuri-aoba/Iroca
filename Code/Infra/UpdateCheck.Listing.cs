@@ -6,11 +6,11 @@ using System.Globalization;
 using System.Text;
 
 namespace Iroca {
-    // 公開リストから知らせる版を選ぶ部分。Unity を使わないので scripts/unit-run で検査する。
+    // 公開リストから知らせるバージョンを選ぶ部分。Unity を使わないので scripts/unit-run で検査する。
     internal static partial class UpdateCheck {
         static readonly TimeSpan RecheckInterval = TimeSpan.FromDays(1);
 
-        /// <summary>前回読めた時刻(UTC の Ticks)から 1 日たったか。覚えが無い・読めない・未来の時刻なら読みに行く。</summary>
+        /// <summary>前回読めた時刻(UTC の Ticks)から 1 日たったか。記録が無い・読めない・未来の時刻なら読みに行く。</summary>
         internal static bool IsDue(string checkedAtTicks, DateTime nowUtc) {
             if (!long.TryParse(checkedAtTicks, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticks)) {
                 return true;
@@ -23,9 +23,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 公開リスト(VPM のリポジトリ形式)から、入れられる最新版を探す。今の Unity より新しい Unity が要る版と、
+        /// 公開リスト(VPM のリポジトリ形式)から、入れられる最新版を探す。今の Unity より新しい Unity が要るバージョンと、
         /// <paramref name="includePrerelease"/> でなければ先行版(<c>-beta</c> など)は除く。
-        /// リストの形が読めなければ false。読めたが該当する版が無ければ true で <paramref name="latest"/> は null。
+        /// リストの形が読めなければ false。読めたが該当するバージョンが無ければ true で <paramref name="latest"/> は null。
         /// </summary>
         internal static bool TryFindLatest(string listingJson, string packageId, bool includePrerelease,
             string unityVersion, out string latest) {
@@ -70,8 +70,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 今の Unity(<c>2022.3.22f1</c> など)が、版の求める Unity(<c>2022.3</c> など。VPM の <c>unity</c> 欄)以上か。
-        /// 求める側が読めないときは除かない(VCC / ALCOM も一覧には出すため)。
+        /// 今の Unity(<c>2022.3.22f1</c> など)が、バージョンが求める Unity(<c>2022.3</c> など。VPM の <c>unity</c> 欄)以上か。
+        /// 求める Unity の指定が読めないときは除かない(VCC / ALCOM も一覧には出すため)。
         /// </summary>
         internal static bool UnitySatisfies(string required, string unityVersion) {
             if (!TryParseMajorMinor(required, out int reqMajor, out int reqMinor)) {
@@ -114,7 +114,7 @@ namespace Iroca {
             return i > start;
         }
 
-        /// <summary>SemVer 2.0 の版(<c>1.2.3</c>・<c>1.2.3-beta.1</c>。<c>+build</c> は比べない)。</summary>
+        /// <summary>SemVer 2.0 のバージョン(<c>1.2.3</c>・<c>1.2.3-beta.1</c>。<c>+build</c> は比べない)。</summary>
         internal readonly struct SemVer : IComparable<SemVer> {
             readonly int _major, _minor, _patch;
             readonly string[] _prerelease;
@@ -212,7 +212,7 @@ namespace Iroca {
         /// <summary>
         /// 公開リストを読むための最小の JSON 読み取り。オブジェクトは Dictionary、配列は List、文字列は string、
         /// 数は double、true/false は bool、null は null にする。読めなければ null。
-        /// JsonUtility は辞書(版をキーにした versions)を読めず、Newtonsoft は VRChat 以外のプロジェクトに無いため。
+        /// JsonUtility は辞書(バージョンをキーにした versions)を読めず、Newtonsoft は VRChat 以外のプロジェクトに無いため。
         /// </summary>
         internal static class MiniJson {
             const int MaxDepth = 64;

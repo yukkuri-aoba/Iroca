@@ -10,7 +10,7 @@ namespace Iroca {
     /// </summary>
     internal interface IEditingWindows {
         /// <summary>
-        /// レシピを開く(既に開いていれば何もしない)。窓で前に開いていたテクスチャの編集を保存できないまま
+        /// レシピを開く(既に開いていれば何もしない)。ウィンドウで前に開いていたテクスチャの編集を保存できないまま
         /// 切り替えたら false(確認は出さない)。
         /// </summary>
         bool OpenRecipe(IrocaRecipe recipe);
@@ -18,18 +18,18 @@ namespace Iroca {
         /// <summary>テクスチャを開く(既に開いていれば何もしない)。戻り値は <see cref="OpenRecipe"/> と同じ。</summary>
         bool OpenTexture(Texture2D texture);
 
-        /// <summary>テクスチャを表示している窓があれば true と、その窓が結び付いているレシピを返す。</summary>
+        /// <summary>テクスチャを表示しているウィンドウがあれば true と、そのウィンドウが結び付いているレシピを返す。</summary>
         bool IsShowing(Texture2D texture, out IrocaRecipe boundRecipe);
 
-        /// <summary>テクスチャを表示している窓の編集内容の写し(無ければ null)。</summary>
+        /// <summary>テクスチャを表示しているウィンドウの編集内容の写し(無ければ null)。</summary>
         IrocaSessionState EditingStateOf(Texture2D texture);
 
-        /// <summary>レシピのテクスチャを表示している窓に、レシピから読み直させる(Undo に積む)。</summary>
+        /// <summary>レシピのテクスチャを表示しているウィンドウに、レシピから読み直させる(Undo に積む)。</summary>
         void ReloadFromRecipe(IrocaRecipe recipe, string undoName);
 
         /// <summary>
-        /// テクスチャを表示している窓が、その元ファイルを今読み直したのと同じ作業解像度の画素を持っていれば、参照を 1 つ
-        /// 足して返す(<see cref="SourcePixelCache.ShareIfCurrent"/>。呼んだ側が Release する。窓と共有なので書き換えない)。
+        /// テクスチャを表示しているウィンドウが、その元ファイルを今読み直したのと同じ作業解像度の画素を持っていれば、参照を 1 つ
+        /// 足して返す(<see cref="SourcePixelCache.ShareIfCurrent"/>。呼んだ側が Release する。ウィンドウと共有なので書き換えない)。
         /// 無ければ null(呼んだ側が読む)。
         /// </summary>
         NativePixels ShareSourcePixels(Texture2D texture);

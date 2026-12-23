@@ -11,8 +11,8 @@ namespace Iroca {
     /// 作り直して文書ごと Undo に記録し、スライダーの Undo でも読み直していた。
     /// <para>
     /// 変わっていない層は前の版と同じ塊を共有するので、1 ストロークで増えるのは塗った層の分だけ。
-    /// 再読み込み(Play の前後も)で Undo の記録が残るかは Unity の版で違う(2022.3 は文書の記録を捨て、Unity 6 は残す。
-    /// <c>UndoReloadScenario</c> で確かめた)。残る版でも戻せるよう、再読み込みの前にファイルへ退避して読み戻す
+    /// 再読み込み(Play の前後も)で Undo の記録が残るかは Unity のバージョンで違う(2022.3 は文書の記録を捨て、Unity 6 は残す。
+    /// <c>UndoReloadScenario</c> で確かめた)。残るバージョンでも戻せるよう、再読み込みの前にファイルへ退避して読み戻す
     /// (<see cref="SaveTo"/> / <see cref="LoadFrom"/>)。メインスレッド専用。
     /// </para>
     /// </summary>
@@ -39,7 +39,7 @@ namespace Iroca {
             public readonly List<Entry> Patches = new List<Entry>();
         }
 
-        // 退避のファイルの見出し(同じエディタの中で書いて読むだけなので、形を変えたら版を上げて読まない)。
+        // 退避のファイルのヘッダー(同じエディタの中で書いて読むだけなので、形を変えたら形式のバージョンを上げて読まない)。
         private const int SpillMagic = 0x53484D49;   // "IMHS"
         private const int SpillFormat = 3;   // 3: 版ごとに、範囲の操作が塗った画素の記録
         private const int SpillChunkBytes = 64 * 1024;
@@ -173,7 +173,7 @@ namespace Iroca {
             return true;
         }
 
-        /// <summary>全部手放す(窓を閉じたとき)。</summary>
+        /// <summary>全部手放す(ウィンドウを閉じたとき)。</summary>
         public void Clear() {
             foreach (var v in _versions) {
                 Drop(v);
@@ -186,7 +186,7 @@ namespace Iroca {
 
         /// <summary>
         /// 退避の置き場(<paramref name="directory"/>)から、<paramref name="olderThanUtc"/> より前に書かれた退避のファイル(*.bin)を
-        /// 消す。消した数を返す。置き場が無ければ何もしない。退避のファイルは読んだ窓が消すが、再読み込みの途中でエディタが
+        /// 消す。消した数を返す。置き場が無ければ何もしない。退避のファイルは読んだウィンドウが消すが、再読み込みの途中でエディタが
         /// 落ちると誰も消さない(1 つ最大で履歴の上限まで)。エディタの起動後に、起動より古いものを掃除するのに使う。
         /// </summary>
         internal static int DeleteSpillsOlderThan(string directory, System.DateTime olderThanUtc) {

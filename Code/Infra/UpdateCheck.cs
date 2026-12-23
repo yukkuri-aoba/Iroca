@@ -8,8 +8,8 @@ using UnityEngine.Networking;
 
 namespace Iroca {
     /// <summary>
-    /// 新しい版の確認。VCC / ALCOM が読むのと同じ公開リスト(<see cref="ListingUrl"/>)を読み、
-    /// 今の Unity で入れられるいろかの新しい版があるかを調べる。知らせるのは <see cref="UpdateNotice"/> の帯で、
+    /// 新しいバージョンの確認。VCC / ALCOM が読むのと同じ公開リスト(<see cref="ListingUrl"/>)を読み、
+    /// 今の Unity で入れられるいろかの新しいバージョンがあるかを調べる。知らせるのは <see cref="UpdateNotice"/> の帯で、
     /// 更新そのものは VCC / ALCOM に任せる(プロジェクトのファイルは書き換えない)。
     /// <para>
     /// 読みに行くのはいろかのウィンドウを描いたときだけで、Unity を起動するごとに 1 回まで、さらに前回読めてから
@@ -17,19 +17,19 @@ namespace Iroca {
     /// 送るのは公開ファイルへの GET だけで、利用者や作業内容の情報は含めない。Preferences の「いろか」でオフにできる。
     /// </para>
     /// <para>
-    /// リストに版を載せた時点で、古い版の利用者に通知が出る。資産を付ける前に載せないこと(docs/RELEASING.md)。
-    /// 版の <c>unity</c> 欄は「その版が入る Unity の最低版」として読むので、上げたら必ず直す。
+    /// リストにバージョンを載せた時点で、古いバージョンの利用者に通知が出る。資産を付ける前に載せないこと(docs/RELEASING.md)。
+    /// バージョンの <c>unity</c> 欄は「そのバージョンが入る Unity の最低バージョン」として読むので、上げたら必ず直す。
     /// </para>
     /// </summary>
     internal static partial class UpdateCheck {
         public const string ListingUrl = "https://yukkuri-aoba.github.io/Iroca/index.json";
         public const string PackageId = "com.yukkuri-aoba.iroca";
-        // 版をまたいで更新する人にも途中の変更が全部見えるよう、版ごとのリリースページでなく通しの変更履歴を開く。
+        // バージョンをまたいで更新する人にも途中の変更が全部見えるよう、バージョンごとのリリースページでなく通しの変更履歴を開く。
         public const string ChangelogUrl = "https://github.com/yukkuri-aoba/Iroca/blob/main/CHANGELOG.md";
 
         const string EnabledKey = IrocaPrefs.UpdateCheckEnabled;
         const string DismissedKey = IrocaPrefs.UpdateCheckDismissed;
-        // 結果は Unity の版(major.minor)と、先行版を含めるかごとに分けて覚える。同じ PC で Unity 2022 と 6 の
+        // 結果は Unity のバージョン(major.minor)と、先行版を含めるかごとに分けて覚える。同じ PC で Unity 2022 と 6 の
         // プロジェクトを開くと、入れられる最新版が違い得るため。
         const string LatestKeyPrefix = IrocaPrefs.UpdateCheckLatestPrefix;
         const string CheckedAtKeyPrefix = IrocaPrefs.UpdateCheckCheckedAtUtcPrefix;
@@ -53,7 +53,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>入っているいろかの版(package.json)。パッケージとして入っていなければ null。</summary>
+        /// <summary>入っているいろかのバージョン(package.json)。パッケージとして入っていなければ null。</summary>
         public static string CurrentVersion {
             get {
                 if (!s_currentResolved) {
@@ -70,7 +70,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 知らせる版。オフ・版が分からない・新しい版が無い・その版(かそれより新しい版)を閉じた、のどれかなら null。
+        /// 知らせるバージョン。オフ・バージョンが分からない・新しいバージョンが無い・そのバージョン(かそれより新しいバージョン)を
+        /// 閉じた、のどれかなら null。
         /// OnGUI ごとに呼ばれるので EditorPrefs は最初の 1 回だけ読む。
         /// </summary>
         public static string AvailableVersion {
@@ -94,7 +95,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>その版のお知らせを閉じる。もっと新しい版が出たらまた知らせる。</summary>
+        /// <summary>そのバージョンのお知らせを閉じる。もっと新しいバージョンが出たらまた知らせる。</summary>
         public static void Dismiss(string version) {
             s_dismissed = version ?? "";
             EditorPrefs.SetString(DismissedKey, s_dismissed);
@@ -123,7 +124,7 @@ namespace Iroca {
 
             s_request = UnityWebRequest.Get(ListingUrl);
             s_request.timeout = TimeoutSeconds;
-            // 読み込み中にドメインリロードが来ると完了の通知が届かず、要求が宙に浮く。止めて、次の描画で試し直す。
+            // 読み込み中にドメインリロードが来ると完了の通知が届かず、要求が終わらないまま残る。止めて、次の描画で試し直す。
             AssemblyReloadEvents.beforeAssemblyReload += AbortForReload;
             s_request.SendWebRequest().completed += _ => Finish(cur.IsPrerelease);
         }

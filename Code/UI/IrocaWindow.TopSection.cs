@@ -7,8 +7,8 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // 窓の上部(UI Toolkit。docs/ui-toolkit-migration.md の段 2): テクスチャ欄・何も開いていないときの案内(空の状態)・
-    // テクスチャ欄の下の案内の列(対処の要る帯・次の一手・閉じられるお知らせ)。横並びでは窓の上、縦並び(狭い窓)では設定列の
+    // ウィンドウの上部(UI Toolkit。docs/ui-toolkit-migration.md の段 2): テクスチャ欄・何も開いていないときの案内(空の状態)・
+    // テクスチャ欄の下の案内の列(対処の要る帯・次の一手・閉じられるお知らせ)。横並びではウィンドウの上、縦並び(狭いウィンドウ)では設定列の
     // 先頭に置く(IrocaWindow.Shell の ApplyShellMode が付け替える)。
     //
     // 要素は CreateGUI で一度だけ組み、状態は RefreshTopSection で写す(前と同じなら触らない)。値を書くのは要素の変更の
@@ -34,7 +34,7 @@ namespace Iroca {
         [System.NonSerialized] private LanguageMode _noticeColumnLang = (LanguageMode)(-1);
         // 影の色の案内の「影の色も合わせる」で合わせるマテリアル(写したときのもの)。
         [System.NonSerialized] private List<Material> _shadowNoticeMaterials;
-        // 上部を写す間隔(秒)。読み込みの終わり・マテリアルの色の読み直しなど、UI の版を進めずに変わる状態を拾う。
+        // 上部を写す間隔(秒)。読み込みの終わり・マテリアルの色の読み直しなど、UI の版を進めずに変わる状態を反映する。
         private const double TopSectionPollInterval = 0.25;
 
         private VisualElement BuildTopSection() {
@@ -64,7 +64,7 @@ namespace Iroca {
             row.Add(_closeTextureButton);
             _topSection.Add(row);
 
-            // 空の状態(何も開いていない窓): 何をする窓かと、最初にすること。
+            // 空の状態(何も開いていないウィンドウ): 何をするウィンドウかと、最初にすること。
             _emptyState = new VisualElement { name = "iroca-empty" };
             _emptyState.AddToClassList("iroca-empty");
             _emptyTitle = new Label();
@@ -292,7 +292,7 @@ namespace Iroca {
                 }
             }
 
-            // AI が動かない状態の知らせ。手で置いたモデルもここで拾う(導入の案内を出すかを決める前)。
+            // AI が動かない状態の知らせ。手で置いたモデルもここで検出する(導入の案内を出すかを決める前)。
             _aiAlerts.Refresh();
             RefreshClosableNotices();
             AlignNoticeButtonColumns();

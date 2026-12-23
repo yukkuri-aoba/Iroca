@@ -8,7 +8,7 @@ using UnityEngine.Experimental.Rendering;
 
 namespace Iroca {
     /// <summary>
-    /// いろかウィンドウで編集中の色替えを、シーンのアバターへその場で映すための受け渡し口(NDMF 非依存)。
+    /// いろかウィンドウで編集中の色替えを、シーンのアバターへその場で映すための受け渡し役(NDMF 非依存)。
     /// <para>
     /// ウィンドウは「いま何を編集しているか」(<see cref="SetTarget"/>)と、プレビューを作るたびにその画素
     /// (<see cref="Push"/>)を置く。NDMF のプレビュー(Iroca.NdmfIntegration の IrocaPreviewFilter)は
@@ -24,16 +24,16 @@ namespace Iroca {
     /// </para>
     /// <para>
     /// ミップと圧縮は、再生・アップロードのときの差し替えテクスチャ(<see cref="RecipeTextureBuilder"/>)と同じではない。
-    /// こちらは非圧縮で、ミップは GPU の単純な縮小(取り込み設定の Kaiser・Preserve Coverage・Fadeout は効かない)。
+    /// こちらは非圧縮で、ミップは GPU の単純な縮小(取り込み設定の Kaiser・Preserve Coverage・Fadeout は反映されない)。
     /// 取り込みと同じ処理は 4K で 0.3 秒ほどかかり、スライダーに追従できないため。遠景や、アルファで切り抜いた髪の
     /// 見え方は、再生・アップロードのときと少し違いうる(編集中の表示の仕様)。
     /// </para>
     /// </summary>
     internal static class LivePreview {
         /// <summary>
-        /// ウィンドウが編集している元テクスチャと、結び付いたレシピ(無ければ null)と、登録前に窓が保留している
+        /// ウィンドウが編集している元テクスチャと、結び付いたレシピ(無ければ null)と、登録前にウィンドウが保留している
         /// 「影の色を合わせる」マテリアル(無ければ null)。保留は、このテクスチャの「Iroca Recolor」がシーンに無いときの
-        /// ライブの差し替えにだけ効く(<see cref="PreviewTargeting.Plan"/>。登録すると設定はコンポーネントへ移る)。
+        /// ライブの差し替えにだけ使う(<see cref="PreviewTargeting.Plan"/>。登録すると設定はコンポーネントへ移る)。
         /// </summary>
         internal sealed class Target : IEquatable<Target> {
             public readonly Texture2D source;
@@ -84,7 +84,7 @@ namespace Iroca {
             // 画素を GPU へ上げる中継(RGBA32・ミップなし)。ドラッグの追従(表示寸法。長辺 384 以下)と確定(作業解像度)で
             // 寸法が替わるので、直近の 2 つの寸法を 1 枚ずつ持って使い回す(staging が直近に使った方、stagingSpare がもう片方)。
             // 1 枚だけだと、ドラッグを始めるたび・離すたびに確定の寸法(4K で 64MB)を作り直していた。
-            // 中身は次に上げるときに CPU から書き直す(LoadRawTextureData・Alpha Source)ので、CPU 側の写しは手放せない。
+            // 中身は次に上げるときに CPU から書き直す(LoadRawTextureData・Alpha Source)ので、CPU 側のコピーは手放せない。
             // 使い回すのは編集が続いている間だけで足りるので、手を止めたら捨てる(TrimStaging。4K で CPU と GPU に 64MB ずつ)。
             public Texture2D staging;
             public Texture2D stagingSpare;
@@ -144,8 +144,9 @@ namespace Iroca {
 
         /// <summary>
         /// いま編集しているものを知らせる。<paramref name="source"/> が null なら「何も映さない」。
-        /// 同じ値なら何もしない(ウィンドウは毎フレーム呼んでよい)。<paramref name="pendingShadowMatch"/> は登録前に窓が保留している
-        /// 「影の色を合わせる」マテリアル(<see cref="Target.pendingShadowMatch"/>。写して持つので、呼び出し側が後で書き換えてもよい)。
+        /// 同じ値なら何もしない(ウィンドウは毎フレーム呼んでよい)。<paramref name="pendingShadowMatch"/> は
+        /// 登録前にウィンドウが保留している「影の色を合わせる」マテリアル(<see cref="Target.pendingShadowMatch"/>。
+        /// コピーして持つので、呼び出し側が後で書き換えてもよい)。
         /// </summary>
         public static void SetTarget(Texture2D source, IrocaRecipe boundRecipe, Material[] pendingShadowMatch = null) {
             // 同じなら比べるための Target を作らない(ウィンドウが描画のたびに呼ぶ)。
@@ -270,10 +271,10 @@ namespace Iroca {
             }
         }
 
-        // ── 貸している RenderTexture の見張り ──
+        // ── 貸している RenderTexture の監視 ──
         // RenderTexture の GPU 側は、画面のロックやドライバーの作り直しなどで失われることがある。以前は借りるときにしか
-        // 見ていなかったので、借りたまま失われると、次に色を変えるまでシーンのアバターが黒く映った。借り手がいる間だけ、
-        // 時々見て、失われていたら上げ直す。
+        // 調べていなかったので、借りたまま失われると、次に色を変えるまでシーンのアバターが黒く映った。借り手がいる間だけ、
+        // 時々調べて、失われていたら上げ直す。
         private const double TargetWatchSeconds = 1.0;
         private static bool s_watchingTargets;
         private static double s_targetsWatchedAt;
@@ -424,8 +425,8 @@ namespace Iroca {
             SelectStaging(slot, srgb);
             // RGBA32 でミップなしなので、Color32 の並びがそのままテクスチャのデータになる(管理配列へ写さない)。
             slot.staging.LoadRawTextureData((IntPtr)slot.native.Ptr, slot.native.Length * 4);
-            // ビルド(RecipeTextureBuilder)と同じく、出来上がりに取り込み設定の Alpha Source を当てる。届いた画素は窓のプレビューも
-            // 使うので、写した先で当てる。
+            // ビルド(RecipeTextureBuilder)と同じく、出来上がりに取り込み設定の Alpha Source を当てる。届いた画素は
+            // ウィンドウのプレビューも使うので、写した先で当てる。
             RecipeTextureBuilder.ApplyAlphaSource(slot.staging, slot.importer, slot.fromSourceFile);
             slot.staging.Apply(false, false);
 
@@ -447,8 +448,8 @@ namespace Iroca {
             SceneView.RepaintAll();
         }
 
-        // 今の画素の寸法と色空間に合う中継を slot.staging に置く。控えに合うものがあれば入れ替えて使い、無ければ作る
-        // (直近に使った方を控えへ回し、合わない控えは捨てる。持つのは 2 枚まで)。
+        // 今の画素の寸法と色空間に合う中継を slot.staging に置く。予備(stagingSpare)が合えば入れ替えて使い、無ければ作る
+        // (直近に使った方を予備へ回し、合わない予備は捨てる。持つのは 2 枚まで)。
         private static void SelectStaging(Slot slot, bool srgb) {
             if (StagingFits(slot.staging, slot.width, slot.height, srgb)) {
                 return;
@@ -461,7 +462,7 @@ namespace Iroca {
                 UnityEngine.Object.DestroyImmediate(slot.stagingSpare);
             }
             slot.stagingSpare = null;
-            // 色空間が替わった(別の元テクスチャの読み方)中継は、もう使わないので控えにも残さない。
+            // 色空間が替わった(別の元テクスチャの読み方)中継は、もう使わないので予備にも残さない。
             if (slot.staging != null && GraphicsFormatUtility.IsSRGBFormat(slot.staging.graphicsFormat) != srgb) {
                 UnityEngine.Object.DestroyImmediate(slot.staging);
             } else {
@@ -478,7 +479,7 @@ namespace Iroca {
         private static bool StagingFits(Texture2D t, int w, int h, bool srgb)
             => t != null && t.width == w && t.height == h && GraphicsFormatUtility.IsSRGBFormat(t.graphicsFormat) == srgb;
 
-        // Graphics.Blit は描画先を RenderTexture.active に残す。そのままだと他の処理の描画先を奪い、
+        // Graphics.Blit は描画先を RenderTexture.active に残す。そのままだと他の処理の描画先が変わってしまい、
         // 後で捨てるときに「active のまま解放した」警告も出るので、元に戻す。
         private static void BlitKeepingActive(Texture from, RenderTexture to) {
             var previous = RenderTexture.active;

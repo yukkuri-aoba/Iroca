@@ -55,7 +55,7 @@ namespace Iroca {
             return c;
         }
 
-        // 同じ寸法の写し(ヒープの外。参照 1 で返す)。
+        // 同じ寸法のコピー(ヒープの外。参照 1 で返す)。
         internal static NativePixels Duplicate(NativePixels src) {
             var copy = NativePixels.Allocate(src.Width, src.Height);
             copy.CopyFrom(src);

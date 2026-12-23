@@ -16,7 +16,7 @@ namespace Iroca {
     //                               シーンのライブプレビューへの通知
     //   IrocaWindow.SceneClick.cs … Scene でモデルをクリックした場所をプレビューで示す
     //   IrocaWindow.Autosave.cs   … 編集内容の自動保存
-    //   IrocaWindow.Repaint.cs    … 再描画の予約と、ジョブの進み具合の見張り(毎フレーム描き直さない)
+    //   IrocaWindow.Repaint.cs    … 再描画の予約と、ジョブの進み具合の監視(毎フレーム描き直さない)
     public partial class IrocaWindow : EditorWindow, IHasCustomMenu, ISerializationCallbackReceiver, IPreviewPipelineHost {
         // パイプライン透明化機能（Code.Debug/ asmdef がある場合のみ実体が入る）。
         // PreviewView が ProcessPixelsArray に渡したインスタンスをここに保管し、
@@ -88,10 +88,10 @@ namespace Iroca {
 
         /// <summary>
         /// プレビューをクリックするモード(スポイト・シード指定・ブラシ)に入ったとき、クリックできるプレビューが画面に無ければ出す。
-        /// 狭い窓(縦並び)では本体にプレビューを描かないので、別窓を閉じたままだと押した後にクリックする先が無かった。
-        /// 広い窓でも、本体が裏のタブなら(パレットから押したとき)本体のプレビューは見えない。本体を前に出す(Focus)と、パレットが
-        /// 同じ区画のタブだとパレットが隠れるので、別窓を開く。別窓が開いていても裏のタブにあれば前に出す。ボタンの押下から呼ぶ
-        /// (<see cref="ArmEyedropper"/> 自体はテストや自動化からも呼ばれるので、そこでは窓を開かない)。
+        /// 狭いウィンドウ(縦並び)では本体にプレビューを描かないので、別ウィンドウを閉じたままだと押した後にクリックする先が無かった。
+        /// 広いウィンドウでも、本体が裏のタブなら(パレットから押したとき)本体のプレビューは見えない。本体を前に出す(Focus)と、パレットが
+        /// 同じ区画のタブだとパレットが隠れるので、別ウィンドウを開く。別ウィンドウが開いていても裏のタブにあれば前に出す。ボタンの押下から呼ぶ
+        /// (<see cref="ArmEyedropper"/> 自体はテストや自動化からも呼ばれるので、そこではウィンドウを開かない)。
         /// </summary>
         internal void EnsureClickablePreview() {
             if (IrocaPreviewWindow.IsOpen) {
@@ -138,14 +138,14 @@ namespace Iroca {
             return any;
         }
 
-        // 「Esc で解除」はプレビューの窓にフォーカスがあるときしか届かない。武装した後にパレットや Project を触ると効かなかったので、
+        // 「Esc で解除」はプレビューのウィンドウにフォーカスがあるときしか届かない。武装した後にパレットや Project を触ると効かなかったので、
         // エディタ全体のキー入力を横から見る(消費しない)。公開の API ではないので、見つからない・型が違う(将来の Unity で変わった)
-        // なら差し込まず、今までどおりプレビューの窓だけで効く(docs/unity-version-migration.md の「公開されていない API」)。
+        // なら差し込まず、今までどおりプレビューのウィンドウだけで効く(docs/unity-version-migration.md の「公開されていない API」)。
         private static readonly System.Reflection.FieldInfo s_globalEventHandler = FindGlobalEventHandler();
 
         internal static bool GlobalEscapeAvailable => s_globalEventHandler != null;
 
-        // この窓がエディタ全体の Esc の受け手を差し込んでいるか。差し込んでいれば、プレビューの受け手は Esc を処理しない
+        // このウィンドウがエディタ全体の Esc の受け手を差し込んでいるか。差し込んでいれば、プレビューの受け手は Esc を処理しない
         // (1 回の Esc を 2 か所で受けると、段に分けた解除が 2 段進む)。
         [System.NonSerialized] private bool _globalEscapeInstalled;
 
@@ -162,7 +162,7 @@ namespace Iroca {
             }
         }
 
-        // 窓の OnEnable・OnDisable から呼ぶ。ここで投げると、後に続く登録・後始末が抜けるので止める。
+        // ウィンドウの OnEnable・OnDisable から呼ぶ。ここで投げると、後に続く登録・後始末が抜けるので止める。
         private void InstallGlobalEscape() {
             if (s_globalEventHandler == null) {
                 return;
@@ -202,21 +202,21 @@ namespace Iroca {
             }
         }
 
-        // いろかの窓(本体・プレビュー・マスク編集)にフォーカスがあるか。AI の待ちの取り消しは、そのときだけにする
+        // いろかのウィンドウ(本体・プレビュー・マスク編集)にフォーカスがあるか。AI の待ちの取り消しは、そのときだけにする
         // (Scene ビューなどで押した Esc で、いろかの待ちを消さない)。
         private static bool IrocaWindowFocused() {
             var w = EditorWindow.focusedWindow;
             return w is IrocaWindow || w is IrocaPreviewWindow || w is MaskBrushWindow;
         }
 
-        // internal はテストが直接呼ぶため(テストの中では Event.current を作れない)。irocaFocused = いろかの窓にフォーカスがある
+        // internal はテストが直接呼ぶため(テストの中では Event.current を作れない)。irocaFocused = いろかのウィンドウにフォーカスがある
         // (AI の待ちを取り消してよい)。
         internal void ClearModesOnEscape(EventType type, KeyCode key, bool irocaFocused = false) {
             if (type != EventType.KeyDown || key != KeyCode.Escape) {
                 return;
             }
-            // 入力欄の Esc は打ちかけの取り消し。IMGUI の欄は editingTextField で分かるが、UI Toolkit の欄(マスク編集の窓の
-            // ブラシサイズの数値欄・書き出し欄のファイル名など)はそれに出ないので、フォーカスのある窓の要素を見る。
+            // 入力欄の Esc は打ちかけの取り消し。IMGUI の欄は editingTextField で分かるが、UI Toolkit の欄(マスク編集のウィンドウの
+            // ブラシサイズの数値欄・書き出し欄のファイル名など)はそれに出ないので、フォーカスのあるウィンドウの要素を見る。
             if (EditorGUIUtility.editingTextField || UitkTextInputFocused(EditorWindow.focusedWindow)) {
                 return;
             }
@@ -231,7 +231,7 @@ namespace Iroca {
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
                 null, System.Type.EmptyTypes, null);
 
-        /// <summary>窓の UI Toolkit の文字の入力欄(TextField・数値欄・スライダーの数値欄)に入力のフォーカスがあるか。</summary>
+        /// <summary>ウィンドウの UI Toolkit の文字の入力欄(TextField・数値欄・スライダーの数値欄)に入力のフォーカスがあるか。</summary>
         internal static bool UitkTextInputFocused(EditorWindow window) {
             if (window == null) {
                 return false;
@@ -277,8 +277,8 @@ namespace Iroca {
         }
         // プレビューが別ウィンドウ(IrocaPreviewWindow)へ切り出されているときは、そちらも
         // 再描画する。PreviewView は自分の実測値の収束・生成ジョブのポーリング・パン/ズームの
-        // 反映をこの要求に頼っているため、描画先の窓に届かないと表示が旧フレームで固まる。
-        // プレビューの中だけが変わったときは RequestPreviewRepaint(IrocaWindow.Repaint。描いている窓だけ・版は進めない)。
+        // 反映をこの要求に頼っているため、描画先のウィンドウに届かないと表示が旧フレームで固まる。
+        // プレビューの中だけが変わったときは RequestPreviewRepaint(IrocaWindow.Repaint。描いているウィンドウだけ・版は進めない)。
         internal void RequestRepaint() { BumpUiState(); Repaint(); IrocaPreviewWindow.RepaintIfOpen(); }
 
         // UI の版。本体の殻(IrocaWindow.Shell。エディタの更新で見て、変わったら欄を描き直す)と、
@@ -295,17 +295,17 @@ namespace Iroca {
 
         /// <summary>
         /// マウスのボタンを押したままか(スライダーのドラッグ中など)。プレビューの作り直しはこの間を概要段で追従させ、
-        /// シーンの走査などの重い読み直しはこの間を待つ。IMGUI の操作(プレビューの枠・色の窓など)は
+        /// シーンの走査などの重い読み直しはこの間を待つ。IMGUI の操作(プレビューの枠・色のウィンドウなど)は
         /// <see cref="GUIUtility.hotControl"/> を立てるが、UI Toolkit の操作要素(スライダー・数値欄のドラッグ・並べ替えなど)は
-        /// 立てず、窓のパネルのポインタを捕捉する(2022.3・Unity 6 で確かめた。2026-12-11)ので、両方を見る。状態を持たずに
-        /// その場で問い合わせるので、窓の外で離した・要素が外れた・窓が閉じたときに「押したまま」が残らない
+        /// 立てず、ウィンドウのパネルのポインタを捕捉する(2022.3・Unity 6 で確かめた。2026-12-11)ので、両方を見る。状態を持たずに
+        /// その場で問い合わせるので、ウィンドウの外で離した・要素が外れた・ウィンドウが閉じたときに「押したまま」が残らない
         /// (捕捉は Unity が解く。パネルが無ければ偽)。別ウィンドウで描くプレビューも、ホストのこの値を見る。
-        /// 押したままから離したことは、殻の見回り(<c>PollShellVersion</c>)が拾って描き直しを頼む(待たせた処理を走らせる)。
+        /// 押したままから離したことは、殻の見回り(<c>PollShellVersion</c>)が検出して描き直しを頼む(待たせた処理を走らせる)。
         /// </summary>
         internal bool PointerHeld => IsPointerHeld(rootVisualElement != null ? rootVisualElement.panel : null);
 
         /// <summary>
-        /// <see cref="PointerHeld"/> の中身(テストが窓を使わずに呼ぶ)。<paramref name="panel"/> でマウスのポインタを捕捉している
+        /// <see cref="PointerHeld"/> の中身(テストがウィンドウを使わずに呼ぶ)。<paramref name="panel"/> でマウスのポインタを捕捉している
         /// 要素が、まだそのパネルに付いているかまで見る。捕捉したまま要素が外れると、Unity は次のイベントを配るまで捕捉を解かず、
         /// 外れた要素を返し続ける(2022.3 で確かめた)。そのまま見ると、つまんでいたカードが作り直されたときなどに「押したまま」が残る。
         /// </summary>
@@ -327,7 +327,7 @@ namespace Iroca {
             && t != EventType.MouseMove && t != EventType.MouseEnterWindow && t != EventType.MouseLeaveWindow;
 
         /// <summary>
-        /// 別ウィンドウが最後に描いた時点の本体(と版番号・ジョブ中か)の控え。OnGUI の Repaint のときに
+        /// 別ウィンドウが最後に描いた時点の本体(と版番号・ジョブ中か)の記録。OnGUI の Repaint のときに
         /// 描く前に <see cref="Record"/> し、OnInspectorUpdate で <see cref="Changed"/> なら描き直す。
         /// </summary>
         internal struct DrawStamp {
@@ -352,12 +352,12 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 本体に付く別ウィンドウ(切り出したプレビュー・マスク編集)が持つ、本体の見張り: 本体を見失ったときの探し直しと、
-        /// 本体の様子が変わったときだけ描き直す判断。2 つの窓が同じ手順を持っていたのをまとめた。本体への参照(<c>_host</c>)は
-        /// 窓ごとにレイアウトへ保存されるので、窓の側のフィールドのまま ref で受ける。
+        /// 本体に付く別ウィンドウ(切り出したプレビュー・マスク編集)が持つ、本体の監視: 本体を見失ったときの探し直しと、
+        /// 本体の様子が変わったときだけ描き直す判断。2 つのウィンドウが同じ手順を持っていたのをまとめた。本体への参照(<c>_host</c>)は
+        /// ウィンドウごとにレイアウトへ保存されるので、ウィンドウの側のフィールドのまま ref で受ける。
         /// </summary>
         internal struct HostWatch {
-            // 最後に描いた時点の本体の控え(Poll で、変わったときだけ描き直す)。
+            // 最後に描いた時点の本体の記録(Poll で、変わったときだけ描き直す)。
             private DrawStamp _drawn;
             // 本体を見失っている間に、次に探してよい時刻。
             private double _nextSearchAt;
@@ -371,7 +371,7 @@ namespace Iroca {
             }
 
             /// <summary>
-            /// OnGUI の頭で呼ぶ。いまの本体(無い・破棄済みなら null)を返し、Repaint なら描いた時点の本体の様子を控える。
+            /// OnGUI の先頭で呼ぶ。いまの本体(無い・破棄済みなら null)を返し、Repaint なら描いた時点の本体の様子を記録する。
             /// ここでは本体を探さない(探すのは <see cref="Poll"/>。同じフレームの Layout と Repaint で見え方を変えない)。
             /// </summary>
             public IrocaWindow BeginGUI(IrocaWindow host) {
@@ -383,8 +383,8 @@ namespace Iroca {
             }
 
             /// <summary>
-            /// UI Toolkit の窓が状態を要素へ写した後に呼ぶ(<see cref="BeginGUI"/> の Repaint の控えと同じ。IMGUI の描画が無いので、
-            /// Event.current を見ずに控える)。いまの本体(無い・破棄済みなら null)を返す。
+            /// UI Toolkit のウィンドウが状態を要素へ写した後に呼ぶ(<see cref="BeginGUI"/> の Repaint の記録と同じ。IMGUI の描画が無いので、
+            /// Event.current を見ずに記録する)。いまの本体(無い・破棄済みなら null)を返す。
             /// </summary>
             public IrocaWindow Copied(IrocaWindow host) {
                 host = host != null ? host : null;
@@ -411,7 +411,7 @@ namespace Iroca {
         // 別ウィンドウが本体を見失っているとき、探し直す間隔(探すのはエディタ内の全オブジェクトの走査)。
         internal const double HostSearchIntervalSeconds = 1.0;
 
-        // Play 中のリロード直後に待たせているプレビューを、次の Layout から始める印(TrackDeferredPreview)。
+        // Play 中のリロード直後に待たせているプレビューを、次の Layout から始めるフラグ(TrackDeferredPreview)。
         [System.NonSerialized] private bool _resumeDeferredPreview;
 
         /// <summary>
@@ -487,7 +487,7 @@ namespace Iroca {
         [SerializeField] internal MaskPaintView _maskView = new MaskPaintView();
         [SerializeField] private PreviewView _previewView = new PreviewView();
         // プレビューを別ウィンドウ(IrocaPreviewWindow)へ切り出すときの描画委譲先。
-        // 状態の所有はここ(本体)のまま＝どちらの窓で描いてもズーム/比較/マスクは同じ。
+        // 状態の所有はここ(本体)のまま＝どちらのウィンドウで描いてもズーム/比較/マスクは同じ。
         internal PreviewView Preview => _previewView;
 
         // プレビューの計算(PreviewPipeline)が読む状態と知らせ先。
@@ -513,7 +513,7 @@ namespace Iroca {
 
         [MenuItem(IrocaUiConsts.MenuPath, priority = 100)]
         public static void ShowWindow() {
-            // 大きさを決めるのは新しく作ったときだけ。開いている窓の position に代入すると、ドッキング中の窓は
+            // 大きさを決めるのは新しく作ったときだけ。開いているウィンドウの position に代入すると、ドッキング中のウィンドウは
             // Unity がドッキングから外して浮かせる(タブが複数ある区画・分割の中にある場合)。
             bool wasOpen = HasOpenInstances<IrocaWindow>();
             var window = GetWindow<IrocaWindow>(Localization.WindowTitle);
@@ -545,7 +545,7 @@ namespace Iroca {
         internal static IrocaWindow FindAnyInstance() => EditingSessionRegistry.First as IrocaWindow;
 
         /// <summary>
-        /// 別ウィンドウ（プレビュー。IMGUI）で本体が見つからないときの案内と「Iroca を開く」ボタン(マスク編集の窓は UI Toolkit で
+        /// 別ウィンドウ（プレビュー。IMGUI）で本体が見つからないときの案内と「Iroca を開く」ボタン(マスク編集のウィンドウは UI Toolkit で
         /// 同じものを出す。MaskBrushPalette)。
         /// 押して本体を開いたら true(呼び出し側はすぐ探し直す)。
         /// </summary>
@@ -559,8 +559,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 通知を出す。Unity の通知は長い行に合わせて文字を縮める(狭い窓では読めない)ので、窓の幅で折り返してから出す。
-        /// 窓の中も、ビュー(_host.ShowNotification)からも、通知は全部ここを通す。
+        /// 通知を出す。Unity の通知は長い行に合わせて文字を縮める(狭いウィンドウでは読めない)ので、ウィンドウの幅で折り返してから出す。
+        /// ウィンドウの中も、ビュー(_host.ShowNotification)からも、通知は全部ここを通す。
         /// </summary>
         internal new void ShowNotification(GUIContent notification) {
             base.ShowNotification(NotificationText.Wrap(notification, position.width));
@@ -570,7 +570,7 @@ namespace Iroca {
         internal void OnEnable() {
             // 開いている編集の一覧に載せる(別ウィンドウ・自動化・非破壊ビルドはここから探す)。OnDisable の最後で外す。
             EditingSessionRegistry.Register(this);
-            // ドメインリロードの書き戻しはここで取り込むので、次の Undo の印として残さない。
+            // ドメインリロードの書き戻しはここで取り込むので、次の Undo の目印として残さない。
             Doc.ConsumeRestored();
             AdoptDocumentAfterEnable();
             _exportView ??= new ExportView();
@@ -582,7 +582,7 @@ namespace Iroca {
             _previewView ??= new PreviewView();
             _previewView.Initialize(this);
             _savedAtDisable = false;
-            // 保存の失敗の印は直列化されて再読み込みを越える。閉じる前の確認もそれに合わせる。
+            // 保存の失敗のフラグは直列化されて再読み込みを越える。閉じる前の確認もそれに合わせる。
             SyncUnsavedChangesWithSaveFailure();
             // 編集の合図(プレビュー・重ね表示・自動保存)。この後の読み込みも編集として受ける。
             SubscribeEditChanges();
@@ -614,18 +614,18 @@ namespace Iroca {
                 if (SourceTexture != null) {
                     LoadPersistedSessionForCurrentTexture();
                 }
-                // 新しく開いた窓の宛先は全ゾーン共通のまま。テクスチャを選び直したときと同じく、先頭のゾーンを直す対象にする
+                // 新しく開いたウィンドウの宛先は全ゾーン共通のまま。テクスチャを選び直したときと同じく、先頭のゾーンを直す対象にする
                 // (共通のままだと、右クリックにゾーン宛の項目が出ず、ブラシも全ゾーン共通へ塗る)。
                 _maskView.ResetActiveTarget();
             } else {
-                // 読めなかった印は再読み込みで消える(ここではセッションを読み直さない)ので、読めるかを確かめ直す。
+                // 読めなかったフラグは再読み込みで消える(ここではセッションを読み直さない)ので、読めるかを確かめ直す。
                 Editing.RecheckSessionFile(adoptMissed: true);
                 bool fileHasMasks = _maskView.RestoreFromSession();
                 // 再読み込みの前にファイルへ書けなかったら、ファイルのマスクは古い。今の版は履歴にある。履歴も無ければ、保存の失敗でも
                 // レシピには書けているので、そちらを読む(古いファイルのマスクで続けると、次の保存でレシピも古くなる)。
                 // ただし、マスクのファイルもセッションのファイル(RecheckSessionFile)と同じ規則で、読めないまま空で開いた後に読めるように
                 // なったら(ファイルに層がある・今の版は空・レシピが結び付いていない)ファイルの方を採る。履歴の空の版を戻すと、次の保存で
-                // ファイルを消す(読めなかった印は再読み込みで消えている)。
+                // ファイルを消す(読めなかったフラグは再読み込みで消えている)。
                 if (fileHasMasks && BoundRecipe == null && Editing.CurrentMaskVersionIsEmpty) {
                     Editing.CommitMaskEdit();
                 } else if (Editing.RestoreCurrentMasksFromHistory()) {
@@ -661,7 +661,7 @@ namespace Iroca {
             // Scene でモデルをクリックした場所をプレビューで示す(クリックは横から見るだけで消費しない)。
             InstallSceneClick();
             InstallGlobalEscape();
-            // ジョブの進み具合と、予約した描き直しの見張り(IrocaWindow.Repaint)。
+            // ジョブの進み具合と、予約した描き直しの監視(IrocaWindow.Repaint)。
             InstallRepaintWatch();
 
             // AI(Sentis + 配布モデル)の準備は、ウィンドウ上部の非モーダルな帯で案内する
@@ -697,7 +697,7 @@ namespace Iroca {
             EditingSessionRegistry.Unregister(this);
         }
 
-        // OnDisable で保存を済ませたか。窓を閉じると OnDisable の直後に OnDestroy が来るので、同じ保存(全マスクの符号化と
+        // OnDisable で保存を済ませたか。ウィンドウを閉じると OnDisable の直後に OnDestroy が来るので、同じ保存(全マスクの符号化と
         // 中身の比べ)をもう一度しない。OnEnable で下ろす。
         [System.NonSerialized] private bool _savedAtDisable;
 
@@ -719,7 +719,7 @@ namespace Iroca {
                 SessionPersistence.RememberBoundRecipe(SourceTexture, Doc.boundRecipe);
                 RefreshUnboundRecipeCount(force: false);
             }
-            // レシピも Undo で前の中身へ戻ったなら、外での書き換えと取り違えない(窓の状態の書き戻しとは別に見る)。
+            // レシピも Undo で前の中身へ戻ったなら、外での書き換えと取り違えない(ウィンドウの状態の書き戻しとは別に見る)。
             AdoptRecipeAfterUndo();
             // 関係ない Undo(シーンのオブジェクトの移動など)で、全マスクの再展開とフル解像度の
             // 再生成を走らせない。
@@ -740,8 +740,8 @@ namespace Iroca {
                     }
                 }
                 // 戻せない版へ戻ったまま(ゾーンと設定は戻ったのにマスクは新しいまま)なら、今のゾーンに無いゾーンのマスクを外す(残すと、
-                // 消えたゾーンのマスクが保存され、同じゾーンが戻ると黙って効き直す)。続く Undo でゾーンだけが減ったとき(版の番号は
-                // 変わらない)も外す。知らせは窓の帯(MaskUndoTooOld)。
+                // 消えたゾーンのマスクが保存され、同じゾーンが戻ると何の知らせもなくまた適用される)。続く Undo でゾーンだけが減ったとき(版の番号は
+                // 変わらない)も外す。知らせはウィンドウの帯(MaskUndoTooOld)。
                 if (!textureChanged && Editing.MasksNewerThanDocument && Editing.RetainMasksOfCurrentZones()) {
                     _maskView.maskDirty = true;
                 }
@@ -763,7 +763,7 @@ namespace Iroca {
         // Undo/Redo でテクスチャが戻ったとき、文書の外にあるテクスチャごとの状態を合わせる。
         private void AfterTextureRestoredByUndo() {
             ForgetAutoTuneRecords();
-            // 読めなかった印は戻す前のテクスチャのもの。残したままだと、読めなかったファイルを空の保存で削除する。
+            // 読めなかったフラグは戻す前のテクスチャのもの。残したままだと、読めなかったファイルを空の保存で削除する。
             Editing.RecheckSessionFile(adoptMissed: false);
             _maskView?.RecheckMaskFile();
             // いま直しているゾーンは文書の外。
@@ -832,12 +832,12 @@ namespace Iroca {
         // internal は EditMode テストが開発者の値を退避して差し替えるため。
         internal static string LastTextureGuidPrefKey => SessionPersistence.LastTextureGuidPrefKey;
 
-        // このウィンドウが Unity の起動後に有効化されたかの印。SessionState は Unity を閉じると消え、
+        // このウィンドウが Unity の起動後に有効化されたかのフラグ。SessionState は Unity を閉じると消え、
         // ドメインリロードでは残る。ウィンドウの instanceID はドメインリロードで変わらない。
-        // internal は WindowRestoreTests が印を消して再起動を再現するため。
+        // internal は WindowRestoreTests がフラグを消して再起動を再現するため。
         internal string EnabledSinceEditorStartKey => IrocaPrefs.WindowEnabledPrefix + GetInstanceID();
 
-        /// <summary>Unity を起動してからこのウィンドウの最初の有効化なら true（印を付ける）。ドメインリロード後は false。</summary>
+        /// <summary>Unity を起動してからこのウィンドウの最初の有効化なら true（フラグを立てる）。ドメインリロード後は false。</summary>
         private bool MarkEnabledSinceEditorStart() {
             string key = EnabledSinceEditorStartKey;
             bool first = !SessionState.GetBool(key, false);
@@ -845,25 +845,25 @@ namespace Iroca {
             return first;
         }
 
-        // SessionCache ファイルが「存在するのに読めなかった」か(印と規則の持ち主は EditingSession。マスクのファイルの印も同じ)。
+        // SessionCache ファイルが「存在するのに読めなかった」か(フラグと規則の持ち主は EditingSession。マスクのファイルのフラグも同じ)。
         internal bool SessionLoadFailed => Editing.SessionLoadFailed;
 
-        // 最後の保存でファイルに書けなかったか(直るまで窓に帯を出す)。再読み込みの後にマスクをどこから戻すかにも使うので直列化する。
+        // 最後の保存でファイルに書けなかったか(直るまでウィンドウに帯を出す)。再読み込みの後にマスクをどこから戻すかにも使うので直列化する。
         [SerializeField] private bool _lastSaveFailed;
         internal bool LastSaveFailed => _lastSaveFailed;
 
         private static string CurrentTexturePath(Texture2D tex) => SessionPersistence.TexturePathOf(tex);
 
         /// <summary>
-        /// 現在のテクスチャのマスク＋セッション（ゾーン/色/処理設定）をディスクへ保存する(書く順と読めなかった印の扱いは
+        /// 現在のテクスチャのマスク＋セッション（ゾーン/色/処理設定）をディスクへ保存する(書く順と読めなかったフラグの扱いは
         /// <see cref="EditingSession.Save"/>)。
-        /// ファイルに書けなかったら false（呼び出し側でユーザー通知に使う。窓の帯は <see cref="LastSaveFailed"/>）。
+        /// ファイルに書けなかったら false（呼び出し側でユーザー通知に使う。ウィンドウの帯は <see cref="LastSaveFailed"/>）。
         /// internal は RecipeSyncTests が直接呼ぶため。
         /// </summary>
         internal bool SavePersistedSessionForCurrentTexture() {
             // マスクの画面がまだ無ければ、マスクは読み込んでいない(空のマスクを書くとファイルを消す)。
             bool ok = Editing.Save(saveMasks: _maskView != null, out bool recipeChangedOutside);
-            // 外(git など)で書き換わったレシピを、窓の古い内容で上書きしない。窓が残るならレシピから読み直す。
+            // 外(git など)で書き換わったレシピを、ウィンドウの古い内容で上書きしない。ウィンドウが残るならレシピから読み直す。
             if (recipeChangedOutside) {
                 ScheduleRecipeReload();
             }
@@ -876,7 +876,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 保存に失敗している間だけ、Unity に「保存していない変更がある」と知らせる(窓を閉じる前に Unity 標準の確認が出る)。
+        /// 保存に失敗している間だけ、Unity に「保存していない変更がある」と知らせる(ウィンドウを閉じる前に Unity 標準の確認が出る)。
         /// 確認なしに閉じると、閉じる処理が文書と Undo の記録を手放すので、Ctrl+Z でも戻せない。保存が通っている間は立てない
         /// (タブに「*」が出て、閉じるたびに確認が出るのを避ける)。
         /// </summary>
@@ -889,9 +889,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 閉じる前の確認で「保存」を選んだとき: 保存をもう一度試す。失敗したら印を立てたままにして、閉じない
+        /// 閉じる前の確認で「保存」を選んだとき: 保存をもう一度試す。失敗したらフラグを立てたままにして、閉じない
         /// (Unity は、ここから戻った後も <c>hasUnsavedChanges</c> が立っていれば閉じるのをやめる)。
-        /// 「破棄」は既定のまま(印を下ろして閉じる。選んだ人は保存していない編集を失ってよいと言っている)。
+        /// 「破棄」は既定のまま(フラグを下ろして閉じる。選んだ人は保存していない編集を失ってよいと言っている)。
         /// </summary>
         public override void SaveChanges() {
             if (SavePersistedSessionForCurrentTexture()) {

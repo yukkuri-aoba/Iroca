@@ -49,7 +49,7 @@ namespace Iroca {
             get {
                 ForgetIfOutdated();
                 if (!_searched && _searchedFor != null) {
-                    // 探すテクスチャの組は、窓が開いているテクスチャのものを控えている(IrocaWindow.SourceTargets)。
+                    // 探すテクスチャの組は、ウィンドウが開いているテクスチャのものを保持している(IrocaWindow.SourceTargets)。
                     var targets = _host != null && _host.SourceTexture == _searchedFor
                         ? _host.SourceTargets() : MeshUvLocator.TargetTextures(_searchedFor);
                     _found = MeshUvLocator.FindForTexture(_searchedFor, targets);
@@ -105,7 +105,7 @@ namespace Iroca {
                 return;
             }
             _searchScheduled = true;
-            // delayCall で Unity は例外を受け止めない(投げると、同じ回に積まれた他のツールの処理が飛ぶ)ので、ここで受け止める。
+            // delayCall で Unity は例外を受け止めない(投げると、同じ回に積まれた他のツールの処理が実行されなくなる)ので、ここで受け止める。
             UnityEditor.EditorApplication.delayCall += () => {
                 _searchScheduled = false;
                 try {
@@ -312,7 +312,7 @@ namespace Iroca {
             UvChartMap.BuildBaked(w, h, sources);
 
         // 先に作るのは一辺 4096 まで。8K では地図が 128MB(作る間は 256MB。島が 65535 以上なら 256MB・512MB)になり、右クリックの「メッシュの形で」を使わなくても
-        // 窓を開いている間持ち続けることになる。辺が 4096 を超えるテクスチャは少ないので(2026-11-08 に手元の 2,489 枚で 0.6%)、
+        // ウィンドウを開いている間持ち続けることになる。辺が 4096 を超えるテクスチャは少ないので(2026-11-08 に手元の 2,489 枚で 0.6%)、
         // 超えるときは右クリックのときに Map() が作る(そのときだけ止まる)。
         const int MaxPrebuildSide = 4096;
         // 先に作らないと決めたか(寸法が大きい・決まらない)。地図を手放す・探し直すと戻る(ReleaseMap)。

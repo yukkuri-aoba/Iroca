@@ -22,7 +22,7 @@ namespace Iroca {
             // 左カラムは LeftColumnMin までの範囲でこの幅に譲る(テクスチャ非依存の固定値に
             // して、切替時に設定列の幅が動かないようにする)。
             // MaxSize=384 では 408 となり、既定ウィンドウ幅(728)＝左カラム下限 320 + 408 で
-            // ちょうど収まる。512 時代は予約 536 が左カラムを潰し、設定列の右端(数値
+            // ちょうど収まる。512 時代は予約 536 が左カラムの幅を押し縮め、設定列の右端(数値
             // フィールド・ボタン)がプレビューの下に隠れて見えていた。
             public const float PreviewColumnReserve = IrocaConsts.Preview.MaxSize + 24f;
             public const float RemoveButtonWidth = 22f;

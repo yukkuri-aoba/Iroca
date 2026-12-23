@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// 窓の上部の閉じられるお知らせを 1 行にまとめるかの判断(<see cref="ShouldCollapse"/>)。お知らせの帯そのものは UI Toolkit の
+    /// ウィンドウの上部の閉じられるお知らせを 1 行にまとめるかの判断(<see cref="ShouldCollapse"/>)。お知らせの帯そのものは UI Toolkit の
     /// <see cref="NoticeView"/>(IMGUI で描いていた頃の帯はここにあった。AI の準備の帯が段 5b で UI Toolkit に移り、使う所が無くなった)。
     /// </summary>
     internal static class NoticeBox {

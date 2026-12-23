@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// メッシュから UV0 と三角形を読む。読めないメッシュ(Read/Write 無効の扱いは Unity の版で違う)は例外で判定する。
+    /// メッシュから UV0 と三角形を読む。読めないメッシュ(Read/Write 無効の扱いは Unity のバージョンで違う)は例外で判定する。
     /// メッシュ探し(<see cref="MeshUvLocator"/>)と Scene のクリックの当たり判定(<see cref="SceneMeshPicker"/>)が
     /// 同じ読み方を別々に持っていたので、ここに 1 つ置く。
     /// </summary>

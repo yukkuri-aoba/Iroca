@@ -308,9 +308,9 @@ namespace Iroca {
                     GUI.DrawTexture(local, fillTex, ScaleMode.StretchToFill, true);
                     GUI.color = prevColor;
                 }
-                // 薄めている間は描き直しを続ける(エディタは要求が無いと再描画しない)。以前は毎フレーム本体・別窓・
-                // マスク編集の窓をすべて描き直していた。変わるのはプレビューの塗りの濃さだけなので、30 回/秒の予約で
-                // プレビューを描いている窓だけを描く(予約は IrocaWindow.TickRepaintWatch が RequestPreviewRepaint で捌く)。
+                // 薄めている間は描き直しを続ける(エディタは要求が無いと再描画しない)。以前は毎フレーム本体・別ウィンドウ・
+                // マスク編集のウィンドウをすべて描き直していた。変わるのはプレビューの塗りの濃さだけなので、30 回/秒の予約で
+                // プレビューを描いているウィンドウだけを描く(予約は IrocaWindow.TickRepaintWatch が RequestPreviewRepaint で処理する)。
                 _host.RequestRepaintAfter(SceneFadeFrameSeconds);
             } else if (_sceneFillTexture != null) {
                 ReleaseSceneFill(); // 消し終わったら手放す
@@ -320,7 +320,7 @@ namespace Iroca {
                 DrawUvSegments(h.outline, local, ref _sceneLineBuffer, IrocaColors.SceneHighlight);
             }
 
-            // 目印は明るい生地でも暗い生地でも沈まないよう、暗い縁取りの上に本体を重ねる(ほかの目印と同じ方針)。
+            // 目印は明るい生地でも暗い生地でも見えにくくならないよう、暗い縁取りの上に本体を重ねる(ほかの目印と同じ方針)。
             // 輪は折れ線で描く(Handles.DrawWireDisc の太さ指定は 3D 用で、GUI の座標では崩れる)。
             Vector2 center = PreviewCoords.UvToScreen(h.point, local);
             DrawSceneRing(center, 4f, new Color(0f, 0f, 0f, 0.6f));

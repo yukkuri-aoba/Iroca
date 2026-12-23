@@ -9,10 +9,10 @@
 // カスタムツールを既定で有効にして AI に出すので、使わせたくない利用者は MCPForUnity の Tools 画面で外す。
 //
 // 駆動経路: AI エージェントは execute_custom_tool("iroca_recolor", {...}) のように呼ぶ。
-// ツールは 3 つ（調べる・色替え・窓で開く）。各ツールは IrocaAutomation の公開静的 API を薄くラップするだけで、
+// ツールは 3 つ（調べる・色替え・ウィンドウで開く）。各ツールは IrocaAutomation の公開静的 API を薄くラップするだけで、
 // 判断は持たない（MCP の無いテストでも IrocaAutomation を直接測れるように）。
 // 説明文は AI が読むので英語。文は AutomationToolText にあり、公式の Unity CLI の連携（Code/PipelineIntegration）と同じものを使う。
-// MCPForUnity の型はツールの印（McpForUnityTool・ToolParameter）だけを使い、
+// MCPForUnity の型はツールの属性（McpForUnityTool・ToolParameter）だけを使い、
 // 応答は McpResponses が JObject で組む。
 #if IROCA_MCP_PRESENT
 using Newtonsoft.Json.Linq;
@@ -22,7 +22,7 @@ namespace Iroca.McpIntegration {
     /// <summary>
     /// 引数の JObject を Parameters へ読む。型の合わない欄（target が配列・max_colors が文字列など）は Newtonsoft が
     /// JsonException の仲間を投げるので、MCP の外へ漏らさず、どの欄がどの型かを AI に伝える失敗にする。
-    /// 捕まえるのは JsonException の仲間と、整数の桁あふれの OverflowException だけ（それ以外の不具合は握りつぶさない）。
+    /// 捕まえるのは JsonException の仲間と、整数の桁あふれの OverflowException だけ（それ以外の不具合は捕まえない）。
     /// </summary>
     internal static class McpArgs {
         internal static bool TryRead<T>(JObject @params, string expectedFields, out T value, out string error) where T : new() {
@@ -66,7 +66,8 @@ namespace Iroca.McpIntegration {
         }
 
         public static object HandleCommand(JObject @params) {
-            // 知らない欄は ToObject が黙って捨てる(maxColors と書くと既定の色数のまま通る)。綴りの間違いは断り、ほかは warnings に。
+            // 知らない欄は ToObject が何も知らせずに捨てる(maxColors と書くと既定の色数のまま通る)。
+            // 綴りの間違いは断り、ほかは warnings に。
             // 大文字小文字だけが違う欄は ToObject が読むので、そのまま通す。
             var unknownWarnings = new System.Collections.Generic.List<string>();
             if (@params != null) {
@@ -204,7 +205,7 @@ namespace Iroca.McpIntegration {
 
         /// <summary>
         /// 依頼を Iroca の JsonUtility が読める形にそろえる。読めない形ならその文言、よければ null。
-        /// JsonUtility は、配列の欄に配列でないもの(1 個のオブジェクト・数など)が来ると黙って空にし、数の欄の文字列は
+        /// JsonUtility は、配列の欄に配列でないもの(1 個のオブジェクト・数など)が来ると何も知らせずに空にし、数の欄の文字列は
         /// 数として読む("NaN" は 0)。Newtonsoft は素の NaN・Infinity を読むが、書き戻すと "NaN" の文字列になる
         /// (2022.3・6000.0 で確かめた)。そのままだと、masks を 1 個で渡すとマスク無しで成功し、at の NaN は [0, v] として
         /// 色替えしてしまうので、ここで直すか断る。
@@ -264,7 +265,7 @@ namespace Iroca.McpIntegration {
         }
     }
 
-    /// <summary>いろかの窓で開くツール（<see cref="IrocaAutomation.Open"/>）。人が手直しする入口。</summary>
+    /// <summary>いろかのウィンドウで開くツール（<see cref="IrocaAutomation.Open"/>）。人が手直しする入口。</summary>
     [McpForUnityTool("iroca_open", Description = AutomationToolText.OpenDescription)]
     public static class IrocaOpenTool {
         public class Parameters {

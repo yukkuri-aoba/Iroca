@@ -306,7 +306,7 @@ namespace Iroca {
             Color32* pixels = target.Ptr;
             ulong* bits = mask.Bits;
             // 列のマスク範囲は行に依らないので前計算する(オーバーレイは表示倍率に応じて
-            // OverlayMaxSize² まで大きくなるため、画素あたりの整数除算が効いてくる)。
+            // OverlayMaxSize² まで大きくなるため、画素あたりの整数除算の負荷が無視できなくなる)。
             var cx0 = new int[w];
             var cx1 = new int[w];
             for (int x = 0; x < w; x++) {

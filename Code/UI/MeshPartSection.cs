@@ -23,11 +23,11 @@ namespace Iroca {
         private const string ShowIslandsPrefKey = IrocaPrefs.ShowMeshIslands;
         // ツールチップに並べるメッシュ名の上限(多いアバターでツールチップが画面を覆わないように)
         private const int MaxListedMeshes = 20;
-        // メッシュ欄(ラベルを除く)の最小幅。ピッカーのボタンと名前の頭が見える程度。
+        // メッシュ欄(ラベルを除く)の最小幅。ピッカーのボタンと名前の先頭が見える程度。
         private const float MinObjectFieldWidth = 30f;
 
         /// <summary>
-        /// プレビューに UV の島の輪郭を重ねるか(ユーザーごとの表示設定)。プレビューの描画のたびに読むので、値は控えておく
+        /// プレビューに UV の島の輪郭を重ねるか(ユーザーごとの表示設定)。プレビューの描画のたびに読むので、値は覚えておく
         /// (EditorPrefs を毎回引かない。書くのはここだけ。<see cref="IrocaWindow.ShowDeveloperSettings"/> と同じ形)。
         /// </summary>
         public static bool ShowIslands {
@@ -51,7 +51,7 @@ namespace Iroca {
             new List<(Toggle, System.Func<bool>, System.Func<string>, System.Func<string>)>();
         private float _appliedLabelWidth = -1f;
 
-        // 状態の文言とメッシュの一覧のツールチップの控え(探した結果・指定の有無・言語が同じなら作り直さない)。
+        // 状態の文言とメッシュの一覧のツールチップを作ったときの条件(探した結果・指定の有無・言語が同じなら作り直さない)。
         private MeshUvLocator.Result _textFor;
         private bool _textSearching, _textManual;
         private LanguageMode _textLang = (LanguageMode)(-1);
@@ -120,7 +120,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。欄は狭くてもアイコンと名前の頭・ピッカーが見えれば使えるので、
+        /// メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。欄は狭くてもアイコンと名前の先頭・ピッカーが見えれば使えるので、
         /// 最小幅はラベル＋<see cref="MinObjectFieldWidth"/>(右の「探し直す」と合わせて設定列より広くならないように)。
         /// </summary>
         public void ApplyLabelWidth(float labelWidth) {
@@ -216,7 +216,7 @@ namespace Iroca {
             _host.RequestRepaint();
         }
 
-        /// <summary>窓へのドラッグ＆ドロップで渡された物を、欄で選んだときと同じに使う(IrocaWindow.DropTarget)。</summary>
+        /// <summary>ウィンドウへのドラッグ＆ドロップで渡された物を、欄で選んだときと同じに使う(IrocaWindow.DropTarget)。</summary>
         internal void UseDropped(GameObject dropped) => Pick(dropped);
 
         // 「探し直す」(手動の指定も外す)。
@@ -251,7 +251,7 @@ namespace Iroca {
                 : Localization.MeshStatusProjectFormat, found.found.Count);
         }
 
-        /// <summary>使っているメッシュの名前(どれを拾ったかの確認用)。</summary>
+        /// <summary>使っているメッシュの名前(どれが使われているかの確認用)。</summary>
         private static string MeshListTooltip(MeshUvLocator.Result found) {
             if (found == null || found.found.Count == 0) {
                 return Localization.MeshSourceTooltip;

@@ -9,7 +9,7 @@ namespace Iroca {
     /// 設定列の先頭の「② カラーゾーン」の欄(UI Toolkit。docs/ui-toolkit-migration.md の段 4)。見出しの折りたたみ・ゾーンのカード
     /// (<see cref="ZoneCard"/>。ゾーンの id ごとに 1 つ)・「スポイトで変えたい色を選ぶ / 別の色を追加」の行。☰ のドラッグで並べ替える。
     ///
-    /// 状態は窓と文書にあり、ここは写すだけ(<see cref="Refresh"/>)。並び順＝優先度(重なりは上のゾーンのみ適用)。説明は ☰ の
+    /// 状態はウィンドウと文書にあり、ここは写すだけ(<see cref="Refresh"/>)。並び順＝優先度(重なりは上のゾーンのみ適用)。説明は ☰ の
     /// ツールチップ(ZoneDragHandleTooltip)に集約し、常時表示の案内は置かない。
     /// </summary>
     internal sealed class ZoneListSection : VisualElement {
@@ -72,7 +72,7 @@ namespace Iroca {
             });
             Add(_foldout);
 
-            // 中身の左の字下げを外すための印(USS は自分の名前だけで選ぶ)。
+            // 中身の左の字下げを外すための目印(USS は自分の名前だけで選ぶ)。
             _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__foldout-content");
 
             _cards = new VisualElement { name = "iroca-zones-cards" };
@@ -95,7 +95,7 @@ namespace Iroca {
 
             // 色を足す入口は「スポイトで色を選ぶ → プレビューをクリック」に一本化する(NewZoneEyedropperId 参照)。有効なゾーンが
             // 無いときは大きく出して開始点にし(条件は NextStepHint の NextStepAddZone と揃える)、あるときは「別の色を追加」として
-            // 2 色目以降も同じ操作で足す。空のゾーンを作る従来の入口は、色を数値で入れたいとき用に横へ小さく残す。
+            // 2 色目以降も同じ操作で足す。空のゾーンを作る従来のボタンは、色を数値で入れたいとき用に横へ小さく残す。
             _addRow = new VisualElement { name = "iroca-zones-add-row" };
             _addRow.AddToClassList(UssClass + "__add-row");
             _addColor = new Button(() => {
@@ -114,7 +114,7 @@ namespace Iroca {
             _foldout.Add(_indicator);
             _foldout.Add(_ghost);
 
-            // 見えている高さ(窓の大きさ・上の案内の出入り)やカードの高さが変わったら、畳むカードを決め直す。
+            // 見えている高さ(ウィンドウの大きさ・上の案内の出入り)やカードの高さが変わったら、畳むカードを決め直す。
             RegisterCallback<GeometryChangedEvent>(_ => Refresh());
         }
 
@@ -155,7 +155,7 @@ namespace Iroca {
             return -1;
         }
 
-        /// <summary>文書と窓の状態を写す(前と同じなら触らない)。</summary>
+        /// <summary>文書とウィンドウの状態を写す(前と同じなら触らない)。</summary>
         public void Refresh() {
             if (_refreshing) {
                 return;
@@ -224,7 +224,7 @@ namespace Iroca {
                     _byKey.Add(_keys[i], card);
                 }
                 if (_cards.IndexOf(card) != i) {
-                    // 並びを合わせるだけ(要素は動かしても、中の欄のフォーカスと色の窓の行き先は保たれる)。
+                    // 並びを合わせるだけ(要素は動かしても、中の欄のフォーカスと色のウィンドウの行き先は保たれる)。
                     _cards.Insert(Mathf.Min(i, _cards.childCount), card);
                 }
             }
@@ -305,8 +305,8 @@ namespace Iroca {
 
         /// <summary>
         /// 開いておくカードを決める(<paramref name="want"/> = 高さから決めた先、<paramref name="now"/> = 今)。欄を使っている間
-        /// (この窓の色の窓が出ている・本文の入力欄に打っている途中)は替えない。畳むと欄が押せなくなり、選んでいる色・打ちかけの値が
-        /// 黙って捨てられる。空いたら替える。別のカードを押したときは、押した側で手放してから来る(ZoneCard.Pressed →
+        /// (このウィンドウの色のウィンドウが出ている・本文の入力欄に打っている途中)は替えない。畳むと欄が押せなくなり、選んでいる色・打ちかけの値が
+        /// 何も知らせずに捨てられる。空いたら替える。別のカードを押したときは、押した側で手放してから来る(ZoneCard.Pressed →
         /// IrocaWindow.ReleaseZoneFields)。
         /// </summary>
         internal static int ChooseExpanded(int want, int now, bool fieldsInUse) => fieldsInUse ? now : want;
@@ -361,8 +361,8 @@ namespace Iroca {
 
         /// <summary>☰ を押した(マニピュレータから。internal はテストも呼ぶため)。</summary>
         internal void BeginDrag(ZoneCard card, VisualElement handle, int pointerId, Vector2 position) {
-            // 窓は掴んでいると言うのに、欄は何も掴んでいない(掴んだ途中で欄が作り直された・捕捉を失った通知が来なかった)。
-            // 古い掴みを捨てる。捨てないと、二度と掴めない。
+            // ウィンドウの側は掴んでいる状態なのに、欄は何も掴んでいない(掴んだ途中で欄が作り直された・捕捉を失った通知が来なかった)。
+            // 古い掴んだ状態を捨てる。捨てないと、二度と掴めない。
             if (Host.IsDraggingZone && _dragCard == null) {
                 Host.CancelZoneDrag();
             }
@@ -446,7 +446,7 @@ namespace Iroca {
             Refresh();
         }
 
-        /// <summary>ドラッグを並べ替えずにやめる(窓の CancelZoneDrag から。ポインタを捕捉していれば放す)。</summary>
+        /// <summary>ドラッグを並べ替えずにやめる(ウィンドウの CancelZoneDrag から。ポインタを捕捉していれば放す)。</summary>
         internal void CancelDrag() {
             if (_dragCard == null) {
                 return;
@@ -470,8 +470,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// ☰ の入力。押して捕捉し(窓の外で離しても届く)、動かして差し込み位置を示し、離して並べ替える。捕捉を奪われた
-        /// (PointerCaptureOutEvent: ほかの窓・ダイアログが取った)ときは並べ替えずにやめる。
+        /// ☰ の入力。押して捕捉し(ウィンドウの外で離しても届く)、動かして差し込み位置を示し、離して並べ替える。捕捉を奪われた
+        /// (PointerCaptureOutEvent: ほかのウィンドウ・ダイアログが取った)ときは並べ替えずにやめる。
         /// </summary>
         private sealed class ZoneDragManipulator : PointerManipulator {
             private readonly ZoneListSection _section;

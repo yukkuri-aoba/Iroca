@@ -133,7 +133,7 @@ namespace Iroca {
 
         public static string[] ListJson(string folder) {
             // 権限不足・読み取り専用・パス長超過などで例外になり得る。呼び出し元は
-            // UI の描画中（プリセット一覧）や MCP なので、素通しすると OnGUI が壊れるか
+            // UI の描画中（プリセット一覧）や MCP なので、例外をそのまま通すと OnGUI が壊れるか
             // JSON でなく例外が返る。空リスト扱いにして警告だけ残す。
             try {
                 return Directory.Exists(folder)
@@ -145,14 +145,14 @@ namespace Iroca {
             }
         }
 
-        // 頭から読む量。sourceTextureGuid は IrocaPresetData の先頭近くのフィールドで、JsonUtility は宣言の順に
+        // 先頭から読む量。sourceTextureGuid は IrocaPresetData の先頭近くのフィールドで、JsonUtility は宣言の順に
         // 書くので、整形した JSON でも数行目に出る。マスク入りのプリセットは数 MB になるので全部は読まない。
         private const int GuidProbeChars = 2048;
         private static readonly System.Text.RegularExpressions.Regex s_sourceGuidPattern =
             new System.Text.RegularExpressions.Regex("\"sourceTextureGuid\"\\s*:\\s*\"([0-9a-fA-F]*)\"");
 
         /// <summary>
-        /// プリセットを作ったテクスチャの GUID を、ファイルの頭だけ読んで返す(一覧で「このテクスチャで作った」を
+        /// プリセットを作ったテクスチャの GUID を、ファイルの先頭だけ読んで返す(一覧で「このテクスチャで作った」を
         /// 見分けるため。全体を読み込まない)。無い・読めないときは空。
         /// </summary>
         public static string ReadSourceTextureGuid(string filePath) {

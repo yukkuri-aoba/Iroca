@@ -67,13 +67,13 @@ namespace Iroca {
     }
 
     /// <summary>
-    /// 拡大表示に並べるタイルの範囲(列 [C0, C1) × 行 [R0, R1))と、その画素を作る土台の版。同じ要求なら同じ画素になる
+    /// 拡大表示に並べるタイルの範囲(列 [C0, C1) × 行 [R0, R1))と、その画素を作る土台のバージョン。同じ要求なら同じ画素になる
     /// (表示中と同じなら作り直さない)。
     /// </summary>
     internal readonly struct DetailTileRange : IEquatable<DetailTileRange> {
         public readonly DetailTileGrid Grid;
         public readonly int C0, R0, C1, R1;
-        // 土台の中身の版(変更後は PreviewPipeline.DetailOutputVersion、変更前は DetailSourceVersion)。
+        // 土台の中身のバージョン(変更後は PreviewPipeline.DetailOutputVersion、変更前は DetailSourceVersion)。
         public readonly int Version;
 
         public DetailTileRange(DetailTileGrid grid, int c0, int r0, int c1, int r1, int version) {
@@ -96,7 +96,7 @@ namespace Iroca {
             return new DetailTileRange(grid, c0, r0, c1, r1, version);
         }
 
-        /// <summary>同じタイルの並びを、別の土台(版)で作る要求。</summary>
+        /// <summary>同じタイルの並びを、別の土台(バージョン)で作る要求。</summary>
         public DetailTileRange WithVersion(int version) => new DetailTileRange(Grid, C0, R0, C1, R1, version);
 
         // 並べた 1 枚が覆う元の画素の範囲と、その画素数。
@@ -115,13 +115,13 @@ namespace Iroca {
     }
 
     /// <summary>
-    /// 縮めたタイルの控え(Mono のヒープの外)。持つのは 1 つの格子・1 つの版の分だけで、要求が替わったら(倍率・土台の
-    /// 寸法・中身の版)前の分を捨てる。上限の枚数を超えたら、いちばん長く使っていないものから手放す。
-    /// 縮めないタイル(等倍以上)は元の画素を写すだけなので控えない。
+    /// 縮めたタイルのキャッシュ(Mono のヒープの外)。持つのは 1 つの格子・1 つのバージョンの分だけで、要求が替わったら(倍率・土台の
+    /// 寸法・中身のバージョン)前の分を捨てる。上限の枚数を超えたら、いちばん長く使っていないものから手放す。
+    /// 縮めないタイル(等倍以上)は元の画素を写すだけなのでキャッシュしない。
     /// どのスレッドからでも呼べる(切り出しのジョブ・先読みのジョブ・「元を表示」のメインスレッド)。
     /// </summary>
     internal sealed unsafe class DetailTileCache {
-        // 控える枚数の下限。4K の土台で、ふつうの枠(見えている範囲＋余白)と先読みの 1 周を足しても収まる。1 枚 256KB なので 16MB。
+        // キャッシュする枚数の下限。4K の土台で、ふつうの枠(見えている範囲＋余白)と先読みの 1 周を足しても収まる。1 枚 256KB なので 16MB。
         // 大きな枠で見ているときは EnsureCapacity で広げる(足りないと、先読みが見えているタイルを追い出して毎回作り直す)。
         internal const int MaxTiles = 64;
 
@@ -138,10 +138,10 @@ namespace Iroca {
             public long Used;
         }
 
-        /// <summary>縮めて作ったタイルの延べ枚数(テストが、控えを使ったかを見る)。</summary>
+        /// <summary>縮めて作ったタイルの延べ枚数(テストがキャッシュを使ったかを見る)。</summary>
         internal int ComputedTiles;
 
-        /// <summary>控えている枚数。</summary>
+        /// <summary>キャッシュにある枚数。</summary>
         internal int Count {
             get {
                 lock (_gate) {
@@ -151,8 +151,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// これから作る要求(格子と土台の版)に合わせる。違えば前の分を捨てる。メインスレッドが要求を出すときに呼ぶ
-        /// (前の要求で走っているジョブが後から作ったタイルは、控えに入らない)。
+        /// これから作る要求(格子と土台のバージョン)に合わせる。違えば前の分を捨てる。メインスレッドが要求を出すときに呼ぶ
+        /// (前の要求で走っているジョブが後から作ったタイルはキャッシュに入らない)。
         /// </summary>
         internal void Retarget(DetailTileGrid grid, int version) {
             lock (_gate) {
@@ -166,14 +166,14 @@ namespace Iroca {
             }
         }
 
-        /// <summary>これから作る範囲(見えている範囲と先読みの 1 周)の枚数を控えられるようにする。下限は <see cref="MaxTiles"/>。</summary>
+        /// <summary>これから作る範囲(見えている範囲と先読みの 1 周)の枚数をキャッシュできるようにする。下限は <see cref="MaxTiles"/>。</summary>
         internal void EnsureCapacity(int tiles) {
             lock (_gate) {
                 _capacity = System.Math.Max(MaxTiles, tiles);
             }
         }
 
-        /// <summary>控えを全部手放す(テクスチャを替えた・拡大表示をやめた・閉じた)。</summary>
+        /// <summary>キャッシュを全部手放す(テクスチャを替えた・拡大表示をやめた・閉じた)。</summary>
         internal void Clear() {
             lock (_gate) {
                 DropAllLocked();
@@ -188,7 +188,7 @@ namespace Iroca {
             _tiles.Clear();
         }
 
-        /// <summary>控えに無ければ作る(縮めるタイルだけ)。控えにあるか、作って控えに入れたら true。</summary>
+        /// <summary>キャッシュに無ければ作る(縮めるタイルだけ)。キャッシュにあるか、作ってキャッシュに入れたら true。</summary>
         internal bool Prefetch(DetailTileGrid grid, int version, int c, int r, NativePixels source) {
             var tile = Get(grid, version, c, r, source);
             if (tile == null) {
@@ -199,8 +199,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// タイル (c, r) の画素(参照を 1 つ足して返す。呼び出し側が手放す)。控えにあればそれ、無ければ土台 source から
-        /// 縮めて作り、要求が今のものなら控えに入れる。
+        /// タイル (c, r) の画素(参照を 1 つ足して返す。呼び出し側が手放す)。キャッシュにあればそれ、無ければ土台 source から
+        /// 縮めて作り、要求が今のものならキャッシュに入れる。
         /// </summary>
         internal NativePixels Get(DetailTileGrid grid, int version, int c, int r, NativePixels source) {
             long key = (long)r * grid.Columns + c;
@@ -215,7 +215,7 @@ namespace Iroca {
             var made = Make(grid, c, r, source);
             System.Threading.Interlocked.Increment(ref ComputedTiles);
             lock (_gate) {
-                // 作っている間に要求が替わった(古い要求のジョブ)なら控えない。同じタイルを先に入れたものがあればそちらを使う。
+                // 作っている間に要求が替わった(古い要求のジョブ)ならキャッシュしない。同じタイルを先に入れたものがあればそちらを使う。
                 if (!Current(grid, version)) {
                     return made;
                 }
@@ -265,7 +265,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 範囲 range のタイルを並べた 1 枚(参照 1 で返す。寸法は range.TexelsW × TexelsH)。縮めるタイルは控え cache を
+        /// 範囲 range のタイルを並べた 1 枚(参照 1 で返す。寸法は range.TexelsW × TexelsH)。縮めるタイルはキャッシュ cache を
         /// 通し、縮めないタイルは土台から直接写す。取り消されたら途中で投げる。
         /// </summary>
         internal static NativePixels Assemble(DetailTileRange range, NativePixels source, DetailTileCache cache,

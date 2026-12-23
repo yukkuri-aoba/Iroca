@@ -4,7 +4,7 @@
 namespace Iroca {
     // EditingSession のうち、保存と復元: テクスチャごとのファイル(マスク = MaskFileStore、ゾーンと設定 = SessionFileStore)と、
     // 結び付いたレシピ。どこから読み・どこへ書くかの規則は SessionPersistence と各ストアが持ち、ここは編集中の文書とマスクへ
-    // 当てる順と、「ファイルを読めなかった」印を持つ(2026-11-13 まで、印と順はウィンドウとマスクの画面が持っていた)。
+    // 当てる順と、「ファイルを読めなかった」フラグを持つ(2026-11-13 まで、フラグと順はウィンドウとマスクの画面が持っていた)。
     // 画面の後始末(重ね表示の作り直し・AI 提案の取り消し・Undo の記録・知らせ)は呼ぶ側(ウィンドウ・マスクの画面)。
     internal sealed partial class EditingSession {
         /// <summary>今のテクスチャに結び付いたレシピ(無ければ null)。</summary>
@@ -79,8 +79,8 @@ namespace Iroca {
                 // 展開規則(寸法不一致・壊れた項目は捨てる)は Core の MaskStateCodec と同じ(MaskWorkspace.DecodeFrom)。
                 Masks.DecodeFrom(fileState, out int dropped);
                 // 読めない項目があったら、読めた分で開くが、読めなかったファイルと同じく扱う(次の保存の前に元のファイルを .bak に
-                // 残し、窓に帯を出す)。黙って捨てると、次の保存でファイルからも消える。レシピから読むときは .bak の仕組みが無いので、
-                // 警告(DecodeFrom が出す)だけ。
+                // 残し、ウィンドウに帯を出す)。何も知らせずに捨てると、次の保存でファイルからも消える。
+                // レシピから読むときは .bak の仕組みが無いので、警告(DecodeFrom が出す)だけ。
                 if (dropped > 0) {
                     MaskLoadFailed = true;
                 }
@@ -92,7 +92,7 @@ namespace Iroca {
             MaskLoadFailed = unreadable || fileState != null;
 
             // レシピが結び付いていれば、同じ内容がレシピにある。読めないまま空で進むと、次の保存でレシピのマスクまで空になる
-            // (印が守るのはファイルだけ)。印は残すので、ファイルは次の保存で退避してから書き直す。
+            // (フラグが守るのはファイルだけ)。フラグは残すので、ファイルは次の保存で退避してから書き直す。
             if (MaskLoadFailed) {
                 RestoreMasksFromBoundRecipe();
             }
@@ -100,9 +100,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// いまのテクスチャのマスクのファイルが読めるかを確かめ直す(Undo でテクスチャが戻ったとき。読めなかった印はテクスチャごと)。
+        /// いまのテクスチャのマスクのファイルが読めるかを確かめ直す(Undo でテクスチャが戻ったとき。読めなかったフラグはテクスチャごと)。
         /// 読めても、編集中が空なのにファイルに中身があれば、編集中は読めなかったときのまま(空の保存でファイルは消えるので、ふつうは
-        /// 食い違わない)。そのまま保存するとファイルを消すので、印を立てたままにする。
+        /// 食い違わない)。そのまま保存するとファイルを消すので、フラグを立てたままにする。
         /// </summary>
         internal void RecheckMaskFile() {
             string path = StorageKey;
@@ -150,7 +150,7 @@ namespace Iroca {
 
         // ─────────────── セッションのファイル ───────────────
 
-        /// <summary>読めなかった印を下ろす(編集内容をまるごと読み直す前。読む元はこれから決まる)。</summary>
+        /// <summary>読めなかったフラグを下ろす(編集内容をまるごと読み直す前。読む元はこれから決まる)。</summary>
         internal void ForgetSessionLoadFailure() => SessionLoadFailed = false;
 
         /// <summary>
@@ -167,7 +167,7 @@ namespace Iroca {
 
         /// <summary>
         /// セッションのファイルが読めるかを確かめ直す。読めても、編集中が空なのにファイルに中身があれば、編集中は読めなかったときのまま
-        /// (空のセッションは保存でファイルごと消えるので、ふつうは食い違わない)。そのまま保存するとファイルを消すので、読めなかった印を
+        /// (空のセッションは保存でファイルごと消えるので、ふつうは食い違わない)。そのまま保存するとファイルを消すので、読めなかったフラグを
         /// 立てたままにする。<paramref name="adoptMissed"/> ならファイルの中身を読む。レシピが結び付いていればレシピが正なので見ない。
         /// </summary>
         internal void RecheckSessionFile(bool adoptMissed) {
@@ -190,12 +190,12 @@ namespace Iroca {
         /// ファイルに書けなかったら false(呼ぶ側が利用者に知らせる)。
         /// <paramref name="saveMasks"/> が false ならマスクのファイルには書かない(マスクをまだ読み込んでいないとき。空のマスクを
         /// 書くとファイルを消す)。<paramref name="recipeChangedOutside"/> は、結び付いたレシピが外(git など)で書き換わっていて
-        /// 書かなかったか(窓の古い内容で上書きしない。呼ぶ側がレシピから読み直す)。
+        /// 書かなかったか(ウィンドウの古い内容で上書きしない。呼ぶ側がレシピから読み直す)。
         /// </summary>
         internal bool Save(bool saveMasks, out bool recipeChangedOutside) {
             var saved = ToSaveState();
             bool maskOk = !saveMasks || SaveMasksToFile(saved.maskState);
-            // 中身を書けたら印を下ろす(立てたままだと、次の保存で .bak を新しい中身で上書きして元のファイルを失う)。
+            // 中身を書けたらフラグを下ろす(立てたままだと、次の保存で .bak を新しい中身で上書きして元のファイルを失う)。
             bool sessionOk = SessionPersistence.SaveToFile(Document.sourceTexture, saved, SessionLoadFailed, out bool wroteContent);
             if (wroteContent) {
                 SessionLoadFailed = false;

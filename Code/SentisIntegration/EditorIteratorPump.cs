@@ -27,7 +27,7 @@ namespace Iroca.SentisIntegration {
         int _totalSteps;
         int _steps;
         int _ticks;
-        // 最後に知らせた進みの百分率(-1 = まだ知らせていない)。
+        // 最後に知らせた進捗の百分率(-1 = まだ知らせていない)。
         int _reportedPercent;
         bool _running;
 
@@ -92,16 +92,16 @@ namespace Iroca.SentisIntegration {
                 return;
             }
             // 完了の通知は推論の外で呼ぶ(中で投げたものを推論の失敗と取り違えない。以前は Stop が
-            // onError を外した後だったので、黙って捨てられていた)。
+            // onError を外した後だったので、何も知らせずに捨てられていた)。
             if (done != null) {
                 CallGuarded(done);
             }
         }
 
         /// <summary>
-        /// 進みを知らせるか。整数の百分率が、前に知らせたときから変わったときだけ true(lastPercent を進める)。
-        /// 受け取る側は状態が変わったとして窓の描き直しを頼むので、更新のたびに知らせると、計算の間ずっと(CPU だと数十秒)
-        /// 開いている窓を全面で描き直し続ける。進みの棒は 1% より細かく動いても見分けられない。
+        /// 進捗を知らせるか。整数の百分率が、前に知らせたときから変わったときだけ true(lastPercent を進める)。
+        /// 受け取る側は状態が変わったとしてウィンドウの描き直しを頼むので、更新のたびに知らせると、計算の間ずっと(CPU だと数十秒)
+        /// 開いているウィンドウを全面で描き直し続ける。進捗バーは 1% より細かく動いても見分けられない。
         /// </summary>
         internal static bool PercentChanged(int steps, int totalSteps, ref int lastPercent) {
             int percent = (int)(steps * 100L / totalSteps);

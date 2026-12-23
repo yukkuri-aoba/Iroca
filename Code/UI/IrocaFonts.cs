@@ -19,7 +19,7 @@ namespace Iroca {
     /// 分けるのは、Unity 2022.3 が代替から引いた字を太さを区別せずに主のフォントへ覚えるため(UUM-74353。iroca-window.uss の末尾)。
     /// Unity の内蔵のフォントは書き換えない(エディタ全体の表示が変わる)。
     ///
-    /// 作ったフォントは OS のフォントを読むだけで、アセットには保存しない。窓をまたいで使い回し、スクリプトの再読み込みの前に捨てる。
+    /// 作ったフォントは OS のフォントを読むだけで、アセットには保存しない。ウィンドウをまたいで使い回し、スクリプトの再読み込みの前に捨てる。
     /// </summary>
     internal static class IrocaFonts {
         // 字形を作る大きさ。Unity の内蔵の設定(Inter・Yu Gothic UI とも 90)に合わせる。
@@ -37,7 +37,7 @@ namespace Iroca {
         private static FontAsset s_regular, s_bold;
         private static bool s_built;
 
-        /// <summary>窓・インスペクターの根に、普通の太さのフォントを付ける(子へ継がれる)。替えない環境では何もしない。</summary>
+        /// <summary>ウィンドウ・インスペクターの根に、普通の太さのフォントを付ける(子へ継がれる)。替えない環境では何もしない。</summary>
         public static void ApplyTo(VisualElement root) {
             EnsureBuilt();
             if (s_regular != null) {

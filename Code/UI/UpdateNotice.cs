@@ -15,7 +15,7 @@ namespace Iroca {
         internal const string ManualAnchor = "#install-update";
 
         /// <summary>
-        /// 帯を出すか(窓の上の閉じられるお知らせの数に入れる)。頃合いなら確認も始める。
+        /// 帯を出すか(ウィンドウの上の閉じられるお知らせの数に入れる)。頃合いなら確認も始める。
         /// </summary>
         public static bool BannerShown() {
             UpdateCheck.CheckIfDue();
@@ -29,7 +29,7 @@ namespace Iroca {
                 guiHandler = _ => {
                     EditorGUILayout.Space(4);
                     // スポイトでクリックしたら、その場で自動調整までかけてから塗るか(IrocaWindow.AutoTuneOnPick。2026-11-23)。
-                    // 窓の縦幅を使わないよう、PC ごとの設定の置き場であるここに置く。
+                    // ウィンドウの縦幅を使わないよう、PC ごとの設定の置き場であるここに置く。
                     bool autoTune = EditorGUILayout.ToggleLeft(
                         TempContent.Of(Localization.AutoTuneOnPickToggle, Localization.AutoTuneOnPickToggleTooltip),
                         IrocaWindow.AutoTuneOnPick);

@@ -55,7 +55,7 @@ namespace Iroca {
         [System.NonSerialized] private float _fitScale = 1f;
         // 全体表示の倍率の下限(枠が異常に小さい実測値で 0 や負にならないための保険)。
         private const float MinFitScale = 0.05f;
-        // 全体表示の画像と枠の間に残す丸めの逃げ(px)。これが無いと浮動小数の端数で
+        // 全体表示の画像と枠の間に残す、丸め誤差のための余裕(px)。これが無いと浮動小数の端数で
         // 100% でもスクロールバーが出ることがある。
         private const float FitSlack = 2f;
 
@@ -96,7 +96,7 @@ namespace Iroca {
         /// <summary>
         /// 高さ <paramref name="columnHeight"/> のカラムで、正方形の画像を枠の高さいっぱいに全体表示するのに要るカラムの幅
         /// (<see cref="ComputeFitScale"/> の幅と高さの制約がちょうど釣り合う幅)。ホストはこれを目安に左右の列を分け、
-        /// 横に広い窓でプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
+        /// 横に広いウィンドウでプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
         /// 枠より上の UI(プレビューの見出しの欄。UI Toolkit が配置した高さ)。まだ配置されていなければ(0 以下)0 を返す。
         /// テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。
         /// </summary>
@@ -115,7 +115,7 @@ namespace Iroca {
         /// <summary>
         /// 正方形の全体表示の計算に使う、スクロールビューの余白と縦バーの幅(<see cref="GUI.skin"/> の値)。
         /// <see cref="GUI.skin"/> は OnGUI の外で読むと例外になるので、OnGUI の外からも呼ばれる
-        /// <see cref="SquareFitSides"/>(上部の写し直しから)は、描画の中で控えたこの値を使う(2026-12-11)。
+        /// <see cref="SquareFitSides"/>(上部の写し直しから)は、描画の中で覚えたこの値を使う(2026-12-11)。
         /// </summary>
         internal readonly struct ScrollMetrics {
             public readonly float PadHorizontal;
@@ -137,10 +137,10 @@ namespace Iroca {
             }
         }
 
-        // 描画の中(ColumnWidthForSquareFit)で控えた値。まだ描いていなければ null。
+        // 描画の中(ColumnWidthForSquareFit)で覚えた値。まだ描いていなければ null。
         private static ScrollMetrics? s_scrollMetrics;
 
-        /// <summary>OnGUI の外でも読める <see cref="ScrollMetrics"/>。描画の中で控えた値、無ければ組み込みのスキンの値。</summary>
+        /// <summary>OnGUI の外でも読める <see cref="ScrollMetrics"/>。描画の中で覚えた値、無ければ組み込みのスキンの値。</summary>
         internal static ScrollMetrics CurrentScrollMetrics {
             get {
                 if (s_scrollMetrics.HasValue) {
@@ -151,7 +151,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>テスト用: 控えた値を置き換える(null で控え無しへ戻す)。</summary>
+        /// <summary>テスト用: 覚えた値を置き換える(null で未記録の状態へ戻す)。</summary>
         internal static void SetScrollMetricsForTest(ScrollMetrics? metrics) {
             s_scrollMetrics = metrics;
         }
@@ -267,11 +267,11 @@ namespace Iroca {
         [System.NonSerialized] private PreviewPipeline _pipeline;
         internal PreviewPipeline Pipeline => _pipeline;
 
-        // マウスのボタンを押したままか(ホストの窓の PointerHeld。IMGUI の hotControl と UI Toolkit の捕捉の両方を見る)。
+        // マウスのボタンを押したままか(ホストのウィンドウの PointerHeld。IMGUI の hotControl と UI Toolkit の捕捉の両方を見る)。
         private bool PointerHeld => _host != null ? _host.PointerHeld : GUIUtility.hotControl != 0;
 
         /// <summary>
-        /// プレビューの作り直しの要求。立てた時刻を体感速度の起点(操作の時刻)として控える(PreviewLatency)。
+        /// プレビューの作り直しの要求。立てた時刻を体感速度の起点(操作の時刻)として記録する(PreviewLatency)。
         /// 編集はウィンドウが EditingSession.Changed を受けて立てる(IrocaWindow.OnEditChanged)。
         /// 自動保存は Changed を直接見る(AutosaveSchedule)。下ろすのは計算の側(受け取ったとき)だけ。
         /// </summary>
@@ -314,7 +314,7 @@ namespace Iroca {
 
         /// <summary>
         /// スクロールの上限に使う枠の大きさ。前の描画で測った枠(<paramref name="measured"/>)が、いま指定した大きさ
-        /// (<paramref name="requested"/>)とレイアウトの丸めの分(1 未満)しか違わなければ測った方を、違えば(窓の大きさが
+        /// (<paramref name="requested"/>)とレイアウトの丸めの分(1 未満)しか違わなければ測った方を、違えば(ウィンドウの大きさが
         /// 変わった・まだ測っていないなど)指定した方を使う。向きごとに決める。
         /// </summary>
         internal static Vector2 MeasuredFrameSize(Vector2 requested, Vector2 measured) {
@@ -338,7 +338,7 @@ namespace Iroca {
         // プレビュー枠の幅をここへ固定するために使う(理由は Draw の frameW 算出コメント)。
         // 0 は未設定＝従来どおり ExpandWidth で親のクライアント幅いっぱいに伸ばす。
         [System.NonSerialized] public float availableColumnWidth;
-        // プレビュー枠の下の Space(4) と丸めの逃げ。動的高さの計算で差し引く。
+        // プレビュー枠の下の Space(4) と丸め誤差の余裕。動的高さの計算で差し引く。
         private const float ViewportBottomPadding = 8f;
 
         // 拡大中のドラッグでは、古い拡大表示(前の確定から切り出したもの)を隠して、追従しているプロキシを
@@ -438,7 +438,7 @@ namespace Iroca {
         internal NativePixels DetailOutput => _pipeline?.DetailOutput;
 
         // テスト・計測(WindowOutputParityTests・MemoryBench)が、OnGUI を回さずに作り直し、概要段・確定段の
-        // 終わりを待って確定段の出力を読むための口。
+        // 終わりを待って確定段の出力を読むためのメンバー。
         internal void GeneratePreviewAsync(bool dragOnly = false) => _pipeline?.GeneratePreviewAsync(dragOnly);
         internal bool IsGenerating => _pipeline != null && _pipeline.IsGenerating;
         internal NativePixels FullOutput => _pipeline?.FullOutput;
@@ -498,12 +498,12 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 本体にプレビューを描かないとき(幅の狭い窓・別ウィンドウへ切り出している間)も、計算だけは進める。作り直しは
+        /// 本体にプレビューを描かないとき(幅の狭いウィンドウ・別ウィンドウへ切り出している間)も、計算だけは進める。作り直しは
         /// <see cref="Draw"/> の中から進むので、描かないと止まり、シーンのアバターの色(結果で変わる)が追従しなかった。
         /// 届いた結果は表示の前の 1 枚だけが残る(<see cref="PreviewPipeline.TakePendingFrame"/>)。
         /// </summary>
         internal void TickWithoutDrawing() {
-            // どこにもプレビューを描いていない(切り出した窓も無いか裏のタブ)間は、拡大表示も要らない。
+            // どこにもプレビューを描いていない(切り出したウィンドウも無いか裏のタブ)間は、拡大表示も要らない。
             if (_pipeline != null && !IrocaPreviewWindow.IsShown) {
                 _pipeline.DetailWanted = false;
             }
@@ -547,7 +547,7 @@ namespace Iroca {
             }
 
             // エクスポートと同じフル解像度ソースを確保（プレビュー＝実結果の一致のため）。
-            // 原本が読めなければインポート済みテクスチャへ落ちるので、
+            // 原本が読めなければインポート済みテクスチャに切り替わるので、
             // ここで Read/Write を別途要求しない（PNG/JPG は Read/Write なしで表示できる）。
             // PNG は別スレッドで読み、読み終えるまでは案内だけを出す(エディタを止めない)。読んでいるかは Layout のときに
             // 決める(同じフレームの他のイベントも同じものを描く)。
@@ -607,14 +607,14 @@ namespace Iroca {
             // GUILayout は外側 ScrollView の clientWidth をそのまま配るが、GUIScrollGroup は
             // 「子の最小幅がカラム幅を超えたら clientWidth をその最小幅まで広げ、子をその幅で
             // 並べる」仕様で、横バーの style を GUIStyle.none にしてもレイアウト上の横スクロールは
-            // 生きている(none は"描かない・幅0"であって"許可しない"ではない)。
+            // 有効なまま(none は"描かない・幅0"であって"許可しない"ではない)。
             // その結果、(段 6 までこの中にあった)操作行(比較/差分・ズーム率・生成状態)の最小幅がカラム幅を超えるほど
             // 狭い横並びでは、生成状態ラベルが出入りするだけで枠幅が数十 px 動き、
             //   ・枠幅がカラム可視幅を超えた分、画像右端がカラムのクリップ外に出る
             //     (内側の横スクロールでも届かない＝右端が外側スクロールバーの位置で隠れる)
             //   ・横スクロールの可動域(内容幅 − 枠幅)が縮み、右端まで送った表示が左へ戻る
             // が同時に起きていた。カラム幅から外側縦バー分を引いた固定値にすれば、枠は常に
-            // カラムの可視範囲へ収まり、chrome の都合で幅が動かない。縦バーは出入りするので
+            // カラムの可視範囲へ収まり、周りの UI の都合で幅が動かない。縦バーは出入りするので
             // 常に引いておく(左カラムで縦バーを常時確保しているのと同じ「幅を動かさない」方針)。
             var vBarStyle = GUI.skin.verticalScrollbar;
             float vBarReserve = vBarStyle.fixedWidth + vBarStyle.margin.left;
@@ -667,8 +667,8 @@ namespace Iroca {
             float contentH = displayH + scrollPad.vertical + (panelCount == 2 ? ComparisonLabelHeight : 0f);
 
             // 詳細クロップの「見えている範囲」は上で確定させた枠幅(frameW)を使う。テクスチャ
-            // 実寸基準だと、広いウィンドウで可視幅を過小評価して右側の高解像度クロップを
-            // 取りこぼす。カラム幅が未設定のホストでは実測値(_viewportWidth)、それも未計測の
+            // 実寸基準だと、広いウィンドウで可視幅を過小評価して右側が高解像度クロップに
+            // 含まれなくなる。カラム幅が未設定のホストでは実測値(_viewportWidth)、それも未計測の
             // 初回フレームだけテクスチャ基準を暫定値にする(過大評価＝安全側)。
             float fallbackViewW = Mathf.Min(imagesW,
                 previewTexture.width * panelCount + (panelCount - 1) * IrocaConsts.Preview.PanelSpacing)
@@ -685,8 +685,8 @@ namespace Iroca {
                 // 枠はカラムの残り(FrameHeightBudget)を上限に、内容の高さまで縮める。全体表示(100%)では
                 // 画像がちょうど収まるので枠＝画像で、スクロールバーは出ない。拡大中は残りいっぱいまで
                 // 使い、縮小中は画像の高さまで縮む(枠の下に余白を作らない)。
-                // 横バーの分の高さは、画像が枠より横に広いときだけ足す。縦にもはみ出すときは縦バーが
-                // 幅を奪うので、その分を引いた幅で横のはみ出しを判定する。
+                // 横バーの分の高さは、画像が枠より横に広いときだけ足す。縦にもはみ出すときは縦バーの分だけ
+                // 幅が減るので、その分を引いた幅で横のはみ出しを判定する。
                 float budget = FrameHeightBudget;
                 bool vOverflow = contentH + FitSlack > budget;
                 float clientW = frameW - (vOverflow ? vBarReserve : 0f);
@@ -695,7 +695,7 @@ namespace Iroca {
                 overflowsFrame = hOverflow || contentH > maxViewH - (hOverflow ? hBarReserve : 0f) + 0.5f;
                 // 枠の大きさは、前の描画で測った実際の枠の大きさがあればそれで比べる。レイアウトは枠の大きさを丸めるので、
                 // 指定した値では上限が実際と 1 未満ずれ、端の先を書いて戻されるたびに拡大表示を作り直していた(逆向きにずれると
-                // 端まで届かなかった)。丸め方は窓の大きさや画面の拡大率で変わるので、決め方を写さずに測った値を使う。
+                // 端まで届かなかった)。丸め方はウィンドウの大きさや画面の拡大率で変わるので、決め方を写さずに測った値を使う。
                 _previewScrollMax = MaxScroll(new Vector2(imagesW + scrollPad.horizontal, contentH),
                     MeasuredFrameSize(new Vector2(frameW, maxViewH), _previewFrameSize), vBarReserve, hBarStyle.fixedHeight + hBarStyle.margin.top);
             } else {
@@ -800,7 +800,7 @@ namespace Iroca {
                 DrawUvDetailHover(activePreviewRect);
             }
 
-            // 画像の矩形を控える(拡大表示の切り出しの範囲と、描く位置の計算に使う)。
+            // 画像の矩形を記録する(拡大表示の切り出しの範囲と、描く位置の計算に使う)。
             if (Event.current.type == EventType.Repaint && activePreviewRect.width > 0) {
                 DetailView.lastPreviewRect = activePreviewRect;
             }
@@ -866,7 +866,7 @@ namespace Iroca {
             // パンはズーム>1 に限らず「画像がビューポートに収まっていない」とき常に許可する
             // (枠の下限高で止まる低いウィンドウでは、全体表示でも縦がはみ出すことがある。
             // ズーム率だけで判定するとスクロールバー以外に位置を動かす手段がなくなる)。
-            // はみ出しの判定(overflowsFrame)は枠の高さを決めたところで、縦バーが幅を奪う分も
+            // はみ出しの判定(overflowsFrame)は枠の高さを決めたところで、縦バーで幅が減る分も
             // 含めて済ませてある。
             //
             // 呼ぶのはツール群より後: 同じ枠にカーソル矩形を出すものがあっても、後勝ちの
@@ -904,7 +904,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 拡大表示をやめている間の後始末。縮めたタイルの控えは持たない。表示中の切り出しは、次に拡大したときに
+        /// 拡大表示をやめている間の後始末。縮めたタイルのキャッシュは持たない。表示中の切り出しは、次に拡大したときに
         /// 作り直しが届くまでの間に描くので残すが、その間に色替えの結果が変わって古くなっていたら捨てる
         /// (残すと、拡大した瞬間に前の色の四角が重なる)。
         /// </summary>
@@ -960,7 +960,7 @@ namespace Iroca {
             }
 
             // マスクの重ね表示の作り直しは、同じ Draw の後ろで呼ばれる TickMaskOverlay だけが決める(表示寸法が変わったことも
-            // そこで拾う)。以前はここでも全体用だけを作り直して maskDirty を下ろしていたので、マスクの変更と結果が同じ
+            // そこで検出する)。以前はここでも全体用だけを作り直して maskDirty を下ろしていたので、マスクの変更と結果が同じ
             // 描画に重なると、拡大表示用の重ね表示が作り直されず、次の切り出しが届くまで古いマスクのままだった
             // (AI 提案の反映やゾーンの切り替えの直後)。塗っている間の間引きも素通りしていた。
 
@@ -969,7 +969,7 @@ namespace Iroca {
             if (frame.IsDrag) {
                 // ドラッグの追従: 古い拡大表示を隠してこのプロキシを見せる。走っている拡大表示のジョブは
                 // 古い切り出し元のものなので取り消す(確定の後で作り直す)。届き済みでまだ貼っていない切り出しも
-                // 同じく古い(貼ると隠す印も下ろして、プロキシの上に前の色が出る)。
+                // 同じく古い(貼ると隠すフラグも下ろして、プロキシの上に前の色が出る)。
                 _detailHiddenForDrag = true;
                 _hiddenAtFullVersion = _pipeline.FullOutputVersion;
                 DetailView.detailJob.Cancel();
@@ -1023,7 +1023,7 @@ namespace Iroca {
             // プレビュー寸法の整数倍へ引き上げる(MaskPaintView.OverlayScale が正)。倍率変更でも
             // 目標が変わるため、maskDirty と同じ経路で再構築する。実寸ではなく最後に構築した
             // 寸法(overlayBuilt*)と比べるのは、マスクが空でテクスチャが無いときに毎フレーム
-            // 再構築を撃たないため。倍率は画面上の表示倍率(全体表示の倍率込み。値は前フレームで
+            // 再構築を起こさないため。倍率は画面上の表示倍率(全体表示の倍率込み。値は前フレームで
             // 確定したもの)。
             if (previewTexture != null) {
                 int ovScale = maskView.OverlayScale(previewTexture.width, previewTexture.height, DeviceZoom);
@@ -1086,8 +1086,8 @@ namespace Iroca {
                     dv.lastViewportW, dv.lastViewportH, dv.lastPreviewRect, beforeRect, latency);
             } else if (dv.lastDetailDirtyTime > 0 || dv.detailJob.IsRunning) {
                 // 作り直しは Repaint のときにしか始めないので、それ以外の入力のイベント(スクロール・ドラッグ)なら
-                // 次の Repaint を頼む。Layout は後に続くイベントがあるので頼まない(Layout は毎回の描き直しの頭にも来るので、
-                // ここで頼むと描き直しが途切れなくなる)。保険の見回りだけ置く。
+                // 次の Repaint を頼む。Layout は後に続くイベントがあるので頼まない(Layout は毎回の描き直しの最初にも来るので、
+                // ここで頼むと描き直しが途切れなくなる)。保険の定期確認だけ予約する。
                 // 走っている間・Repaint でも始められない間(確定段の出力待ち)は、終わり(切り出し・確定段の apply)が
                 // 描き直しを頼むので、毎フレームは描き直さずに間をあけて見に来るだけにする。
                 var type = Event.current.type;
@@ -1241,7 +1241,7 @@ namespace Iroca {
             var maskView = _host._maskView;
 
             // ★実際にクリックを取る側の優先順位をそのまま写す★（PreviewView.Draw 末尾の
-            // 横取り順）。ここだけ別の順に書くと、表示と実際に効くモードが食い違い、
+            // 横取り順）。ここだけ別の順に書くと、表示と実際に働くモードが食い違い、
             // 「表示どおりに操作したのに違うことが起きる」という最悪の食い違いになる。
             //   ブラシ中は シード指定 が止まる（maskPaintActive のガード。右クリックメニューは開ける）
             //   スポイト中は シード指定・右クリックメニュー が止まる

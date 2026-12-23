@@ -11,7 +11,7 @@ namespace Iroca {
     /// 「詳細」の Foldout(マスクを保存する／読み込む・JSON の書き出しと取り込み)・保存先ごとの一覧(名前・このテクスチャの印・
     /// 「読込」・「×」)。
     ///
-    /// 状態は窓の <see cref="PresetsView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。SetValueWithoutNotify、前と同じなら
+    /// 状態はウィンドウの <see cref="PresetsView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。SetValueWithoutNotify、前と同じなら
     /// 触らない)。書くのは要素のコールバックから PresetsView の入口へ。一覧の行は、一覧の中身か言語が変わったときだけ作り直す。
     /// </summary>
     internal sealed class PresetsSection : VisualElement {
@@ -60,8 +60,8 @@ namespace Iroca {
             var nameRow = MakeRow("iroca-presets-name-row", UssClass + "__row");
             _name = new TextField("-") { name = "iroca-presets-name" };
             _name.AddToClassList(UssClass + "__name-field");
-            // 欄の値が変わったときだけ書く。ラベルの文字を付け直したときも同じ種類の合図(ChangeEvent<string>)が届くので、
-            // 合図の値が欄の値と同じものだけを受ける(受けると保存名がラベルの文字や空で上書きされた)。
+            // 欄の値が変わったときだけ書く。ラベルの文字を付け直したときも同じ種類のイベント(ChangeEvent<string>)が届くので、
+            // イベントの値が欄の値と同じものだけを受ける(受けると保存名がラベルの文字や空で上書きされた)。
             _name.RegisterValueChangedCallback(e => {
                 if (e.target == _name && e.newValue == _name.value) {
                     View.SetSaveName(e.newValue);
@@ -132,7 +132,7 @@ namespace Iroca {
             });
         }
 
-        /// <summary>窓の状態を写す(前と同じなら触らない)。</summary>
+        /// <summary>ウィンドウの状態を写す(前と同じなら触らない)。</summary>
         public void Refresh() {
             var view = View;
             if (view == null) {

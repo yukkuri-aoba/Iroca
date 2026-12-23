@@ -5,17 +5,17 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // 窓の殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
+    // ウィンドウの殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
-    // 窓全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
+    // ウィンドウ全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
     // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列の欄(ゾーンの列・加工設定・マスク・プリセット)・プレビューを
     // 本体に描かない間の案内は UI Toolkit の要素(段 2・4・5a・5b・5c。IrocaWindow.Toolbar・.TopSection・ExportView.Section・
     // ZoneListSection・ProcessingSection・MaskSection・PresetsSection・PreviewDetachedView)、設定列の最後の開発用の欄・プレビューの列・
     // ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer(計画の 4.4 で残すもの)。各欄の高さは中身から
     // UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-window.uss。IrocaStyles が読む)。
     //
-    // 木は CreateGUI で作り直される(再読み込みのたび)。状態は窓のフィールドに持ち、木には持たせない。テストは
-    // CreateInstance で窓を作り CreateGUI を呼ばないので、殻が無いときも窓の内部の入口はそのまま動く(_shellBuilt を見る)。
+    // 木は CreateGUI で作り直される(再読み込みのたび)。状態はウィンドウのフィールドに持ち、木には持たせない。テストは
+    // CreateInstance でウィンドウを作り CreateGUI を呼ばないので、殻が無いときもウィンドウの内部の入口はそのまま動く(_shellBuilt を見る)。
     //
     // 更新のきっかけ: RequestRepaint などが進める UI の版(_uiStateVersion)を、エディタの更新(IrocaWindow.Repaint の
     // TickRepaintWatch)で見て、変わったら殻の形(縦並びか・ジョブの帯)を合わせ、UI Toolkit の欄へ状態を写し(Refresh)、
@@ -23,7 +23,7 @@ namespace Iroca {
     // 欄は一定の間隔でも写す(前と同じなら触らないので軽い)。
     public partial class IrocaWindow {
         [System.NonSerialized] private bool _shellBuilt;
-        // 縦並び(狭い窓)にしているか。殻が並べている形(IsSideBySideLayout はこれを見る)。
+        // 縦並び(狭いウィンドウ)にしているか。殻が並べている形(IsSideBySideLayout はこれを見る)。
         [System.NonSerialized] private bool _stacked;
         [System.NonSerialized] private VisualElement _body;
         [System.NonSerialized] private ScrollView _settingsScroll;
@@ -33,7 +33,7 @@ namespace Iroca {
         // プレビューの見出しの欄(UI Toolkit。題名・比較・ズームとモードの行)と、最後に写したときのプレビューの描画の数。
         [System.NonSerialized] private PreviewHeader _previewHeader;
         [System.NonSerialized] private int _previewHeaderStamp;
-        // 前の見回りで、マウスのボタンを押したままだったか(PointerHeld)。離したことを拾って描き直しを頼むためだけに使う。
+        // 前の見回りで、マウスのボタンを押したままだったか(PointerHeld)。離したことを検出して描き直しを頼むためだけに使う。
         [System.NonSerialized] private bool _pointerHeldSeen;
         // 設定列のラベルの文字の幅を測る見えない欄(標準の欄と同じ書体・余白。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。
         [System.NonSerialized] private TextField _labelProbe;
@@ -98,8 +98,8 @@ namespace Iroca {
             _previewDetachedStacked = new PreviewDetachedView(this, canReattach: false);
             _settingsScroll.Add(_previewDetachedStacked);
             // パイプライン透明化（Debug View）の描画フック。Code/Debug/ asmdef がない or 未登録なら何も描かない(高さ 0)。
-            // 設定列のスクロールの中に置き、書き出し欄と競合せず、スクロールで届くようにする。縦並びの窓では、設定列に残る
-            // IMGUI の欄はこれだけなので、殻の描画の頭(BeginShellGUI)とプレビューの計算を進めるのもここ(DrawDebugGUI)。
+            // 設定列のスクロールの中に置き、書き出し欄と競合せず、スクロールで届くようにする。縦並びのウィンドウでは、設定列に残る
+            // IMGUI の欄はこれだけなので、殻の描画の先頭(BeginShellGUI)とプレビューの計算を進めるのもここ(DrawDebugGUI)。
             _debugGui = new IMGUIContainer(DrawDebugGUI) { name = "iroca-settings-debug" };
             _settingsScroll.Add(_debugGui);
             _body.Add(_settingsScroll);
@@ -157,8 +157,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 殻の形を今の状態に合わせる(前と同じなら触らない): 縦並びか横並びか(窓の幅)・ジョブの帯を出すか。
-        /// UI の版が進んだとき・窓の大きさが変わったときに呼ぶ。
+        /// 殻の形を今の状態に合わせる(前と同じなら触らない): 縦並びか横並びか(ウィンドウの幅)・ジョブの帯を出すか。
+        /// UI の版が進んだとき・ウィンドウの大きさが変わったときに呼ぶ。
         /// </summary>
         private void RefreshShell() {
             if (!_shellBuilt) {
@@ -203,7 +203,7 @@ namespace Iroca {
             NoticeView.SetDisplay(_previewColumn, !_stacked);
             _settingsScroll.EnableInClassList("iroca-window__settings--stacked", _stacked);
             if (_stacked) {
-                // 縦並び(狭い窓)では、上部も設定列の先頭に入れる(窓いっぱいの 1 列なので、上部も一緒にスクロールする)。
+                // 縦並び(狭いウィンドウ)では、上部も設定列の先頭に入れる(ウィンドウいっぱいの 1 列なので、上部も一緒にスクロールする)。
                 if (_topSection.parent != _settingsScroll.contentContainer) {
                     _settingsScroll.Insert(0, _topSection);
                 }
@@ -227,7 +227,7 @@ namespace Iroca {
             _debugGui.MarkDirtyRepaint();
         }
 
-        // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の頭。
+        // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の先頭。
         private void RefreshPreviewDetached() {
             _previewDetachedStacked?.Refresh(_stacked);
             _previewDetachedColumn?.Refresh(!_stacked && IrocaPreviewWindow.IsOpen);
@@ -263,7 +263,7 @@ namespace Iroca {
             ApplySettingsColumnWidth();
             // 押したまま(UI Toolkit のスライダーのドラッグなど)から離したら、描き直しを頼んで版を進める。押している間に待たせた
             // プレビューの確定段と、欄の読み直し(次の一手の案内・素材の色・書き出し物の数え直し)をすぐ走らせる。UI Toolkit の
-            // つまみを離しても値は変わらず、窓へ描き直しの合図が来ないことがある。
+            // つまみを離しても値は変わらず、ウィンドウへ描き直しの合図が来ないことがある。
             bool held = PointerHeld;
             if (_pointerHeldSeen && !held) {
                 RequestRepaint();
@@ -377,7 +377,7 @@ namespace Iroca {
                 false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
                 GUILayout.ExpandHeight(true));
             // 別ウィンドウへ切り出している間は本体では描かない(同一 PreviewView の二重
-            // レイアウトを避ける。理由は IrocaPreviewWindow のクラスコメント)。案内は列の頭の PreviewDetachedView。
+            // レイアウトを避ける。理由は IrocaPreviewWindow のクラスコメント)。案内は列の先頭の PreviewDetachedView。
             // シーンのアバターの色のために計算は進める。
             if (IrocaPreviewWindow.IsOpen) {
                 _previewView.TickWithoutDrawing();
@@ -394,8 +394,8 @@ namespace Iroca {
         /// <summary>
         /// 設定列の幅を決める(プレビューの列の Layout のとき。GUI の書体を使うので描画の中で決め、当てるのは描画の後)。
         /// プレビューを本体に描くときは、正方形の画像がカラムの高さいっぱいに収まる幅をプレビューに渡し、残りを
-        /// 設定列にする(下限・上限の範囲で)。比率だけで分けると、横に広い窓ではプレビューが幅で頭打ちになって
-        /// 下が空き、縦に長い窓では左右が空いた(2026-11-18)。枠より上の UI(見出しの欄)が配置されるまでは比率で分ける。
+        /// 設定列にする(下限・上限の範囲で)。比率だけで分けると、横に広いウィンドウではプレビューが幅で頭打ちになって
+        /// 下が空き、縦に長いウィンドウでは左右が空いた(2026-11-18)。枠より上の UI(見出しの欄)が配置されるまでは比率で分ける。
         /// プレビューの見出しが 1 行か 2 行か(列の幅で flex-wrap が決める)で枠より上の高さが変わるが、幅が広いほど 1 行になって
         /// さらに広い幅を求める向きにしか動かないので、行ったり来たりせずに落ち着く。
         /// </summary>

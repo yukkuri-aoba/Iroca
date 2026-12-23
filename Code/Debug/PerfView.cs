@@ -500,7 +500,7 @@ namespace Iroca.DebugTools {
             internal bool HasProcess;                     // false = プロセスの値が取れない(Windows 以外など)
             internal long Private, PeakPrivate, WorkingSet;
             internal int GcCount;
-            internal long IrocaTextures;                  // いろかが作って持つテクスチャ(名前に Iroca を含み、保存しない印のもの)
+            internal long IrocaTextures;                  // いろかが作って持つテクスチャ(名前に Iroca を含み、保存しないフラグを付けたもの)
             internal int IrocaTextureCount;
         }
 
@@ -556,7 +556,7 @@ namespace Iroca.DebugTools {
             if (m.MonoUsed > s_monoUsedPeak) {
                 s_monoUsedPeak = m.MonoUsed;
             }
-            // ヒープが広がった(Mono は縮めないので、増えたときだけ記録する)。初回は起点として控えるだけ。
+            // ヒープが広がった(Mono は縮めないので、増えたときだけ記録する)。初回は起点として覚えておくだけ。
             if (s_monoHeapLast > 0 && m.MonoHeap > s_monoHeapLast) {
                 s_monoHeapGrowth = m.MonoHeap - s_monoHeapLast;
                 s_monoHeapGrewAt = now;
@@ -572,9 +572,9 @@ namespace Iroca.DebugTools {
 
         /// <summary>
         /// いろかが作って持つテクスチャの量。いろかのテクスチャは名前に「Iroca」を含め(TextureSlot.OwnedName・
-        /// ライブプレビューの「(Iroca preview)」)、保存しない印(DontSave)を付けているので、その両方を満たすものを数える
+        /// ライブプレビューの「(Iroca preview)」)、保存しないフラグ(DontSave)を付けているので、その両方を満たすものを数える
         /// (利用者のアセットに Iroca という名前があっても、保存されるものなので入らない)。
-        /// 大きさは Unity が数えるそのテクスチャのメモリ(GPU 側と、読み書きできるものは CPU 側の写しを含む)。
+        /// 大きさは Unity が数えるそのテクスチャのメモリ(GPU 側と、読み書きできるものは CPU 側のコピーを含む)。
         /// </summary>
         private static void SampleIrocaTextures(double now) {
             if (now - s_texturesSampledAt < TextureSampleInterval) {
@@ -595,13 +595,13 @@ namespace Iroca.DebugTools {
             s_irocaTextureCount = count;
         }
 
-        // Mono ヒープの観測値(このウィンドウが読んだ範囲。読んでいない間のピークは拾えない)。
+        // Mono ヒープの観測値(このウィンドウが読んだ範囲。読んでいない間のピークは分からない)。
         private static long s_monoUsedPeak, s_monoHeapLast, s_monoHeapGrowth;
         private static double s_monoHeapGrewAt = double.NegativeInfinity;
         // 「試しに回収」の結果(回収の前後の使用量)。
         private static long s_gcBefore = -1, s_gcAfter = -1;
 
-        /// <summary>完全な GC を走らせ、前後の Mono の使用量を控える(生きている量とゴミを分けて見るため)。</summary>
+        /// <summary>完全な GC を走らせ、前後の Mono の使用量を記録する(生きている量とゴミを分けて見るため)。</summary>
         private static void CollectNow() {
             s_gcBefore = Profiler.GetMonoUsedSizeLong();
             GC.Collect();

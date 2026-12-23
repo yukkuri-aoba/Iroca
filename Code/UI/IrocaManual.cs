@@ -8,7 +8,7 @@ namespace Iroca {
     /// マニュアルを開く。マニュアルはオンライン版(GitHub Pages)だけで配り、パッケージには入れない。
     /// <para>
     /// HTML は docs/manual/build_manual.py が原稿から作り、scripts/pages/build_site.py が Pages に載せる。
-    /// 手元に古い版が残らず、いつも最新の説明が開く(入れている版より新しい説明になることはある)。
+    /// 手元に古いバージョンが残らず、いつも最新の説明が開く(入れているバージョンより新しい説明になることはある)。
     /// </para>
     /// </summary>
     internal static class IrocaManual {

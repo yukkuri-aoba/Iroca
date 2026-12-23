@@ -9,8 +9,9 @@ using UnityEngine.Experimental.Rendering;
 
 namespace Iroca {
     /// <summary>
-    /// 「適用して保存」と自動化 API が共有する、書き出しの決まりごと: 原本を読む口(<see cref="ReadSource"/>。窓のプレビュー・
-    /// 書き出し・非破壊ビルド・自動化が、これ 1 つで読む)と読めたかの種類(<see cref="SourceKind"/>)・出力先のパス・
+    /// 「適用して保存」と自動化 API が共有する、書き出しの決まりごと: 原本を読むメソッド(<see cref="ReadSource"/>。
+    /// ウィンドウのプレビュー・書き出し・非破壊ビルド・自動化が、これ 1 つで読む)と
+    /// 読めたかの種類(<see cref="SourceKind"/>)・出力先のパス・
     /// 取り込み設定の引き継ぎ・同じファイルかの判定、比較画像などの小さい PNG 化(管理配列の版)。書き出しそのものの手順
     /// (元の解像度で読む → 色替え → PNG 化 → 書き込みと取り込み。画素も PNG もヒープの外)は、Application の ExportService が持つ。
     /// 複数のテクスチャへの一括適用の画面は外した(当面出さないまま残っていた。2026-11-13)。出力先の重なりを見つける計画
@@ -33,7 +34,8 @@ namespace Iroca {
             /// <summary>
             /// 原本ファイルを開けない(ほかのアプリがつかんでいる・同期サービスのオンライン専用のファイル・権限・Unity の外で消した)。
             /// 画素は読んでいない。取り込み済みテクスチャ(縮小・圧縮済み)で代えるかは、呼ぶ側が決める: 書き出し・ビルド・自動化は
-            /// 代えずに止め(粗い画素を黙って出さない)、窓は代えて案内を出し、開けるようになったら読み直す(<see cref="ReadImported"/>)。
+            /// 代えずに止め(何も知らせずに粗い画素を出すことはしない)、ウィンドウは代えて案内を出し、
+            /// 開けるようになったら読み直す(<see cref="ReadImported"/>)。
             /// </summary>
             Locked,
         }
@@ -42,8 +44,9 @@ namespace Iroca {
         public static bool HasPixels(SourceKind kind) => kind == SourceKind.File || kind == SourceKind.ImportedTexture;
 
         /// <summary>
-        /// 原本ファイルを開けなかった例外か(共有の違反・権限・無い)。原本を読む口はこれを <see cref="SourceKind.Locked"/> にして
-        /// 返す。口の外でファイルを開く所(PNG かどうかの確かめ・別スレッドの読み込み)も、同じ見分けを使う。
+        /// 原本ファイルを開けなかった例外か(共有の違反・権限・無い)。<see cref="ReadSource"/> はこれを
+        /// <see cref="SourceKind.Locked"/> にして返す。このメソッドの外でファイルを開く所
+        /// (PNG かどうかの確かめ・別スレッドの読み込み)も、同じ見分けを使う。
         /// </summary>
         internal static bool IsOpenFailure(Exception ex) => ex is IOException || ex is UnauthorizedAccessException;
 
@@ -106,7 +109,7 @@ namespace Iroca {
 
         /// <summary>一括書き出しの計画(<see cref="PlanBatch{T}"/>)。</summary>
         internal sealed class BatchPlan<T> where T : class {
-            /// <summary>書き出す項目(同じ項目の 2 つ目以降と、元のパスが無いものを落とした、渡した並びのまま)。</summary>
+            /// <summary>書き出す項目(同じ項目の 2 つ目以降と、元のパスが無いものを除いた、渡した並びのまま)。</summary>
             public readonly List<T> Items = new List<T>();
             /// <summary>出力先が重なる組。出力先ごとに、そこへ書くことになる元のパス(2 つ以上。並びのまま)。</summary>
             public readonly List<(string output, List<string> sources)> SharedOutputs = new List<(string, List<string>)>();
@@ -120,10 +123,10 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 一括書き出しの計画を立てる(ファイルにもアセットにも触らない)。同じ項目の 2 つ目以降は落とし、出力先
+        /// 一括書き出しの計画を立てる(ファイルにもアセットにも触らない)。同じ項目の 2 つ目以降は除き、出力先
         /// (<see cref="BatchOutputPath"/>)が重なる組と、出力先がほかの項目の元と同じものを返す。どちらかがあれば
         /// 書き出さずに止める(元の拡張子を捨てるので Body.psd と Body.png はどちらも Body_recolored.png に書き、2 つ目が
-        /// 黙って上書きしていた)。パスは大小を区別せずに比べる(<see cref="IsSameFile"/> と同じ)。
+        /// 何も知らせずに上書きしていた)。パスは大小を区別せずに比べる(<see cref="IsSameFile"/> と同じ)。
         /// </summary>
         internal static BatchPlan<T> PlanBatch<T>(IEnumerable<T> items, Func<T, string> sourcePathOf) where T : class {
             var plan = new BatchPlan<T>();
@@ -195,9 +198,10 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 原本の画素を読む、ただ 1 つの口(メインスレッド専用。Mono のヒープの外へ読み、参照 1 で返すので、呼ぶ側が Release する)。
-        /// 窓のプレビュー・「適用して保存」・非破壊ビルド・自動化が、同じ順・同じ区別で読む(2026-11-13 まで同じ手順が 4 か所にあり、
-        /// ファイルを開けなかったときの扱いが食い違っていた: 窓は取り込み済みの画素に黙って切り替わり、ビルドと書き出しは止まった)。
+        /// 原本の画素を読む、ただ 1 つのメソッド(メインスレッド専用。Mono のヒープの外へ読み、参照 1 で返すので、
+        /// 呼ぶ側が Release する)。ウィンドウのプレビュー・「適用して保存」・非破壊ビルド・自動化が、同じ順・同じ区別で読む
+        /// (2026-11-13 まで同じ手順が 4 か所にあり、ファイルを開けなかったときの扱いが食い違っていた: ウィンドウは
+        /// 何も知らせずに取り込み済みの画素へ切り替わり、ビルドと書き出しは止まった)。
         /// <para>
         /// 順: PNG/JPG はファイルを直接デコードする(取り込み設定の Max Size・圧縮・Read/Write の影響を受けない)。PSD/TGA/EXR など
         /// Unity が取り込みで変換する形式と、壊れた PNG/JPG は、取り込み済みテクスチャの画素を使う(縮小・圧縮を受けている。
@@ -229,7 +233,7 @@ namespace Iroca {
         /// 取り込み済みテクスチャの画素を読む(原本ファイルから読めなかったときの代わり。寸法は取り込み後のまま。メインスレッド専用)。
         /// Read/Write が無ければ読めず、<see cref="SourceKind.Unavailable"/> か、原本が PNG/JPG なのに読めなかったなら
         /// <see cref="SourceKind.Undecodable"/>。ふつうは <see cref="ReadSource"/> が呼ぶ。じかに呼ぶのは、開けなかった原本の
-        /// 代わりを取る窓だけ。
+        /// 代わりを取るウィンドウだけ。
         /// </summary>
         internal static SourceKind ReadImported(string srcPath, Texture2D imported, out NativePixels pixels) {
             pixels = null;
@@ -303,7 +307,7 @@ namespace Iroca {
         /// <summary>
         /// 2 つのパスが同一ファイルを指すか。書き出し先がプレビューのソース自身かの判定に使う。
         /// AssetDatabase のパスは '/' 区切り、Path.Combine は '\' を混ぜるため、素の文字列比較では
-        /// 取りこぼす。フルパスへ正規化してから比較する。
+        /// 同じファイルを見逃す。フルパスへ正規化してから比較する。
         /// </summary>
         public static bool IsSameFile(string a, string b) {
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) {

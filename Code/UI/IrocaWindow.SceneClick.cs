@@ -48,7 +48,7 @@ namespace Iroca {
                 EditorPrefs.SetBool(SceneClickUsedPrefKey, value);
             }
         }
-        // 毎回の描画で EditorPrefs を読まないための控え。
+        // 毎回の描画で EditorPrefs を読まないためのキャッシュ。
         private static bool? s_sceneClickUsed;
 
         /// <summary>直前のクリックが別のテクスチャの部分だったときの、そのテクスチャ(無ければ null)。</summary>
@@ -88,7 +88,7 @@ namespace Iroca {
                 return;
             }
             if (!SceneClickActive) {
-                // 押している途中で隠れた・Play が始まったクリックは、戻ってから離しても拾わない。
+                // 押している途中で隠れた・Play が始まったクリックは、戻ってから離してもクリックとして扱わない。
                 _sceneDownArmed = false;
                 return;
             }
@@ -142,7 +142,7 @@ namespace Iroca {
             _sceneOtherTexture = null;
             _sceneOtherHit = null;
             if (!ShowSceneHit(hit)) {
-                // 別のテクスチャの部分。何のテクスチャか分からない物(地面の単色マテリアル等)は黙って消すだけ。
+                // 別のテクスチャの部分。何のテクスチャか分からない物(地面の単色マテリアル等)は何も知らせずに表示を消すだけ。
                 _previewView.ClearSceneHighlight();
                 _sceneOtherTexture = MeshUvLocator.EditableSourceOf(MeshUvLocator.MainTexture(hit.material));
                 _sceneOtherTextureFor = SourceTexture;

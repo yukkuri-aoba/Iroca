@@ -8,7 +8,7 @@ using System.Reflection;
 namespace Iroca {
     /// <summary>
     /// 依頼の JSON の欄の名前を、依頼の型(<see cref="SerializableAttribute"/> のクラス)の欄と突き合わせる。
-    /// JsonUtility は知らない欄を黙って捨てるので、綴りの違う欄(autotune など)が既定の値のまま通ってしまう。
+    /// JsonUtility は知らない欄を何も知らせずに捨てるので、綴りの違う欄(autotune など)が既定の値のまま通ってしまう。
     /// 大文字小文字と '_' だけが違う欄は綴りの間違いとしてエラー、ほかの知らない欄は warnings にして処理を続ける。
     /// 既知の欄は型のフィールドから作る(型に欄を足せば、そのまま通る)。
     /// </summary>

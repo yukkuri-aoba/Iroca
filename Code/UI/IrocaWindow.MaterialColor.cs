@@ -35,7 +35,7 @@ namespace Iroca {
         // ───────────── 開いているテクスチャと、その書き出し物 ─────────────
         // 「このテクスチャを使うもの」を探す所(マテリアルの色の案内・メッシュの探索・Scene のクリック・書き出した画像を使う
         // マテリアルの数)は、どれも元のテクスチャと、いろかで書き出したもの(名前_recolored*)の両方を見る。その組を探すのは
-        // アセットの検索なので、ここに 1 つ控えて共有する。以前は使う所がそれぞれ探していて、テクスチャを開くと 3 回、
+        // アセットの検索なので、ここに 1 つ持って共有する。以前は使う所がそれぞれ探していて、テクスチャを開くと 3 回、
         // その後も 2 秒ごとと Scene のクリックのたびに検索していた。
         [System.NonSerialized] private HashSet<Texture> _sourceTargets;
         [System.NonSerialized] private Texture2D _sourceTargetsFor;
@@ -77,7 +77,7 @@ namespace Iroca {
         /// テクスチャか開いているシーンが替わったら探し直し、シーンで見つけていたら時々探し直す
         /// (素材フォルダから探したときは重いので繰り返さない)。それ以外は値だけを時々読み直す。
         /// 本体の描画(テクスチャ欄の下の案内)と、プレビューの描画(<see cref="PreviewView"/> の「アバターの色」)の両方から呼ぶ。
-        /// 本体が裏のタブだと本体の欄が描かれないので、別窓のプレビューが前のテクスチャのマテリアルの色で描いていた。
+        /// 本体が裏のタブだと本体の欄が描かれないので、別ウィンドウのプレビューが前のテクスチャのマテリアルの色で描いていた。
         /// 同じフレームに 2 回呼ばれても、探し直し・読み直しは間隔をあけるので 2 回目は何もしない。
         /// </summary>
         /// <param name="outsideGui">IMGUI の描画の外から呼ぶ(UI Toolkit の欄へ写すとき)。そろえる相手の Repaint が無いので、
@@ -211,7 +211,7 @@ namespace Iroca {
             return any && !TextureNoticeDismissed(MaterialColorDismissedKeyPrefix);
         }
 
-        // 案内の文面と選択肢の覚え(何から作ったか)。
+        // 案内の文面と選択肢を何から作ったかの記録。
         [System.NonSerialized] private MaterialColorSettings.Report _materialNoticeFor;
         [System.NonSerialized] private bool _materialNoticeAppearance, _materialNoticeWarn;
         [System.NonSerialized] private LanguageMode _materialNoticeLang, _materialChoiceLabelsLang;
@@ -231,7 +231,7 @@ namespace Iroca {
         // 登録前に保留している「影の色を合わせる」マテリアルと、その元テクスチャ(開いているテクスチャと違えば無いものとして扱う)。
         // まだ「Iroca Recolor」が無いときに合わせると、登録を始めずにここへ入れ、シーンのプレビュー(ライブ)にだけ当てる
         // (LivePreview.Target.pendingShadowMatch)。「アバターに非破壊で登録」したらコンポーネントへ書いて空にする(CommitRegistration)。
-        // ドメインリロードで消えないよう窓に直列化する。文書(Undo の対象)には入れない(切り替えを Ctrl+Z すると色替えの作り直しが走るため)。
+        // ドメインリロードで消えないようウィンドウに直列化する。文書(Undo の対象)には入れない(切り替えを Ctrl+Z すると色替えの作り直しが走るため)。
         [SerializeField] private Texture2D _pendingShadowSource;
         [SerializeField] private List<Material> _pendingShadowMaterials = new List<Material>();
         // 上をシーンのプレビューへ渡す配列(変えたら作り直す。毎フレーム作らない)。
@@ -308,7 +308,7 @@ namespace Iroca {
         }
 
         // 保留を、登録でできたコンポーネントへ書いて空にする(Undo 可。呼び出し側の Undo グループに入る)。
-        // 範囲の外のマテリアルは足されない(AddShadowMatch。ビルドで効かない)。
+        // 範囲の外のマテリアルは足されない(AddShadowMatch。ビルドで使われない)。
         private void CommitPendingShadowMatch(IrocaRecolor component) {
             var pending = PendingShadowMatch;
             if (component == null || pending.Count == 0) {
@@ -425,7 +425,7 @@ namespace Iroca {
                         (_shadowTextures ??= new List<(Material, Texture)>()).Add((m, t));
                     }
                     components ??= Object.FindObjectsByType<IrocaRecolor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                    // 保留は登録が無いときだけ効く(登録があれば設定はコンポーネントにある)。
+                    // 保留は登録が無いときだけ使う(登録があれば設定はコンポーネントにある)。
                     if (RecipeRegistration.HasShadowMatch(components, m, source) || (scope == null && Contains(pending, m))) {
                         _shadowMatchedCount++;
                         continue;
@@ -454,7 +454,7 @@ namespace Iroca {
         /// <summary>
         /// 「アバターに反映」欄の「影の色を変更先カラーに合わせる」(書き出し欄の <paramref name="toggle"/> へ写す)。このテクスチャを
         /// メインに使う lilToon のマテリアルをまとめて切り替える(一部だけ合わせているときは混在の表示)。マテリアルごとの切り替えは
-        /// 「Iroca Recolor」のインスペクタ。設定は「Iroca Recolor」が持つ(登録前は窓の保留。登録したら書き移す)。テクスチャ欄の下の
+        /// 「Iroca Recolor」のインスペクタ。設定は「Iroca Recolor」が持つ(登録前はウィンドウの保留。登録したら書き移す)。テクスチャ欄の下の
         /// 案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、合わせた後に外したいときもここで切り替えられる。
         /// </summary>
         internal void RefreshShadowMatchToggle(Toggle toggle) {
@@ -512,7 +512,7 @@ namespace Iroca {
 
         /// <summary>
         /// 影の色の案内(上部の <see cref="_nShadowColor"/> へ写す)。マテリアルの影の色は色替えしてもそのままで、元の布に合わせた色
-        /// だと白に近い所に色が残って見える。ボタンで Iroca Recolor に設定を足す(登録前なら窓の保留に入れ、登録のときに足す。
+        /// だと白に近い所に色が残って見える。ボタンで Iroca Recolor に設定を足す(登録前ならウィンドウの保留に入れ、登録のときに足す。
         /// マテリアルそのものは変えない)。閉じると、そのテクスチャでは Unity を閉じるまで出さない。
         /// 足した後の切り替えは「アバターに反映」欄(<see cref="RefreshShadowMatchToggle"/>)。
         /// </summary>
@@ -556,7 +556,7 @@ namespace Iroca {
 
         /// <summary>
         /// このテクスチャのレシピを持つ Iroca Recolor に、影の色を合わせる設定を足す(Undo 可)。まだ登録していなければ
-        /// 登録は始めず、窓の保留に入れる(シーンのプレビューにだけ効く。「アバターに非破壊で登録」したときにコンポーネントへ書く)。
+        /// 登録は始めず、ウィンドウの保留に入れる(シーンのプレビューにだけ反映される。「アバターに非破壊で登録」したときにコンポーネントへ書く)。
         /// </summary>
         internal void MatchShadowColors(List<Material> materials) {
             var components = RegisteredComponents();

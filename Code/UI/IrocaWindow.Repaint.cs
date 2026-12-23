@@ -3,11 +3,11 @@
 using UnityEditor;
 
 namespace Iroca {
-    // 毎フレーム描き直さずに済ませるための、再描画の予約とジョブの進み具合の見張り。
+    // 毎フレーム描き直さずに済ませるための、再描画の予約とジョブの進み具合の監視。
     //
     // 以前は、書き出し・自動調整・プレビューの計算・拡大表示の切り出しが走っている間、描くたびに次の描き直しを頼んで
     // いた(ウィンドウ全体と切り出したプレビューを、エディタの更新のたびに描き直し続ける)。進捗バーの値は数段階しか
-    // 変わらず、計算の終わりは apply が描き直しを頼むので、見張りは EditorApplication.update で軽く行い、描き直すのは
+    // 変わらず、計算の終わりは apply が描き直しを頼むので、監視は EditorApplication.update で軽く行い、描き直すのは
     // 見た目が変わるときだけにする。
     public partial class IrocaWindow {
         // 予約した描き直しの時刻(EditorApplication.timeSinceStartup。0 = 予約なし)。
@@ -31,13 +31,13 @@ namespace Iroca {
 
         /// <summary>
         /// プレビューの中だけが変わったときの描き直し(計算の見回り・拡大表示の切り出しやマスクの重ね表示が届いた・
-        /// 枠の実測の追い描き・押している間の「元を表示」)。プレビューを描いている窓だけを描き、本体の状態の版は
-        /// 進めない(マスク編集の窓は描き直さない)。<see cref="RequestRepaint"/> は 1 回で本体・切り出したプレビュー・
-        /// マスク編集の窓(版の番号を見て描く)をすべて描き直す。
+        /// 枠の実測の追い描き・押している間の「元を表示」)。プレビューを描いているウィンドウだけを描き、本体の状態の版は
+        /// 進めない(マスク編集のウィンドウは描き直さない)。<see cref="RequestRepaint"/> は 1 回で本体・切り出したプレビュー・
+        /// マスク編集のウィンドウ(版の番号を見て描く)をすべて描き直す。
         /// </summary>
         internal void RequestPreviewRepaint() {
             if (IrocaPreviewWindow.IsOpen) {
-                // 切り出している間、本体はプレビューを描かない。ただし切り出した窓が裏のタブで描かれない間は、
+                // 切り出している間、本体はプレビューを描かない。ただし切り出したウィンドウが裏のタブで描かれない間は、
                 // 本体が計算だけを進める(PreviewView.TickWithoutDrawing)ので本体を描く。
                 IrocaPreviewWindow.RepaintIfOpen();
                 if (!IrocaPreviewWindow.IsShown) {
@@ -68,7 +68,7 @@ namespace Iroca {
                 EditorApplication.update -= TickRepaintWatch;
                 return;
             }
-            // ジョブの始まり・終わり(完了・取り消し・失敗・破棄のどの道でも)と、書き出しの進捗バーの値の変化。
+            // ジョブの始まり・終わり(完了・取り消し・失敗・破棄のどの経路でも)と、書き出しの進捗バーの値の変化。
             // 自動調整の進みは TickAutoTune が見ている。
             bool blocking = IsJobBlockingUI;
             int exportPct = _exportView != null && _exportView.IsExporting ? _exportView.ProgressPercent : -1;
@@ -81,7 +81,7 @@ namespace Iroca {
             PollShellVersion();
             // 設定列のスクロールの位置を覚え、再読み込みの後に戻す(IrocaWindow.SettingsScroll)。
             TrackSettingsScroll();
-            // 予約はプレビューの計算・拡大表示の見回りと待ちの明けなので、プレビューを描いている窓だけを描く。
+            // 予約はプレビューの計算・拡大表示の見回りと待ちの明けなので、プレビューを描いているウィンドウだけを描く。
             if (_repaintDueAt > 0 && EditorApplication.timeSinceStartup >= _repaintDueAt) {
                 _repaintDueAt = 0;
                 RequestPreviewRepaint();

@@ -22,7 +22,7 @@ namespace Iroca {
         [System.NonSerialized] private IrocaWindow _host;
 
         // シーンで「このテクスチャを書き出した画像」を使っているマテリアルの数(非破壊へ移る案内に使う)。
-        // 数えるのはシーンの全 Renderer の走査なので、テクスチャ・書き出し物の顔ぶれ・シーンの Renderer が変わったときと、
+        // 数えるのはシーンの全 Renderer の走査なので、テクスチャ・書き出し物の組・シーンの Renderer が変わったときと、
         // 2 秒ごと(マテリアルの中身の差し替えは通知に出ないため)に数え直す。書き出し物が 1 つも無ければ数えない。
         [System.NonSerialized] private Texture2D _exportUsersFor;
         [System.NonSerialized] private HashSet<Texture> _exportUsersTargets;
@@ -43,7 +43,7 @@ namespace Iroca {
         // (旧: エンコード/書き込みもメインスレッドで行い 4K で終了時にフリーズしていた)
         [System.NonSerialized] private readonly PreviewJob<ExportPayload> _exportJob = new PreviewJob<ExportPayload>();
         [System.NonSerialized] private readonly PreviewJobProgress _exportProgress = new PreviewJobProgress();
-        // Unity の Background Tasks の窓にも出す項目(窓の中の帯はそのまま。BackgroundProgress)。書き出しが走っている間だけある。
+        // Unity の Background Tasks のウィンドウにも出す項目(ウィンドウの中の帯はそのまま。BackgroundProgress)。書き出しが走っている間だけある。
         [System.NonSerialized] private BackgroundProgress _exportTask;
 
         private struct ExportPayload {
@@ -67,7 +67,7 @@ namespace Iroca {
         }
 
         public void Dispose() {
-            // 窓を閉じると書き込みの予定も消える。黙って失わないよう Console に残す。
+            // ウィンドウを閉じると書き込みの予定も消える。気づかないうちに失われないよう Console に残す。
             if (_exportJob.IsRunning) {
                 Debug.LogWarning("[Iroca] " + Localization.ExportDiscardedByClose);
             }
@@ -115,7 +115,7 @@ namespace Iroca {
             }
             var asset = AssetDatabase.LoadAssetAtPath<Texture2D>(_lastSavedAssetPath);
             if (asset == null) {
-                // 保存後に消された／移動された。導線を残しておくと押しても無反応になるので畳む。
+                // 保存後に消された／移動された。導線を残しておくと押しても無反応になるので消す。
                 _lastSavedAssetPath = null;
                 return;
             }
@@ -155,7 +155,7 @@ namespace Iroca {
             if (bound == null || string.IsNullOrEmpty(bound.sessionJson)) {
                 return false;
             }
-            // 窓が自分で読んだ・書いた中身そのものなら読める。保存のたびにレシピの文字列は別物になるので、これを見ないと、
+            // ウィンドウが自分で読んだ・書いた中身そのものなら読める。保存のたびにレシピの文字列は別物になるので、これを見ないと、
             // 保存のたびに中身を解析し直すことになる。
             if (bound.formatVersion <= IrocaRecipe.CurrentFormatVersion && SessionPersistence.IsSyncedReference(bound)) {
                 return false;
@@ -168,7 +168,7 @@ namespace Iroca {
             var e = Event.current;
             bool layout = e == null || e.type == EventType.Layout;
             if (layout) {
-                // 書き出し物の組は窓が控えている(以前はここで 2 秒ごとにアセットを検索していた)。元のテクスチャだけなら
+                // 書き出し物の組はウィンドウが覚えている(以前はここで 2 秒ごとにアセットを検索していた)。元のテクスチャだけなら
                 // 書き出し物は無く、使っているマテリアルも無いので、シーンを探さない。
                 var targets = source != null ? _host.SourceTargets() : null;
                 bool anyExports = targets != null && targets.Count > 1;
@@ -201,7 +201,7 @@ namespace Iroca {
                 return;
             }
 
-            // 前回のエラー表示は新しい試行の開始で畳む（成功したのに古い赤が残らないように）。
+            // 前回のエラー表示は新しい試行の開始で畳む（成功したのに古い赤い表示が残らないように）。
             _lastError = null;
 
             // 有効なゾーンが無いと無変更ファイルを書き出して「完了」表示になり誤解を生むため、
@@ -259,8 +259,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 背景で PNG の画素を読めなかった(見出しは読めたが途中で壊れている)。メインスレッドで読み直して(LoadImage・取り込み済み
-        /// テクスチャ)書き出し直す印。窓・非破壊ビルドと同じ画素から書き出すため(読み直さないと書き出しだけが止まっていた)。
+        /// 背景で PNG の画素を読めなかった(ヘッダーは読めたが途中で壊れている)。メインスレッドで読み直して(LoadImage・取り込み済み
+        /// テクスチャ)書き出し直すための目印。ウィンドウ・非破壊ビルドと同じ画素から書き出すため(読み直さないと書き出しだけが止まっていた)。
         /// </summary>
         private sealed class ReadSourceOnMainThread : System.Exception { }
 
@@ -364,7 +364,7 @@ namespace Iroca {
                         } catch (System.Exception e) when (ExportPipeline.IsOpenFailure(e)) {
                             throw new System.Exception(string.Format(Localization.ExportSourceReadFailedFormat, e.Message), e);
                         }
-                        // 見出しは読めたが画素の途中で壊れている。メインスレッドで読み直す(onError)。
+                        // ヘッダーは読めたが画素の途中で壊れている。メインスレッドで読み直す(onError)。
                         if (pixels == null) {
                             throw new ReadSourceOnMainThread();
                         }
@@ -386,7 +386,7 @@ namespace Iroca {
                     // ★ここでディスクへ書かない★ — 書いてしまうと、この直後〜apply までの間に
                     // キャンセルされた場合に「PNG は置き換わったのに ImportAsset も
                     // InvalidateSourceAndRepaint も走っていない」状態が残る。上書きモードでは
-                    // A-2 で塞いだ二重適用経路(プレビューが古い原本画素を握り続ける)が復活する。
+                    // A-2 で塞いだ二重適用経路(プレビューが古い原本画素を持ち続ける)が復活する。
                     // 重いのはエンコードでありファイル書き込みではないので、書き込みは apply で行う。
                     return new ExportPayload {
                         outputPath = outputPath,
@@ -399,11 +399,11 @@ namespace Iroca {
                     // メインスレッド: 書き込み + AssetDatabase 操作(重いエンコードは BG で完了済み)。
                     // ここまで来たらキャンセルされないので、書き込みと取り込みは必ず対で走る。
                     //
-                    // PreviewJob は apply で投げた例外を onError へ回さない(BG の例外だけを拾う)。
+                    // PreviewJob は apply で投げた例外を onError へ回さない(onError へ回すのは BG の例外だけ)。
                     // 書き込みは権限不足・ディスクフル等で普通に失敗し得るので、ここで受けて
                     // BG 失敗時と同じ経路へ流す。放置すると失敗が UI に一切出ない。
                     try {
-                        // 書き込みはアトミック(書き潰す相手が元テクスチャそのものであり得るため)。
+                        // 書き込みはアトミック(上書きする先が元テクスチャそのものであり得るため)。
                         string relativePath = ExportService.WriteAndImport(
                             payload.outputPath, payload.png, payload.srcPath, payload.inheritImportSettings);
                         // 「Project で表示」の対象。Assets/ の外へ書いた場合は null のまま
@@ -412,7 +412,7 @@ namespace Iroca {
                         // 書き出し物が増えた(かもしれない)。「このテクスチャを使うもの」の組を探し直させる。
                         _host?.MarkSourceTargetsStale();
 
-                        // ソース自身を書き換えたなら、プレビューが握っている「ディスク原本の画素」は
+                        // ソース自身を書き換えたなら、プレビューが持っている「ディスク原本の画素」は
                         // もう古い。捨てないと、次のエクスポートが再着色済みファイルを読み直して
                         // 二重適用になる（プレビューは旧画素を表示し続けるので画面では気づけない）。
                         if (ExportPipeline.IsSameFile(payload.outputPath, payload.srcPath)) {
@@ -441,7 +441,7 @@ namespace Iroca {
                 },
                 onError: ex => {
                     if (ex is ReadSourceOnMainThread) {
-                        // 窓・非破壊ビルドと同じく、LoadImage・取り込み済みテクスチャで読み直して書き出し直す(1 回だけ)。
+                        // ウィンドウ・非破壊ビルドと同じく、LoadImage・取り込み済みテクスチャで読み直して書き出し直す(1 回だけ)。
                         StartExport(sourceTexture, srcPath, outputPath, readInJobAllowed: false);
                         return;
                     }
@@ -460,8 +460,8 @@ namespace Iroca {
                 // エンコードまで済んだが書き込まなかった(取り消し・破棄)PNG を手放す。
                 discard: payload => payload.png.Dispose());
 
-            // Unity の Background Tasks の窓にも出す(ジョブを積んだ後。積む前は「走っていない」と見て、すぐ消してしまう)。
-            // 取り消しは窓の帯の「キャンセル」と同じ入口。終わり・失敗・取り消し・窓を閉じたのどれでも、書き出しが止まれば
+            // Unity の Background Tasks のウィンドウにも出す(ジョブを積んだ後。積む前は「走っていない」と見て、すぐ消してしまう)。
+            // 取り消しはウィンドウの帯の「キャンセル」と同じ入口。終わり・失敗・取り消し・ウィンドウを閉じたのどれでも、書き出しが止まれば
             // 項目は消える(BackgroundProgress が IsExporting を見る。終わりと失敗はここでも消す)。
             // 読み直して書き出し直すとき(ReadSourceOnMainThread)は、前の項目を消して出し直す。
             EndExportTask();
@@ -501,7 +501,7 @@ namespace Iroca {
         /// 元が PNG なら真の上書き。非 PNG（.jpg/.tga 等）だと ChangeExtension は元ファイルを上書きせず隣に .png を作るだけで、
         /// マテリアルは旧ファイル参照のまま＝「色が変わらない」ように見える。文言も「上書き」で矛盾するので、新規作成＋非自動切替を
         /// 明示する。ただし隣に同じ名前の PNG があれば、それは元テクスチャとは別のファイルなので、「新規作成」と案内せず置き換えを確かめる
-        /// (PSD と書き出した PNG を並べて置いている素材は多く、黙って失っていた)。
+        /// (PSD と書き出した PNG を並べて置いている素材は多く、何も知らせずに失っていた)。
         /// internal は ExportPipelineTests が確かめるため(ダイアログはテストで押せない)。
         /// </summary>
         internal static (string message, string ok) InPlaceSaveConfirm(string srcPath, string outputPath, bool outputExists) {
@@ -527,7 +527,7 @@ namespace Iroca {
             _host.BoundRecipe != null || RecipeStore.FindForTexture(texture).Count > 0;
 
         /// <summary>エクスポート失敗をログ＋UI 通知へ流す（BG 側と apply 側で共有）。</summary>
-        // 書き出しの知らせを Console から辿る先(開いているテクスチャ)。
+        // 書き出しのログを Console でクリックしたときに辿る先(開いているテクスチャ)。
         private UnityEngine.Object ExportSource => _host != null ? _host.SourceTexture : null;
 
         private void ReportExportFailure(System.Exception ex) {
@@ -548,7 +548,7 @@ namespace Iroca {
 
         /// <summary>
         /// エクスポート実行中の進捗バーとキャンセルボタンを描画する。
-        /// 窓の殻のジョブの帯(DisabledScope の外)で呼び出すことで、ウィンドウ全体が
+        /// ウィンドウの殻のジョブの帯(DisabledScope の外)で呼び出すことで、ウィンドウ全体が
         /// 無効化されている状況でもキャンセルだけは押せるようにする。
         /// </summary>
         public void DrawJobOverlay() {

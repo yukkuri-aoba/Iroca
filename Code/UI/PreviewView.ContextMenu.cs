@@ -50,7 +50,7 @@ namespace Iroca {
                 EditorPrefs.SetBool(ContextMenuUsedPrefKey, value);
             }
         }
-        // 毎回の描画で EditorPrefs を読まないための控え。
+        // 毎回の描画で EditorPrefs を読まないように覚えておく値。
         private static bool? s_contextMenuUsed;
 
         // 右クリックで選べる操作(宛先のゾーンに当てる。宛先の決め方は ShowPreviewContextMenu)。全ゾーン共通にできるのは
@@ -145,7 +145,7 @@ namespace Iroca {
             var ai = maskView.SuggestController;
             bool aiReady = ai != null && MaskSuggestSection.ToolReady;
             if (!aiReady) {
-                // AI(Sentis かモデル)が無い: 導入のダイアログへ行ける項目にする(窓の上の案内を閉じた・今後表示しないに
+                // AI(Sentis かモデル)が無い: 導入のダイアログへ行ける項目にする(ウィンドウの上の案内を閉じた・今後表示しないに
                 // した人も、ここから導入できる)。導入・ダウンロードの途中は押せない。
                 if (MaskSuggestInstall.InProgress || MaskSuggestModelDownload.InProgress) {
                     menu.AddDisabledItem(new GUIContent(Localization.CtxAiSetupInProgress));
@@ -214,7 +214,7 @@ namespace Iroca {
                 menu.AddDisabledItem(new GUIContent(Localization.CtxPartNoMesh));
             }
 
-            // メッシュの指定・探し直し(自動で見つからないとき・違うメッシュを拾ったとき)。
+            // メッシュの指定・探し直し(自動で見つからないとき・違うメッシュが見つかったとき)。
             var sel = Selection.activeObject;
             if (sel is GameObject) {
                 menu.AddItem(new GUIContent(meshRoot + string.Format(Localization.CtxPartUseSelectionFormat, MenuSafe(sel.name))),
@@ -280,10 +280,10 @@ namespace Iroca {
         /// <summary>
         /// 「ここも塗る」(粒度 自動)の提案の範囲 proposal(元の画像の寸法・下原点)を、押した所 uv の色に近い画素へ絞るかを決めて絞る
         /// (<see cref="PaintHereNarrowing.Narrow"/>。自動化・ハーネスと同じ規則)。宛先のゾーンの選択の強さは、表示中のプレビューを
-        /// 作った選択の控え(<see cref="PaintingZoneAt"/> と同じ読み方)から区切って読み、今のマスク masks の含める・除外を重ねる
+        /// 作った選択キャッシュ(<see cref="PaintingZoneAt"/> と同じ読み方)から区切って読み、今のマスク masks の含める・除外を重ねる
         /// (<see cref="PaintHereNarrowing.WithMaskContract"/>。自動化・ハーネスの SimulateSelection と同じ「塗れている」になる)。
         /// 読めないとき(作り直しの途中・ゾーンが無い・寸法が違う)は絞らない。絞ったら新しい範囲を返す(owned = true。呼び出し側が
-        /// 放す)。MaskSuggestController が当てる直前に呼ぶ。masks は呼び出し側が持ち、この呼び出しの間だけ読む。
+        /// 手放す)。MaskSuggestController が当てる直前に呼ぶ。masks は呼び出し側が持ち、この呼び出しの間だけ読む。
         /// </summary>
         internal NativeBools NarrowPaintHere(NativeBools proposal, Vector2 uv, MaskPaintView.MaskDestination dest,
                                              MaskSuggestGranularity granularity, MaskSnapshot masks, out bool owned,
@@ -337,7 +337,7 @@ namespace Iroca {
         /// 先に始める。クリックの後の自動調整は同じ元(同じ鍵)の埋め込みを使い回す。モデルの読み込みは同期で重い(初回は進捗バーを
         /// 出して数秒止まる)ので、押したボタンの描き直しを先に済ませ、次のエディタの更新で始める(delayCall はテストランナーの
         /// 数フレームでは回らなかったので、毎回回る update を 1 回だけ使う。RequestNewZoneFromSample と同じ)。そのときもう武装を
-        /// 解いていた・テクスチャが替わった・窓を閉じた・AI が使えない(モデルが無い・エラー中)なら AI の準備はしない。
+        /// 解いていた・テクスチャが替わった・ウィンドウを閉じた・AI が使えない(モデルが無い・エラー中)なら AI の準備はしない。
         /// 同じ時点で、新しい選択なら領域と素材の地図の先読みも始める(<see cref="PreviewPipeline.PrefetchMaterialScene"/>。AI の有無に
         /// 関わらない。<paramref name="aiWanted"/> が false なら AI の準備だけを飛ばす)。
         /// </summary>

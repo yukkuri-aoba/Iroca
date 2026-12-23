@@ -6,13 +6,13 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// アップロードの前の、「前の版のいろかの仕上がりで確かめたレシピ」の確認(<see cref="RecipeOutputVersion"/>)。
+    /// アップロードの前の、「前のバージョンのいろかの仕上がりで確かめたレシピ」の確認(<see cref="RecipeOutputVersion"/>)。
     /// NDMF が使えるかどうかとは関係が無い(NDMF が使えないときに止めるのは <see cref="NdmfSupport"/>)。
     /// </summary>
     internal static class OutdatedRecipeUpload {
         /// <summary>
-        /// アバターで使う(EditorOnly でない)レシピのうち、今の版より前の仕上がりで確かめたもの(並び順・重複なし)。
-        /// 今の版では仕上がりが変わることがあるので、アップロードの前に確かめてもらう。
+        /// アバターで使う(EditorOnly でない)レシピのうち、今のバージョンより前の仕上がりで確かめたもの(並び順・重複なし)。
+        /// 今のバージョンでは仕上がりが変わることがあるので、アップロードの前に確かめてもらう。
         /// </summary>
         public static List<IrocaRecipe> Find(GameObject avatar) {
             var found = new List<IrocaRecipe>();
@@ -25,7 +25,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// アップロードの前に、前の版の仕上がりで確かめたレシピについて確かめるか。再生(Av3Emulator などが、再生でも
+        /// アップロードの前に、前のバージョンの仕上がりで確かめたレシピについて確かめるか。再生(Av3Emulator などが、再生でも
         /// アップロードと同じ前処理を呼ぶ)では聞かない(再生のたびに出ると邪魔になるため。インスペクタに出ている)。
         /// 聞くなら <paramref name="outdated"/> に対象と、<paramref name="message"/> に見せる文を返す。
         /// </summary>
@@ -50,9 +50,9 @@ namespace Iroca {
 
 #if IROCA_VRCSDK_AVATARS
     /// <summary>
-    /// VRChat SDK のアップロード前の処理。前の版のいろかの仕上がりで確かめたレシピがあれば、1 回だけ確かめる
+    /// VRChat SDK のアップロード前の処理。前のバージョンのいろかの仕上がりで確かめたレシピがあれば、1 回だけ確かめる
     /// (<see cref="OutdatedRecipeUpload.ShouldConfirm"/>)。「このままアップロード」なら確かめたことにして続け、「やめる」なら止める。
-    /// NDMF のエラー画面は使わない(報告が 1 件でもあると重大度に関係なく窓が開くので、再生のたびに出る)。
+    /// NDMF のエラー画面は使わない(報告が 1 件でもあると重大度に関係なくウィンドウが開くので、再生のたびに出る)。
     /// batch mode では聞けないので、警告を残して続ける。
     /// </summary>
     internal sealed class OutdatedRecipeUploadGuard : VRC.SDKBase.Editor.BuildPipeline.IVRCSDKPreprocessAvatarCallback {

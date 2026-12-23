@@ -49,7 +49,7 @@ namespace Iroca {
         /// <summary>
         /// <paramref name="path"/> へバイト列をアトミックに書き込む。
         /// 失敗時は例外を伝播する（既存ファイルは無傷、書きかけの一時ファイルは削除）。
-        /// エクスポート PNG のように「書き潰す相手が元テクスチャそのもの」であり得る用途では、
+        /// エクスポート PNG のように「上書きする相手が元テクスチャそのもの」であり得る用途では、
         /// 途中で落ちた書き込みが原本を壊すため直接 <see cref="File.WriteAllBytes"/> を使わない。
         /// </summary>
         public static void WriteAllBytes(string path, byte[] contents)
@@ -130,7 +130,7 @@ namespace Iroca {
                     if (!lostOriginal && File.Exists(tmp)) {
                         File.Delete(tmp);
                     }
-                } catch { /* 一時ファイルの掃除失敗は本エラーを隠さない */ }
+                } catch { /* 一時ファイルの削除に失敗しても、本来のエラーは隠さない */ }
                 throw;
             }
         }

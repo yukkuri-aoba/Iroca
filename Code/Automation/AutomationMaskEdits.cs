@@ -97,8 +97,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 操作を終えた・やめた後に呼ぶ。AI を使っていて、いろかの窓が 1 つも無ければ、推論のワーカー(GPU のメモリ)と
-        /// サービスが持つ元の画素の写しを手放す(<see cref="AutomationAutoTune.ReleaseAiIfNoWindow"/> と同じ)。
+        /// 操作を終えた・やめた後に呼ぶ。AI を使っていて、いろかのウィンドウが 1 つも無ければ、推論のワーカー(GPU のメモリ)と
+        /// サービスが持つ元の画素のコピーを手放す(<see cref="AutomationAutoTune.ReleaseAiIfNoWindow"/> と同じ)。
         /// </summary>
         public void ReleaseAiIfNoWindow() {
             if (!_askedAi) {
@@ -163,9 +163,9 @@ namespace Iroca {
             }
         }
 
-        // 「ここも塗る」(粒度 自動)なら、提案の範囲を押した所の色に近い画素へ絞るかを決めて絞る(窓・ハーネスと同じ
+        // 「ここも塗る」(粒度 自動)なら、提案の範囲を押した所の色に近い画素へ絞るかを決めて絞る(ウィンドウ・ハーネスと同じ
         // PaintHereNarrowing。強さは今のマスクでゾーンの選択を回して読む。マスクの寸法が原本と違うとき・ゾーンが無いときは絞らない)。
-        // 絞ったら新しい範囲を返す(owned = true。呼び出し側が放す)。
+        // 絞ったら新しい範囲を返す(owned = true。呼び出し側が Release する)。
         private NativeBools NarrowPaintHere(Edit edit, NativeBools proposal, out bool owned) {
             owned = false;
             if (!PaintHereNarrowing.Applies(edit.op, edit.size == MaskSuggestGranularity.Auto)) {
@@ -308,7 +308,8 @@ namespace Iroca {
             Release();
         }
 
-        // マスクの土台を用意する。窓の EnsureMasks と同じ規則: 寸法は元画像の寸法で、合わない既存のマスクは写し直す。
+        // マスクの土台を用意する。ウィンドウの EnsureMasks と同じ規則: 寸法は元画像の寸法で、
+        // 合わない既存のマスクは拡大・縮小して合わせる。
         private void EnsureMasks() {
             if (_masks != null) {
                 return;
@@ -328,8 +329,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// マスクの土台の寸法(窓の EnsureMasks と同じ規則: 元画像の寸法)。自動調整の漏れの確かめ(<see cref="AutomationAutoTune"/>)が、
-        /// マスクがまだ無いテクスチャに「塗らない」を書くときも使う。
+        /// マスクの土台の寸法(ウィンドウの EnsureMasks と同じ規則: 元画像の寸法)。
+        /// 自動調整の漏れの確かめ(<see cref="AutomationAutoTune"/>)が、マスクがまだ無いテクスチャに「塗らない」を書くときも使う。
         /// </summary>
         internal static void CanvasSize(Texture2D texture, out int w, out int h) {
             int fileW = 0, fileH = 0;

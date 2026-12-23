@@ -87,7 +87,7 @@ namespace Iroca.NdmfIntegration {
         // 元の色のまま気づかず上がるのを防ぐため。範囲に元テクスチャが無いのは設定ミスかもしれないので警告だけ。
         // レシピが空(空の欄)・ゾーンがすべて無効は、利用者が色替えを外している状態なので報告しない(key = null。
         // インスペクタには出ている)。NDMF は重大度に関係なく 1 件でもあれば NDMF Console を開いて前に出すので、
-        // 報告すると、意図して外しているのに再生のたびに窓が出る。
+        // 報告すると、意図して外しているのに再生のたびにウィンドウが出る。
         internal static (ErrorSeverity, string) Classify(NonDestructiveApplier.Problem problem,
             RecipeTextureBuilder.Failure failure) {
             switch (problem) {

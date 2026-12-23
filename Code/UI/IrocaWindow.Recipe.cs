@@ -91,7 +91,7 @@ namespace Iroca {
         /// 切り替えたら true(確かめてやめたら false)。
         /// </summary>
         internal bool SwitchSourceTexture(Texture2D newTex, IrocaRecipe recipe = null, bool interactive = false) {
-            // 保存の失敗は黙って進めない(前のテクスチャの編集は Undo の中にしか残らない)。
+            // 保存の失敗は何も知らせずに先へ進めない(前のテクスチャの編集は Undo の中にしか残らない)。
             if (!SavePersistedSessionForCurrentTexture()) {
                 if (interactive && (SaveFailedSwitchChoiceForTests != null || !Application.isBatchMode)) {
                     if (!ConfirmSwitchAfterSaveFailure()) {
@@ -183,7 +183,8 @@ namespace Iroca {
             // 開いただけでは(古い形の)レシピを書き直さないよう、読んだ内容を保存するときの形を覚える。
             SessionPersistence.MarkRecipeOpened(Doc.boundRecipe, Editing.ToSaveState());
             Editing.NotifyChanged(EditChange.Replaced);
-            // 前の版の仕上がりで確かめたレシピなら知らせる(印は変えない。中身を変えて保存するか登録すると今の版になる)。
+            // 前のバージョンの仕上がりで確かめたレシピなら知らせる(確かめたバージョンの記録は変えない。
+            // 中身を変えて保存するか登録すると今のバージョンになる)。
             if (RecipeOutputVersion.IsOutdated(Doc.boundRecipe)) {
                 ShowNotification(new GUIContent(string.Format(Localization.RecipeOutdatedNoticeFormat,
                     RecipeOutputVersion.ReleasesOf(Doc.boundRecipe.outputVersion))));
@@ -191,7 +192,7 @@ namespace Iroca {
             return true;
         }
 
-        // 結び付いていないテクスチャのレシピの数(2 つ以上なら窓に案内を出す。探すのはプロジェクトの走査なので毎回は数えない)。
+        // 結び付いていないテクスチャのレシピの数(2 つ以上ならウィンドウに案内を出す。探すのはプロジェクトの走査なので毎回は数えない)。
         [System.NonSerialized] private int _unboundRecipeCount;
         internal int UnboundRecipeCount => _unboundRecipeCount;
 
@@ -202,7 +203,7 @@ namespace Iroca {
 
         /// <summary>
         /// 結び付いていないテクスチャのレシピを数え直す。<paramref name="force"/> が false なら、前に数えたときと
-        /// (テクスチャ, 結び付いているか)が同じときは探さない(Undo・窓の有効化。レシピの顔ぶれが変わったとき = 取り込み・削除は
+        /// (テクスチャ, 結び付いているか)が同じときは探さない(Undo・ウィンドウの有効化。レシピの顔ぶれが変わったとき = 取り込み・削除は
         /// force で数え直す)。以前は、結び付いていないテクスチャで Ctrl+Z を押すたびに、プロジェクトの全レシピを探していた。
         /// </summary>
         private void RefreshUnboundRecipeCount(bool force = true) {
@@ -244,7 +245,7 @@ namespace Iroca {
 
         /// <summary>結び付いたレシピへ今の編集内容を書く。<paramref name="saved"/> はマスク込みのもの(<see cref="EditingSession.ToSaveState"/>)。</summary>
         private void SaveSessionToBoundRecipe(IrocaSessionState saved) {
-            // 外(git など)で書き換わったレシピを、窓の古い内容で上書きしない。窓が残るならレシピから読み直す。
+            // 外(git など)で書き換わったレシピを、ウィンドウの古い内容で上書きしない。ウィンドウが残るならレシピから読み直す。
             if (!Editing.SaveToBoundRecipe(saved)) {
                 ScheduleRecipeReload();
             }
@@ -270,7 +271,7 @@ namespace Iroca {
         private void PublishLivePreviewTarget() {
             bool anyEnabled = SourceTexture != null && HasEnabledZone;
             if (anyEnabled) {
-                // 登録前に保留している影の色の設定も渡す(このテクスチャの「Iroca Recolor」が無い間のライブにだけ効く)。
+                // 登録前に保留している影の色の設定も渡す(このテクスチャの「Iroca Recolor」が無い間のライブにだけ反映される)。
                 LivePreview.SetTarget(SourceTexture, BoundRecipe, PendingShadowMatchForPreview());
             } else {
                 LivePreview.SetTarget(null, null);
@@ -282,8 +283,8 @@ namespace Iroca {
         // ───────────── 外(自動化 API・MCP)からの変更 ─────────────
 
         /// <summary>
-        /// <paramref name="texture"/> を表示している窓の、いまの編集内容の複製(マスク込み)。表示している窓が無ければ null。
-        /// 窓は編集をすぐにはレシピへ書かないので、自動化 API はこれを土台にして、利用者が窓で見ているものに色替えを足す。
+        /// <paramref name="texture"/> を表示しているウィンドウの、いまの編集内容の複製(マスク込み)。表示しているウィンドウが無ければ null。
+        /// ウィンドウは編集をすぐにはレシピへ書かないので、自動化 API はこれを土台にして、利用者がウィンドウで見ているものに色替えを足す。
         /// </summary>
         internal static IrocaSessionState EditingStateOf(Texture2D texture) {
             var win = WindowShowing(texture);
@@ -294,8 +295,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <paramref name="texture"/> を表示している窓があれば true と、その窓が結び付いているレシピ(無ければ null)。
-        /// 自動化 API が、窓の編集内容を書き込み先のレシピの土台にしてよいか(同じレシピか)を確かめるのに使う。
+        /// <paramref name="texture"/> を表示しているウィンドウがあれば true と、そのウィンドウが結び付いているレシピ(無ければ null)。
+        /// 自動化 API が、ウィンドウの編集内容を書き込み先のレシピの土台にしてよいか(同じレシピか)を確かめるのに使う。
         /// </summary>
         internal static bool IsShowing(Texture2D texture, out IrocaRecipe boundRecipe) {
             var win = WindowShowing(texture);
@@ -304,9 +305,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 自動化 API がレシピを書き換えた後に呼ぶ。そのテクスチャを表示している窓を、今の編集内容を保存せずに
-        /// レシピから読み直す(保存すると、外の変更を窓の古い内容で上書きしてしまう)。読み直しは窓の Undo に
-        /// 積むので、Ctrl+Z で外の変更の前に戻せる(戻した内容は窓の次の保存でレシピにも書かれる)。
+        /// 自動化 API がレシピを書き換えた後に呼ぶ。そのテクスチャを表示しているウィンドウを、今の編集内容を保存せずに
+        /// レシピから読み直す(保存すると、外の変更をウィンドウの古い内容で上書きしてしまう)。読み直しはウィンドウの Undo に
+        /// 積むので、Ctrl+Z で外の変更の前に戻せる(戻した内容はウィンドウの次の保存でレシピにも書かれる)。
         /// </summary>
         internal static void ReloadFromRecipe(IrocaRecipe recipe, string undoName) {
             if (recipe == null || recipe.sourceTexture == null) {
@@ -341,7 +342,7 @@ namespace Iroca {
         }
 
         // ───────────── 外(git など)でのレシピの書き換え ─────────────
-        // 窓が最後にレシピと同期した中身と違えば外からの変更とみなし、書き戻さずにレシピから読み直す
+        // ウィンドウが最後にレシピと同期した中身と違えば外からの変更とみなし、書き戻さずにレシピから読み直す
         // (仕組みと理由は SessionPersistence の「外でのレシピの書き換え」)。
 
         [System.NonSerialized] private bool _recipeReloadScheduled;
@@ -349,8 +350,8 @@ namespace Iroca {
         [System.NonSerialized] private string _unreadableRecipeJson;
 
         /// <summary>
-        /// 窓の有効化(開いた・ドメインリロード)で呼ぶ。ドメインリロードでは、レシピを読み直さずメモリ上の内容を
-        /// 使うので、その前に取り込まれた変更(git の pull にスクリプトが含まれていた場合など)はここで拾う。
+        /// ウィンドウの有効化(開いた・ドメインリロード)で呼ぶ。ドメインリロードでは、レシピを読み直さずメモリ上の内容を
+        /// 使うので、その前に取り込まれた変更(git の pull にスクリプトが含まれていた場合など)はここで反映する。
         /// </summary>
         private void CheckRecipeAfterEnable() => ScheduleRecipeReload();
 
@@ -398,7 +399,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// Undo/Redo の後に呼ぶ。結び付いたレシピの中身が、窓が前に同期したことのある中身へ戻っていれば
+        /// Undo/Redo の後に呼ぶ。結び付いたレシピの中身が、ウィンドウが前に同期したことのある中身へ戻っていれば
         /// (Undo でレシピも戻ったとき)、外からの変更ではないので同期した中身として覚え直す。
         /// internal は RecipeSyncTests が直接呼ぶため。
         /// </summary>
@@ -426,14 +427,14 @@ namespace Iroca {
         internal void ReloadChangedRecipe() {
             _recipeReloadScheduled = false;
             if (this == null) {
-                return;   // 窓が閉じられた
+                return;   // ウィンドウが閉じられた
             }
             var recipe = BoundRecipe;
             if (recipe == null) {
                 return;
             }
             // 書き出し・自動調整の途中やマスクを塗っている途中は、終わってから見る。待つ間はエディタの更新のたびにここへ戻るので、
-            // 外で変わったかの確かめ(レシピの JSON 全文のハッシュ。数 MB)より先に見る。以前は確かめが先で、待つ間ずっと
+            // 外で変わったかの確認(レシピの JSON 全文のハッシュ。数 MB)より先に見る。以前は確認が先で、待つ間ずっと
             // 更新のたびにハッシュを取っていた。
             if (IsJobBlockingUI || (_maskView != null && _maskView.isPainting)) {
                 ScheduleRecipeReload();
@@ -451,7 +452,7 @@ namespace Iroca {
                 _unreadableRecipeJson = recipe.sessionJson;
                 return;
             }
-            // 外の変更を拾うのは後から(delayCall)なので、利用者が直前にした操作と同じ「元に戻す」にまとめない
+            // 外の変更を読み込むのは後から(delayCall)なので、利用者が直前にした操作と同じ「元に戻す」にまとめない
             // (まとめると、Ctrl+Z 1 回で読み直しと一緒に直前の操作まで戻る)。
             SeparateUndo.Record(Localization.UndoReloadRecipe, () => {
                 Editing.RecordMaskEdit(Localization.UndoReloadRecipe);
@@ -488,7 +489,7 @@ namespace Iroca {
             if (prep.refusal != RegistrationService.Refusal.None) {
                 EditorUtility.DisplayDialog(Localization.RegisterNonDestructive,
                     RegisterRefusalMessage(prep.refusal, selected, recipeLabel), Localization.OK);
-                // 保存先のレシピが外(git など)で書き換わっていたら、窓の古い内容で上書きせず、読み直してから確かめてもらう。
+                // 保存先のレシピが外(git など)で書き換わっていたら、ウィンドウの古い内容で上書きせず、読み直してから確かめてもらう。
                 if (prep.refusal == RegistrationService.Refusal.RecipeChangedOutside) {
                     ScheduleRecipeReload();
                 }
@@ -496,7 +497,7 @@ namespace Iroca {
             }
 
             // ほかのアバターが使っているレシピを流用するときは、同じ色で共有するか、このアバター用に新しく作るかを選ばせる
-            // (共有すると、後の編集が両方の色を変える)。新しく作るなら、下の確認と登録は新しく作るときと同じ道を通る。
+            // (共有すると、後の編集が両方の色を変える)。新しく作るなら、下の確認と登録は新しく作るときと同じ経路を通る。
             int pick = AskRecipeForAnotherAvatar(target, recipe);
             if (pick == 1) {
                 return;
@@ -574,8 +575,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 登録で、結び付いていないレシピ(登録先にある・プロジェクトにひとつだけある同じテクスチャのもの)の中身を、窓の内容で
-        /// 置き換えるか(流用するレシピの中身が窓と違う)。そのレシピは窓と同期したことが無いので、外での書き換えの確認には使えない。
+        /// 登録で、結び付いていないレシピ(登録先にある・プロジェクトにひとつだけある同じテクスチャのもの)の中身を、ウィンドウの内容で
+        /// 置き換えるか(流用するレシピの中身がウィンドウと違う)。そのレシピはウィンドウと同期したことが無いので、外での書き換えの確認には使えない。
         /// </summary>
         internal bool RegistrationOverwritesRecipe(IrocaRecipe recipe) =>
             recipe != null && recipe != BoundRecipe && JsonUtility.ToJson(Editing.ToSaveState()) != recipe.sessionJson;
@@ -584,10 +585,10 @@ namespace Iroca {
         /// 登録の確認画面の文。登録で何が起きるか(<see cref="RegistrationService.Describe"/>)を出す。
         /// コンポーネントは登録先に 1 つ(既にあればそこへ足す)。置き換え・まとめが起きるなら先に知らせる。
         /// 以前「適用して保存」で書き出した画像を差しているマテリアルは、元のテクスチャへ戻す
-        /// (戻さないと非破壊の色替えが効かない)。書き換えられない場所のものは知らせるだけ。
+        /// (戻さないと非破壊の色替えが働かない)。書き換えられない場所のものは知らせるだけ。
         /// 戻すのは .mat そのものなので、登録先の外で同じマテリアルを使っている所も元の色に戻る。開いているシーンで
         /// 数えて知らせ、それらは戻さずに登録することもできるようにする。
-        /// <paramref name="overwritesRecipe"/> は流用するレシピの中身を窓の内容で置き換えるとき(<see cref="RegistrationOverwritesRecipe"/>)。
+        /// <paramref name="overwritesRecipe"/> は流用するレシピの中身をウィンドウの内容で置き換えるとき(<see cref="RegistrationOverwritesRecipe"/>)。
         /// internal は WindowUndoTests が確認画面を出さずに文を見るため。
         /// </summary>
         internal static string RegisterMessage(RegistrationService.Plan plan, string recipeLabel, bool overwritesRecipe) {
@@ -625,7 +626,7 @@ namespace Iroca {
                 message += "\n\n" + string.Format(Localization.RegisterLostSlotsFormat, plan.lostSlots);
             }
             // 流用するレシピ(別のアバターに登録済みの同じテクスチャのレシピなど)をほかでも使っていれば、
-            // 登録した後の編集がそちらの色にも効くことを知らせる。
+            // 登録した後の編集がそちらの色にも反映されることを知らせる。
             if (plan.otherUsers.Count > 0) {
                 message += "\n\n" + string.Format(Localization.RegisterRecipeSharedFormat, NameList(plan.otherUsers));
             }
@@ -643,23 +644,23 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 確認の後の登録の本体: 窓の内容(マスク込み)をレシピへ書き(<paramref name="recipe"/> が null なら新しく作る)、結び付け、
+        /// 確認の後の登録の本体: ウィンドウの内容(マスク込み)をレシピへ書き(<paramref name="recipe"/> が null なら新しく作る)、結び付け、
         /// マテリアルを戻してコンポーネントへ足す。<paramref name="choice"/> は確認画面の答え(0 = 登録、2 = 共有のマテリアルは
         /// 戻さずに登録)。付けた(足した)コンポーネントを返す。internal は WindowUndoTests が確認画面を出さずに呼ぶため。
         /// </summary>
         internal IrocaRecolor CommitRegistration(RegistrationService.Plan plan, IrocaRecipe recipe, int choice) {
             // マスク込みで保存する。
             var saved = Editing.ToSaveState();
-            // 結び付いていない窓から、ほかのレシピ(登録先にある・プロジェクトにひとつだけある同じテクスチャのもの)を流用するか
-            // (登録し直し = 更新)。中身を窓の内容で置き換えるので、下の Undo のまとまりの中で書く。
+            // 結び付いていないウィンドウから、ほかのレシピ(登録先にある・プロジェクトにひとつだけある同じテクスチャのもの)を流用するか
+            // (登録し直し = 更新)。中身をウィンドウの内容で置き換えるので、下の Undo のまとまりの中で書く。
             bool reuse = recipe != null && recipe != BoundRecipe;
             if (recipe == null) {
-                // 作ったアセットのファイルは Undo で消せない。新しく結び付いたので、それより前の記録まで戻しても外さない印を付ける。
+                // 作ったアセットのファイルは Undo で消せない。新しく結び付いたので、それより前の記録まで戻しても外さないレシピとして覚える。
                 recipe = RecipeStore.Create(SourceTexture, saved);
                 BindRecipe(recipe);
                 _recipeKeptOverUndo = recipe;
             } else if (!reuse) {
-                // 結び付いているレシピは窓と同期しているので、自動保存と同じく Undo に積まない(印も付けない。「いろかで開く」で
+                // 結び付いているレシピはウィンドウと同期しているので、自動保存と同じく Undo に積まない(外さないレシピとしても覚えない。「いろかで開く」で
                 // 結び付いたなら、開く前まで戻したら一緒に外す。外さないと、開く前の内容でレシピを上書きする)。
                 RecipeStore.Save(recipe, saved);
             }
@@ -669,9 +670,9 @@ namespace Iroca {
             int undoGroup = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName(Localization.UndoRegister);
             if (reuse) {
-                // 流用するレシピの書く前の中身と、窓の結び付き(文書)を同じまとまりに記録する(RecipeStore.Save は Undo に積まない)。
+                // 流用するレシピの書く前の中身と、ウィンドウの結び付き(文書)を同じまとまりに記録する(RecipeStore.Save は Undo に積まない)。
                 // Ctrl+Z 1 回でコンポーネント・レシピの中身・結び付きがそろって戻る。結び付きだけ残すと、戻ったレシピを外での書き換えと
-                // 取り違えて読み直し、窓の内容が消える。印は付けない(戻したら結び付きも外す)。
+                // 取り違えて読み直し、ウィンドウの内容が消える。外さないレシピとしては覚えない(戻したら結び付きも外す)。
                 Undo.RegisterCompleteObjectUndo(recipe, Localization.UndoRegister);
                 Undo.RegisterCompleteObjectUndo(UndoTarget, Localization.UndoRegister);
                 RecipeStore.Save(recipe, saved);
@@ -682,7 +683,7 @@ namespace Iroca {
             RegistrationService.SwitchAndAttach(plan, recipe, keepShared: choice == 2, out var component, replaceLost: true);
             // 登録前に保留していた影の色の設定を、同じまとまりでコンポーネントへ書く(保留は空にする)。
             CommitPendingShadowMatch(component);
-            // 窓のプレビュー(今の版の仕上がり)を見て登録したので、今の版で確かめたことにする(中身が同じでも)。
+            // ウィンドウのプレビュー(今のバージョンの仕上がり)を見て登録したので、今のバージョンで確かめたことにする(中身が同じでも)。
             RecipeStore.MarkOutputChecked(recipe);
             Undo.CollapseUndoOperations(undoGroup);
             return component;

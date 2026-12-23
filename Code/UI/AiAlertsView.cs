@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// 窓の上部の、AI が動かない状態の知らせ(UI Toolkit。docs/ui-toolkit-migration.md の段 5b): 導入直後の再起動の勧めと、Burst の
+    /// ウィンドウの上部の、AI が動かない状態の知らせ(UI Toolkit。docs/ui-toolkit-migration.md の段 5b): 導入直後の再起動の勧めと、Burst の
     /// 失敗。閉じられるお知らせ(<see cref="AiSetupView"/>)と違い、まとめずにいつも出す(隠すと原因の分からない不調として残る)。
     /// 何も無ければ高さ 0。状態は SessionState・サービスにあり、ここは写すだけ(<see cref="Refresh"/>)。押したボタンは
     /// <see cref="MaskSuggestSection"/> の入口へ。
@@ -45,9 +45,9 @@ namespace Iroca {
         public NoticeView RestartNotice => _restart;
         public NoticeView BurstNotice => _burst;
 
-        /// <summary>状態を写す(前と同じなら触らない)。手で置いたモデルもここで拾う(導入の案内を出すかを決める前に呼ぶ)。</summary>
+        /// <summary>状態を写す(前と同じなら触らない)。手で置いたモデルもここで検出する(導入の案内を出すかを決める前に呼ぶ)。</summary>
         public void Refresh() {
-            // 導入直後の「Unity 再起動」案内は、サービスが載ったか(Burst 失敗で載らない場合も含む)にかかわらず出す。
+            // 導入直後の「Unity 再起動」案内は、サービスが登録されたか(Burst 失敗で登録されない場合も含む)にかかわらず出す。
             bool restart = MaskSuggestSection.RestartRecommended;
             _restart.Show(restart);
             if (restart) {

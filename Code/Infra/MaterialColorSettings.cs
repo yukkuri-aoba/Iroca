@@ -129,7 +129,7 @@ namespace Iroca {
             return r;
         }
 
-        /// <summary>シェーダーの系統。lilToon は版のプロパティ、Poiyomi は Thry のエディタの印で見分ける。</summary>
+        /// <summary>シェーダーの系統。lilToon はバージョンのプロパティ、Poiyomi は Thry のエディタの目印などで見分ける。</summary>
         internal static Family FamilyOf(Material mat) {
             if (mat.HasProperty("_lilToonVersion")) {
                 return Family.LilToon;
@@ -155,7 +155,7 @@ namespace Iroca {
         /// <summary>
         /// メインテクスチャかもしれない欄を、確からしい順に <paramref name="into"/> へ入れる: シェーダーが [MainTexture] を付けた欄、
         /// 続いて標準の名前のうちシェーダーにあるもの。メッシュ探し(<see cref="MeshUvLocator"/>)はこの全部を見る
-        /// (_MainTex が空で _BaseMap に差してあるマテリアルも拾う)。色の設定の読み取りは先頭の 1 つ
+        /// (_MainTex が空で _BaseMap に差してあるマテリアルも対象にする)。色の設定の読み取りは先頭の 1 つ
         /// (<see cref="MainTextureProperty"/>)だけを見る。欄の決め方をここに 1 つにまとめてある(以前はメッシュ探しが
         /// 標準の名前だけを別に持っていて、[MainTexture] を付けたシェーダーのメッシュを見つけなかった)。
         /// </summary>
@@ -308,7 +308,7 @@ namespace Iroca {
 
         /// <summary>
         /// <see cref="FindForTexture(Texture2D)"/> の、探すテクスチャの組(<see cref="MeshUvLocator.TargetTextures"/>)を
-        /// 呼び出し側が持つ版。inScene は開いているシーンで見つけたか(素材フォルダから探したなら false)。
+        /// 呼び出し側が持つ多重定義。inScene は開いているシーンで見つけたか(素材フォルダから探したなら false)。
         /// </summary>
         public static List<Report> FindForTexture(Texture2D texture, HashSet<Texture> targets, out bool inScene) {
             var result = new List<Report>();

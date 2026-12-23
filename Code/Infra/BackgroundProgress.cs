@@ -6,14 +6,14 @@ using UnityEditor;
 
 namespace Iroca {
     /// <summary>
-    /// 背景で走る長い処理(書き出し・AI モデルのダウンロード)を、Unity の Background Tasks の窓とステータスバーにも出す
-    /// (<see cref="Progress"/>。Editor Design System の進み具合のパターン)。窓の中の帯はそのまま残し、これは窓を別のタブに
-    /// 隠していても進みが見えるようにするだけ。
+    /// 背景で走る長い処理(書き出し・AI モデルのダウンロード)を、Unity の Background Tasks のウィンドウとステータスバーにも出す
+    /// (<see cref="Progress"/>。Editor Design System の進み具合のパターン)。いろかのウィンドウの中の帯はそのまま残し、
+    /// これはウィンドウを別のタブに隠していても進みが見えるようにするだけ。
     /// <para>
     /// 項目はメインスレッドの更新(<see cref="EditorApplication.update"/>)で進みを写し、処理が終わったと分かった時点
-    /// (<c>running</c> が false を返した時点)で消す。終わり・失敗・取り消し・窓を閉じた、のどの道も「走っていない」に
-    /// 行き着くので、道ごとに消し忘れることがない(残すと Unity の右下で回り続ける)。ドメインの再読み込みの前にも
-    /// 全部消す(再読み込みで道の持ち主が消え、消す人がいなくなる)。
+    /// (<c>running</c> が false を返した時点)で消す。終わり・失敗・取り消し・ウィンドウを閉じた、のどの場合も「走っていない」に
+    /// 行き着くので、場合ごとに消し忘れることがない(残すと Unity の右下で回り続ける)。ドメインの再読み込みの前にも
+    /// 全部消す(再読み込みで項目の持ち主が消え、項目を消すものがなくなる)。
     /// </para>
     /// 名前・説明・進みの値はどれもメインスレッドで読む。背景のスレッドから Progress を呼ばない。
     /// </summary>
@@ -39,8 +39,8 @@ namespace Iroca {
 
         /// <summary>
         /// 項目を出して追いかけ始める。<paramref name="progress"/> は 0〜1 の進み(分からなければ null で回る印)、
-        /// <paramref name="running"/> は処理がまだ走っているか、<paramref name="cancel"/> は取り消しの入口(取り消せない処理は
-        /// null。Background Tasks の窓の取り消しのボタンが出ない)。どれもメインスレッドから呼ばれる。
+        /// <paramref name="running"/> は処理がまだ走っているか、<paramref name="cancel"/> は取り消しを行う関数(取り消せない処理は
+        /// null。Background Tasks のウィンドウの取り消しのボタンが出ない)。どれもメインスレッドから呼ばれる。
         /// </summary>
         internal static BackgroundProgress Track(string name, string description, Func<float> progress, Func<bool> running,
             Action cancel) {
@@ -107,7 +107,7 @@ namespace Iroca {
 
         // エディタの更新ごとに呼ばれる(テストは直に呼ぶ。テストの中ではエディタの更新が回らない)。
         internal static void TickAll() {
-            // Tick の中で消えると一覧が縮むので、写しを回す。
+            // Tick の中で消えると一覧が縮むので、コピーを回す。
             foreach (var item in s_live.ToArray()) {
                 item.Tick();
             }
