@@ -38,7 +38,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           # プレリリース判定は semver のプレリリース部の有無で決める。
           # contains(ref_name,'beta') の部分一致は rc/dev を取りこぼし、
-          # 逆に 1.0.0-notbeta のような名前も拾う。
+          # 逆に 1.0.0-notbeta のような名前にも一致する。
           case "$VERSION" in
             *-*) echo "PRERELEASE=true"  >> "$GITHUB_OUTPUT" ;;
             *)   echo "PRERELEASE=false" >> "$GITHUB_OUTPUT" ;;
@@ -48,7 +48,7 @@ jobs:
       # 不一致のまま draft を作らない（壊れた listing を公開する事故の防止）。
       - name: Validate version consistency
         env:
-          # ${{ }} をシェルスクリプトへ直接展開しない（タグ名由来のインジェクション面を潰す）
+          # ${{ }} をシェルスクリプトへ直接展開しない（タグ名からのインジェクションを防ぐ）
           VERSION: ${{ steps.version.outputs.VERSION }}
           REPO: ${{ github.repository }}
         run: |

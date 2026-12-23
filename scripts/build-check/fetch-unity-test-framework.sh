@@ -5,7 +5,7 @@
 #   bash scripts/build-check/fetch-unity-test-framework.sh <置き場>
 #   dotnet build scripts/build-check/IrocaEditorTests.csproj -p:UnityPackagesPath=<置き場>
 #
-# 置き場には Library/PackageCache と同じ形（<名前>@<版>/）で展開する。版は Unity 2022.3.22f1 の既定
+# 置き場には Library/PackageCache と同じ形（<名前>@<版>/）で展開する。バージョンは Unity 2022.3.22f1 の既定
 # （test-framework 1.1.33 と、それが使う ext.nunit 1.0.6）。リポジトリには入れない（Unity Companion License の物）。
 # 何度回してもよい（入っているものは飛ばす）。
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 DEST="${1:?置き場を指定してください}"
 mkdir -p "$DEST"
 
-# 名前 版 sha256（配布元の tgz）
+# 名前 バージョン sha256（配布元の tgz）
 PACKAGES="
 com.unity.test-framework 1.1.33 037d9797581d8db3935177c2605de1cc45acca95b69d3e26af84e268656468cb
 com.unity.ext.nunit 1.0.6 2314edd22ed0e5ebd39d8d51f981d93059d5361954327984c8367bc43650e2bb

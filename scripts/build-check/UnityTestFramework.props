@@ -21,7 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Unity が使う NUnit（Unity 向けに直した 3.5）。版によって net35 / net40 の下にある。 -->
+    <!-- Unity が使う NUnit（Unity 向けに直した 3.5）。バージョンによって net35 / net40 の下にある。 -->
     <UnityNUnitDll Include="$(UnityPackagesPath)\com.unity.ext.nunit@*\**\nunit.framework.dll" />
   </ItemGroup>
 

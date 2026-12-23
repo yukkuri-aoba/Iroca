@@ -6,7 +6,7 @@
 
   参照は Iroca.EditorTests.asmdef と同じにする: 本体（IrocaEditor.csproj。Code/Runtime を含む）・UnityEngine.TestRunner・
   UnityEditor.TestRunner（Unity と同じくパッケージのソースから作る。unity-test-framework/）・Unity の NUnit。
-  アセンブリの名前も同じにして、本体の InternalsVisibleTo("Iroca.EditorTests") が効くようにする。
+  アセンブリの名前も同じにして、本体の InternalsVisibleTo("Iroca.EditorTests") が有効になるようにする。
   NDMF を使うテスト（#if IROCA_NDMF_PRESENT）は NDMF が無いので外れる（IrocaNdmfCheck.csproj と同じく手元のホストの
   DLL を借りれば見られるが、今は見ない）。
 

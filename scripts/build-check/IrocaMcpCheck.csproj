@@ -29,7 +29,7 @@
     <!-- 利用者の Unity は nullable 文脈なしでコンパイルするので CS8632 が Console に出る。CI で止める -->
     <WarningsAsErrors>CS8632</WarningsAsErrors>
     <!-- MCPForUnity.Editor が netstandard より新しい System.IO.Compression・System.Net.Http を参照している。
-         Unity の中では問題にならない版の食い違いなので、毎回の大量の警告は出さない。 -->
+         Unity の中では問題にならないバージョンの食い違いなので、毎回の大量の警告は出さない。 -->
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
@@ -71,7 +71,7 @@
       <HintPath>$(McpAssembliesPath)\MCPForUnity.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <!-- 版のフォルダ名(@3.2.1 など)はホストごとに違うのでワイルドカードで拾う -->
+    <!-- バージョンのフォルダ名(@3.2.1 など)はホストごとに違うのでワイルドカードで指定する -->
     <Reference Include="$(McpHostProject)\Library\PackageCache\com.unity.nuget.newtonsoft-json@*\Runtime\Newtonsoft.Json.dll">
       <Private>false</Private>
     </Reference>

@@ -37,7 +37,7 @@ jobs:
       - name: Resolve target
         id: target
         env:
-          # ${{ }} をシェルへ直接展開せず env 経由で渡す（タグ名からのインジェクション面を潰す）
+          # ${{ }} をシェルへ直接展開せず env 経由で渡す（タグ名からのインジェクションを防ぐ）
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ github.event.inputs.tag }}

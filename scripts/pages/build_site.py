@@ -50,7 +50,7 @@ def parse_range(expr: str):
     """Unity の versionDefines の式（"[1.8.0,2.0.0-0)" や "1.8.0" など）を (下限, 下限を含む, 上限, 上限を含む) にする。
 
     境界のプレリリース部（"2.0.0-0" の "-0"）は落として比べる。写すのは安定版だけなので、
-    "2.0.0-0" を上限にしても "2.0.0" を上限にしても、載る版は変わらない。
+    "2.0.0-0" を上限にしても "2.0.0" を上限にしても、載るバージョンは変わらない。
     """
     expr = expr.strip()
     if expr and expr[0] in "[(":
@@ -60,7 +60,7 @@ def parse_range(expr: str):
         lo = parse_version(lo_text)[0] if lo_text else None
         hi = parse_version(hi_text)[0] if hi_text else None
         return lo, expr[0] == "[", hi, expr[-1] == "]"
-    # 範囲記号の無い式は「その版以上」
+    # 範囲記号の無い式は「そのバージョン以上」
     return parse_version(expr)[0], True, None, False
 
 

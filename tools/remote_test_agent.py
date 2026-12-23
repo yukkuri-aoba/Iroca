@@ -13,7 +13,7 @@
       Iroca_s<N>/ lock_s<N>   スロット N（1〜）の作業ツリーと排他。スロットごとに独立して 1 実行ずつ（2026-11-20〜）
       power.lock  power_users/   電源プラン・電源モードを上げ下げする数え（スロットをまたぐので）
       queue/  queue.lock  予約の列（札 1 つが 1 ファイル。名前の順が並んだ順）と、列を見る間の排他
-      running_s<N>.json   スロット N で今動いている実行の名札（status で見せる）
+      running_s<N>.json   スロット N で今動いている実行のラベル（status で見せる）
 
 コマンド:
     info [--manifest]       状態を JSON で出す（--manifest でデータの一覧も。slots に全スロットの空き）
@@ -167,7 +167,7 @@ def _smart_app_control() -> int | None:
 
 
 def _desktop_sessions() -> list[int]:
-    """このユーザーがサインインしていてデスクトップ（explorer.exe）が動いているセッション。画面の要る Unity の台本
+    """このユーザーがサインインしていてデスクトップ（explorer.exe）が動いているセッション。画面の要る Unity のシナリオ
     （tools/editor_tests.py の -UndoReload・-SdkBuild）は、ssh の先（session 0）ではなくそこで動かす（2026-11-20）。"""
     if os.name != "nt":
         return []
@@ -476,7 +476,7 @@ def _power_unlock(fd: int) -> None:
 
 
 def power_acquire() -> bool:
-    """この実行のために電源プラン・電源モードを「高パフォーマンス」にする。スロットが同居するので、使っている実行の数を印のファイルで数える。"""
+    """この実行のために電源プラン・電源モードを「高パフォーマンス」にする。スロットが同居するので、使っている実行の数を目印のファイルで数える。"""
     fd = _power_lock()
     try:
         POWER_USERS.mkdir(parents=True, exist_ok=True)
@@ -487,7 +487,7 @@ def power_acquire() -> bool:
 
 
 def power_release() -> bool:
-    """この実行の印を外す。ほかの実行がまだ動いていれば（印があり、その排他が取られていれば）省電力へは戻さない。
+    """この実行の目印を外す。ほかの実行がまだ動いていれば（目印があり、その排他が取られていれば）省電力へは戻さない。
     戻すのは電源プランと電源モードの両方（電源モードを戻し忘れると、アイドルで最適なパフォーマンスのまま電力を使う）。"""
     fd = _power_lock()
     try:
@@ -496,7 +496,7 @@ def power_release() -> bool:
             mark = POWER_USERS / f"slot{i}"
             if mark.exists() and _lock_busy(slot_paths(i)[1]):
                 return True
-            mark.unlink(missing_ok=True)   # 排他が空いているのに残った印（強制終了の名残）
+            mark.unlink(missing_ok=True)   # 排他が空いているのに残った目印（強制終了の名残）
         return set_power("saver")
     finally:
         _power_unlock(fd)
@@ -827,7 +827,7 @@ def _sync_repo(repo: Path, spec: dict, run_dir: Path, git_config: dict[str, str]
         git(repo, "reset", "-q", "--soft", commit + "^")
     # 2 番目の親は呼び手の索引（ステージした中身。2026-11-19〜）。索引もそれにそろえる（作業ツリーは触らない）。
     # これで「HEAD・索引・作業ツリー」の 3 つとも手元と同じになり、compare --index も相手で測れる。
-    # -m を付ける: 付けないと索引の stat の記録（変わっていないファイルを読み直さずに済ませる印）が全部消え、次の
+    # -m を付ける: 付けないと索引の stat の記録（変わっていないファイルを読み直さずに済ませるための情報）が全部消え、次の
     # checkout が dev_safe の 9000 余りのファイルを全部読み直していた（同期が毎回 30〜60 秒。2026-11-22）。
     # 木が 1 つの -m は、中身が同じ項目の stat の記録を残す。
     if _rev(repo, commit + "^2") is not None:
@@ -1108,7 +1108,7 @@ class _HighQosSweeper:
                 self._known.add(pid)
                 self._apply(pid)
             self._pending.discard(pid)
-        # 親が既知なら自分の子孫。1 回の走査で孫まで拾えるよう、増えなくなるまで回す
+        # 親が既知なら自分の子孫。1 回の走査で孫まで見つけられるよう、増えなくなるまで回す
         grew = True
         while grew:
             grew = False
@@ -1130,7 +1130,7 @@ class _HighQosSweeper:
 def _build_dlls(venv_py: Path, env: dict, dlls: dict[str, str]) -> dict[str, str] | None:
     """試作の DLL を、送られたソースのコミットから作り直す（2026-11-20）。{コミット: 作った DLL のパス}。失敗なら None。
 
-    呼び手は手元の DLL の sha256 も送ってくる。同じソースでもコンパイラーや参照する DLL の版が違えばバイト列は変わりうるので、
+    呼び手は手元の DLL の sha256 も送ってくる。同じソースでもコンパイラーや参照する DLL のバージョンが違えばバイト列は変わりうるので、
     違っても止めずに知らせる（測るのは同じソースの製品 C#）。"""
     built: dict[str, str] = {}
     for sha, want in dlls.items():
@@ -1194,7 +1194,7 @@ def _execute(run_id: str, caller: _Caller) -> int:
     run_dir = _run_dir(run_id)
     req = json.loads((run_dir / "request.json").read_text(encoding="utf-8"))
     # 排他の中にいる間は高パフォーマンス。終わりは finally で省電力へ戻す（使っている実行の数を数えて、最後の 1 本のとき）。
-    # 呼び手が切れたときの見張りも child を止めて finally に来るので、戻し忘れない。
+    # 呼び手が切れたときの監視も child を止めて finally に来るので、戻し忘れない。
     powered = power_acquire()
     if not powered:
         log("電源プランを切り替えられない（今のまま回ります）")

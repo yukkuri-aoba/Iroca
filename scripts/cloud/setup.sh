@@ -8,7 +8,7 @@
 #   何度回してもよい（入っているものは飛ばす）。
 #
 # 入れるもの（/opt/iroca-env の下）:
-#   - .NET SDK 8.0.423（ci.yml と同じ版）
+#   - .NET SDK 8.0.423（ci.yml と同じバージョン）
 #   - Unity 2022.3.22f1 の Editor/Data/Managed（ハーネス・build-check・unit-run のコンパイル用。Unity は起動しない）
 #     Unity の DLL は Unity のライセンス物なのでリポジトリには入れず、ここで Unity の配布元から取ってくる。
 #   - AI マスク提案の ONNX モデル（配布元と sha256 は製品コード MaskSuggestModelDownload.cs から読む）
@@ -122,7 +122,7 @@ if [ -f "$ROOT/dev_safe/setup/claude-notify.md" ] && [ ! -f "$ROOT/.claude/instr
     cp "$ROOT/dev_safe/setup/claude-notify.md" "$ROOT/.claude/instructions/notify.md"
 fi
 
-# --- SAM の埋め込み（無いと主経路の品質ゲートが静かに skip する） ---
+# --- SAM の埋め込み（無いと主経路の品質ゲートが気づかないうちに skip する） ---
 if [ -d "$ROOT/dev_safe/Tests" ]; then
     # shellcheck source=/dev/null
     . "$ROOT/scripts/cloud/env.sh"
@@ -132,7 +132,7 @@ if [ -d "$ROOT/dev_safe/Tests" ]; then
     # 作業ディレクトリ（約 12GB。埋め込みを作るときの中間ファイルだけで、テストは読まない）を消す。
     rm -rf "$ROOT/dev_safe/_sam_freeze_work"
     # 追跡している凍結ロジット（*_logits.bin / *_scores.bin）は、Linux の onnxruntime で作り直すと
-    # Windows で凍結したものと最下位ビットが違う。テストが Windows と同じ入力を使うよう、追跡している版へ戻す。
+    # Windows で凍結したものと最下位ビットが違う。テストが Windows と同じ入力を使うよう、追跡しているバージョンへ戻す。
     git -C "$ROOT/dev_safe" checkout -- texture_sample/ground_truth/sam_fixtures
 fi
 
