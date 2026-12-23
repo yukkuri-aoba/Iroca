@@ -73,12 +73,14 @@ namespace Iroca {
             F(relaxedSatMin);
             // 混色帯モード(IsMixtureBandZone)では穴埋め・境界回復を行わない = 選択そのものが変わる。
             // 境界クリーンアップの ON/OFF で切り替わるので、キーに入れる。
-            B(mixtureBand);
+            // 新しい選択(material)は穴埋め・境界回復を行わず、このモードを読まないので、いつも 0 を入れる(後の段の控えは自分の鍵に持つ)。
+            B(!material && mixtureBand);
             // 白へ抜ける途中のほぼ白を戻すかは塗り先の色で変わる(RecoverEnclosedNearWhite の 2 回目)。ターゲット色そのものは
             // 入れない(色を動かすたびにキャッシュが外れないように)。その段が走らないゾーン(色で選ばない・ハイライト補助が
             // 切・色相を信用しないサンプル。EnclosedNearWhiteMayRun が偽)では効かないので、塗り先によらず 0 を入れる
             // (走るかの条件は、上で鍵に入れたゾーンの値だけで決まる)。
-            B(EnclosedNearWhiteMayRun(z) && NearWhiteRecolorIsGentle(z));
+            // 新しい選択にはこの段が無いので、同じく 0(色のドラッグが境目をまたいでも選択を計算し直さない)。
+            B(!material && EnclosedNearWhiteMayRun(z) && NearWhiteRecolorIsGentle(z));
             // マスクの寸法。マスクは packed ulong[] で寸法が別持ちのため、寸法が変われば同じビット列でも
             // 指す画素が変わる（レビュー §4 低 / 監査 L-6）。除外マスクの比べ直しも同じ寸法どうしでしか成り立たない。
             I(maskW); I(maskH);

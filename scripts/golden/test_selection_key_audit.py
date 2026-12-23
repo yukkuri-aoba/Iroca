@@ -163,3 +163,10 @@ def test_derived_value_is_left_out_where_it_does_not_apply(audit_output):
     assert not changed, (
         f"その段が走らないゾーンなのに、塗り先の色・模様保持で鍵が変わります: {changed}\n"
         "→ BuildSelectionKey が派生の値を、EnclosedNearWhiteMayRun を通さずに鍵へ入れていないか。")
+
+
+def test_material_selection_key_leaves_out_what_it_does_not_read(audit_output):
+    """新しい選択の鍵は、読まない条件(ほぼ白を戻すか・混色帯モード)で変わらない。旧い選択の鍵は混色帯モードで変わる。"""
+    assert "SELKEY-INERT materialNearWhite 1" in audit_output
+    assert "SELKEY-INERT materialMixtureBand 1" in audit_output
+    assert "SELKEY-DERIVED mixtureBand 1" in audit_output

@@ -1724,6 +1724,17 @@ namespace Iroca {
             Inert("highlightRecoveryOff", z => z.highlightRecovery = false);
             // サンプルの HSV の彩度は約 0.42。しきいを 0.40 にすると 0.40 + 0.10 に届かない。
             Inert("hueNotTrusted", z => z.chromaThreshold = 0.40f);
+
+            // 新しい選択(material: true)は、ほぼ白を戻す段も、混色帯モードで変わる穴埋め・境界回復も持たない。どちらが変わっても
+            // 鍵は同じ。旧い選択の鍵は混色帯モードで変わる(穴埋め・境界回復を行わなくなり、選択が変わる)。
+            string FullKeyOf(ColorZone z, bool mixtureBand, bool material) => PixelProcessor.BuildSelectionKey(
+                z, edgeFeather: 0f, aaCleanup: 3, holeFillPasses: 5, holeFillMinNeighbors: 4,
+                relaxedSatMin: 0.02f, maskW: 0, maskH: 0, mixtureBand: mixtureBand, material: material);
+            string materialKey = FullKeyOf(gentle, false, true);
+            bool materialSame = FullKeyOf(darkTarget, false, true) == materialKey && FullKeyOf(lowBlend, false, true) == materialKey;
+            Console.WriteLine($"SELKEY-INERT materialNearWhite {(materialSame ? 1 : 0)}");
+            Console.WriteLine($"SELKEY-INERT materialMixtureBand {(FullKeyOf(gentle, true, true) == materialKey ? 1 : 0)}");
+            Console.WriteLine($"SELKEY-DERIVED mixtureBand {(FullKeyOf(gentle, true, false) != FullKeyOf(gentle, false, false) ? 1 : 0)}");
             return 0;
         }
 
