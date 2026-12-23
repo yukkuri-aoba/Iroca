@@ -317,6 +317,10 @@ usuha
 - **M PLUS Rounded 1c**（オンラインマニュアルの書体。マニュアルに出る字だけに絞って使用。いろか本体には含まれません）: Copyright 2016 The Rounded M+ Project Authors、SIL Open Font License 1.1（[全文](docs/manual/fonts/OFL.txt)）
 - **OTADESIGN Rounded**（オタクとデザイン。ロゴ「iroca」の字形。書体そのものは配布物にもマニュアルにも含めず、字形を画像にして使っています）
 
+### 商標
+
+本ツールは個人が開発した非公式のツールです。Unity Technologies・VRChat Inc. が提供・承認・後援するものではありません。Unity と VRChat は、それぞれの会社の商標または登録商標です。
+
 ### 連絡先
 
 - Misskey.io: [@yukkuri__aoba@misskey.io](https://misskey.io/@yukkuri__aoba)
@@ -359,6 +363,10 @@ The list of creators and products is kept in one place, in the [Japanese section
 - **MobileSAM** (the AI mask suggestion model; not included in Iroca itself, downloaded on first use): Apache License 2.0 — the converted model and NOTICE are in [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models). Copies of the license text and the NOTICE are also included in Iroca itself (`Code/MaskSuggest/Licenses/`, to place them next to the model)
 - **M PLUS Rounded 1c** (the typeface of the online manual, limited to the characters used in the manual; not included in Iroca itself): Copyright 2016 The Rounded M+ Project Authors — SIL Open Font License 1.1 ([full text](docs/manual/fonts/OFL.txt))
 - **OTADESIGN Rounded** (OTAKU×DESIGN; the letterforms of the "iroca" logo. The font itself is not distributed with Iroca or the manual; only the logo shapes are used as an image)
+
+### Trademarks
+
+Iroca is an unofficial tool made by an individual developer. It is not provided, endorsed, or sponsored by Unity Technologies or VRChat Inc. Unity and VRChat are trademarks or registered trademarks of their respective owners.
 
 ### Contact
 
