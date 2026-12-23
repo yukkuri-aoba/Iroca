@@ -260,7 +260,11 @@ namespace Iroca {
                 float* mapStrength = strength;
                 float* mapCopy = null;
                 BandPixels bm = default;
-                if (zHasRegL) {
+                // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
+                // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
+                bool canKeepMaps = zHasRegL && z.Memo.Serial != 0 && z.Memo.Ready && !(includedPx != null && z.IncludedBox.Has);
+                bool keptMaps = canKeepMaps && z.Memo.RegMid != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
+                if (zHasRegL && !keptMaps) {
                     bm = MaterialBandOf(run, z);
                 }
                 // 行ごとに並列で書く。順序に依らない理由: mapCopy[i] を書くのは画素 i の行を受け持つ 1 本だけ(行は重ならない)で、
@@ -290,7 +294,12 @@ namespace Iroca {
                     FillHardMap(false);
                     mapStrength = mapCopy;
                 }
-                if (zHasRegL) {
+                if (keptMaps) {
+                    zb.RegMidMap = zRegMidMap = s_floatPool.Rent(run.Len);
+                    zb.RegUpMap = zRegUpMap = s_floatPool.Rent(run.Len);
+                    z.Memo.RegMid.CopyTo(zRegMidMap, w, h);
+                    z.Memo.RegUp.CopyTo(zRegUpMap, w, h);
+                } else if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
                     zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
@@ -331,6 +340,9 @@ namespace Iroca {
                 if (bm.Active && zRegMidMap != null) {
                     SpreadComponentRefToBand(strength, w, h, zRegMidMap, zRegUpMap, bm, zRegLmid, z.Scan, cancellationToken);
                 }
+                if (canKeepMaps && !keptMaps && zRegMidMap != null && zRegUpMap != null) {
+                    KeepRegMaps(z.Memo, zRegMidMap, zRegUpMap, w, h, zb.BandFromFull);
+                }
                 _sub.Mark(SpMedianLMap);
                 _phaseTicks[PhRegionStats] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
 
@@ -347,6 +359,33 @@ namespace Iroca {
                 z.RegMidMap = zRegMidMap;
                 z.RegUpMap = zRegUpMap;
                 run.Tp = _tp;
+            }
+
+            // 成分の地図を畳んで控えに持つ。成分ごとに同じ値が続くのでふつうは小さい。畳んでも 2 枚で画素数 × 4 バイト(元の半分)を超えるなら持たない
+            // (細かくばらけた地図では、戻す時間も持つ量も得にならない)。途中で例外が出ても、控えは「持っていない」ままになる。
+            private static void KeepRegMaps(StageMemo memo, float* mid, float* up, int w, int h, bool fromFull) {
+                memo.RegMid?.Release();
+                memo.RegUp?.Release();
+                memo.RegMid = null;
+                memo.RegUp = null;
+                var midLayout = NativeRunLengthFloats.Measure(mid, w, h);
+                var upLayout = NativeRunLengthFloats.Measure(up, w, h);
+                if (midLayout.TotalWords + upLayout.TotalWords > (long)w * h) {
+                    return;
+                }
+                NativeRunLengthFloats keptMid = new NativeRunLengthFloats(midLayout.TotalWords), keptUp = null;
+                try {
+                    keptMid.Write(mid, midLayout);
+                    keptUp = new NativeRunLengthFloats(upLayout.TotalWords);
+                    keptUp.Write(up, upLayout);
+                } catch {
+                    keptMid.Release();
+                    keptUp?.Release();
+                    throw;
+                }
+                memo.RegMid = keptMid;
+                memo.RegUp = keptUp;
+                memo.RegMapsFromFull = fromFull;
             }
         }
     }
