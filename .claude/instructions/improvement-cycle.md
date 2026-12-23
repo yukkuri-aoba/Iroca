@@ -34,7 +34,7 @@
 python tools/remote_test.py -- -m pytest dev_safe/Tests/regression/ -q
 ```
 - 採否判断に使う計測では **`IROCA_GATE_FULL=1`** を立てる。立てないと一部の被写体・クリックしか測らず、残りを測らないまま「全パス」と見誤る（系統ごとの名前は `dev_safe/Tests/regression/gate_scope.py`）。
-- 重い計測スクリプト（`generalization_report.py run`・`color_report.py run`・`highlight_recall.py run`・`tolerance_sweep_report.py run`・`probe_*`・`measure_*`・`sweep_*`）・abcheck・EditMode（`tools/editor_tests.py`）・試作の DLL（`--dll`・`IROCA_HARNESS_DLL`）も同じ入口で回し、結果のファイルは `--fetch <本体からの相対パス>` で持ち帰る。compare・sweep・freeze は軽いので手元で回す。
+- 重い計測スクリプト（`generalization_report.py run`・`color_report.py run`・`highlight_recall.py run`・`tolerance_sweep_report.py run`・`probe_*`・`measure_*`・`sweep_*`）・abcheck・EditMode（`tools/editor_tests.py`）・試作の DLL（`--dll`・`IROCA_HARNESS_DLL`）も同じ入口で回し（EditMode はエディタが要るので開発機で回る）、結果のファイルは `--fetch <本体からの相対パス>` で持ち帰る。compare・sweep・freeze は軽いので手元で回す。
 - `holdout_eval.py` は見た回数を記録するので、回したら必ず `--fetch dev_safe/Tests/Baselines/holdout_log.jsonl` で持ち帰る。
 - 視覚レビューの snapshot・compare は、相手が使えれば自動で相手で回る（approve・check は手元）。snapshot と compare は同じ所で回す。
 - 変更から回すテストを選ぶには `python tools/test_select.py`（`--index`・`--rev A..B`・`--run`）。UI・Infra だけなら回帰の全件は要らない。ハーネスの範囲・測定器の変更なら、回帰と視覚レビューが必ず出る。

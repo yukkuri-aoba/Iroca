@@ -97,6 +97,7 @@ def test_the_commit_reaches_the_bundle_that_is_sent(repo, tmp_path, monkeypatch)
     monkeypatch.setattr(rt, "sweep_local_caches", lambda: None)
     monkeypatch.setattr(rt, "remote_info", lambda *a, **k: dict(info))
     monkeypatch.setattr(rt, "make_bundle", bundle)
+    monkeypatch.setenv("IROCA_REMOTE_EDITOR", "1")
     monkeypatch.setattr(sys, "argv", ["remote_test.py", "run", "--code-from", trial, "--", *EDITOR])
     with pytest.raises(_Sent, match="^trial$"):
         rt.main()
@@ -116,8 +117,23 @@ def test_never_falls_back_to_the_local_host(repo, monkeypatch):
         seen.append(mode)
         raise SystemExit("使えない")
     monkeypatch.setattr(rt, "pick_remote", pick)
+    monkeypatch.setenv("IROCA_REMOTE_EDITOR", "1")
     monkeypatch.setattr(rt, "run_local", lambda argv: pytest.fail("手元で回った"))
     monkeypatch.setattr(sys, "argv", ["remote_test.py", "run", "--code-from", "HEAD", "--", *EDITOR])
     with pytest.raises(SystemExit):
         rt.main()
     assert seen == ["remote"]
+
+
+def test_editor_runs_stay_on_this_machine_by_default(monkeypatch):
+    ran = []
+    monkeypatch.delenv("IROCA_REMOTE_EDITOR", raising=False)
+    monkeypatch.setattr(rt, "pick_remote", lambda *a: pytest.fail("相手を探した"))
+    monkeypatch.setattr(rt, "run_local", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(sys, "argv", ["remote_test.py", "run", "--", *EDITOR])
+    assert rt.main() == 0
+    assert ran == [EDITOR]
+    for flag in (["--remote"], ["--code-from", "HEAD"]):
+        monkeypatch.setattr(sys, "argv", ["remote_test.py", "run", *flag, "--", *EDITOR])
+        with pytest.raises(SystemExit, match="開発機だけ"):
+            rt.main()

@@ -27,7 +27,9 @@
 - 引数・環境変数の中の手元の `.dll`（試作の --dll など）: 来歴のソースのコミットを送り、相手で作り直したパスに置き換える
   （下の rewrite_dlls）。
 
-- `--code-from <コミット>`（EditMode だけ）: 製品コード・EditMode のテスト・ハーネスを、そのコミットの中身にして送る。
+Unity のエディタが要る実行（tools/editor_tests.py）は、開発機で回す（2026-12-23〜。remote_editor_allowed）。
+
+- `--code-from <コミット>`（EditMode だけ。相手でエディタを起動できるときだけ）: 製品コード・EditMode のテスト・ハーネスを、そのコミットの中身にして送る。
 
 持ち帰るもの: `--fetch <本体からの相対パス>`（複数可）で、実行後のファイル・フォルダを手元の同じ場所へ上書きする。
 
@@ -902,6 +904,13 @@ def needs_editor(argv: list[str]) -> bool:
     return bool(argv) and Path(argv[0]).name == "editor_tests.py"
 
 
+def remote_editor_allowed() -> bool:
+    """相手の PC で Unity のエディタを起動してよいか。Unity の規約では同時にエディタを使えるのは 1 台なので、
+    既定は起動せず開発機で回す（2026-12-23・ユーザー判断）。相手の分のライセンスがあるときだけ
+    IROCA_REMOTE_EDITOR=1 を立てる。"""
+    return os.environ.get("IROCA_REMOTE_EDITOR") == "1"
+
+
 def needs_desktop(argv: list[str]) -> bool:
     """サインインしたデスクトップが要る実行か（画面ありの Unity を起動する台本。editor_tests.GUI_SWITCHES と同じ）。"""
     return needs_editor(argv) and any(a.lower() in ("-undoreload", "-sdkbuild", "-sdkupload") for a in argv[1:])
@@ -1087,6 +1096,13 @@ def cmd_run(ns) -> int:
     if not argv:
         raise SystemExit("`--` の後ろに Python へ渡す引数を書く（例: -- -m pytest scripts/source_checks -q）")
     mode = "local" if ns.local else ("remote" if ns.remote else "auto")
+    if needs_editor(argv) and not remote_editor_allowed():
+        if ns.remote or ns.code_from:
+            raise SystemExit("[remote-test] Unity のエディタは開発機だけで起動する（Unity の規約: 同時に使えるのは 1 台）。"
+                             "--remote・--code-from は使えない。試作の版は、手元の別の作業ツリーとホストで回す")
+        log("Unity のエディタが要るので開発機で実行します（Unity の規約: 同時に使えるのは 1 台）")
+        os.environ.update(kv.split("=", 1) for kv in ns.env)
+        return run_local(argv)
     code_from = None
     if ns.code_from:
         if ns.local:

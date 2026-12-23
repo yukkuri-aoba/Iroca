@@ -649,6 +649,11 @@ Unity 本体は要らない（.NET と Unity の DLL だけ）。実測（2026-1
 `holdout_eval.py` は見た回数の記録（`Tests/Baselines/holdout_log.jsonl`）が相手側に残るので、回したら必ず持ち帰る。
 compare・sweep・freeze など軽い集計は手元でよい。
 
+**2026-12-23 から、Unity のエディタが要る実行は開発機で回す**（ユーザー判断。Unity の規約では同時にエディタを使えるのは
+1 台・1 台で 3 エディタまで）。`tools/editor_tests.py` は同じ書き方（`remote_test.py -- tools/editor_tests.py …`）のまま
+開発機で回り、`--remote`・`--code-from` は断る。相手の分のライセンスがあるときだけ `IROCA_REMOTE_EDITOR=1` で相手へ送れる。
+下の「相手で回る」の記述と実測は、その設定のときの話。開発機で回すときは、開いているエディタを分を含めて 3 つまでにする。
+
 **EditMode もテスト用 PC で回せる**（2026-11-19〜）: `tools/editor_tests.py` は `scripts/Run-EditorTests.ps1` を呼ぶ
 Python の入口なので、`remote_test.py` の `--` の後ろに置ける。後ろの引数は Run-EditorTests.ps1 へそのまま渡る。
 

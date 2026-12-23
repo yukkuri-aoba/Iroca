@@ -144,9 +144,9 @@ Unity 6 の確認用に、VRChat SDK も NDMF も入れない検証ホストを 
 別の版で開くときだけ `-UnityExe <Unity.exe>`）。6.5 以降で必要になる修正の一覧と、最新の Unity の DLL でコンパイルを確かめる手順は
 `docs/unity-version-migration.md`。
 `Iroca_U2022` は本物の AI 推論（Sentis）のテストのホストも兼ね、テスト用 PC にも同じ名前で置いてある（2026-11-22〜）。
-`python tools/remote_test.py --remote -- tools/editor_tests.py --host Iroca_U2022 -Graphics` で、テスト用 PC の GPU で推論して回る。
+`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U2022 -Graphics` で回る。2026-12-23 から、エディタが要る実行は開発機で回る（Unity の規約で同時に使えるのは 1 台）。
 `Iroca_U6` もテスト用 PC に同じ名前で置いてある（2026-11-27〜。Unity 6000.0.67f1 も入れた）。
-`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload` で、Unity 6 の台本がテスト用 PC で回る。
+`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload` で、Unity 6 の台本が回る。
 作り直すときは、開発機のこのホストから Library と UserSettings を除いて写し、相手で `Link-HostPackage.ps1 -WithEditorTests` で繋ぐ
 （`docs/testing-architecture.md` の「EditMode もテスト用 PC で回せる」）。
 
