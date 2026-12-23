@@ -497,7 +497,8 @@ golden は `IROCA_GOLDEN_TOLERANT=1` でハッシュ不一致を `scripts/golden
 dev_safe から `scripts/source_checks/` へ移した。資産を要らない検査はこちらに置くこと。
 
 **Mac は `ci-mac.yml`**（2026-12-17〜）。手元に Mac が無いので、GitHub の Apple Silicon の Mac で golden と unit-run を回す
-（画素比較は上と同じ）。.NET 8 で計算の部分を動かすだけで、Unity の中・ウィンドウ・Metal での AI の推論は確かめていない。
+（画素比較は上と同じ）。手で起動したときだけ動く（Unity の DLL の扱いを Unity に確かめるまで。DLL はキャッシュに置かず、毎回取る）。
+.NET 8 で計算の部分を動かすだけで、Unity の中・ウィンドウ・Metal での AI の推論は確かめていない。
 Linux のウィンドウも未確認（VM を用意したら、表示・右クリック・ズーム・書き出しを見る）。
 
 `test_algorithm_constants`（2026-10-24〜）は、出力に効くファイル（`ColorZone*`・`PixelProcessor*`・`ZoneAutoTuner*`・

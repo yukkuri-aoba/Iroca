@@ -6,17 +6,8 @@
 # C# のソースを読むだけの検査（source_checks）は OS で変わらないので ci.yml に任せる。
 name: ci-mac
 
+# 手で起動したときだけ回す。Unity の DLL をエディタの外で使ってよいかを Unity に確かめるまで、自動では回さない。
 on:
-  push:
-    branches: [develop, main, 'dev-*']
-    # 初回は Unity の DLL を取るのに 3.2GB を読むので、結果が変わりうるときだけ回す。
-    paths:
-      - 'Code/**/*.cs'
-      - 'scripts/golden/**'
-      - 'scripts/headless-run/**'
-      - 'scripts/unit-run/**'
-      - 'tools/harness_build.py'
-      - '.github/workflows/ci-mac.yml'
   workflow_dispatch:
 
 permissions:
@@ -42,16 +33,9 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9  # v4.3.1
         with:
           dotnet-version: 8.0.423  # ci.yml と同じ版
-      - name: Unity の DLL（キャッシュ）
-        id: unity
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .unity
-          key: unity-managed-2022.3.22f1
-      # Unity のライセンス物なのでリポジトリにも成果物（artifact）にも入れず、Unity の配布元から取る。使うのは
+      # Unity のライセンス物なのでリポジトリにも成果物（artifact）にもキャッシュにも入れず、毎回 Unity の配布元から取る（約 3.2GB）。使うのは
       # OS に依らない管理 DLL だけなので、scripts/cloud/setup.sh と同じ Linux 版から取り出す（保存せずに流して展開する）。
       - name: Unity の DLL を取る
-        if: steps.unity.outputs.cache-hit != 'true'
         run: |
           mkdir -p .unity
           curl -fsSL https://download.unity3d.com/download_unity/887be4894c44/LinuxEditorInstaller/Unity-2022.3.22f1.tar.xz \
