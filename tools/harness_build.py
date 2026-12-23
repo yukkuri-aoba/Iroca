@@ -408,11 +408,21 @@ def _verified_build(root: Path, source: str, sources: dict, with_samops: bool) -
 
 
 def _build_in(root: Path, source: str, read_sources, with_samops: bool) -> BuildInfo:
-    """root のハーネスをロックの中でビルドする。read_sources() は今のソースの来歴を返す(前後で 2 回呼ぶ)。"""
+    """root のハーネスをロックの中でビルドする。read_sources() は今のソースの来歴を返す(前後で 2 回呼ぶ)。
+
+    ロックを取った後に確かめ済みの記録(_verified_build)をもう一度見て、待っている間に先の人が同じソースで
+    作り終えていれば、それを返す(2026-12-24。C# を変えた直後は golden の複数のワーカーが同時に呼び、待った側が
+    順に MSBuild を起動していた)。
+    """
     last_out = ""
     with build_lock():
-        for _attempt in range(3):
-            before = read_sources()
+        before = read_sources()
+        hit = _verified_build(root, source, before, with_samops)
+        if hit is not None:
+            return hit
+        for attempt in range(3):
+            if attempt:
+                before = read_sources()
             r = _build_checked(root, HARNESS_CSPROJ, HARNESS_DLL, before)
             last_out = (r.stdout or "") + (r.stderr or "")
             if r.returncode != 0 or not (root / HARNESS_DLL).is_file():

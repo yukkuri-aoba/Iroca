@@ -133,6 +133,32 @@ def test_verified_build_skips_dotnet_only_when_nothing_changed(tmp_path, monkeyp
     assert hb._verified_build(tmp_path, "worktree", src, with_samops=False) is None, "DLL が記録と違う"
 
 
+def test_waiter_reuses_the_build_finished_while_it_waited_for_the_lock(tmp_path, monkeypatch):
+    """ロックを待っている間に先の人が同じソースで作り終えていれば、dotnet を起動しない(2026-12-24)。"""
+    _fake_tree(tmp_path)
+    fake = _FakeDotnet(tmp_path)
+    monkeypatch.setattr(hb, "_dotnet_build", fake)
+    monkeypatch.setattr(hb, "LOCK", tmp_path / "build.lock")
+    monkeypatch.delenv("IROCA_HARNESS_BUILD_ALWAYS", raising=False)
+    monkeypatch.setattr(hb, "_unity_reference", lambda root: ["u", 1, 1])
+    src = _sources(tmp_path)
+    real_lock = hb.build_lock
+
+    def lock_after_someone_else():
+        monkeypatch.setattr(hb, "build_lock", real_lock)
+        hb._build_in(tmp_path, "worktree", lambda: src, with_samops=False)      # 先の人の分
+        return real_lock()
+
+    monkeypatch.setattr(hb, "build_lock", lock_after_someone_else)
+    info = hb._build_in(tmp_path, "worktree", lambda: src, with_samops=False)
+    assert fake.calls == [False], "待った側は MSBuild を起動しない"
+    assert info.sources == src and info.dll_sha256 == hb.file_sha256(tmp_path / hb.HARNESS_DLL)
+    # 作り直しを指定したときは、記録があってもビルドする
+    monkeypatch.setenv("IROCA_HARNESS_BUILD_ALWAYS", "1")
+    hb._build_in(tmp_path, "worktree", lambda: src, with_samops=False)
+    assert len(fake.calls) == 2
+
+
 def test_build_edited_midway_is_not_recorded_as_verified(tmp_path, monkeypatch):
     """前後でソースが食い違ったままのビルドは、確かめ済みとして記録しない(次の回に古い DLL を返さない)。"""
     _fake_tree(tmp_path)
