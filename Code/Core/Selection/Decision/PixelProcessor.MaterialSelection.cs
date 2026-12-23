@@ -354,6 +354,17 @@ namespace Iroca
                     (x, y) => IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask), WithinNarrow);
             }
 
+            // 除外は壁: 連続領域のシードがあるとき、除外した画素で切り離された面は塗らない(領域のつながり KeepConnected は除外を見ず、
+            // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
+            if (zone.useFloodFill && zone.seedUV.x >= 0f && (AnyBit(commonMask, maskW, maskH) || AnyBit(zoneMask, maskW, maskH))) {
+                PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
+                var passable = (bool[])selected.Clone();   // 除外が無かったとしたら塗る側になりうる領域(除外の画素を通れる)。長さは領域の数
+                for (int r = 1; edge != null && r < passable.Length; r++) {
+                    passable[r] |= edge.Start[r + 1] > edge.Start[r] || (edge.TintOn != null && edge.TintOn[r]);
+                }
+                CutBehindExclusion(strength, w, h, seedX, seedY, labels, passable, maskColOf, maskRowBase, commonMask, zoneMask, run.Po);
+            }
+
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
             int keepX = -1, keepY = -1;
             if (zone.HasSampleUV) PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, w, h, out keepX, out keepY);
@@ -379,6 +390,183 @@ namespace Iroca
                 selectionCache.StoreFrom(zone.id, selKey, strength, box, run.CommonMask, zoneMaskLayer, maskW, maskH, w, h, run.Ct);
             }
             return new SelectionResult { Strength = strength, Box = box };
+        }
+
+        private static bool AnyBit(ulong* bits, int maskW, int maskH) {
+            if (bits == null) {
+                return false;
+            }
+            int words = (int)(((long)maskW * maskH + 63) / 64);
+            for (int k = 0; k < words; k++) {
+                if (bits[k] != 0UL) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 除外が無ければシードから 4 近傍で届く画素(塗る画素と、除外した画素のうち塗る側の領域のもの)のうち、除外した画素を通らないと
+        /// 届かないものの強さを 0 にする。シードの画素が塗られない・除外されているときは何もしない。
+        /// たどる単位は行の中の連続(ラン)で、作業配列の大きさはランの数に比例する(画素数の大きさの配列は持たない)。
+        /// </summary>
+        private static void CutBehindExclusion(float* strength, int w, int h, int seedX, int seedY, int* labels, bool[] passable,
+            int[] maskColOf, int[] maskRowBase, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
+            int seed = seedY * w + seedX;
+            if (!(strength[seed] > 0f) || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
+                return;
+            }
+            // all = 除外が無かったときのつながり、open = 除外を避けたつながり。
+            var all = new RunForest(h);
+            var open = new RunForest(h);
+            try {
+                for (int pass = 0; pass < 2; pass++) {
+                    bool around = pass == 1;
+                    RunForest f = around ? open : all;
+                    Parallel.For(0, h, po, y => {
+                        f.RowFirst[y + 1] = ScanRuns(y, around, null, null);
+                    });
+                    f.Allocate();
+                    int* start = f.Start, end = f.End;
+                    Parallel.For(0, h, po, y => {
+                        int first = f.RowFirst[y];
+                        ScanRuns(y, around, start + first, end + first);
+                    });
+                    f.Union(po.CancellationToken);
+                }
+                int allSeed = all.Find(all.RunAt(seedY, seedX));
+                int openSeed = open.Find(open.RunAt(seedY, seedX));
+                for (int y = 0; y < h; y++) {
+                    int a = all.RowFirst[y];
+                    for (int k = open.RowFirst[y]; k < open.RowFirst[y + 1]; k++) {
+                        // 除外を避けたランは、除外が無いときのランのどれか 1 本に含まれる。
+                        while (all.End[a] <= open.Start[k]) {
+                            a++;
+                        }
+                        if (open.Find(k) != openSeed && all.Find(a) == allSeed) {
+                            for (int x = open.Start[k]; x < open.End[k]; x++) {
+                                strength[y * w + x] = 0f;
+                            }
+                        }
+                    }
+                }
+            } finally {
+                all.Release();
+                open.Release();
+            }
+
+            // 行 y のランを数える(start が null でなければ書き出す)。
+            int ScanRuns(int y, bool around, int* start, int* end) {
+                int count = 0, rowOff = y * w;
+                bool inRun = false;
+                for (int x = 0; x < w; x++) {
+                    int i = rowOff + x;
+                    bool on;
+                    if (IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask)) {
+                        on = !around && passable[labels[i]];
+                    } else {
+                        on = strength[i] > 0f;
+                    }
+                    if (on == inRun) {
+                        continue;
+                    }
+                    inRun = on;
+                    if (on) {
+                        if (start != null) {
+                            start[count] = x;
+                        }
+                    } else {
+                        if (end != null) {
+                            end[count] = x;
+                        }
+                        count++;
+                    }
+                }
+                if (inRun) {
+                    if (end != null) {
+                        end[count] = w;
+                    }
+                    count++;
+                }
+                return count;
+            }
+        }
+
+        /// <summary>
+        /// 行ごとのランと、そのつながり(素集合)。<see cref="RowFirst"/> に行ごとの本数を書いてから <see cref="Allocate"/> で
+        /// 作業配列を借り、ランを書いてから <see cref="Union"/> する。借りた配列は <see cref="Release"/> で返す。
+        /// </summary>
+        private sealed class RunForest {
+            public readonly int[] RowFirst;   // 行の先頭のランの番号(長さ 行数 + 1)
+            public int* Start, End;           // ランの左端と右端の次
+            private int* _parent;
+
+            public RunForest(int rows) {
+                RowFirst = new int[rows + 1];
+            }
+
+            public void Allocate() {
+                for (int y = 1; y < RowFirst.Length; y++) {
+                    RowFirst[y] += RowFirst[y - 1];
+                }
+                int n = Math.Max(1, RowFirst[RowFirst.Length - 1]);
+                Start = s_intPool.Rent(n);
+                End = s_intPool.Rent(n);
+                _parent = s_intPool.Rent(n);
+                for (int k = 0; k < n; k++) {
+                    _parent[k] = k;
+                }
+            }
+
+            public void Union(CancellationToken ct) {
+                for (int y = 1; y < RowFirst.Length - 1; y++) {
+                    ct.ThrowIfCancellationRequested();
+                    int up = RowFirst[y - 1], upEnd = RowFirst[y];
+                    int k = RowFirst[y], kEnd = RowFirst[y + 1];
+                    while (up < upEnd && k < kEnd) {
+                        if (Start[up] < End[k] && Start[k] < End[up]) {
+                            int a = Find(up), b = Find(k);
+                            if (a != b) {
+                                _parent[b] = a;
+                            }
+                        }
+                        if (End[up] < End[k]) {
+                            up++;
+                        } else {
+                            k++;
+                        }
+                    }
+                }
+            }
+
+            public int Find(int k) {
+                while (_parent[k] != k) {
+                    _parent[k] = _parent[_parent[k]];
+                    k = _parent[k];
+                }
+                return k;
+            }
+
+            public int RunAt(int y, int x) {
+                int k = RowFirst[y];
+                while (End[k] <= x) {
+                    k++;
+                }
+                return k;
+            }
+
+            public void Release() {
+                if (Start != null) {
+                    s_intPool.Return(Start);
+                }
+                if (End != null) {
+                    s_intPool.Return(End);
+                }
+                if (_parent != null) {
+                    s_intPool.Return(_parent);
+                }
+                Start = End = _parent = null;
+            }
         }
 
         /// <summary>
