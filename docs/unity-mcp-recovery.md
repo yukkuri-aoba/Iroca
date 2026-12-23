@@ -11,20 +11,20 @@ python tools/unity_mcp_check.py --start      # サーバーが落ちていれば
 | 終了コード | 意味 | 次にすること |
 |---|---|---|
 | 0 | サーバーが動き、Unity が 1 台以上つながっている | Claude 側で `/mcp` から UnityMCP を再接続（セッションによっては要る） |
-| 1 | サーバーが動いていない | `--start` で起こし、Claude 側で `/mcp` の再接続 |
+| 1 | サーバーが動いていない | `--start` で起動し、Claude 側で `/mcp` の再接続 |
 | 2 | サーバーは動いているが、つながっている Unity が無い | Unity を開く（下の「症状 2」） |
 
 ## 仕組み（なぜ勝手に使えなくなるか）
 
-- MCP サーバー（`mcpforunityserver`、版 10.1.2、HTTP `http://127.0.0.1:8080/mcp`）は、**Unity が起動したときに子として起こされる**。
+- MCP サーバー（`mcpforunityserver`、バージョン 10.1.2、HTTP `http://127.0.0.1:8080/mcp`）は、**Unity が起動したときに子プロセスとして起動される**。
 - Unity を閉じると、その子のサーバーも落ちることがある。すると Claude Code 側は `ECONNREFUSED` のまま戻らず、`/mcp` で再接続するまで使えない。
 - Unity は 1 台ずつサーバーに登録される（`/api/instances` で見える）。2 台以上つながると、操作先を選んでいないセッションはエラーになる。
 - 切り離して起動したサーバー（`--start`）は、Unity を閉じても、点検を終えても残る。Unity が後から起動すると、そのまま自動でつながる。
 
-確かめに使う入口（どちらも読むだけ）:
+確認に使うエンドポイント（どちらも読むだけ）:
 
 - `GET http://127.0.0.1:8080/health` … 動いていれば `{"status":"healthy","version":"10.1.2",...}`
-- `GET http://127.0.0.1:8080/api/instances` … つながっている Unity の一覧（プロジェクト名・hash・Unity の版）
+- `GET http://127.0.0.1:8080/api/instances` … つながっている Unity の一覧（プロジェクト名・hash・Unity のバージョン）
 
 Claude Code の設定（`~/.claude.json`）では、UnityMCP は `http://127.0.0.1:8080/mcp` を指している。ポートを変えたら、そちらも直す。
 
@@ -40,7 +40,7 @@ Claude Code の設定（`~/.claude.json`）では、UnityMCP は `http://127.0.0
 
 - Unity が開いていない → 使う環境を開く。
   - 起動は `Start-Process '<Unity.exe>' -ArgumentList '-projectPath "<プロジェクト>"'`。前面化はしない（ユーザーの入力を奪わないため）。
-  - Unity.exe のパスは `C:\Program Files\Unity\Hub\Editor\<版>\Editor\Unity.exe`。版はプロジェクトの `ProjectSettings/ProjectVersion.txt` で見る。
+  - Unity.exe のパスは `C:\Program Files\Unity\Hub\Editor\<版>\Editor\Unity.exe`。バージョンはプロジェクトの `ProjectSettings/ProjectVersion.txt` で見る。
 - Unity が開いているのにつながらない → MCP の自動開始が切れている可能性。
   - 自動開始の設定は EditorPrefs `MCPForUnity.AutoStartOnLoad`。Iroca の開発用の環境では常時 ON でよい。
   - Unity の `Window > MCP for Unity` で Start Session を押す。
@@ -50,12 +50,12 @@ Claude Code の設定（`~/.claude.json`）では、UnityMCP は `http://127.0.0
 
 - `mcpforunityserver` は、セッションごとに操作先を覚える。1 台のときは自動で固定される。
 - 2 台以上あるときは、そのセッションで `set_active_instance` に `名前@hash` を渡して選ぶ（例: `Iroca_Lite@xxxx`）。`/api/instances` の hash を使う。
-- 選んだ先は、そのセッションだけに効く。他のセッションには影響しない。
+- 選んだ先はそのセッションだけで使われる。他のセッションには影響しない。
 
 ### 症状 4: Unity を閉じたら、サーバーごと落ちた
 
-- 落ちた後は `--start` で起こし直す。起こしたサーバーは切り離されているので、次からは Unity を閉じても残る。
-- Unity が起こしたサーバー（子）が残っているのに、つながらない場合は、その子のプロセスを確かめる。**既存の Unity やサーバーを、ユーザーの了承なしに強制終了しない。**
+- 落ちた後は `--start` で起動し直す。起動したサーバーは切り離されているので、次からは Unity を閉じても残る。
+- Unity が起動したサーバー（子）が残っているのに、つながらない場合は、その子のプロセスを確かめる。**既存の Unity やサーバーを、ユーザーの了承なしに強制終了しない。**
 
 ### 症状 5: Unity の「Burst Package Update Detected（再起動して）」の後、つながらない
 
@@ -69,14 +69,14 @@ Claude Code の設定（`~/.claude.json`）では、UnityMCP は `http://127.0.0
 
 ## 自分で止める場合（テスト用の起動だけ）
 
-`--start` で起こしたサーバーは、pidfile で特定して止める。pidfile は `%LOCALAPPDATA%\Iroca\unity-mcp\mcp_http_<ポート>.pid`。
-止めるのは**自分が起こしたもの**だけ。`taskkill /PID <pid> /T /F`（子を含めて止める）。
+`--start` で起動したサーバーは、pidfile で特定して止める。pidfile は `%LOCALAPPDATA%\Iroca\unity-mcp\mcp_http_<ポート>.pid`。
+止めるのは**自分が起動したもの**だけ。`taskkill /PID <pid> /T /F`（子を含めて止める）。
 
 ログは `%LOCALAPPDATA%\Iroca\unity-mcp\server-<ポート>.log`。
 
 ## 版を上げるとき
 
-- サーバーの版は `tools/unity_mcp_check.py` の `SERVER_VERSION`（既定 10.1.2）。Unity 側の MCP パッケージ（`com.coplaydev.unity-mcp`）の版に合わせる。
-- 版がずれると、Unity とサーバーが合わずにつながらないことがある。`/health` の `version` と Packages の版を見比べる。
+- サーバーのバージョンは `tools/unity_mcp_check.py` の `SERVER_VERSION`（既定 10.1.2）。Unity 側の MCP パッケージ（`com.coplaydev.unity-mcp`）のバージョンに合わせる。
+- バージョンがずれると、Unity とサーバーが合わずにつながらないことがある。`/health` の `version` と Packages のバージョンを見比べる。
 
 関連: `docs/development-setup.md` の 5 章（軽いホストの作り方）
