@@ -222,10 +222,10 @@ def baseline_regressions(kind: str, key: str, metrics: dict, baselines: dict | N
     return selection_violations(metrics, base)
 
 
-def _measure_subjects(sids, snapshot: bool) -> dict:
+def _measure_subjects(sids, snapshot: bool, prior: dict | None = None) -> dict:
     """被写体の並び sids について、クリック直後と追加操作後を測ってパネルを書き、ケースの行を返す(snapshot なら出力を
-    保存するだけで空)。generate が直列で、または子のプロセス(_shard)が自分の分だけ呼ぶ。DLL は呼ぶ側が
-    fixtures に固定してある。"""
+    保存するだけで、行は PNG の名前と記録)。generate が直列で、または子のプロセス(_shard)が自分の分だけ呼ぶ。DLL は
+    呼ぶ側が fixtures に固定してある。prior は snapshot のとき、前の snapshot の記録(visual_review.take_record)。"""
     import numpy as np
     from PIL import Image
     import visual_review as vr
@@ -236,6 +236,8 @@ def _measure_subjects(sids, snapshot: bool) -> dict:
     folder = REVIEW / ("snapshot" if snapshot else "compare")
     folder.mkdir(parents=True, exist_ok=True)
     overrides = gtt.load_overrides()
+    # 変更前の記録(2026-12-24)。今の出力と同じなら PNG を復号しない(snapshot の記録は呼ぶ側が読んで渡す)
+    before_record = {} if snapshot else vr.load_record(REVIEW / "snapshot")
     cases = {}
     for sid in sids:
         subject = registry[sid]
@@ -263,7 +265,8 @@ def _measure_subjects(sids, snapshot: bool) -> dict:
             cid = f"{mode}/{sid}/p50"
             name = f"{mode}__{sid}__p50.png"
             if snapshot:
-                Image.fromarray(output).save(folder / name, compress_level=vr.SNAPSHOT_PNG_LEVEL)
+                record_row, written = vr.save_snapshot(folder, name, output, prior or {})
+                cases[cid] = {"name": name, "record": record_row, "written": written}
                 continue
             if tolerated is None:
                 tolerated, _tol_info = gtt.tolerance_for_subject(subject, rgba, inside, region, overrides)
@@ -294,7 +297,10 @@ def _measure_subjects(sids, snapshot: bool) -> dict:
             if vr.alpha_violations(rgba, output):     # 再着色は色だけを変える(点検 B-7⑤)
                 regressions.append("alpha")
             previous = REVIEW / "snapshot" / name
-            before = np.array(Image.open(previous).convert("RGBA")) if previous.exists() else None
+            before = None
+            if previous.exists():
+                before = (output if vr.snapshot_matches(previous, before_record.get(name), output)
+                          else np.array(Image.open(previous).convert("RGBA")))
             def tile(arr, label, thumb=None):
                 # thumb: 使い回す縮小(ラベルは写しに描く)。無ければ arr を縮小する。
                 return vr._add_label((thumb if thumb is not None else vr._make_thumb(arr)).copy(), label, (40, 65, 95))
@@ -385,19 +391,20 @@ _MODES = MODES
 
 
 def _jobs() -> int:
-    """子のプロセスの数。IROCA_WORKFLOW_JOBS で決められる(1 で直列)。無ければ汎化レポートと同じ決め方
-    (空きメモリと CPU から、上限 3。1 本あたり AI 提案の鎖と 4K の入出力で約 3GB)。"""
+    """子のプロセスの数。IROCA_WORKFLOW_JOBS で決められる(1 で直列)。無ければ汎化レポートの run と同じ決め方・同じ
+    見積もり(空きメモリと CPU から、上限 4・1 本 1.5GB)。2026-12-24 に UH93(空き 11GB・実行キャッシュ空)で測った snapshot は、
+    4 本で減った空きが 4.8GB(1 本 1.2GB)・182 秒、2 本で 204 秒。それまでの見積もり 1 本 3GB では 2 本しか回らなかった。"""
     v = os.environ.get("IROCA_WORKFLOW_JOBS")
     if v:
         return max(1, int(v))
     try:
         import generalization_report as gr
-        return gr.auto_jobs()
+        return gr.auto_jobs(gr.RUN_JOBS_MAX, gr.RUN_JOB_GB)
     except Exception:
         return 1
 
 
-def _measure_in_children(jobs: int, snapshot: bool) -> dict:
+def _measure_in_children(jobs: int, snapshot: bool, prior: dict | None = None) -> dict:
     """被写体を jobs 個の子のプロセスに配って測る(試-3。以前は 33 被写体を 1 つずつ直列に)。配り方は汎化レポートと
     同じ(画素数の大きい順に軽い分割へ)。子は親と同じ来歴の DLL を固定し(BuildInfo を渡す。キャッシュの鍵も同じ)、
     ハーネスのスレッド数は「CPU ÷ 本数」。結果は親が被写体の順に並べ直すので、直列と同じ行・同じ並びになる。"""
@@ -411,12 +418,16 @@ def _measure_in_children(jobs: int, snapshot: bool) -> dict:
         info.save(info_path)
     threads = str(max(2, (os.cpu_count() or 4) // jobs))
     parts = [work / f"shard{i}.json" for i in range(jobs)]
+    # 前の snapshot の記録は親が読んで消してある(PNG を書く前に消すため)ので、子へはファイルで渡す
+    prior_path = work / "snapshot_prior.json"
+    if snapshot:
+        prior_path.write_text(json.dumps(prior or {}, ensure_ascii=False), encoding="utf-8")
     procs = []
     for i in range(jobs):
         sids = gr.shard_subjects(list(SUBJECTS), i, jobs)
         cmd = [sys.executable, str(Path(__file__).resolve()), "_shard", "--out", str(parts[i]), "--subjects", *sids]
         if snapshot:
-            cmd.append("--snapshot")
+            cmd += ["--snapshot", "--prior", str(prior_path)]
         if info is not None:
             cmd += ["--info", str(info_path)]
         env = dict(os.environ, PYTEST_XDIST_WORKER=f"wf{i}", IROCA_HARNESS_THREADS=threads, PYTHONIOENCODING="utf-8")
@@ -429,6 +440,7 @@ def _measure_in_children(jobs: int, snapshot: bool) -> dict:
         cases.update(json.loads(part.read_text(encoding="utf-8")))
         part.unlink()
     info_path.unlink(missing_ok=True)
+    prior_path.unlink(missing_ok=True)
     return cases
 
 
@@ -439,6 +451,7 @@ def _shard_main(argv) -> int:
     ap.add_argument("--subjects", nargs="*", default=[])
     ap.add_argument("--snapshot", action="store_true")
     ap.add_argument("--info", default=None)
+    ap.add_argument("--prior", default=None)
     a = ap.parse_args(argv)
     if os.name == "nt":
         import ctypes   # 親(visual_review)と同じく低い優先度で
@@ -447,7 +460,8 @@ def _shard_main(argv) -> int:
     if a.info:
         import harness_build as hb
         fx.pin_harness(hb.BuildInfo.load(Path(a.info)))
-    cases = _measure_subjects(a.subjects, a.snapshot)
+    prior = json.loads(Path(a.prior).read_text(encoding="utf-8")) if a.prior else None
+    cases = _measure_subjects(a.subjects, a.snapshot, prior)
     Path(a.out).write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
     return 0
 
@@ -485,8 +499,12 @@ def generate(snapshot: bool = False, measured: dict | None = None) -> None:
                         if path is not None]
     assets.update({asset_key(p): h for p, h in sha256_many(asset_paths).items()})
     jobs = _jobs() if len(SUBJECTS) > 1 else 1
-    found = (_measure_subjects(list(SUBJECTS), snapshot) if jobs <= 1
-             else _measure_in_children(jobs, snapshot))
+    prior = None
+    if snapshot:
+        import visual_review as vr
+        prior = vr.take_record(folder)          # PNG を書く前に消し、書き終えてから書く
+    found = (_measure_subjects(list(SUBJECTS), snapshot, prior) if jobs <= 1
+             else _measure_in_children(jobs, snapshot, prior))
     cases = {f"{mode}/{sid}/p50": found[f"{mode}/{sid}/p50"]
              for sid in SUBJECTS for mode in _MODES if f"{mode}/{sid}/p50" in found}
     # 一覧から外れた条件の古い画(2026-11-21 より前の oneshot__* など)を消す(compare では目視の一覧と取り違えないように)
@@ -494,6 +512,11 @@ def generate(snapshot: bool = False, measured: dict | None = None) -> None:
     for old in folder.glob("*.png"):
         if old.name not in keep:
             old.unlink()
+    if snapshot:
+        vr.write_record(folder, {c["name"]: c["record"] for c in cases.values() if c["record"] is not None})
+        unchanged = sum(1 for c in cases.values() if not c["written"])
+        if unchanged:
+            print(f"[workflow] {unchanged}/{len(cases)} 枚は前回と同じ出力なので、PNG を書き直していません")
     if not snapshot:
         # 測り始めてから(固定設定の分を含む)測るものが変わっていないか(点検 B-7①。時刻ではなく中身で見る)
         changed = rs.diff(state(measured["source"]), initial_state)

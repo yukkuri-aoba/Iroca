@@ -27,6 +27,8 @@
 pre-commit は、ステージした範囲のファイルが「HEAD と同じ」か「承認した比較で測った中身と同じ」なら通す(ファイル単位)。
 snapshot は既定で HEAD のコードをビルドして撮る(「変更前」がいつも HEAD になり、共有の作業ツリーにある他人の未コミットも
 入らない)。approve は、変更前と同じ中身を測った比較(変化 0 が何も示さない)を断る。
+snapshot は各 PNG の横の記録(outputs.json)に出力の SHA-256 を残し、同じ出力の PNG は書き直さない。compare は記録と今の出力が
+同じなら変更前の PNG を復号しない(2026-12-24。下の「snapshot の PNG の記録」の節)。
 
 改善サイクルでの手順:
     1. 変更を加える前に(HEAD が変更前なら後でもよい) `snapshot` を実行。測定器(Python)や dev_safe の基準を変えるときは、
@@ -46,6 +48,8 @@ snapshot は既定で HEAD のコードをビルドして撮る(「変更前」�
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import sys
@@ -71,7 +75,7 @@ _ROOT = Path(__file__).resolve().parent.parent          # リポジトリルー�
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review_state as rs                                # noqa: E402
-from workflow_contract import MASKED_REVIEW_CASES, SUBJECTS   # noqa: E402
+from workflow_contract import MASKED_REVIEW_CASES, SUBJECTS, sha256   # noqa: E402
 _DEV_SAFE = _ROOT / "dev_safe"
 _TESTS = _DEV_SAFE / "Tests"
 for _p in [str(_DEV_SAFE), str(_TESTS)]:
@@ -80,6 +84,7 @@ for _p in [str(_DEV_SAFE), str(_TESTS)]:
 
 from regression.fixtures import (
     SUBJECT_REGISTRY,
+    array_digest,
     load_cases,
     load_subject_inputs,
 )
@@ -360,7 +365,7 @@ def _warm_in_children(sids: list[str]) -> None:
     """状態 (b) の出力を子のプロセスで並べて求め、結果キャッシュ(oneshot.py・run_case の行)に置く。
 
     1 ケースは dotnet 1 プロセス(AI の推論と自動調整と 4K の塗り)で、165 件を 1 本で回すと長い。被写体を
-    workflow_review と同じ決め方の本数(IROCA_WORKFLOW_JOBS か空きメモリと CPU。上限 3)の子へ配る(配り方は汎化レポートと
+    workflow_review と同じ決め方の本数(IROCA_WORKFLOW_JOBS か空きメモリと CPU。上限 4)の子へ配る(配り方は汎化レポートと
     同じ)。子は _window_subject_items をそのまま呼ぶので、親が読むときの鍵と同じ。子は親と同じ来歴の DLL を固定する。
     結果キャッシュを切っている(IROCA_RESULT_CACHE=0・IROCA_ROW_CACHE=0)・1 本しか回せないときは何もしない(親が直列に求める)。
     """
@@ -505,8 +510,10 @@ def phantom_change(orig: np.ndarray, before: np.ndarray, after: np.ndarray) -> d
     線の組の数を変更前後で数え、変更後にだけある線の画素(new)を返す。等倍クロップはそこを中心にする。
     """
     from regression import phantom_edges as pe
-    pb = pe.analyze(orig, before, want_marks=True)
-    pa = pe.analyze(orig, after, want_marks=True)
+    lab = pe.input_lab(orig)      # 入力の OkLab は変更前後で同じなので 1 回(2026-12-24)
+    pb = pe.analyze(orig, before, want_marks=True, inp_lab=lab)
+    pa = pe.analyze(orig, after, want_marks=True, inp_lab=lab)
+    del lab
     new = pa["marks"] & ~pb["marks"]
     return {"before": pb["pairs"], "after": pa["pairs"],
             "same_before": pb["same_color_split"], "same_after": pa["same_color_split"],
@@ -814,6 +821,76 @@ def _git_head() -> str:
 
 
 # ---------------------------------------------------------------------------
+# snapshot の PNG の記録(2026-12-24。ここと workflow_review が使う)
+#
+# snapshot は前回と同じ出力でも全部の PNG を書き直し、compare は変更前の PNG を毎回復号していた(4K で 1 枚の書き出し
+# 約 0.6 秒・復号も数百ミリ秒)。PNG のフォルダに記録を 1 つ置き、PNG の名前ごとに出力の SHA-256(dtype・形を含む。
+# fixtures.array_digest)と、PNG の側の身元(大きさ・mtime_ns・ファイルの SHA-256)を残す。PNG が記録どおりで出力の
+# SHA-256 が同じなら、PNG を復号すると今の出力になるので、書かない(snapshot)・読まない(compare)。
+# 大きさと時刻だけで同じとみなすと、同じ大きさ・時刻で中身の違う PNG を取り違えうるので、ファイルの中身も照らす
+# (読むだけで、復号より桁違いに軽い)。記録が無い・壊れている・PNG が記録と違うときは、今までどおり書く・読む。
+# ---------------------------------------------------------------------------
+SNAPSHOT_RECORD = "outputs.json"
+
+
+def load_record(folder: Path) -> dict:
+    """folder の記録 {PNG の名前: 行}。無い・壊れていれば空(呼び手は PNG を書く・読む)。"""
+    try:
+        doc = json.loads((folder / SNAPSHOT_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def take_record(folder: Path) -> dict:
+    """記録を読んで消す。snapshot は PNG を書く前に呼び、書き終えてから write_record する(途中で止まっても、
+    古い記録が新しい PNG を指すことが無い)。"""
+    record = load_record(folder)
+    (folder / SNAPSHOT_RECORD).unlink(missing_ok=True)
+    return record
+
+
+def write_record(folder: Path, record: dict) -> None:
+    """記録を一時名で書いてから置き換える。"""
+    tmp = folder / f"{SNAPSHOT_RECORD}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, folder / SNAPSHOT_RECORD)
+
+
+def snapshot_matches(path: Path, row, output: np.ndarray) -> bool:
+    """path の PNG が記録の行 row どおりで、行の出力が output と同じか(真なら、PNG を復号すると output になる)。"""
+    if not isinstance(row, dict):
+        return False
+    try:
+        st = path.stat()
+        if (st.st_size, st.st_mtime_ns) != (row.get("size"), row.get("mtime_ns")):
+            return False
+        return row.get("sha") == array_digest(output) and row.get("png_sha") == sha256(path)
+    except OSError:
+        return False
+
+
+def save_snapshot(folder: Path, name: str, output: np.ndarray, prior: dict) -> tuple[dict | None, bool]:
+    """出力を folder/name の PNG にする。返すのは (記録の行, 書いたか)。同じ出力の PNG が記録どおりにあれば書かない。
+
+    記録の行は RGBA の uint8 だけに付ける(compare は RGBA にして読むので、ほかの形では「読んだもの = 出力」と言えない)。
+    """
+    path = folder / name
+    row = prior.get(name)
+    if snapshot_matches(path, row, output):
+        return row, False
+    buf = io.BytesIO()
+    Image.fromarray(output).save(buf, format="PNG", compress_level=SNAPSHOT_PNG_LEVEL)
+    data = buf.getvalue()
+    path.write_bytes(data)
+    if output.dtype != np.uint8 or output.ndim != 3 or output.shape[2] != 4:
+        return None, True
+    st = path.stat()
+    return {"sha": array_digest(output), "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+            "png_sha": hashlib.sha256(data).hexdigest()}, True
+
+
+# ---------------------------------------------------------------------------
 # snapshot
 # ---------------------------------------------------------------------------
 def cmd_snapshot(engine: str = "csharp", source: str = "rev:HEAD", allow_external: bool = False) -> None:
@@ -837,22 +914,36 @@ def cmd_snapshot(engine: str = "csharp", source: str = "rev:HEAD", allow_externa
     # 保存を待つ出力を持ちすぎない。中身は 1 本で保存したときと同じバイト列。
     saved: list[str] = []
     pending: list = []
+    prior = take_record(SNAPSHOT_BEFORE_DIR)
+    record: dict[str, dict] = {}
+    unchanged = 0
+
+    def _done(name: str, future) -> None:
+        nonlocal unchanged
+        row, written = future.result()
+        if row is not None:
+            record[name] = row
+        unchanged += not written
+
     with ThreadPoolExecutor(max_workers=SNAPSHOT_SAVE_WORKERS) as pool:
         for item in _iter_engine(engine):
             case_id = item["case_id"]
-            pending.append(pool.submit(Image.fromarray(item["output"]).save, SNAPSHOT_BEFORE_DIR / f"{case_id}.png",
-                                       compress_level=SNAPSHOT_PNG_LEVEL))
+            name = f"{case_id}.png"
+            pending.append((name, pool.submit(save_snapshot, SNAPSHOT_BEFORE_DIR, name, item["output"], prior)))
             saved.append(case_id)
             print(f"  保存: {case_id}.png")
             del item
             while len(pending) > 2 * SNAPSHOT_SAVE_WORKERS:
-                pending.pop(0).result()
-        for f in pending:
-            f.result()
+                _done(*pending.pop(0))
+        for name, f in pending:
+            _done(name, f)
     # 一覧から外れたケースの古い画(2026-11-21 より前の固定設定の分など)を消す(相手の PC に 1GB 超が残っていた)
     for old in SNAPSHOT_BEFORE_DIR.glob("*.png"):
         if old.stem not in set(saved):
             old.unlink()
+    write_record(SNAPSHOT_BEFORE_DIR, record)      # PNG を書き終えてから
+    if unchanged:
+        print(f"[snapshot] うち {unchanged} ケースは前回と同じ出力なので、PNG を書き直していません")
     print(f"[snapshot] {len(saved)} ケース完了 → {SNAPSHOT_BEFORE_DIR}")
     workflow_review.generate(snapshot=True, measured={"source": source, "state": st0, "run_id": None})
     if st0 is not None:
@@ -948,6 +1039,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     # snapshot_before は、そのケースを描くときに 1 枚ずつ読む。4K の全ケース(1 件 64MB × 100 超)と
     # 変更後の全出力を同時に抱えると 10GB を超え、Unity などと並べるとメモリが尽きた(2026-10-04)。
     before_paths: dict[str, Path] = {}
+    before_record = load_record(SNAPSHOT_BEFORE_DIR)      # 出力が同じなら変更前を復号しない
     meta_path = SNAPSHOT_BEFORE_DIR / "meta.json"
     if meta_path.exists():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -977,11 +1069,35 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     perturbed: list[str] = []              # 試験用に出力をわざと変えたケース(承認できない)
     orig_thumb_src: np.ndarray | None = None   # 元テクスチャの縮小を作った入力(同じ被写体のケースで使い回す)
     orig_thumb_raw: np.ndarray | None = None
+    # 2 段目の「AI 証拠」の縮小は塗り先に依らないので、同じ被写体・同じ証拠と除外の中身の間で 1 回だけ作る
+    # (2026-12-24。鍵はマスクの中身。被写体が替わったら手放す。投入の側で作るので、並びのスレッドは重ねて作らない)
+    evidence_thumbs: dict[tuple, np.ndarray] = {}
+
+    def _evidence_thumb(item: dict) -> np.ndarray | None:
+        if item["kind"] != "autotune" or item["ctx"] is None:
+            return None
+        input_rgba, mask, exclude = item["input"], item["evidence"], item["exclude"]
+        key = tuple(None if m is None else array_digest(m) for m in (mask, exclude))
+        if key not in evidence_thumbs:
+            evidence = input_rgba.copy()
+            if mask is not None:
+                evidence[mask, :3] = (0, 200, 255)
+            if exclude is not None:
+                evidence[exclude, :3] = (evidence[exclude, :3] // 2 + np.array([90, 0, 90], np.uint8))
+            evidence_thumbs[key] = _make_thumb(evidence)
+        return evidence_thumbs[key]
+
     # 1 ケースぶんのパネルを描いて書く(スレッドで並べて呼ぶ。共有の状態には触らず、結果は返して呼び手が順に取り込む)
-    def _render(item: dict, orig_thumb_raw: np.ndarray) -> dict:
+    def _render(item: dict, orig_thumb_raw: np.ndarray, evidence_thumb: np.ndarray | None) -> dict:
         bp = before_paths.get(item["case_id"])
-        before_rgba: np.ndarray | None = np.array(Image.open(bp).convert("RGBA")) if bp else None
-        got: dict = {"case_id": item["case_id"], "cond": item["cond"], "contract": None, "regs": None, "change": None}
+        before_rgba: np.ndarray | None = None
+        reused = bool(bp) and snapshot_matches(bp, before_record.get(bp.name), item["output"])
+        if reused:
+            before_rgba = item["output"]          # PNG を復号したものと同じ(読むだけで書き換えない)
+        elif bp:
+            before_rgba = np.array(Image.open(bp).convert("RGBA"))
+        got: dict = {"case_id": item["case_id"], "cond": item["cond"], "contract": None, "regs": None, "change": None,
+                     "reused_before": reused}
         case_id, input_rgba, after_rgba = item["case_id"], item["input"], item["output"]
         exclude, shared_diff, cond = item["exclude"], item["shared_diff"], item["cond"]
         got["shared_diff"] = shared_diff
@@ -1039,23 +1155,18 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
 
         # ── 2 段目(状態 (b)): AI の証拠の範囲・GT 採点・クリックの周りの等倍 ──
         if item["kind"] == "autotune" and item["ctx"] is not None:
-            evidence = input_rgba.copy()
-            if item["evidence"] is not None:
-                evidence[item["evidence"], :3] = (0, 200, 255)
-            if exclude is not None:
-                evidence[exclude, :3] = (evidence[exclude, :3] // 2 + np.array([90, 0, 90], np.uint8))
             overlay, qm = gt_overlay(input_rgba, after_rgba, item["ctx"])
             cy, cx = crop_around(xy, input_rgba.shape)
             ev_label = "AI 証拠(水色)" + (" / 除外(紫)" if exclude is not None else "") + \
                 ("" if item["evidence"] is not None else " / 証拠なし")
             rows.append(_hstack_with_sep([
-                _add_label(_make_thumb(evidence), ev_label, (40, 65, 95)),
+                _add_label(evidence_thumb.copy(), ev_label, (40, 65, 95)),
                 _add_label(_make_thumb(overlay), f"GT採点 適合 {qm['precision']:.3f}→設計 {qm['precision_design']:.3f} "
                                                  f"再現 {qm['recall']:.3f}", (40, 65, 95)),
                 _add_label(_crop(after_rgba, cy, cx, CROP_SIZE), f"等倍 変更後 @({cx},{cy}) クリックの周り", (40, 65, 95)),
             ]))
             lines.append("GT採点の色: 緑=一致 赤=過検出 灰=許容(同色の別部位) 青=見逃し(島は数えない。基準の行は島まで数える)")
-            del evidence, overlay
+            del overlay
 
         # ── 等倍クロップ行(N-11): 変化が最も密な領域を 1:1 で並べる ──
         # サムネイルは 4096px を 512px へ 1/8 に縮小するため、細い縁のノイズや
@@ -1095,8 +1206,12 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
         return got
 
 
+    reused_before: list[str] = []          # 変更前の PNG を復号せずに済んだケース
+
     def _take(got: dict) -> None:
         case_id = got["case_id"]
+        if got["reused_before"]:
+            reused_before.append(case_id)
         if got["shared_diff"] is not None:
             share_checked.append(case_id)
             if got["shared_diff"]:
@@ -1127,7 +1242,8 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
             # 元テクスチャの縮小は同じ被写体のケースで使い回す(性能の候補 T1)
             if item["input"] is not orig_thumb_src:
                 orig_thumb_src, orig_thumb_raw = item["input"], _make_thumb(item["input"])
-            pending.append(pool.submit(_render, item, orig_thumb_raw))
+                evidence_thumbs.clear()
+            pending.append(pool.submit(_render, item, orig_thumb_raw, _evidence_thumb(item)))
             del item
             while len(pending) > PANEL_WORKERS:
                 _take(pending.pop(0).result())
@@ -1160,6 +1276,8 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
                    indent=2, ensure_ascii=False, default=_json_default), encoding="utf-8")
 
     print(f"[compare] {len(generated)} ケース完了")
+    if reused_before:
+        print(f"[compare] うち {len(reused_before)} ケースは変更前と出力の SHA-256 が同じなので、変更前の PNG を復号していません")
     print(f"\n[compare] {len(generated)} 枚の比較パネルを生成しました。")
     print(f"保存先: {COMPARE_DIR}\n")
 
