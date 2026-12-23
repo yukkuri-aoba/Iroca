@@ -757,7 +757,7 @@ namespace Iroca {
                             mixAlpha[i] = -1f;
                             // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
                             // (素材そのもの・混色と判定して全強度に固めると、帯が段差に戻る)。ふつうの経路が強さのぶんだけ塗る。
-                            if (interiorMix.Active && interiorMix.IsSettled(i)) {
+                            if (!interiorMix.MayAdjust(i)) {
                                 continue;
                             }
                             ulong xBit = 1UL << (x & 63);

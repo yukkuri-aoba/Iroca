@@ -279,8 +279,10 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 選択と再着色の境目(0.4.0 の計画の 3-7a)。再着色の段が選択から読むのはこれだけ。選択
-        /// (<see cref="RunSelection"/>)の作りを替えるときも、この形で出す。
+        /// 選択と再着色の境目(0.4.0 の計画の 3-7a)。選択(<see cref="RunSelection"/>・<see cref="RunMaterialSelection"/>)は、
+        /// どちらもこの形で出す。旧い選択では、再着色の段が選択から読むのはこれだけ。新しい選択では、ほかに境の帯
+        /// (<see cref="MaterialBandOf"/>)・素材の色(<see cref="ZoneState.MaterialColor"/>)・領域の地図が説明しなかった細い画素
+        /// (ThinLeftoverOf)を読む。強さだけでは、縁の混色を元の色へ分けられないため。
         /// </summary>
         private struct SelectionResult {
             /// <summary>

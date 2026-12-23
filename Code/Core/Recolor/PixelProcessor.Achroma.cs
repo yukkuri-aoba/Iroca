@@ -121,7 +121,7 @@ namespace Iroca {
                             && mL[i - 2] && mL[i + 2] && mL[i - 2 * w] && mL[i + 2 * w]
                             && mL[i - w - 1] && mL[i - w + 1] && mL[i + w - 1] && mL[i + w + 1];
                         // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
-                        if (interior && !(mix.Active && mix.IsSettled(i))) {
+                        if (interior && mix.MayAdjust(i)) {
                             strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
                         }
                     }

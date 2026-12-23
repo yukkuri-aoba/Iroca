@@ -40,6 +40,11 @@ namespace Iroca {
             /// 升の式の割合 b や、相手が別の部品のときに掛けた被覆率が強さに入っている)。
             /// </summary>
             public bool IsSettled(int i) => Is(i) || IsTint(i);
+            /// <summary>
+            /// 後ろの段が画素 i の強さを固めてよいか・縁の候補にしてよいか。選択が最終の値を決めた画素(<see cref="IsSettled"/>)だけ偽。
+            /// 帯が無い・旧い選択のゾーンではいつも真。再着色の段が強さを書き換える所は、必ずここで確かめる(source_checks が見張る)。
+            /// </summary>
+            public bool MayAdjust(int i) => !Active || !IsSettled(i);
             /// <summary>画素の領域が選ばれているか(帯があるときだけ。領域の数の表から引く)。</summary>
             public bool SelectedAt(int i) => Edge.Selected[_labels[i]];
         }
@@ -63,7 +68,7 @@ namespace Iroca {
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
                 : new MaterialScene(original, w, h);
             if (!zb.BandKnown) {
-                zb.Band = MaterialBandFor(scene, z.Zone, w, h, original);
+                zb.Band = DecideMaterialRegions(scene, z.Zone, w, h, original).Edge;
                 zb.BandKnown = true;
             }
             return zb.Band == null ? default : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
@@ -152,7 +157,7 @@ namespace Iroca {
                 int fw = fs.W, fh = fs.H;
                 var scene = run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh));
                 if (!zb.BandKnown) {
-                    zb.Band = MaterialBandFor(scene, z.Zone, fw, fh, full);
+                    zb.Band = DecideMaterialRegions(scene, z.Zone, fw, fh, full).Edge;
                     zb.BandKnown = true;
                 }
                 band = z.Memo.Band = new SampledBand(zb.Band, scene.Materials,

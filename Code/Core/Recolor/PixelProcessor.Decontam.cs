@@ -193,7 +193,7 @@ namespace Iroca {
                 int rowOff = y * w;
                 for (int x = boxMinX; x <= boxMaxX; x++) {
                     float s = strength[rowOff + x];
-                    if (!(s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(rowOff + x)))) {
+                    if (!(s <= 0f || s >= interiorThreshold || !interiorMix.MayAdjust(rowOff + x))) {
                         acc++;   // 本体の候補判定と同じ形(NaN も同じ側)
                     }
                 }
@@ -225,7 +225,7 @@ namespace Iroca {
                 for (int x = boxMinX; x <= boxMaxX; x++) {
                     int i = rowOff + x;
                     float s = strength[i];
-                    if (s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(i))) {
+                    if (s <= 0f || s >= interiorThreshold || !interiorMix.MayAdjust(i)) {
                         continue;
                     }
                     int wx0 = Mathf.Max(0, x - radius), wx1 = Mathf.Min(w - 1, x + radius);
@@ -425,7 +425,7 @@ namespace Iroca {
                             }
                             int i = rowOff + x;
                             float s = strength[i];
-                            if (s <= 0f || s >= interiorThreshold || (interiorMix.Active && interiorMix.IsSettled(i))) {
+                            if (s <= 0f || s >= interiorThreshold || !interiorMix.MayAdjust(i)) {
                                 continue;
                             }
                             float density = sumD;

@@ -89,15 +89,36 @@ namespace Iroca
             return MaterialMap.SoftEdgeBandWidth;
         }
 
+        /// <summary>新しい選択が領域の単位で決めたもの(<see cref="DecideMaterialRegions"/>)。画素数の大きさの配列は持たない。</summary>
+        private struct MaterialDecision {
+            /// <summary>硬く選んだ領域(領域番号で引く)。色移りの升に採った島は外れている。</summary>
+            public bool[] Selected;
+            /// <summary>スポイト色から離れてよい階調(負 = 絞らない)。</summary>
+            public int Narrow;
+            /// <summary>境の帯と色移りの升(どちらも無ければ null)。</summary>
+            public MaterialMap.SoftEdge Edge;
+        }
+
         /// <summary>
-        /// ゾーンの境の帯。選択キャッシュから戻したとき、後の段が同じ帯を作り直すために使う(選んだ領域は RunMaterialSelection と同じ決め方)。
+        /// 新しい選択の、領域の単位の決定: 領域の選択 → 許容 0 の扱い → 色移りの升 → 境の帯。選択(<see cref="RunMaterialSelection"/>)と、
+        /// 選択キャッシュから戻したゾーンの再着色の段(<see cref="MaterialBandOf"/>)の両方がここを通る。手順を分けて書くと、強さと帯が食い違う。
+        /// 地図・ゾーンの値・原本だけで決まるので、同じ入力なら同じ結果になる。
         /// </summary>
-        private static MaterialMap.SoftEdge MaterialBandFor(MaterialScene scene, ColorZone zone, int w, int h, Color32* original)
-        {
-            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive);
-            if (zone.tolerance <= 0f) Array.Clear(selected, 0, selected.Length);
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive) : null;
-            return MaterialBandBuild(scene, zone, selected, tint, w, h, original);
+        private static MaterialDecision DecideMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h, Color32* original, MaterialTrace trace = null) {
+            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace);
+            int narrow = scene.Materials.NarrowLimit(selected, zone);
+            // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
+            if (zone.tolerance <= 0f) {
+                Array.Clear(selected, 0, selected.Length);
+            }
+            // 境の帯: 選択が、なだらかな接触の上で終わる所は、強さを近くの領域の色への近さの比で連続に決める(選んだ升の画素も対象)。
+            // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
+            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace) : null;
+            return new MaterialDecision {
+                Selected = selected,
+                Narrow = narrow,
+                Edge = MaterialBandBuild(scene, zone, selected, tint, w, h, original),
+            };
         }
 
         /// <summary>
@@ -204,20 +225,16 @@ namespace Iroca
             RegionMap regions = scene.Regions;
             // 追跡(新しい選択の領域ごとの理由)は、デバッグの記録があるときだけ作る。無ければ null で、段は何も記録しない。
             MaterialTrace trace = run.Debug != null ? new MaterialTrace(regions.RegionCount + 1) : null;
-            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace);
-            int narrow = scene.Materials.NarrowLimit(selected, zone);
+            MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, original, trace);
+            bool[] selected = decision.Selected;
+            int narrow = decision.Narrow;
+            MaterialMap.SoftEdge edge = decision.Edge;
             byte sampleR = (byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.r * 255f), 0, 255);
             byte sampleG = (byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.g * 255f), 0, 255);
             byte sampleB = (byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.b * 255f), 0, 255);
-            // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
-            if (zone.tolerance <= 0f) Array.Clear(selected, 0, selected.Length);
             bool WithinNarrow(Color32 c) => narrow < 0
                 || (Math.Abs(c.r - sampleR) <= narrow && Math.Abs(c.g - sampleG) <= narrow && Math.Abs(c.b - sampleB) <= narrow);
 
-            // 境の帯: 選択が、なだらかな接触の上で終わる所は、強さを近くの領域の色への近さの比で連続に決める(選んだ升の画素も対象)。
-            // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace) : null;
-            MaterialMap.SoftEdge edge = MaterialBandBuild(scene, zone, selected, tint, w, h, original);
             if (trace != null) {
                 trace.Finish(selected);
                 trace.MarkTintAndBand(edge?.TintOn, edge?.Start);

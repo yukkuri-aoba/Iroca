@@ -109,7 +109,14 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。足し忘れは回帰の契約テスト
   `test_stagememo_key_audit.py` が捕まえる。
 - **選択と再着色の境目は `SelectionResult`。** 再着色が選択から読むもの（強度。内部は 1、縁は被覆率。混色帯の判定に
-  要るもの）だけを持つ。
+  要るもの）だけを持つ。新しい選択（既定オフ）では、ほかに境の帯（`MaterialBandOf` が返す `BandPixels`）・素材の色
+  （`ZoneState.MaterialColor`）・領域の地図が説明しなかった細い画素（`ThinLeftoverOf`）を読む。地図（`MaterialScene`）を開くのは
+  `MixtureBandStage.cs` だけにする。
+  - 領域の選択から境の帯までは `DecideMaterialRegions` だけが決め、選択も、選択キャッシュから戻したゾーンの再着色もここを通る。
+    帯は選択キャッシュの項目に持たせない（重い「近くの領域の一覧」は素材の地図が直前の 1 つを控えて使い回すので、項目に持たせると
+    大きな配列の持ち主が増えるだけ）。
+  - 再着色の段が強さを書き換えるときは `BandPixels.MayAdjust` で確かめる（選択が最終の値を決めた画素を固めない。
+    `test_recolor_strength_writes.py` が見張る）。
 - 時間計測とデバッグ記録は、段の境目で呼ぶ観察者にする。既定は何もしない。
 - 画素を回すループの中は、生の `T*` のローカル変数のまま書く。インターフェース・仮想呼び出し・`Span`・構造体の
   インデクサは使わない（Mono の Debug 最適化で 2〜4 倍遅かった。KernelBench）。段の入口で引数の構造体をローカルへ
