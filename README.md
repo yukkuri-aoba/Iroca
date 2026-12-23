@@ -146,6 +146,8 @@ VRChat のプロジェクトには、次のどちらかで導入します。ど�
 - 改変および再配布は自由に許可されています（競合製品への使用を除く）
 - 各規約・ガイドラインに従った使用は利用者の責任です
 
+本ツールは個人が開発した非公式のツールです。Unity Technologies・VRChat Inc. が提供・承認・後援するものではありません。Unity と VRChat は、それぞれの会社の商標または登録商標です。
+
 ---
 
 ## English
@@ -277,6 +279,8 @@ For this notice, when you open the Iroca window (at most once a day), Iroca read
 - Cannot be used to provide a product that competes with this software.
 - Modification and redistribution are freely permitted (except for competing products).
 - Use in accordance with each license and guideline is the responsibility of the user.
+
+Iroca is an unofficial tool made by an individual developer. It is not provided, endorsed, or sponsored by Unity Technologies or VRChat Inc. Unity and VRChat are trademarks or registered trademarks of their respective owners.
 
 ---
 

@@ -313,6 +313,10 @@ usuha
 - **MobileSAM**（AI マスク提案のモデル。いろか本体には含まれず、初回にダウンロード）: Apache License 2.0 — 変換済みモデルと NOTICE は [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models)。ライセンスの全文と NOTICE の写しは、いろか本体にも入っています(`Code/MaskSuggest/Licenses/`。モデルと同じフォルダへ置くため)
 - **Noto Sans JP**（オンラインマニュアルの書体。マニュアルに出る字だけに絞って使用。いろか本体には含まれません）: Copyright 2014-2021 Adobe — SIL Open Font License 1.1（[全文](docs/manual/fonts/OFL.txt)）
 
+### 商標
+
+本ツールは個人が開発した非公式のツールです。Unity Technologies・VRChat Inc. が提供・承認・後援するものではありません。Unity と VRChat は、それぞれの会社の商標または登録商標です。
+
 ### 連絡先
 
 - Misskey.io: [@yukkuri__aoba@misskey.io](https://misskey.io/@yukkuri__aoba)
@@ -354,6 +358,10 @@ The list of creators and products is kept in one place, in the [Japanese section
 - **VPMPackageAutoInstaller** (bundled in `Iroca_Installer.unitypackage`): Copyright (c) 2022 anatawa12 — MIT License ([full text](https://github.com/anatawa12/VPMPackageAutoInstaller/blob/master/LICENSE))
 - **MobileSAM** (the AI mask suggestion model; not included in Iroca itself, downloaded on first use): Apache License 2.0 — the converted model and NOTICE are in [Iroca-Models](https://github.com/yukkuri-aoba/Iroca-Models). Copies of the license text and the NOTICE are also included in Iroca itself (`Code/MaskSuggest/Licenses/`, to place them next to the model)
 - **Noto Sans JP** (the typeface of the online manual, limited to the characters used in the manual; not included in Iroca itself): Copyright 2014-2021 Adobe — SIL Open Font License 1.1 ([full text](docs/manual/fonts/OFL.txt))
+
+### Trademarks
+
+Iroca is an unofficial tool made by an individual developer. It is not provided, endorsed, or sponsored by Unity Technologies or VRChat Inc. Unity and VRChat are trademarks or registered trademarks of their respective owners.
 
 ### Contact
 
