@@ -8,7 +8,7 @@ namespace Iroca {
     /// <summary>
     /// マスクの永続化コーデック(RLE + Base64)。製品は 1 画素 1 ビットの版(EncodeBits・DecodeBits・EncodeBitsIfAny ほか)を
     /// 使う。bool[] の版(Encode・Decode・EncodeIfAny)は**テスト・ハーネス用**で、製品は呼ばない
-    /// (scripts/source_checks/test_test_only_api.py が見張る)。どちらも同じ文字列になる(ハーネスの --bitmaskselftest)。
+    /// (scripts/source_checks/test_test_only_api.py が検査する)。どちらも同じ文字列になる(ハーネスの --bitmaskselftest)。
     /// フォーマット: "R:" プレフィックス + Base64(4byte W + 4byte H + 1byte 開始値 + uint32[] ランレングス列)。
     /// プレフィックスなしは旧 bitpack フォーマット(1bit/px)として後方互換デコードする。
     /// </summary>
@@ -64,7 +64,7 @@ namespace Iroca {
                 if (parts == 1) {
                     runs[0] = ScanRuns((byte*)p0, 0, len, out firsts[0]);
                 } else {
-                    var ip = (System.IntPtr)p0;   // ラムダはポインタを捕まえられない
+                    var ip = (System.IntPtr)p0;   // ラムダはポインタをキャプチャできない
                     Parallel.For(0, parts, CoreParallelism.Options(degree: parts), k => {
                         int s = k * per;
                         runs[k] = ScanRuns((byte*)ip, s, System.Math.Min(len, s + per), out firsts[k]);
@@ -141,7 +141,7 @@ namespace Iroca {
                 return false;
             }
             // w * h の int オーバーフローを弾く。w=h=65536 だと len=0 になり(旧 bitpack では長さ検査も素通りし)、
-            // 破損データに対して「成功・空マスク」を黙って返していた（レビュー §4 中）。
+            // 破損データに対して「成功・空マスク」を何も知らせずに返していた（レビュー §4 中）。
             // (MaxSide 上限により実際には到達しないが、上限を緩めたときの安全網として残す)
             long lenLong = (long)w * h;
             if (lenLong > int.MaxValue) {
@@ -437,7 +437,7 @@ namespace Iroca {
                         curVal = !curVal;
                     }
                     // Encode は必ず全画素分のランを書く。ここで埋め切れていない = 切断データ。
-                    // 「成功・途中まで正しいマスク」として返すと、欠けた部分が「除外なし」に化けて
+                    // 「成功・途中まで正しいマスク」として返すと、欠けた部分が「除外なし」の扱いになり、
                     // ユーザーが守ったつもりの画素が変換される。
                     if (pos < len) {
                         return null;

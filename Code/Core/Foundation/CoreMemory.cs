@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Iroca {
     /// <summary>
-    /// Core が持つヒープの外のメモリのうち、いま使っていない分をまとめて返す窓口(0.4.0 の計画の 3-4)。
+    /// Core が持つヒープの外のメモリのうち、いま使っていない分をまとめて返すためのクラス(0.4.0 の計画の 3-4)。
     /// PixelProcessor の <c>ReleaseWorkBuffers</c> / <c>ReleaseWorkBuffersInBackground</c> は転送役。
     /// </summary>
     internal static class CoreMemory {

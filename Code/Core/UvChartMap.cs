@@ -49,9 +49,9 @@ namespace Iroca {
     /// 割り当てないと除外から漏れる(実測: パンツの除外で適合率 0.485 止まり → 割り当てて 1.000)。
     /// 引くにじみ代の半径が決まっているときは <see cref="AssignPaddingBaked"/> で、半径の外を落とした
     /// 持ち主の配列だけを持つ(4K で Raster・Owner・OwnerDistance の 192MB → 64MB)。島の数が 65535 未満なら、
-    /// その配列を 1 画素 2 バイトに詰め直す(4K で 32MB・8K で 128MB。窓が開いている間ずっと持つので効く)。
+    /// その配列を 1 画素 2 バイトに詰め直す(4K で 32MB・8K で 128MB。ウィンドウが開いている間ずっと持つので影響が大きい)。
     /// 半径が先に決まっているなら <see cref="BuildBaked(int,int,IReadOnlyList{UvChartSource},int)"/> で、作る間も 2 バイトで持つ
-    /// (作る間の山が 1 画素 8 バイト → 4 バイト)。
+    /// (作る間のピークが 1 画素 8 バイト → 4 バイト)。
     /// 画素ごとの配列はヒープの外に置くので、使い終わったら <see cref="Dispose"/> する。
     /// </summary>
     internal sealed unsafe class UvChartMap : System.IDisposable {
@@ -164,8 +164,8 @@ namespace Iroca {
         /// <summary>
         /// <see cref="Build"/> してから <see cref="AssignPaddingBaked"/>(maxPadding) したのと同じ地図を作る(どの画素の持ち主も同じ)。
         /// 島の数が 65535 未満なら、描く・にじみ代を割り当てる間も 1 画素 2 バイトのラスタと 2 バイトの距離で持つ
-        /// (作る間の山が 1 画素 8 バイト → 4 バイト。8K で 512MB → 256MB)。詰め直しの全画素のパスも要らない。
-        /// 島が多いとき(と、距離が 2 バイトに収まらない寸法のとき)は Build → AssignPaddingBaked と同じ 4 バイトの道。
+        /// (作る間のピークが 1 画素 8 バイト → 4 バイト。8K で 512MB → 256MB)。詰め直しの全画素のパスも要らない。
+        /// 島が多いとき(と、距離が 2 バイトに収まらない寸法のとき)は Build → AssignPaddingBaked と同じ 4 バイトの経路。
         /// </summary>
         public static UvChartMap BuildBaked(int w, int h, IReadOnlyList<UvChartSource> sources, int maxPadding) {
             if (maxPadding < 0) {
@@ -215,7 +215,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 2 バイトの道(<see cref="BuildBaked(int,int,IReadOnlyList{UvChartSource},int)"/>)で作れるか: 島の番号が
+        /// 2 バイトの経路(<see cref="BuildBaked(int,int,IReadOnlyList{UvChartSource},int)"/>)で作れるか: 島の番号が
         /// <see cref="NoChart16"/> 未満で、距離(L1。最大で w + h − 2)が <see cref="PaddingInf16"/> 未満に収まる。
         /// </summary>
         private static bool Fits16(int chartCount, int w, int h) =>
@@ -256,7 +256,7 @@ namespace Iroca {
         /// sources の三角形を、地図を描く順(メッシュの順 → その中の三角形の順)で 1 つずつ <paramref name="visit"/> へ渡す。
         /// 島の通し番号の振り方(メッシュごとの <see cref="ComputeCharts"/> の番号に、それまでの島の数を足す)と、頂点の画素の
         /// 座標(Tiling / Offset を掛けた UV × 寸法)を、地図(<see cref="Build"/>)と開発者向けの重ね表示(UvDetailOverlay)で
-        /// 同じにするための下ごしらえ(以前は両方が同じ手順を別々に書いていた)。
+        /// 同じにするための共通の処理(以前は両方が同じ手順を別々に書いていた)。
         /// UV か三角形の無いメッシュと、頂点番号が範囲の外の三角形は飛ばす。chartSource に「島の通し番号 → メッシュの番号」を、
         /// chartLocal(null でよい)に「島の通し番号 → そのメッシュの中での島の番号」を足す。
         /// </summary>
@@ -399,7 +399,7 @@ namespace Iroca {
         /// <summary>
         /// にじみ代の割り当て: どのチャートにも乗らない画素を、L1 距離で一番近いチャートの持ち主にする
         /// (<see cref="Owner"/> / <see cref="OwnerDistance"/> を更新)。テクスチャのにじみ代は島の色を
-        /// 外へ 1 画素ずつ延ばして作るので、「一番近い島のもの」がそのまま作り方の写しになる。
+        /// 外へ 1 画素ずつ延ばして作るので、「一番近い島のもの」とすれば、作り方をそのままなぞることになる。
         ///
         /// 方式は SamMaskRefine.DistanceToOpposite と同じ分離型 city-block 距離変換
         /// (行パス → 列パスの前進/後退走査。正確な L1、行・列レンジ単位で並列化しても決定的)に、
@@ -549,7 +549,7 @@ namespace Iroca {
         /// <see cref="ComputePadding"/> を owner = raster(その場で作り替える)で呼んだのと同じことを、2 バイトの持ち主
         /// (<see cref="NoChart16"/> = どのチャートでもない)と 2 バイトの距離(届かない = <see cref="PaddingInf16"/>)でする。
         /// 走査の順・比べ方は 1 行ずつ同じ(同じ距離のときの持ち主の決まり方も同じ)。距離は w + h − 2 以下で
-        /// <see cref="PaddingInf16"/> より小さい(<see cref="Fits16"/>)ので、4 バイトの道と大小の比べた結果が変わらない。
+        /// <see cref="PaddingInf16"/> より小さい(<see cref="Fits16"/>)ので、4 バイトの経路と大小を比べた結果が変わらない。
         /// 式を変えるときは両方を変える。
         /// </summary>
         private static void ComputePaddingInPlace16(ushort* owner, ushort* dist, int w, int h) {

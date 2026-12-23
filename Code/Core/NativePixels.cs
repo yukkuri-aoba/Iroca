@@ -71,7 +71,7 @@ namespace Iroca {
 
         /// <summary>
         /// 寸法が同じ別の領域の中身をそのまま写す。大きいときは帯に分けて並列に写す(<see cref="NativeBuffer.CopyParallel"/>。
-        /// 確定段のたびに 4K で 64MB・8K で 256MB を写すので、1 本だと数十 ms がそのまま待ちに乗っていた)。
+        /// 確定段のたびに 4K で 64MB・8K で 256MB を写すので、1 本だと数十 ms がそのまま待ち時間になっていた)。
         /// </summary>
         public void CopyFrom(NativePixels src) {
             if (src == null) {

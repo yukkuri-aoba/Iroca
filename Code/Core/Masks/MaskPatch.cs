@@ -158,7 +158,7 @@ namespace Iroca {
             return true;
         }
 
-        // 画素 [start, end) に立っているビットがあるか(語の途中は覆いで、まるごとの語は 0 との比較で)。
+        // 画素 [start, end) に立っているビットがあるか(語の途中はビットマスクで、まるごとの語は 0 との比較で)。
         private static bool AnyBitInRange(ulong* bits, int start, int end) {
             if (end <= start) {
                 return false;
@@ -180,7 +180,7 @@ namespace Iroca {
             return false;
         }
 
-        // 保存形式の文字列の前置き(MaskRle と同じ)。後ろは RLE のバイト列の Base64。
+        // 保存形式の文字列のプレフィックス(MaskRle と同じ)。後ろは RLE のバイト列の Base64。
         private const string RlePrefix = "R:";
 
         /// <summary>
@@ -234,7 +234,7 @@ namespace Iroca {
 
         // text が Text の書く形そのもので、寸法が width × height、立っている画素が 1 つ以上あれば、中身のバイト列を写した塊を返す。
         // 形は合っているのに寸法だけ違うときは sizeMismatch(展開し直しても採らないので、呼び出し側はそこでやめる)。
-        // Base64 として読めない・形が違うときは false だけ返し、呼び出し側が展開の道(警告つき)で確かめ直す。
+        // Base64 として読めない・形が違うときは false だけ返し、呼び出し側が展開する経路(警告つき)で確かめ直す。
         private static bool TryAdoptWellFormed(string text, int width, int height, out NativeBuffer rle, out bool sizeMismatch) {
             rle = null;
             sizeMismatch = false;

@@ -60,7 +60,7 @@
 
   <ItemGroup>
     <Compile Include="Harness.cs" />
-    <!-- AI 提案の純計算(Code/MaskSuggest/Ops)の配列を受ける口。製品は呼ばないので、配布物に入れずここで partial として足す。 -->
+    <!-- AI 提案の純計算(Code/MaskSuggest/Ops)の配列を受ける関数。製品は呼ばないので、配布物に入れずここで partial として足す。 -->
     <Compile Include="SamOps.Arrays.cs" />
     <!-- AI 提案の推論(sam-propose のモード)。製品は Sentis で走らせるモデルを、ハーネスは onnxruntime(CPU)で走らせる。 -->
     <Compile Include="OrtSamInference.cs" />
@@ -72,14 +72,14 @@
     <Compile Include="Harness.MaskOrigin.cs" />
     <Compile Include="Harness.AutoTuneTrace.cs" />
     <Compile Include="Harness.StageMemoAudit.cs" />
-    <!-- 新しい選択(T5)の領域の地図を確かめる口(regions・regionselftest のモード)。 -->
+    <!-- 新しい選択(T5)の領域の地図を確かめるモード(regions・regionselftest)。 -->
     <Compile Include="Harness.Regions.cs" />
     <!-- 領域の表の書き出し(regiontable のモードと、ワンショットの IROCA_REGIONTABLE_ZONE)。選択の決め方を机上で試すため。 -->
     <Compile Include="Harness.RegionTable.cs" />
     <Compile Include="Harness.FlipTest.cs" />
   </ItemGroup>
 
-  <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。版は dev_safe の Python の onnxruntime と同じにそろえる
+  <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。バージョンは dev_safe の Python の onnxruntime と同じにそろえる
        (同じ入力で Python の写しと推論の結果を突き合わせるため。変えるときは両方を同時に)。
        managed の DLL だけを依存として取り込み、ネイティブの onnxruntime は出力の直下へ写す: 依存の一覧(deps.json)に
        runtimes/ の下のネイティブを載せると、出力の直下のファイルだけを写す所(tools/harness_build.py の snapshot)で
@@ -107,7 +107,7 @@
   </ItemGroup>
 
   <!-- Unity DLL 不在を「Code/ のコンパイルエラー」と区別できる明示メッセージで fail させる。
-       これが無いと参照解決エラーの羅列になり、テスト側の skip/fail 分離が濁る。 -->
+       これが無いと参照解決エラーの羅列になり、テスト側で skip と fail を分けられなくなる。 -->
   <Target Name="CheckUnityDlls" BeforeTargets="CoreCompile">
     <Error Condition="!Exists('$(UnityManaged)\UnityEngine\UnityEngine.CoreModule.dll')"
            Text="Unity CoreModule DLL が見つかりません: $(UnityManaged)。UnityVersion / UnityManaged プロパティ(または環境変数)で上書きしてください。" />

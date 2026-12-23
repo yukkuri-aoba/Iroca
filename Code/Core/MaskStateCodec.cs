@@ -9,9 +9,9 @@ namespace Iroca {
     /// (<see cref="ToSnapshot"/>。非破壊ビルド・自動化・ハーネスが使う)、保存形式の層を読むときの読み飛ばしの規則
     /// (<see cref="ReadLayers"/>・<see cref="DecodeLayer"/>。編集側の MaskWorkspace.DecodeFrom も同じものを使う)と、bool[] との相互変換
     /// (<see cref="Encode"/>・<see cref="Decode"/>)。
-    /// bool[] との相互変換は**テスト・ハーネス用**で、製品は呼ばない(scripts/source_checks/test_test_only_api.py が見張る)。
+    /// bool[] との相互変換は**テスト・ハーネス用**で、製品は呼ばない(scripts/source_checks/test_test_only_api.py が検査する)。
     /// 製品のマスクは 1 画素 1 ビットで持ち、保存形式との変換は編集側の MaskWorkspace.EncodeTo / DecodeFrom が正。
-    /// 層の中身は同じ文字列になるが、保存形式の版(schemaVersion)と塗った範囲の記録(patches)を書くのは MaskWorkspace だけ。
+    /// 層の中身は同じ文字列になるが、保存形式のバージョン(schemaVersion)と塗った範囲の記録(patches)を書くのは MaskWorkspace だけ。
     /// </summary>
     internal static class MaskStateCodec {
         /// <summary>

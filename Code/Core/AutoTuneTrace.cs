@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 
 namespace Iroca {
-    /// <summary>漏れの確かめで確かめた塊 1 つの記録(<see cref="AutoTuneTrace.Blobs"/>)。</summary>
+    /// <summary>漏れの確かめで調べた塊 1 つの記録(<see cref="AutoTuneTrace.Blobs"/>)。</summary>
     internal struct AutoTuneLeakBlobTrace {
         /// <summary>塊(問い合わせ点・面積・深さ)。</summary>
         public ZoneAutoTuner.LeakBlob Blob;
@@ -66,7 +66,7 @@ namespace Iroca {
         public double CutFrom, CutTo, CutKeep, CutReach;
         public long CutSeamPairs, CutOutlinePairs;
 
-        /// <summary>診断の文字列から値を拾う(読むだけ。知らない項目は捨てる)。</summary>
+        /// <summary>診断の文字列から値を読み取る(読むだけ。知らない項目は捨てる)。</summary>
         public static AutoTuneDerivationTrace FromDiag(string diag) {
             var d = new AutoTuneDerivationTrace {
                 Core = -1, Domain = -1, Sheen = -1, HighlightCandidates = -1, MaterialFrac = double.NaN, ClickT = double.NaN,
@@ -158,7 +158,7 @@ namespace Iroca {
     /// <summary>
     /// 自動調整 1 回の判断の記録(<see cref="AutoTuneFlow.Trace"/>。読むだけ)。判定の段の結果を受け取る所(メインスレッド)で、
     /// 小さな配列(塊は多くて 2 × LeakMaxBlobs 個、線の候補も同じ数まで)を写すだけで、判定には使わない。
-    /// 製品の窓は読まない(ハーネスの autotuneTrace が JSON にする)。数十件なので常に取る。
+    /// 製品のウィンドウは読まない(ハーネスの autotuneTrace が JSON にする)。数十件なので常に取る。
     /// </summary>
     internal sealed class AutoTuneTrace {
         /// <summary>導出の主な値(解析が終わったら入る)。</summary>

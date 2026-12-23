@@ -47,9 +47,10 @@ namespace Iroca {
 
         /// <summary>
         /// <paramref name="keep"/> に無いゾーンの項目(除外・含める・塗った範囲の記録)を外す。全ゾーン共通の除外の記録
-        /// (zoneId が空)は残す。ゾーンを消した後、保存形式に死んだ項目を残さないために呼ぶ(残っていても色替えには
-        /// 使われないが、同じ id のゾーンが戻ると黙って効き直す)。編集中のマスク(MaskWorkspace.RetainZones)と同じ規則。
-        /// zoneId を持つ項目の欄を足したら、ここにも足すこと(漏れは EditMode の MaskWorkspaceTests が、欄を反射で拾って見張る)。
+        /// (zoneId が空)は残す。ゾーンを消した後、保存形式に使われない項目を残さないために呼ぶ(残っていても色替えには
+        /// 使われないが、同じ id のゾーンが戻ると、何も知らせないまま再び反映される)。編集中のマスク
+        /// (MaskWorkspace.RetainZones)と同じ規則。zoneId を持つ項目の欄を足したら、ここにも足すこと(漏れは EditMode の
+        /// MaskWorkspaceTests が、欄をリフレクションで列挙して検査する)。
         /// </summary>
         public void DropZonesExcept(ICollection<string> keep) {
             zones?.RemoveAll(e => e == null || !keep.Contains(e.zoneId));

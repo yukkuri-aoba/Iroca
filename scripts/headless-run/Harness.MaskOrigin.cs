@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// マスクの由来(--explain と一緒に --oneshot・--script で使う)。開発者だけが使う調べの口で、製品の出力も保存形式も変えない。
+// マスクの由来(--explain と一緒に --oneshot・--script で使う)。開発者だけが使う調査用の機能で、製品の出力も保存形式も変えない。
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -8,11 +8,11 @@ using UnityEngine;
 namespace Iroca {
     internal static partial class Harness {
         /// <summary>
-        /// マスクの画素の由来の札(手の種類)。<see cref="MaskOriginTracker"/> が画素ごとに持つ。0 = その層に立っていない。
+        /// マスクの画素の由来のラベル(手の種類)。<see cref="MaskOriginTracker"/> が画素ごとに持つ。0 = その層に立っていない。
         /// </summary>
         internal enum MaskOrigin : byte {
             None = 0,
-            /// <summary>札を付けられない(入力のマスク・再現データの層など、ハーネスが手を見ていない画素)。</summary>
+            /// <summary>ラベルを付けられない(入力のマスク・再現データの層など、ハーネスが手を見ていない画素)。</summary>
             Unknown = 1,
             /// <summary>利用者の右クリック「ここは塗らない」。</summary>
             UserDontPaint = 2,
@@ -72,7 +72,7 @@ namespace Iroca {
 
         private static int[] ColorArray(Color32 c) => new int[] { c.r, c.g, c.b };
 
-        /// <summary>範囲の操作(右クリック)の札。消す操作(ClearHere)は画素を足さないので札は使われない。</summary>
+        /// <summary>範囲の操作(右クリック)のラベル。消す操作(ClearHere)は画素を足さないのでラベルは使われない。</summary>
         private static MaskOrigin OriginOf(MaskRegionOp op) => op switch {
             MaskRegionOp.PaintHere => MaskOrigin.UserPaintHere,
             MaskRegionOp.DontPaintHere => MaskOrigin.UserDontPaint,
@@ -85,13 +85,13 @@ namespace Iroca {
 
         /// <summary>
         /// 編集中のマスク(<see cref="MaskWorkspace"/>)の層ごと・画素ごとに、どの手で立ったかを覚える。手のたびに
-        /// <see cref="Sync"/> を呼び、層に新しく立った画素へその手の札を付け、層から消えた画素の札を外す(前から立っている画素は
-        /// 前の札のまま。MaskPatch の「その操作が塗った画素」と同じ数え方。ブラシ・Undo のように手を見ていない書き込みが
+        /// <see cref="Sync"/> を呼び、層に新しく立った画素へその手のラベルを付け、層から消えた画素のラベルを外す(前から立っている画素は
+        /// 前のラベルのまま。MaskPatch の「その操作が塗った画素」と同じ数え方。ブラシ・Undo のように手を見ていない書き込みが
         /// あっても、層との食い違いは次の Sync で直る)。始めに立っている画素(入力のマスク)は由来不明。
-        /// 札は Core にも保存形式にも書かない(ハーネスの中だけ)。
+        /// ラベルは Core にも保存形式にも書かない(ハーネスの中だけ)。
         /// </summary>
         internal sealed class MaskOriginTracker {
-            // 層の鍵("E:" + ゾーン id は除外、"I:" + ゾーン id は含める、"E:" だけは全ゾーン共通の除外) → 画素ごとの札(マスクの寸法)。
+            // 層の鍵("E:" + ゾーン id は除外、"I:" + ゾーン id は含める、"E:" だけは全ゾーン共通の除外) → 画素ごとのラベル(マスクの寸法)。
             private readonly Dictionary<string, byte[]> _labels = new Dictionary<string, byte[]>();
             public int Width { get; private set; }
             public int Height { get; private set; }
@@ -104,10 +104,10 @@ namespace Iroca {
                 Sync(m, MaskOrigin.Unknown);
             }
 
-            /// <summary>層と札を合わせる: 新しく立った画素に label、層から消えた画素は札を外す。</summary>
+            /// <summary>層とラベルを合わせる: 新しく立った画素に label を付け、層から消えた画素はラベルを外す。</summary>
             public unsafe void Sync(MaskWorkspace m, MaskOrigin label) {
                 if (m.Width != Width || m.Height != Height) {
-                    // 土台の寸法が変わった(写し直し): 前の札は画素が合わないので捨て、今の層を label で付け直す。
+                    // 土台の寸法が変わった(写し直し): 前のラベルは画素が合わないので捨て、今の層を label で付け直す。
                     _labels.Clear();
                     Width = m.Width;
                     Height = m.Height;

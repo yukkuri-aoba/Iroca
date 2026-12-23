@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// AI 提案の推論(ISamInference)の onnxruntime(CPU)の実装。ハーネスだけが持つ(Core は onnxruntime を知らない)。
+// AI 提案の推論(ISamInference)の onnxruntime(CPU)の実装。ハーネスだけが持つ(Core は onnxruntime に依存しない)。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,7 +17,7 @@ namespace Iroca {
     /// と dev_safe の Python の写しに合わせた。セッションの設定も Python に合わせる(メモリのアリーナを切る。出力は同じで、
     /// 推論の後に作業領域を持ち続けない)。
     ///
-    /// 埋め込みのファイルの控え(cacheDir があるとき): 鍵 = エンコーダの入力の中身・エンコーダの ONNX・onnxruntime の版・
+    /// 埋め込みのファイルキャッシュ(cacheDir があるとき): 鍵 = エンコーダの入力の中身・エンコーダの ONNX・onnxruntime のバージョン・
     /// スレッド数(--sam-threads。0 は onnxruntime の既定)のダイジェスト。中身は float32 の並びだけ(大きさが違うファイルは読まずに作り直す)。書くときは一時ファイルから置き換える
     /// (並列に書いても壊れない)。同じプロセスの中では、最後に使った全体の埋め込みを 2 つまで覚えておく(常駐の依頼で同じ
     /// テクスチャを続けて測るとき、エンコードも読み込みもしない)。
@@ -79,7 +79,7 @@ namespace Iroca {
         public static string DefaultModelsDirectory
             => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Iroca", "Models");
 
-        /// <summary>onnxruntime の版(ネイティブのライブラリが返すもの)。</summary>
+        /// <summary>onnxruntime のバージョン(ネイティブのライブラリが返すもの)。</summary>
         public static string OrtVersion => OrtEnv.Instance().GetVersionString();
 
         // 同じプロセスの中で最後に使った全体の埋め込み(鍵 → 並び)。
@@ -91,7 +91,7 @@ namespace Iroca {
         readonly string _cacheDir;
         float[] _full;
 
-        /// <summary>全体の埋め込みをどこから得たか(given = 渡された・memory・file = 控え・encoded = エンコードした)。</summary>
+        /// <summary>全体の埋め込みをどこから得たか(given = 渡された・memory・file = キャッシュ・encoded = エンコードした)。</summary>
         public string FullEmbeddingOrigin { get; private set; }
         /// <summary>切り出しの埋め込みをどこから得たか(file・encoded。切り出しが無ければ null)。</summary>
         public string CropEmbeddingOrigin { get; private set; }
@@ -101,7 +101,7 @@ namespace Iroca {
         public float[] LastCropEmbedding { get; private set; }
 
         /// <summary>
-        /// source は元の画素(下原点。読むだけ。呼んだ側が持つ)。cacheDir は埋め込みの控えの置き場(null なら控えない)。
+        /// source は元の画素(下原点。読むだけ。呼んだ側が持つ)。cacheDir は埋め込みのキャッシュの置き場(null ならキャッシュしない)。
         /// givenFullEmbedding を渡すと、全体の埋め込みはエンコードせずにそれを使う(切り分け用。長さは埋め込みの float の数)。
         /// </summary>
         public OrtSamInference(Models models, NativePixels source, string cacheDir, float[] givenFullEmbedding = null) {
@@ -183,7 +183,7 @@ namespace Iroca {
             return a;
         }
 
-        // 画素(下原点)からエンコーダの入力を作り(製品と同じ前処理)、控えにあれば読み、無ければエンコードして控える。
+        // 画素(下原点)からエンコーダの入力を作り(製品と同じ前処理)、キャッシュにあれば読み、無ければエンコードしてキャッシュに書く。
         float[] EncodeWithCache(NativePixels px, bool recent, out string origin) {
             var input = new float[SamImageOps.EncoderInputLength];
             fixed (float* p = input) {
@@ -238,7 +238,7 @@ namespace Iroca {
                 inputDigest = sha.ComputeHash(new UnmanagedMemoryStream((byte*)p, (long)input.Length * sizeof(float)));
             }
             // スレッド数も鍵に入れる(エンコーダの出力はスレッド数で変わらないことを実測したが、onnxruntime はスレッド数で
-            // 演算の分け方を変えうるので、違う設定の実行が同じ控えを読まないようにする)。
+            // 演算の分け方を変えうるので、違う設定の実行が同じキャッシュを読まないようにする)。
             string s = "samemb-v1|" + Convert.ToHexString(inputDigest) + "|" + _m.EncoderDigest + "|" + OrtVersion
                 + "|threads=" + _m.IntraOpThreads.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
@@ -284,7 +284,7 @@ namespace Iroca {
                 File.WriteAllBytes(tmp, data);
                 File.Move(tmp, path, overwrite: true);
             } catch (IOException) {
-                TryDelete(tmp);   // 控えは無くても測れる(次に作り直す)
+                TryDelete(tmp);   // キャッシュは無くても測れる(次に作り直す)
             } catch (UnauthorizedAccessException) {
                 TryDelete(tmp);
             }

@@ -11,7 +11,7 @@ namespace Iroca {
     // 「入力で見える縁」に沿う所があれば、そこまで下げる。
     //
     // 【解決する問題】許容範囲の導出は「クリック色の近くの窓に入る画素の距離の 95% 点 + 余白」で、下限(有彩 ChromaTolMin・
-    // 無彩 AchromaTolMin)と余白(証拠を覆える最小値の EvTolHeadroom 倍)は、どれも広げる側へ倒してある。平塗りの素材や、
+    // 無彩 AchromaTolMin)と余白(証拠を覆える最小値の EvTolHeadroom 倍)は、どれも許容範囲が広くなる向きに決めてある。平塗りの素材や、
     // 近い色の別の部品がある素材では、要る幅がずっと小さく、導出した幅までの間に別の部品が丸ごと入る
     // (実測 2026-11-14: 赤い布で、導出 0.08 に対して 0.015。隣の赤茶の部品が丸ごと入って設計 IoU 0.79)。
     //
@@ -54,7 +54,7 @@ namespace Iroca {
         private const float EvCutSeamDeltaE = 0.02f;
         // 継ぎ目(切ると境目になる、入力では見分けられない組)が、切った後の選択の輪郭の組に占めてよい割合。
         private const float EvCutSeamMaxFrac = 0.01f;
-        // 格子の点ごとの「最初に選ばれる目盛り」の、選ばれない印。目盛りは多くても 30 段ほど。
+        // 格子の点ごとの「最初に選ばれる目盛り」で、どの目盛りでも選ばれないことを表す値。目盛りは多くても 30 段ほど。
         private const byte EvCutNoStep = byte.MaxValue;
 
         /// <summary>
@@ -107,7 +107,7 @@ namespace Iroca {
             var ml = GridMaskLookup.Build(excluded, maskW, maskH, w, h, stride, gw, hsv.gh);
             byte* firstAt = hsv.scratch.Byte(gw * hsv.gh, false);
             new Span<byte>(firstAt, gw * hsv.gh).Fill(EvCutNoStep);
-            // 「最初に選ばれる目盛り」は色だけで決まる(FirstSelectingStepMemo)ので、格子と芯で同じ控えを使う。
+            // 「最初に選ばれる目盛り」は色だけで決まる(FirstSelectingStepMemo)ので、格子と芯で同じ色ごとの記録(memo)を使う。
             int* colorId = hsv.colorId;
             byte* memo = RentStepMemo(hsv, matchers);
             int[] first = ParallelGridCounts(hsv, m, (gy, local) => {
@@ -215,8 +215,9 @@ namespace Iroca {
         /// 目盛り cut で切ったときの、継ぎ目の組の数 seam と、切った後の選択の輪郭の組の数 outline(どちらも格子の 4 近傍)。
         /// 輪郭 = cut 以下で選ばれる点と、そうでない点が隣り合う組。継ぎ目 = そのうち、相手が cut より上・top 以下で選ばれる点
         /// (切ると外れる点)で、入力の色の差が EvCutSeamDeltaE 未満の組。
-        /// cut ごとに格子をなめ直す(1 回の解析で最大 14 回)代わりに、格子を 1 回なめて表を作り、cut ごとの数は表の和で求める。
-        /// 隣り合う 2 点の「最初に選ばれる目盛り」を (小さい方 a, 大きい方 b) の組にして数える(選ばれない印は m 番目に置く)。
+        /// cut ごとに格子を走査し直す(1 回の解析で最大 14 回)代わりに、格子を 1 回走査して表を作り、cut ごとの数は表の和で求める。
+        /// 隣り合う 2 点の「最初に選ばれる目盛り」を (小さい方 a, 大きい方 b) の組にして数える(どの目盛りでも
+        /// 選ばれない点は m 番目として数える)。
         /// 組が cut の輪郭になるのは a ≤ cut &lt; b のとき、継ぎ目になるのはそのうち b ≤ top で色の差が見分けられないとき。
         /// 不変の根拠: firstAt は表を作った後に書き換えないので、どの cut・top でも、cut ごとに数えたときと同じ組を数える。
         /// 数は整数の和なので、足す順に依らず同じ値になる(色の差の式・比べ方も前と同じ)。
@@ -332,7 +333,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <see cref="FirstSelectingStep"/> を色ごとに 1 回だけ求める版。控え(<paramref name="memo"/>。<see cref="RentStepMemo"/>)には
+        /// <see cref="FirstSelectingStep"/> を色ごとに 1 回だけ求める版。記録先(<paramref name="memo"/>。<see cref="RentStepMemo"/>)には
         /// 段の添字 + 2 を置く(0 = まだ、1 = どの段でも選ばれない)。memo が null なら毎回求める。
         /// 不変の根拠: どの段の照合の結果も色(と色から求めた HSV)だけで決まり、同じ番号の画素は同じ色(HsvGrid の説明)なので、
         /// 最初に選ばれる段も番号ごとに同じ。
@@ -351,8 +352,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <see cref="FirstSelectingStepMemo"/> の控えを借りる。段の照合がどれも色だけで決まり、段の添字 + 2 が 1 バイトに収まるときだけ
-        /// (収まらなければ null = 控えない)。使い終わったら hsv.ReturnColorMemo で返す。
+        /// <see cref="FirstSelectingStepMemo"/> が使う色ごとの記録先を借りる。段の照合がどれも色だけで決まり、段の添字 + 2 が
+        /// 1 バイトに収まるときだけ(収まらなければ null = 記録しない)。使い終わったら hsv.ReturnColorMemo で返す。
         /// </summary>
         private static byte* RentStepMemo(HsvGrid hsv, ColorZone.Matcher[] matchers) {
             bool colorOnly = matchers.Length + 1 <= byte.MaxValue;

@@ -29,7 +29,7 @@ namespace Iroca {
     /// <list type="bullet">
     /// <item>持ち方は参照の数。作った側が 1 つ目を持ち、ほかの持ち主・別スレッドの読み手は <see cref="AddRef"/> して持ち、
     ///   使い終わったら <see cref="Release"/> する。持ち主が 1 つだけなら <see cref="Dispose"/>(= Release)でよい。</item>
-    /// <item>返しすぎ・解放後の <see cref="AddRef"/> は、いつも投げる(黙って無視しない)。</item>
+    /// <item>返しすぎ・解放後の <see cref="AddRef"/> は、いつも投げる(何も知らせずに無視することはしない)。</item>
     /// <item>中断中(ドメインのアンロードでスレッドが止められている最中。<see cref="IrocaNativeMemory.CurrentThreadAborting"/>)の
     ///   最後の Release は解放しない。並列で読み書きしている途中のスレッドが残っていることがあるので、static の一覧に入れて
     ///   アンロードまで持ち、アンロードの後で走るファイナライザに解放させる(手放すと、アンロードより前に GC が回収して

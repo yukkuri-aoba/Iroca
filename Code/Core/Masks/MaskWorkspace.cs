@@ -15,7 +15,7 @@ namespace Iroca {
     /// <para>
     /// 保存形式(<see cref="MaskState"/>)との変換(EncodeTo・DecodeFrom)と、処理用のスナップショットの組み立て(ToSnapshot)は
     /// ここが正。テスト・ハーネス用の bool[] の見本(<see cref="MaskStateCodec"/> の Encode・Decode、
-    /// <see cref="MaskSnapshot.FromBuffers"/>)とは、層の中身と項目の並びが同じになる。保存形式の版(schemaVersion)と
+    /// <see cref="MaskSnapshot.FromBuffers"/>)とは、層の中身と項目の並びが同じになる。保存形式のバージョン(schemaVersion)と
     /// 塗った範囲の記録(patches)を書くのはここだけで、見本は書かない。
     /// Undo・保存・重ね表示の予定は呼び出し側(マスクの編集)。メインスレッド専用。
     /// </para>
@@ -146,8 +146,8 @@ namespace Iroca {
         /// <summary>
         /// <paramref name="zoneIds"/> に無いゾーンの層(除外・含める)を外す。全ゾーン共通の除外は残す。外したら true。
         /// 保存形式の側の同じ規則は <see cref="MaskState.DropZonesExcept"/>。
-        /// 外すのはどのゾーンにも効いていない層だけなので、色替えの結果は変わらない(残すと保存とその後のプリセットへ運ばれ、同じ id の
-        /// ゾーンが戻ると黙って効き直す)。
+        /// 外すのはどのゾーンにも使われていない層だけなので、色替えの結果は変わらない(残すと保存とその後のプリセットへ運ばれ、同じ id の
+        /// ゾーンが戻ると、何も知らせないまま再び反映される)。
         /// </summary>
         public bool RetainZones(ICollection<string> zoneIds) {
             for (int i = _patches.Count - 1; i >= 0; i--) {
@@ -555,7 +555,8 @@ namespace Iroca {
             }
 
             // 保存のたびに同じ文字列になるようにする。レシピの中身が揺れると .asset が書き換わり、シーンのプレビューとビルドのキャッシュの
-            // 鍵も変わって作り直しになる(版はファイルへ書くときだけ刻んでいた。層が無いのに寸法だけ書くと、開いて保存するだけで変わる)。
+            // 鍵も変わって作り直しになる(バージョン(schemaVersion)はファイルへ書くときだけ記録していた。層が無いのに
+            // 寸法だけ書くと、開いて保存するだけで変わる)。
             ms.schemaVersion = MaskState.CurrentSchemaVersion;
             if (ms.commonMaskBase64.Length == 0 && ms.zones.Count == 0 && ms.zoneIncludes.Count == 0) {
                 ms.width = 0;
@@ -586,7 +587,7 @@ namespace Iroca {
         /// 読み飛ばした項目の数を <paramref name="dropped"/> に返す(壊れた文字列・寸法の合わない項目・ゾーン id の無い項目。文字列が
         /// 空の項目は層が無いだけなので数えない)。読み飛ばした項目は、ゾーンの id つきの警告の文を <paramref name="warn"/> へ渡す
         /// (Core はログを持たないので、出すのは呼び手。エディタの側は MaskWorkspaceLog の DecodeFrom がコンソールへ出す)。
-        /// 黙って捨てると、次の保存で保存先からも消えるので、読んだ側が数を見て元のファイルを退避する。
+        /// 何も知らせずに捨てると、次の保存で保存先からも消えるので、読んだ側が数を見て元のファイルを退避する。
         /// </para>
         /// </summary>
         public bool DecodeFrom(MaskState ms, System.Action<string> warn, out int dropped) {
@@ -618,7 +619,7 @@ namespace Iroca {
                 dropped += MaskStateCodec.ReadLayers(ms.zoneIncludes, _includes, Width, Height, sameSize ? oldIncludes : null,
                     id => WarnDropped(warn, id, include: true));
                 ReadPatches(ms.patches);
-                TrimPatches();   // 削る前の版(0.4.0 の開発中)や手で書いた保存の記録を、層に合わせる
+                TrimPatches();   // 削る前のバージョン(0.4.0 の開発中)や手で書いた保存の記録を、層に合わせる
                 CapPatches();    // 手で書いた保存は、上限を超えて並べられる
                 return true;
             } finally {
@@ -656,8 +657,8 @@ namespace Iroca {
             return false;
         }
 
-        // 範囲の操作が塗った画素の記録を読む。読めない・層が無い記録は黙って捨てる(マスクそのものは変わらない。その場所の
-        // 「ここのマスクを消す」が、つながったかたまりを消すだけになる)。古い版の保存には項目が無い(= 記録なし)。
+        // 範囲の操作が塗った画素の記録を読む。読めない・層が無い記録は何も知らせずに捨てる(マスクそのものは変わらない。その場所の
+        // 「ここのマスクを消す」が、つながったかたまりを消すだけになる)。古いバージョンの保存には項目が無い(= 記録なし)。
         private void ReadPatches(List<MaskPatchEntry> src) {
             if (src == null) {
                 return;

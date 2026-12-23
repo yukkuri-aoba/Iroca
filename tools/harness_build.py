@@ -1,4 +1,4 @@
-"""ハーネス(scripts/headless-run)の DLL をビルドする共通の口(2026-11-10、点検 B-7②・B-6・D-5・B-1)。
+"""ハーネス(scripts/headless-run)の DLL をビルドする共通のモジュール(2026-11-10、点検 B-7②・B-6・D-5・B-1)。
 
 使う所: dev_safe の fixtures.ensure_harness(回帰・視覚レビュー)、scripts/golden/golden_lib.build_harness、
 tools/visual_review.py(index や HEAD から書き出したソースを測るとき)。
@@ -15,7 +15,7 @@ tools/visual_review.py(index や HEAD から書き出したソースを測ると
   作らないので、コメント・空白だけの変更では DLL が同じになる(実行キャッシュに当たるようにするため)。そのときも
   見分けが付かないので --no-incremental でもう 1 回ビルドして確かめる(数秒。作り直しても同じ DLL ならそれが正しい)。
 - AI 提案の鍵用の DLL(SamOpsFingerprint)も、ハーネスのすぐ後に同じロックの中でビルドし、鍵をその場で
-  計算する(以前は最初に提案を計算するとき、数分後に別にビルドしていて、その間の編集で鍵と DLL が食い違えた)。
+  計算する(以前は最初に提案を計算するとき、数分後に別にビルドしていて、その間の編集で鍵と DLL が食い違う可能性があった)。
 - 作った DLL のフォルダは、DLL の sha256 の先頭 16 桁の名前で snap_root/<sha16>/ へ写し、来歴
   (provenance.json)を添える。写した DLL は、別のセッションが同じ作業ツリーで作り直しても変わらない。
 
@@ -44,7 +44,7 @@ HARNESS_DLL = f"{HEADLESS}/bin/Release/IrocaHeadless.dll"
 SAMOPS_CSPROJ = f"{HEADLESS}/SamOpsFingerprint/SamOpsFingerprint.csproj"
 SAMOPS_DLL = f"{HEADLESS}/SamOpsFingerprint/bin/Release/IrocaSamOpsFingerprint.dll"
 HARNESS_CS = f"{HEADLESS}/Harness.cs"
-# Ops の配列を受ける口(ハーネスだけが partial で足す)。samops のモードが通るので、鍵に Harness.cs と同じく中身で入れる。
+# Ops の配列を受け取る多重定義(ハーネスだけが partial で足す)。samops のモードが通るので、鍵に Harness.cs と同じく中身で入れる。
 SAMOPS_ARRAYS_CS = f"{HEADLESS}/SamOps.Arrays.cs"
 # index・コミットから書き出すとき、ビルドに要るものが入るディレクトリ(ハーネスとそれが取り込む製品ソース)。
 EXPORT_DIRS = ("Code/Core", "Code/MaskSuggest/Ops", HEADLESS)
@@ -318,7 +318,8 @@ def _build_checked(root: Path, csproj_rel: str, dll_rel: str, sources: dict) -> 
 
 def _samops_digest(root: Path) -> str:
     # 形は以前の fixtures.samops_digest と同じ(作業ツリーのビルドなら、今あるキャッシュの鍵が変わらない)。
-    # 配列の口のファイルがある版では、その中身も足す(無い版 = 配列の口が Ops にあった版は、鍵用の DLL に入っている)。
+    # 配列の多重定義のファイルがあるバージョンでは、その中身も足す(無いバージョン = 配列の多重定義が Ops にあったバージョンは、
+    # 鍵用の DLL に入っている)。
     digest = "samops:" + file_sha256(root / SAMOPS_DLL) + ":" + file_sha256(root / HARNESS_CS)
     if (root / SAMOPS_ARRAYS_CS).is_file():
         digest += ":" + file_sha256(root / SAMOPS_ARRAYS_CS)

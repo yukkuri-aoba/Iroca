@@ -99,7 +99,7 @@ def test_mask_codec_selftest(harness):
 
 
 def test_bit_mask_selftest(harness):
-    """ヒープの外の 1 画素 1 ビットのマスクと、保存形式との直接の変換が bool[] の口と同じ結果になる。"""
+    """ヒープの外の 1 画素 1 ビットのマスクと、保存形式との直接の変換が、bool[] を使う関数と同じ結果になる。"""
     r = _run(harness, "--bitmaskselftest")
     lines = r.stdout.splitlines()
     assert r.returncode == 0, (

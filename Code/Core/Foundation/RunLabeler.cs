@@ -116,8 +116,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 印の配列(<paramref name="mark"/>。行の幅 <paramref name="stride"/>)の、(<paramref name="x0"/>, <paramref name="y0"/>) から
-        /// <paramref name="width"/>×<paramref name="rows"/> の矩形の中で、印の立った画素の連結成分を求める。run の座標は矩形の左上が (0, 0)。
+        /// フラグの配列(<paramref name="mark"/>。行の幅 <paramref name="stride"/>)の、(<paramref name="x0"/>, <paramref name="y0"/>) から
+        /// <paramref name="width"/>×<paramref name="rows"/> の矩形の中で、フラグの立った画素の連結成分を求める。run の座標は矩形の左上が (0, 0)。
         /// </summary>
         public static RunLabels Label(bool* mark, int stride, int x0, int y0, int width, int rows, ParallelOptions po,
             CancellationToken ct) {

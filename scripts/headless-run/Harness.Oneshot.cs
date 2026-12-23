@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// --oneshot(窓のワンショット)・--script(窓の操作の列)と、--autotune が通る自動調整の段取り(AutoTuneFlow)の口。
+// --oneshot(ウィンドウのワンショット)・--script(ウィンドウの操作の列)と、--autotune が通る自動調整の段取り(AutoTuneFlow)を呼ぶ処理。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Iroca {
     internal static partial class Harness {
-        // 提案の来ない源(--autotune: 証拠は先に渡し、漏れの確かめはしない)。
+        // 提案を返さない提供元(--autotune: 証拠は先に渡し、漏れの確かめはしない)。
         private sealed class NoProposals : IProposalSource {
             public static readonly NoProposals Instance = new NoProposals();
             public AutoTuneProposal Propose(AutoTuneAsk ask, CancellationToken ct) => AutoTuneProposal.None;
@@ -19,7 +19,7 @@ namespace Iroca {
 
         /// <summary>
         /// --autotune の 1 ゾーン分: 渡された証拠(無ければ証拠なし)で、製品と同じ段取り(AutoTuneFlow)の解析を回して結果を返す。
-        /// 漏れの確かめはしない(この口は前から確かめない)。解析の例外はそのまま投げる(前の口と同じ)。
+        /// 漏れの確かめはしない(この経路は以前から確かめない)。解析の例外はそのまま投げる(以前の経路と同じ)。
         /// </summary>
         private static ZoneAutoTuner.TuneResult AutoTuneGiven(NativePixels source, ColorZone zone,
             bool[] evidence, int evW, int evH, bool[] excluded, int maskW, int maskH, SettingsCfg st, MaskSnapshot masks) {
@@ -45,7 +45,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// AI 提案の源: 製品と同じ段取り(SamProposalFlow)と推論(onnxruntime)で 1 件ずつ作る。自動調整の提案の源(用途 Evidence)にも、
+        /// AI 提案の提供元: 製品と同じ段取り(SamProposalFlow)と推論(onnxruntime)で 1 件ずつ作る。自動調整の提案の提供元(用途 Evidence)にも、
         /// 右クリックの提案(用途 Region)にも使う。
         /// mirror(切り分け専用): 推論の側だけ画像と UV を上下反転して渡し、返った範囲を反転し直す。dev_safe の Python の写しが
         /// 自動調整・塗りを numpy の配列のまま(上下が鏡写しの世界で)回し、SAM だけを正しい向きで回していたのを再現する。
@@ -105,8 +105,8 @@ namespace Iroca {
                     qu = Round9(u);
                     qv = Round9(1.0 - v);
                 }
-                // 推論の口はこのソース(画像 1 枚)で 1 つを使い回す(製品もテクスチャごとに 1 つ)。問いごとに作ると、全体の
-                // 埋め込みを控えから引くたびに 4K → 1024 の縮小と入力の SHA-256 をやり直していた(2026-11-25)。
+                // 推論のオブジェクトはこのソース(画像 1 枚)で 1 つを使い回す(製品もテクスチャごとに 1 つ)。問いごとに作ると、全体の
+                // 埋め込みをキャッシュから引くたびに 4K → 1024 の縮小と入力の SHA-256 をやり直していた(2026-11-25)。
                 // 埋め込みを作る画像と段取りが読む画素は同じ(_samOriented ?? _sam)。クリックも同じ向きへ写す。
                 var samIn = _samOriented ?? _sam;
                 var ai = _ai ??= new OrtSamInference(_models, samIn, _cache, _givenFull);
@@ -212,7 +212,7 @@ namespace Iroca {
         /// 常駐(--serve)の依頼をまたいで効く。単発の起動でも、1 回の中で同じ問いが重なれば効く。出力は変えない。
         ///
         /// 鍵: 画像 1 枚ぶんの鍵(scope。SamProposalSource.MemoScope) = 推論に渡す画素(mirror なら反転後)の SHA-256 と寸法・
-        /// エンコーダとデコーダの ONNX のダイジェストと置き場・onnxruntime のスレッド数と版・mirror・埋め込みの控えの置き場・
+        /// エンコーダとデコーダの ONNX のダイジェストと置き場・onnxruntime のスレッド数とバージョン・mirror・埋め込みのキャッシュの置き場・
         /// 並列度の上書き・与えた全体の埋め込み(--sam-embedding)の SHA-256。結果を左右しうるものは迷えば入れる(外れが増えるだけ)。
         /// 1 件の鍵 = u, v(呼ばれたままの float のビット)・粒度・用途。
         ///
@@ -373,7 +373,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 窓の編集の状態(原本・ゾーン・全体設定・編集中のマスク)と、窓と同じ部品で回す操作(スポイト・塗り先・自動調整・右クリックの
+        /// ウィンドウの編集の状態(原本・ゾーン・全体設定・編集中のマスク)と、ウィンドウと同じ部品で回す操作(スポイト・塗り先・自動調整・右クリックの
         /// 範囲の操作・許容範囲・塗る)。--oneshot と --script が使う。
         /// </summary>
         private sealed unsafe class EditSession : IDisposable {
@@ -383,11 +383,11 @@ namespace Iroca {
             public readonly List<ColorZone> Zones;
             public readonly SettingsCfg Settings;
             public readonly MaskWorkspace Masks = new MaskWorkspace();
-            // 塗る(Paint)ときの選択キャッシュ(窓のプレビューの確定段と同じ持ち越し: 次の塗りで、選択に効く入力が同じゾーンは選択を
-            // 写して使う)。自動調整の漏れの確かめで回した選択も、窓と同じ Core の口(AutoTuneFlow.HandOverSelection)で引き取る。
+            // 塗る(Paint)ときの選択キャッシュ(ウィンドウのプレビューの確定段と同じ持ち越し: 次の塗りで、選択に影響する入力が同じゾーンは選択を
+            // 写して使う)。自動調整の漏れの確かめで回した選択も、ウィンドウと同じ Core の関数(AutoTuneFlow.HandOverSelection)で引き取る。
             // 原本(Original・Source)はセッションの間変わらないので Clear しない。Dispose で返す。
             public readonly SelectionCache Selections = new SelectionCache();
-            // マスクの寸法の画素(寸法が原本と違うとき、提案を写した後に AA 包含をやり直すのに読む。製品の窓の SourceTexture)。
+            // マスクの寸法の画素(寸法が原本と違うとき、提案を写した後に AA 包含をやり直すのに読む。製品のウィンドウの SourceTexture)。
             public NativePixels MaskPixels;
             public SamProposalSource Sam;
             // マスクの由来(--explain のときだけ。Harness.MaskOrigin.cs)。手でマスクを書くたびに Sync する。
@@ -402,7 +402,7 @@ namespace Iroca {
                 Zones = zones;
                 Settings = settings;
                 Masks.Reset(mw, mh);
-                // 共通の除外は、立っている画素があるときだけ置く(窓は塗るまで共通の層を持たない)。
+                // 共通の除外は、立っている画素があるときだけ置く(ウィンドウは塗るまで共通の層を持たない)。
                 if (common != null && Array.IndexOf(common, true) >= 0) {
                     Masks.SetCommon(NativeBitMask.FromBools(common, mw, mh));
                 }
@@ -424,8 +424,8 @@ namespace Iroca {
             }
 
             /// <summary>
-            /// 自動調整(窓の「自動調整」と同じ: AutoTuneService と同じ入力 — 除外は共通 ∪ そのゾーン、全体設定、今のマスクの
-            /// スナップショット — で AutoTuneFlow を回し、結果をゾーンへ当て、外す範囲を窓の LeakRegionFor と同じ手順で
+            /// 自動調整(ウィンドウの「自動調整」と同じ: AutoTuneService と同じ入力 — 除外は共通 ∪ そのゾーン、全体設定、今のマスクの
+            /// スナップショット — で AutoTuneFlow を回し、結果をゾーンへ当て、外す範囲をウィンドウの LeakRegionFor と同じ手順で
             /// 「ここは塗らない」として書く)。返すのは診断(ONESHOT・SCRIPT の行)。
             /// </summary>
             public Dictionary<string, object> AutoTune(ColorZone z, int scriptStep = -1) {
@@ -434,16 +434,16 @@ namespace Iroca {
                 int asked0 = Sam.Asked.Count;
                 Sam.CountIndex = asked0;   // evidence.count に出す最初の問いだけ数える
                 var excluded = Masks.CombinedExclusion(z.id);
-                // 引き渡す先の世代は、選択を作り始める前に読む(窓の PlanSelectionHandoff と同じ)。
+                // 引き渡す先の世代は、選択を作り始める前に読む(ウィンドウの PlanSelectionHandoff と同じ)。
                 int selectionEpoch = Selections.Epoch;
                 var flow = new AutoTuneFlow(z.Clone(), Source, excluded, Masks.Width, Masks.Height,
                     Settings.ToRecolorSettings(), Masks.ToSnapshot(), keepSelection: true);
                 string failure = null;
                 string evidenceDiag = null;
                 Dictionary<string, object> traceDoc = null;
-                // 塗る側(Selections)が領域と素材の地図を持っていれば借りる(窓と同じ。新しい選択の自動調整が作り直さない)。
+                // 塗る側(Selections)が領域と素材の地図を持っていれば借りる(ウィンドウと同じ。新しい選択の自動調整が作り直さない)。
                 flow.ShareSceneFrom(Selections);
-                // --explain: 提案を控えて、判断の記録の絵を描く(Harness.AutoTuneTrace.cs)。
+                // --explain: 提案を記録して、判断の記録の絵を描く(Harness.AutoTuneTrace.cs)。
                 var capture = BeginAutoTuneCapture(z.id, W, H);
                 var prevHook = Sam.OnAutoTuneProposal;
                 if (capture != null) {
@@ -486,7 +486,7 @@ namespace Iroca {
                     leak["lineApplied"] = false;
                     if (step == AutoTuneStep.Done) {
                         flow.Result.ApplyTo(z);
-                        // 含める範囲は、外す範囲を書く前のマスクで作る(窓の AutoTuneService.Run.LeakInclusionRegionFor と同じ順)。
+                        // 含める範囲は、外す範囲を書く前のマスクで作る(ウィンドウの AutoTuneService.Run.LeakInclusionRegionFor と同じ順)。
                         var incl = TakeLeakInclusionRegion(z, flow);
                         try {
                             var excl = flow.TakeLeakExclusion();
@@ -506,7 +506,7 @@ namespace Iroca {
                         } finally {
                             incl?.Release();
                         }
-                        // 値と外す範囲を当てた後、漏れの確かめで回した選択を次の塗りへ引き渡す(窓と同じ Core の関数)。
+                        // 値と外す範囲を当てた後、漏れの確かめで回した選択を次の塗りへ引き渡す(ウィンドウと同じ Core の関数)。
                         flow.HandOverSelection(Selections, selectionEpoch);
                     } else {
                         failure = flow.Failure + (flow.Error != null ? ": " + flow.Error.Message : "");
@@ -536,7 +536,7 @@ namespace Iroca {
                 };
             }
 
-            // 窓の AutoTuneService.Run.LeakRegionFor + ApplyRegion(DontPaintHere): マスクの寸法へ写し(寸法が違えば被覆を保って写し、
+            // ウィンドウの AutoTuneService.Run.LeakRegionFor + ApplyRegion(DontPaintHere): マスクの寸法へ写し(寸法が違えば被覆を保って写し、
             // マスクの寸法の画素があれば AA 包含をやり直す)、そのゾーンの「含める」の画素を外し、残れば「ここは塗らない」で書く。
             private bool ApplyLeakRegion(ColorZone z, NativeBools excl, out int changed) {
                 changed = 0;
@@ -557,7 +557,7 @@ namespace Iroca {
                 }
             }
 
-            // 窓の AutoTuneService.Run.LeakInclusionRegionFor: 含める範囲をマスクの寸法へ写し(外す範囲と同じ写し方)、そのゾーンの
+            // ウィンドウの AutoTuneService.Run.LeakInclusionRegionFor: 含める範囲をマスクの寸法へ写し(外す範囲と同じ写し方)、そのゾーンの
             // 「塗らない」の画素を外す。残らなければ null。含める範囲は流れから受け取って返す。
             private NativeBools TakeLeakInclusionRegion(ColorZone z, AutoTuneFlow flow) {
                 var inc = flow.TakeLeakInclusion();
@@ -579,16 +579,16 @@ namespace Iroca {
                 }
             }
 
-            // 提案をマスクの寸法の範囲に(窓の ProposalMaskRegion と同じ規則。画素はマスクの寸法の画素 = --mask-pixels)。
+            // 提案をマスクの寸法の範囲に(ウィンドウの ProposalMaskRegion と同じ規則。画素はマスクの寸法の画素 = --mask-pixels)。
             private NativeBools ToMaskSize(NativeBools src, out bool owned)
                 => ProposalMaskTransfer.ToMaskSize(src, Masks.Width, Masks.Height,
                     MaskPixels != null ? MaskPixels.Width : 0, MaskPixels != null ? MaskPixels.Height : 0,
                     MaskPixels != null ? () => MaskPixels.AddRef() : null, out owned);
 
             /// <summary>
-            /// 右クリックの範囲の操作(窓の MaskSuggestController.CommitProposalToMask と同じ): 用途 Region の AI 提案を取り、
-            /// 「ここも塗る」(粒度 自動)なら押した所の色に近い画素へ絞るかを決めて絞り(PaintHereNarrowing。窓はプレビューの選択の
-            /// 控えから、ここは今のマスクでゾーンの選択を回して強さを読む)、マスクの寸法の範囲にし、空なら当てない。
+            /// 右クリックの範囲の操作(ウィンドウの MaskSuggestController.CommitProposalToMask と同じ): 用途 Region の AI 提案を取り、
+            /// 「ここも塗る」(粒度 自動)なら押した所の色に近い画素へ絞るかを決めて絞り(PaintHereNarrowing。ウィンドウはプレビューの選択の
+            /// キャッシュから、ここは今のマスクでゾーンの選択を回して強さを読む)、マスクの寸法の範囲にし、空なら当てない。
             /// zoneId = null は全ゾーン共通(「塗らない」「消す」だけ)。
             /// </summary>
             public Dictionary<string, object> Region(string zoneId, float u, float v, MaskSuggestGranularity g, MaskRegionOp op) {
@@ -645,7 +645,7 @@ namespace Iroca {
                     // マスクの寸法にした範囲の画素数(当てる範囲。寸法が原本と同じなら proposalCount と同じ)。
                     doc["regionCount"] = regionCount;
                     if (!any) {
-                        // 空の提案で「この部分だけ」を当てると全体が除外になるので、当てない(窓も同じ)
+                        // 空の提案で「この部分だけ」を当てると全体が除外になるので、当てない(ウィンドウも同じ)
                         doc["applied"] = false;
                         doc["skip"] = "empty";
                         return doc;
@@ -655,8 +655,8 @@ namespace Iroca {
                     doc["applied"] = ok;
                     doc["changed"] = result.changed;
                     doc["commonOverlap"] = result.commonOverlap;
-                    // 当てなかった・何も変わらなかった理由(窓の知らせ MaskPaintView.DescribeRegionEdit と同じ分け方)。
-                    // 背景まで広がった提案(flood)も窓は当てる(知らせるだけ)ので、理由にはしない。
+                    // 当てなかった・何も変わらなかった理由(ウィンドウの知らせ MaskPaintView.DescribeRegionEdit と同じ分け方)。
+                    // 背景まで広がった提案(flood)もウィンドウは当てる(知らせるだけ)ので、理由にはしない。
                     doc["skip"] = !ok ? "rejected" : result.changed == 0 ? "no-change" : null;
                     return doc;
                 } finally {
@@ -799,11 +799,11 @@ namespace Iroca {
         // ─── --oneshot ───
         // --oneshot <in.raw(下原点 RGBA)> <mask.raw(1=共通の除外)> <zones.json> <out.raw> --zone i
         //   [--sam-models dir] [--sam-cache dir] [--sam-threads n] [--sam-embedding full.f32] [--mask-pixels raw] [--emit-dir dir] [--sam-mirror]
-        // ゾーン i(スポイトの色 sample・スポイト位置 sampleUV・塗り先 target。ほかの項目は zones JSON に書いた値。窓の新しいゾーンの
-        // 既定は呼ぶ側が書く)を、窓のワンショットと同じ段取りで自動調整する(EditSession.AutoTune: AutoTuneFlow → TuneResult.ApplyTo →
-        // 外す範囲を窓の LeakRegionFor と同じ手順で「ここは塗らない」へ) → 全ゾーンを塗る。マスクは編集中のマスク(MaskWorkspace)として
-        // 持ち、自動調整・塗りへは窓と同じスナップショットで渡す。マスクの寸法が原本と違えば、提案は被覆を保って写す(--mask-pixels で
-        // マスクの寸法の画素を渡すと AA 包含もやり直す。窓の SourceTexture)。自動調整が失敗したら(証拠が来ないなど)ゾーンは変えずに塗る。
+        // ゾーン i(スポイトの色 sample・スポイト位置 sampleUV・塗り先 target。ほかの項目は zones JSON に書いた値。ウィンドウの新しいゾーンの
+        // 既定は呼ぶ側が書く)を、ウィンドウのワンショットと同じ段取りで自動調整する(EditSession.AutoTune: AutoTuneFlow → TuneResult.ApplyTo →
+        // 外す範囲をウィンドウの LeakRegionFor と同じ手順で「ここは塗らない」へ) → 全ゾーンを塗る。マスクは編集中のマスク(MaskWorkspace)として
+        // 持ち、自動調整・塗りへはウィンドウと同じスナップショットで渡す。マスクの寸法が原本と違えば、提案は被覆を保って写す(--mask-pixels で
+        // マスクの寸法の画素を渡すと AA 包含もやり直す。ウィンドウの SourceTexture)。自動調整が失敗したら(証拠が来ないなど)ゾーンは変えずに塗る。
         // 出力: out.raw と、標準出力の 1 行 ONESHOT {json}(調整後のゾーンの全項目を zones JSON の名前で・method・provenance・
         // leak{checked, blobs, excludedParts, excludedPixels, skip, applied, changed}・evidence{zoomed, crop, flood, used}・failure・
         // evidenceDiag(製品の TuneResult.evidenceDiag そのまま。証拠なしの解析なら空、終わらなければ null))。
@@ -894,12 +894,12 @@ namespace Iroca {
         // ─── --script ───
         // --script <scenario.json> <in.raw(下原点 RGBA)> <out-dir> [--sam-models dir] [--sam-cache dir] [--sam-threads n]
         //   [--sam-embedding full.f32] [--mask-pixels raw] [--sam-mirror]
-        // 窓の操作の列を、窓と同じ部品(ZoneEdits・AutoTuneFlow・SamProposalFlow・ProposalMaskTransfer・MaskWorkspace・
+        // ウィンドウの操作の列を、ウィンドウと同じ部品(ZoneEdits・AutoTuneFlow・SamProposalFlow・ProposalMaskTransfer・MaskWorkspace・
         // ColorZone.SetToleranceManually)で再生する。scenario.json:
         //   { "zones": [zones JSON の項目…](省略可。始めのゾーン), "settings": {…}(省略可), "mask": "<mask.raw>"(省略可。共通の除外),
         //     "emit": "all"|"last"|"none"(既定 all), "steps": [手…] }
         // 手(UV は下原点。--sam-mirror のときは鏡写しの世界の UV):
-        //   {"op":"eyedropper","uv":[u,v]}                 新しいゾーン(窓のスポイトと同じ: クリックした 1 画素の色・位置。既定は ZoneEdits.NewZone)
+        //   {"op":"eyedropper","uv":[u,v]}                 新しいゾーン(ウィンドウのスポイトと同じ: クリックした 1 画素の色・位置。既定は ZoneEdits.NewZone)
         //   {"op":"eyedropper","uv":[u,v],"new":false}     今のゾーンの色を取り直す(EditingSession.ApplySample と同じ。色が変われば島の値を戻す)
         //   {"op":"target","rgb":[r,g,b]}                  塗り先(0..1)
         //   {"op":"autotune"}                              自動調整(--oneshot と同じ)
@@ -908,13 +908,13 @@ namespace Iroca {
         //   {"op":"tolerance","value":t}                   許容範囲のスライダー(ColorZone.SetToleranceManually)
         //   {"op":"roundtrip"[,"drop":"欄"]}                ゾーンを保存して読み直す(保存される欄だけを写す。drop はその欄が保存されない作りの再現)
         //   {"op":"zone","index":i}                        操作するゾーンを選ぶ
-        //   {"op":"seed","uv":[u,v]}                       今のゾーンに連続領域のシードを置く(窓の「指定」+クリック・Shift+クリック。ZoneEdits)
-        //   {"op":"seed","clear":true}                     シードを外す(窓の「クリア」)。どちらも連続領域モードのゾーンだけ(でなければエラー)
+        //   {"op":"seed","uv":[u,v]}                       今のゾーンに連続領域のシードを置く(ウィンドウの「指定」+クリック・Shift+クリック。ZoneEdits)
+        //   {"op":"seed","clear":true}                     シードを外す(ウィンドウの「クリア」)。どちらも連続領域モードのゾーンだけ(でなければエラー)
         //   {"op":"set","zone":{項目:値…},"settings":{項目:値…}}
-        //                                                  今のゾーンの項目・処理の設定を窓の欄と同じ経路で書く(項目名は zones JSON・
+        //                                                  今のゾーンの項目・処理の設定をウィンドウの欄と同じ経路で書く(項目名は zones JSON・
         //                                                  settings JSON。sample は色の欄 = スポイト位置が外れる、tolerance は手の許容範囲、
-        //                                                  target は塗り先の欄)。書く順は JSON の順。窓に欄の無い項目・知らない項目・
-        //                                                  範囲の外・窓で押せない状態はエラー
+        //                                                  target は塗り先の欄)。書く順は JSON の順。ウィンドウに欄の無い項目・知らない項目・
+        //                                                  範囲の外・ウィンドウで押せない状態はエラー
         // 自動調整は、ゾーンにスポイト位置(sampleUV)が無ければ製品どおり証拠なし(AI に頼まない。理由 no-sample-position)で回る。
         // 位置の無いゾーンは、zones に sampleUV を書かずに渡すか、set の sample(色の欄)で作る。
         // 出力: 手ごとに標準出力の 1 行 SCRIPT {"step":k,"op":…,…}、emit が all なら手ごとに out-dir/step<k>_out.raw と
@@ -997,7 +997,7 @@ namespace Iroca {
                             var picked = ZoneEdits.SampleColorAt(s.Source, uv.x, uv.y);
                             bool isNew = !e.TryGetProperty("new", out var nEl) || nEl.GetBoolean();
                             if (isNew || z == null) {
-                                // 窓のスポイトで新しいゾーンを作る(名前は窓の番号の規則の英語の形。名前は出力に関わらない)。
+                                // ウィンドウのスポイトで新しいゾーンを作る(名前はウィンドウの番号の規則の英語の形。名前は出力に関わらない)。
                                 z = ZoneEdits.NewZone(NextZoneName(zoneList));
                                 ZoneEdits.SetNewSample(z, picked, uv);
                                 zoneList.Add(z);
@@ -1044,9 +1044,9 @@ namespace Iroca {
                         break;
                     case "seed": {
                             RequireZone(z, op);
-                            // 窓のシードの入力(詳細設定の「指定」で武装したクリック・Shift+クリック)と「クリア」は、連続領域モードの
-                            // ゾーンにしか出ない。今のゾーンが受けなければ止める(窓の Shift+クリックは、そのとき別のゾーンへ回すが、
-                            // 台本は宛先を名指しするので回さない)。
+                            // ウィンドウのシードの入力(詳細設定の「指定」を押した後のクリック・Shift+クリック)と「クリア」は、連続領域モードの
+                            // ゾーンにしか出ない。今のゾーンが受けなければ止める(ウィンドウの Shift+クリックは、そのとき別のゾーンへ回すが、
+                            // シナリオは宛先を名指しするので回さない)。
                             if (!ZoneEdits.AcceptsFloodFillSeed(z)) {
                                 throw new ArgumentException($"step {k}: seed: ゾーン {current} は連続領域モードでない(窓ではシードを置けない)");
                             }
@@ -1060,7 +1060,7 @@ namespace Iroca {
                                 }
                             } else {
                                 var uv = ReadUv(e.GetProperty("uv"));
-                                changed = ZoneEdits.FloodFillSeedChanges(z, uv);   // 同じ位置なら窓は記録も知らせもしない
+                                changed = ZoneEdits.FloodFillSeedChanges(z, uv);   // 同じ位置ならウィンドウは記録も知らせもしない
                                 if (changed) {
                                     ZoneEdits.SetFloodFillSeed(z, uv);
                                 }
@@ -1171,11 +1171,11 @@ namespace Iroca {
         private static Vector2 ReadUv(JsonElement e) => new Vector2(e[0].GetSingle(), e[1].GetSingle());
 
         // ─── set の手 ───
-        // 窓のゾーンのカード(IrocaWindow.ZoneList)と処理の設定(IrocaWindow.Layout の DrawProcessingSettings)が値を書くのと同じ経路で書く。
-        // 項目名は zones JSON・settings JSON と同じ。窓に欄の無い項目・知らない項目・欄の範囲の外の値・窓で押せない状態の欄はエラーで止める
-        // (黙って無視したり丸めたりしない)。Undo の記録・編集の知らせは窓だけのもの。
+        // ウィンドウのゾーンのカード(IrocaWindow.ZoneList)と処理の設定(IrocaWindow.Layout の DrawProcessingSettings)が値を書くのと同じ経路で書く。
+        // 項目名は zones JSON・settings JSON と同じ。ウィンドウに欄の無い項目・知らない項目・欄の範囲の外の値・ウィンドウで押せない状態の欄はエラーで止める
+        // (何も知らせずに無視したり丸めたりしない)。Undo の記録・編集の知らせはウィンドウだけのもの。
 
-        // スライダーの値(窓の欄の範囲。範囲の外はエラー)。
+        // スライダーの値(ウィンドウの欄の範囲。範囲の外はエラー)。
         private static float SliderValue(string key, JsonElement v, float min, float max, int step) {
             float x = v.GetSingle();
             if (!(x >= min && x <= max)) {
@@ -1205,14 +1205,14 @@ namespace Iroca {
             }
         }
 
-        // ゾーンの項目を 1 つ書く(窓のゾーンのカード・詳細設定の欄と同じ)。
+        // ゾーンの項目を 1 つ書く(ウィンドウのゾーンのカード・詳細設定の欄と同じ)。
         private static void SetZoneField(ColorZone z, string key, JsonElement v, SettingsCfg st, int step) {
             switch (key) {
                 case "name": z.name = v.GetString(); break;
-                // 色の欄(スポイトではない): 変われば指定済みの印・スポイト位置を外す・島の値を戻す(窓と同じ ZoneEdits)。
+                // 色の欄(スポイトではない): 変われば指定済みのフラグ・スポイト位置を外す・島の値を戻す(ウィンドウと同じ ZoneEdits)。
                 case "sample": ZoneEdits.SetSampleFromField(z, ReadRgb(key, v, step)); break;
                 case "target": ZoneEdits.SetTargetFromField(z, ReadRgb(key, v, step)); break;
-                // 許容範囲を手で変えたら、自動調整が入れた照合の上限距離を外す(窓のスライダーと同じ)。
+                // 許容範囲を手で変えたら、自動調整が入れた照合の上限距離を外す(ウィンドウのスライダーと同じ)。
                 case "tolerance": z.SetToleranceManually(SliderValue(key, v, 0f, 1f, step)); break;
                 case "valueBlend": z.valueBlend = SliderValue(key, v, 0f, 1f, step); break;
                 case "outputSaturation": z.outputSaturation = SliderValue(key, v, 0f, 1f, step); break;
@@ -1221,20 +1221,20 @@ namespace Iroca {
                 case "saturationStrictness": z.saturationStrictness = SliderValue(key, v, 0f, 1f, step); break;
                 case "saturationGuard": z.saturationGuard = SliderValue(key, v, 0f, 1f, step); break;
                 case "holeFillMargin":
-                    // 縁を混色の割合で塗るゾーンでは穴埋めが走らないので、窓は押せなくする(規則は Core の ZoneEdits)。
+                    // 縁を混色の割合で塗るゾーンでは穴埋めが走らないので、ウィンドウは押せなくする(規則は Core の ZoneEdits)。
                     RequireEditable(ZoneEdits.HoleFillMarginApplies(z, st.useDecontamination, st.edgeFeather), key,
                         "縁を混色の割合で塗るゾーン", step);
                     z.holeFillMargin = SliderValue(key, v, 0f, 1f, step);
                     break;
                 case "highlightRecovery": z.highlightRecovery = v.GetBoolean(); break;
                 case "highlightBandExpand":
-                    RequireEditable(z.highlightRecovery, key, "highlightRecovery が OFF", step);   // 窓の DisabledScope と同じ条件
+                    RequireEditable(z.highlightRecovery, key, "highlightRecovery が OFF", step);   // ウィンドウの DisabledScope と同じ条件
                     z.highlightBandExpand = v.GetBoolean();
                     break;
-                // 白寄せ合成とその自動補正は、窓では開発者向けの設定を出したとき(か既定から変わっているとき)だけ見える。
+                // 白寄せ合成とその自動補正は、ウィンドウでは開発者向けの設定を出したとき(か既定から変わっているとき)だけ見える。
                 case "applyHighlightWash": z.applyHighlightWash = v.GetBoolean(); break;
                 case "autoHighlightSample":
-                    RequireEditable(z.applyHighlightWash, key, "applyHighlightWash が OFF", step);   // 窓の DisabledScope と同じ条件
+                    RequireEditable(z.applyHighlightWash, key, "applyHighlightWash が OFF", step);   // ウィンドウの DisabledScope と同じ条件
                     z.autoHighlightSample = v.GetBoolean();
                     break;
                 case "shadowDesaturation": z.shadowDesaturation = SliderValue(key, v, 0f, 1f, step); break;
@@ -1260,7 +1260,7 @@ namespace Iroca {
             }
         }
 
-        // 処理の設定を 1 つ書く(窓の「処理」の欄と同じ。範囲は Core の RecolorValueRanges)。
+        // 処理の設定を 1 つ書く(ウィンドウの「処理」の欄と同じ。範囲は Core の RecolorValueRanges)。
         private static void SetSettingsField(SettingsCfg st, string key, JsonElement v, int step) {
             switch (key) {
                 case "edgeFeather":
@@ -1279,7 +1279,7 @@ namespace Iroca {
                     break;
                 case "relaxedSatMin": st.relaxedSatMin = SliderValue(key, v, 0f, 0.2f, step); break;
                 case "decontaminationRadius":
-                    RequireEditable(st.useDecontamination, key, "useDecontamination が OFF", step);   // 窓の DisabledScope と同じ条件
+                    RequireEditable(st.useDecontamination, key, "useDecontamination が OFF", step);   // ウィンドウの DisabledScope と同じ条件
                     st.decontaminationRadius = IntSliderValue(key, v, RecolorValueRanges.DecontaminationRadiusMin,
                         RecolorValueRanges.DecontaminationRadiusMax, step);
                     break;
@@ -1297,7 +1297,7 @@ namespace Iroca {
             _ => throw new ArgumentException($"gran は auto|fine|coarse: {g}"),
         };
 
-        // 窓の新しいゾーンの名前の規則(EditingSession.NextZoneName)の英語の形。名前は出力に関わらない。
+        // ウィンドウの新しいゾーンの名前の規則(EditingSession.NextZoneName)の英語の形。名前は出力に関わらない。
         private static string NextZoneName(List<ColorZone> zones) {
             var used = new HashSet<string>();
             foreach (var z in zones) {

@@ -1,11 +1,11 @@
 """漏れの確かめの線の段（Code/Core/ZoneAutoTuner.LeakLines.cs・LeakLinesGrow.cs と、AutoTuneFlow の段取り）を、
-Harness の --autotune-script（製品の AutoTuneFlow を、AI の代わりに台本の提案で回す）で合成の画像に当てて確かめる。
+Harness の --autotune-script（製品の AutoTuneFlow を、AI の代わりにシナリオで指定した提案で回す）で合成の画像に当てて確かめる。
 
 場面（256 × 256、raw の並び = 行 0 が下）: 灰色の地に、クリックする明るい水色の部品 A（ツヤの帯つき。導いたゾーンが
 ハイライト復元を使う）と、その上の白い部品 B。B は下の端から白へなだらかな水色の陰がかかり（青は 255 のまま）、
 導いた選択は陰の濃い所だけを塗る → 漏れの確かめが B を外す。B の白い所に、白より少し暗い平らな淡い水色の線
 （幅 9・長さ 60）があり、線は選ばれないがハイライト候補に入る → 線の段の候補になる。
-台本: 証拠 = A、自動・細かい提案 = B、線の提案 = 場面ごとに決める。
+シナリオ: 証拠 = A、自動・細かい提案 = B、線の提案 = 場面ごとに決める。
 
 確かめること（判定は C# だけ。Python はデータを運ぶだけ）:
   - 線の候補がある → 線の点で細かい提案を 1 回聞く → 通る → 含める範囲は線を含み B の中だけ、外す範囲からその画素が除かれる
@@ -92,7 +92,7 @@ def _read_mask(path: Path) -> np.ndarray | None:
 
 
 def _run(harness: Path, tmp: Path, img: np.ndarray, *, leak=None, line=None) -> tuple[dict, np.ndarray | None, np.ndarray | None]:
-    """台本で回す。leak / line は漏れの提案・線の提案(マスクか "empty"・"fail"。省略は B・線)。"""
+    """シナリオで回す。leak / line は漏れの提案・線の提案(マスクか "empty"・"fail"。省略は B・線)。"""
     G.write_raw(tmp / "in.raw", img)
     answers = {}
 

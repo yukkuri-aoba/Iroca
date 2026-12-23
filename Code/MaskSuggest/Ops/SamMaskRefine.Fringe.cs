@@ -29,10 +29,10 @@ namespace Iroca {
             int strandHalf = Mathf.Max(2, Mathf.RoundToInt(maxDim / 410f));
             float thr2 = FringeColorThresh * FringeColorThresh;
 
-            // 画像全体の大きさの作業配列(距離 2 本・印 3 本、4K で計 112MB)は作業配列のプールから借りる
+            // 画像全体の大きさの作業配列(距離 2 本・フラグ 3 本、4K で計 112MB)は作業配列のプールから借りる
             // (毎クリック new すると Mono のヒープが膨らみ、縮まない)。抜けるときにまとめて返す。
             using var scratch = new WorkScratch();
-            // 反対側までの距離 1 本(mask の画素では distIn、外の画素では distOut)。下で読むのはどれも mask[i] で
+            // 反対側までの距離の配列は 1 本(mask の画素では distIn、外の画素では distOut)。下で読むのはどれも mask[i] で
             // 分けた自分の側の画素だけ(mask は房のフラッドまで変えない)なので、2 本の版と同じ値を読む。
             var distOut = DistanceToOpposite(scratch, mask, w, h, token);
             var distIn = distOut;
@@ -87,7 +87,7 @@ namespace Iroca {
             // 生地(房 strands)自体が含まれ得る。その色クラスタを背景モードとして信用すると
             // 房画素が「背景に近い」と誤判定されて成長が止まる。近傍 5x5 セル内のどれかの
             // 内側モードと同色(しきい以内)の外側モードは生地の可能性が高いため除外する
-            // (プール平均時代は希釈で偶然無害だった汚染の、モード化に伴う明示対処)。
+            // (プール平均を使っていたときは薄まって偶然無害だった汚染に、モード化に伴って明示的に対処する)。
             for (int gy = 0; gy < gh; gy++) {
                 int gy0 = Mathf.Max(0, gy - FringeWindowRadius), gy1 = Mathf.Min(gh - 1, gy + FringeWindowRadius);
                 for (int gx = 0; gx < gw; gx++) {
@@ -181,7 +181,7 @@ namespace Iroca {
                             minD = dd;
                         }
                     }
-                    if (n < MinSamples) { nearBg[i] = true; continue; } // bg 不明 → 育てない側に倒す
+                    if (n < MinSamples) { nearBg[i] = true; continue; } // bg 不明 → 育てない
                     double dist2;
                     if (minD != double.MaxValue) {
                         dist2 = minD;
@@ -241,7 +241,7 @@ namespace Iroca {
             // キュー要素は (y<<16)|x のパック座標(デキューごとの %w・/w を除去。Unity の
             // 最大テクスチャ 16384 でも 16bit に収まる)。
             // キューは作業配列から借りた並び(頭と尻の添字で先入れ先出し。取り出す順は以前の Queue<int> と同じ)。
-            // 積むのは growZone の画素を 1 回ずつ(積むときに印を下ろす)なので、長さはその画素数で足りる。
+            // 積むのは growZone の画素を 1 回ずつ(積むときにフラグを下ろす)なので、長さはその画素数で足りる。
             long growTotal = 0;
             for (int y = 0; y < h; y++) {
                 growTotal += rowGrow[y];

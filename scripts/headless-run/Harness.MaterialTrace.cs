@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// 新しい選択の領域ごとの追跡(MaterialTrace)の表と理由の画像(--explain)。開発者だけが使う調べの口で、製品の出力は変えない。
+// 新しい選択の領域ごとの追跡(MaterialTrace)の表と理由の画像(--explain)。開発者だけが使う調査用の機能で、製品の出力は変えない。
 using System;
 using System.Collections.Generic;
 using System.Globalization;

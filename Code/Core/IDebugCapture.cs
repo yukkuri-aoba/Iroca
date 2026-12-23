@@ -33,7 +33,7 @@ namespace Iroca {
 
         /// <summary>
         /// 照合の段で、各画素の強さがどの関門で決まったかを記録する(<see cref="MatchReason"/> の値。
-        /// 量子化のならしの色で照合した画素は <see cref="MatchReason.QuantSmoothedFlag"/> を足す)。
+        /// 量子化をならした色で照合した画素は <see cref="MatchReason.QuantSmoothedFlag"/> を足す)。
         /// 記録があるときだけ、照合の直後(彩度の天井などの後段の前)に 1 回呼ぶ。
         /// </summary>
         void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height);
@@ -160,7 +160,7 @@ namespace Iroca {
 
         /// <summary>記録のために呼び直した強さが、照合の段の強さと合わなかった(記録の誤り。出たら記録を直す)。</summary>
         Inconsistent = 127,
-        /// <summary>量子化のならし(TryQuantSmoothedColor)の色で照合した印(上の値に足す)。</summary>
+        /// <summary>量子化のならし(TryQuantSmoothedColor)の色で照合したことを表すフラグ(上の値に足す)。</summary>
         QuantSmoothedFlag = 128,
     }
 }

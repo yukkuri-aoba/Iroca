@@ -68,7 +68,7 @@ namespace Iroca {
         internal static ulong[] NewBits(int len) => new ulong[(len + 63) >> 6];
 
         /// <summary><see cref="Pack(bool[])"/> のヒープの外の版(自動調整の再現データ用)。</summary>
-        // 背景で呼ぶが、自動調整の解析の後に直列で走り、完了までの待ちに乗る(8K の証拠で 6,700 万画素)。
+        // 背景で呼ぶが、自動調整の解析の後に直列で走るので、その時間が完了までの待ち時間に加わる(8K の証拠で 6,700 万画素)。
         // bool[] 版と同じく、大きいマスクは語の範囲に分けて並列に詰める(どの語も同じ値になる)。
         public static ulong[] Pack(NativeBools mask) {
             if (mask == null) {
@@ -172,7 +172,7 @@ namespace Iroca {
 
         /// <summary>
         /// bool[] のマスク一式からスナップショットを組み立てる。**テスト・ハーネス用**で、製品は呼ばない
-        /// (scripts/source_checks/test_test_only_api.py が見張る)。製品のスナップショットは、編集側の MaskWorkspace.ToSnapshot と、
+        /// (scripts/source_checks/test_test_only_api.py が検査する)。製品のスナップショットは、編集側の MaskWorkspace.ToSnapshot と、
         /// 保存済みマスクから作り直す <see cref="MaskStateCodec.ToSnapshot"/> が作る(載せる規則はここと同じ)。
         /// 全 false の含めるマスクは載せない。載せると処理側が空の includedPx 展開(全画素ループ)を
         /// 毎回行い、選択キャッシュキーも「含めるなし」と別になってしまう(出力は同じなのにミスが増える)。

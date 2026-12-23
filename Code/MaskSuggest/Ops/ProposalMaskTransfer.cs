@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Iroca {
     /// <summary>
     /// AI の提案の範囲を、マスクの寸法の範囲にする(画素だけで済む部分。エディタの側の入口は Application の ProposalMaskRegion で、
-    /// テクスチャから画素を読む所・計算の区間の数え・時間の記録はそちらが持つ。ハーネスもここを呼ぶ)。
+    /// テクスチャから画素を読む所と、計算の区間を数えて時間を記録する所はそちらが持つ。ハーネスもここを呼ぶ)。
     /// </summary>
     internal static unsafe class ProposalMaskTransfer {
         /// <summary>段の境目(計測の観察者へ渡す)。</summary>

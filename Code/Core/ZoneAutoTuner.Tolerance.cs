@@ -72,7 +72,7 @@ namespace Iroca {
         }
 
         // マスクの除外を、格子の列ごとのマスクの列番号と、行ごとのマスクの行の先頭で引く表(IsMaskExcluded と同じ式を
-        // 前もって計算したもの。画素ごとの割り算 2 回を省く)。excluded が null なら null。格子をなめるループは、どれも
+        // 前もって計算したもの。画素ごとの割り算 2 回を省く)。excluded が null なら null。格子を走査するループはどれも
         // これで引く(除外マスクに限らず、証拠などの bool のマスクを最近傍で引くのにも使う)。IsMaskExcluded は、格子でない
         // 1 点を引く所のためだけに残している。
         private sealed class GridMaskLookup {
@@ -185,7 +185,7 @@ namespace Iroca {
         //   d = hd + |dS|*satDistWeight + |dV|*valueWeight*(1 - clamp(pS/sS))
         // 本番が足す 2 つは入れていない: サンプルより明るい同色相の画素の明部免除と、暗いサンプル(V < 0.20)での RGB 距離との
         // 混合。その分は閉ループ検証(Verify.cs)が、導出した値を実際の照合に通して受け持つ。
-        // 本番の式(色相の効き・RGB との混合・明部免除)にそろえる案は 2026-11-13 に測って採らなかった: 汎化の物差しの 198 件の
+        // 本番の式(色相の重みづけ・RGB との混合・明部免除)にそろえる案は 2026-11-13 に測って採らなかった: 汎化の物差しの 198 件の
         // うち動いたのは 22 件で、平均は動かず(+0.0001)、ケースごとの退行床の違反が 10 件出た。パーセンタイルと余白
         // (ChromaPercentile・ChromaMargin)がこの式の距離の分布に合わせてあるので、式だけを替えると合わなくなる。
         // クラスタは near-sample(色相<0.10, |dS|<0.20, |dV|<0.30 = サンプルに似た同パーツ相当の画素)に
@@ -201,7 +201,7 @@ namespace Iroca {
         // クラスタは「色のついた同パーツ画素」を表すべきなので、サンプル彩度の一定割合に満たない
         // 無彩寄り画素を距離分布から除外する(無彩経路 TryDeriveAchromaticTolerance が彩度上限で
         // 有彩を除外するのと対称)。パーツ自身の中程度の陰影(pS ≳ sS*frac)は残り、彩度が大きく
-        // 落ちる深い陰影は本番のシャドウ免除が拾うので tolerance で覆う必要はない。
+        // 落ちる深い陰影は本番のシャドウ免除で選ばれるので tolerance で覆う必要はない。
         // 上限は HSV 距離で色相 0.22 ぶん(≈79°)までに抑える(0.40 は色相 144° 相当で広すぎた)。
         private const float ChromaPercentile = 0.95f;
         private const float ChromaMargin = 0.03f;
@@ -266,7 +266,7 @@ namespace Iroca {
         // 「同パーツの色相」とみなし、それを超える画素を foreign(別パーツ)候補にする。
         private static float CoreHueGate(Color32* pixels, int w, int h, bool* excluded, int maskW, int maskH,
             HsvGrid hsv, float sH, float sS, float sV) {
-            // 同じ解析の中で同じ入力なら、控えを返す(HsvGrid の説明)。
+            // 同じ解析の中で同じ入力なら、記録した値を返す(HsvGrid の説明)。
             if (hsv.TryGetHueGate(sH, sS, sV, excluded, maskW, maskH, out float known)) {
                 return known;
             }
@@ -331,7 +331,7 @@ namespace Iroca {
 
             // ── foreign 打ち切り: 色相の近い隣接別パーツを検出したら、その手前で tolerance を止める ──
             // foreign 画素が core に対して十分多い(=隣に別パーツがある)ときのみ発火。foreign の最小側
-            // 距離(P10)の直下まで下げ、別パーツの巻き込みを防ぐ。暗部の取りこぼしは本番のシャドウ免除が拾う。
+            // 距離(P10)の直下まで下げ、別パーツの巻き込みを防ぐ。取りこぼす暗部は本番のシャドウ免除で選ばれる。
             if (coreCount > 0 && fgnCount > coreCount * ForeignRatioThresh) {
                 float fgnP10 = DistUpperEdgeAtPercentile(fgnBins, fgnCount, 0.10f);
                 float capped = Mathf.Clamp(Mathf.Min(tolerance, fgnP10 - ForeignCapEps),
@@ -435,7 +435,7 @@ namespace Iroca {
         // パーツ S≈0.4 / パーツ本体 S≈0.85+)が暗部に大量にあると、単純な明度パーセンタイルの
         // 暗部代表がその別パーツの色になって巻き込む。パーツの彩度バンド内に絞れば、percentile 前に
         // 別マテリアルを除外でき、暗部代表がパーツ本来の暗い影になる。色だけでパーツ分離できない領域での
-        // 過検出を防ぐ安全弁(汎化のため特定色・座標に依存せず、テクスチャ統計のみから決める)。
+        // 過検出を防ぐための限定(汎化のため特定色・座標に依存せず、テクスチャ統計のみから決める)。
         private const float AutoToneHueBand = 0.06f;  // 同パーツとみなす hue 近傍
         private const float AutoToneSatFrac = ColorZone.HueReliableSatFrac;  // satFloor の下限 = sS*frac
         private const float AutoTonePartSatRelax = 0.85f; // satFloor = max(sS*frac, nearClusterSatP10*relax)
@@ -515,13 +515,13 @@ namespace Iroca {
             float repHueGate = HueGateFromCoreHist(coreHueBins, coreHueCount);
             // これは CoreHueGate(同じサンプルの HSV・同じ除外マスク)と同じ値: 母集団(不透明・除外の外)・芯の窓
             // (InCoreWindow。芯の窓は near 窓の内側なので、near 窓で先にふるっても芯に入る画素は変わらない)・
-            // 色相の bin・式(HueGateFromCoreHist)がどれも同じ。直後の複数サンプルの導出がサンプル 0 で控えに当たるよう、
-            // 控えへ入れる(HsvGrid の説明)。
+            // 色相の bin・式(HueGateFromCoreHist)がどれも同じ。直後の複数サンプルの導出がサンプル 0 で記録を使えるよう、
+            // ここで記録する(HsvGrid の説明)。
             if (!hsv.TryGetHueGate(sH, sS, sV, excluded, maskW, maskH, out _)) {
                 hsv.RememberHueGate(sH, sS, sV, excluded, maskW, maskH, repHueGate);
             }
             // パーツの彩度バンド下限: sS*frac と「near-cluster の彩度 P10*relax」の大きい方。
-            // 高彩度均一パーツでは P10≈0.85 が効いて低彩度の別マテリアルを弾く。脱彩する素材では
+            // 高彩度均一パーツでは P10≈0.85 のほうが下限になって低彩度の別マテリアルを弾く。脱彩する素材では
             // P10 が低く出るので下限も下がり、自パーツの中程度の影は残る。
             float satFloor = Mathf.Max(sS * AutoToneSatFrac, nearSatP10 * AutoTonePartSatRelax);
 
@@ -611,9 +611,9 @@ namespace Iroca {
                     }
                 }
                 // hue 純度ゲート: 代表色(bin 平均)の hue がサンプルの core hue 広がり由来のゲートを
-                // 超えて外れる場合、その bin は hue 帯(AutoToneHueBand)内に同居する近色相の
-                // 「別パーツ」に支配されている(例: 同 V 帯を占める hue差0.05 の隣接パーツが
-                // V 連結ゲートの再正規化後に暗部/明部パーセンタイルを乗っ取る)。同一パーツの
+                // 超えて外れる場合、その bin は hue 帯(AutoToneHueBand)内に含まれる近色相の
+                // 「別パーツ」の画素が大半を占めている(例: 同 V 帯を占める hue差0.05 の隣接パーツが
+                // V 連結ゲートの再正規化後の暗部/明部パーセンタイルに当たる)。同一パーツの
                 // 暗部/明部代表は hue≈サンプルなので影響しない。棄却=安全側(単一サンプル挙動へ)。
                 Color.RGBToHSV(rep, out float repH, out _, out _);
                 float repHd = Mathf.Abs(repH - sH);

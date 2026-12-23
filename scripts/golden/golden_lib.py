@@ -5,7 +5,7 @@
 
 このプロジェクトでは **C# が製品の唯一の正** であり、Python(dev_safe/vacc_python) はアルゴリズム
 試作のための使い捨てスキャフォールドである。よって「C#↔Python 一致」ではなく、
-**C# 自身の出力が黙って変化していないか**（過去に実在した FillSmallHoles 段の消失・OkLab ハイライト
+**C# 自身の出力が気づかないうちに変化していないか**（過去に実在した FillSmallHoles 段の消失・OkLab ハイライト
 L キャップ欠落のようなリグレッション）を検出するのが本テストの目的。Python には一切依存しない
 （必要なのは dotnet + Unity CoreModule DLL のみ）。
 
@@ -54,7 +54,7 @@ EXPECTED_DIR = HERE / "expected"
 # 同じ入力を製品経路へ通し、expected/ と突き合わせるために使う。
 CASES_DIR = HERE / "cases"
 
-# 仕上がりの版（Code/Infra/RecipeOutputVersion.cs の Current）。golden のハッシュがどの版の仕上がりかを
+# 仕上がりのバージョン（Code/Infra/RecipeOutputVersion.cs の Current）。golden のハッシュがどのバージョンの仕上がりかを
 # golden_hashes.json の outputVersion に持たせ、scripts/source_checks/test_recipe_output_version.py が Current と
 # 一致することを見る（点検 D-1 の上げ忘れの防止）。作り直し（--force）は前の値を保ち、ハッシュが変わっても
 # 勝手に上げない。上げるのはリリースの手順（docs/RELEASING.md の手順 1。Current と一緒に上げる）。
@@ -186,7 +186,7 @@ def env_missing(message: str) -> None:
     """環境不備（dotnet / Unity DLL / golden 未生成）を pytest に伝える。
 
     ローカルでは skip。CI（IROCA_REQUIRE_HARNESS=1）は環境を揃えてから回すので、ここに来るのは
-    設定の破損であり、skip のままだと「実 C# を一度も走らせずに緑」になる。fail に倒す。
+    設定の破損であり、skip のままだと「実 C# を一度も走らせずに緑」になる。そのため fail にする。
     """
     import pytest
     if os.environ.get("IROCA_REQUIRE_HARNESS") == "1":
@@ -414,7 +414,7 @@ def build_cases() -> list[tuple[str, np.ndarray, dict, dict]]:
 
     # ─── 実物に近いシナリオ（Unity の Mono とハーネスの .NET の突き合わせ。2026-11-23） ───
     # 上のケースは色の数が少なくゾーンの値もきりがよいので、Mono（float の式を倍精度のまま次へ渡す）と .NET の丸めの
-    # 違いが出る際に当たらず、RuntimeParityTests が実物での食い違いを見逃していた（dev_safe/docs/runtime-parity-2026-11-23.md）。
+    # 違いが出る境目の値に当たらず、RuntimeParityTests が実物での食い違いを見逃していた（dev_safe/docs/runtime-parity-2026-11-23.md）。
     # 色の立方体を敷き詰めた絵を、自動調整の後のような端数のある値で塗る（有彩のサンプル = 混色帯・基準色の自動補正、
     # 淡い無彩寄りのサンプル = 無彩パス・成分ごとの地図）。値 1 の段差は出てよい（RuntimeParityTests の許容の中）。
     cube = S.color_cube_tiles()
@@ -434,7 +434,7 @@ def build_cases() -> list[tuple[str, np.ndarray, dict, dict]]:
     cases.append(("mixband_tie_lightness", S.mixture_band_tie(),
                   zone(sample=n((20, 33, 56)), target=n((230, 150, 40)), tolerance=0.10), settings()))
 
-    # ─── 端ケース（α・極端な寸法）。落ちない・黙って変わらないことを固定する ───
+    # ─── 端ケース（α・極端な寸法）。落ちない・気づかないうちに変わらないことを固定する ───
     red, blue = n((200, 50, 50)), n((40, 70, 200))
     red_zone = dict(sample=red, target=blue, tolerance=0.35)
     # 1 画素・1 行・1 列。連結成分・近傍処理・縮小の境界条件
@@ -474,7 +474,7 @@ def load_golden() -> dict:
 
 
 def csharp_output_version() -> int:
-    """C# の仕上がりの版（RecipeOutputVersion.Current）。"""
+    """C# の仕上がりのバージョン（RecipeOutputVersion.Current）。"""
     m = _OUTPUT_VERSION_DECL.search(OUTPUT_VERSION_CS.read_text(encoding="utf-8"))
     if not m:
         raise ValueError(f"{OUTPUT_VERSION_CS} に `const int Current = <数>;` が見つからない")
@@ -510,7 +510,7 @@ def regenerate(force: bool = False) -> int:
     """全ケースを C# で走らせ golden_hashes.json を書き出す。toolchain 変更/意図的変更時に実行。
 
     既存 golden と差分があるときは、何が変わるのかを列挙したうえで --force を要求する。
-    golden は「C# の出力が黙って変わっていないか」を見る唯一の基準なので、無警告の一括上書きを
+    golden は「C# の出力が気づかないうちに変わっていないか」を見る唯一の基準なので、無警告の一括上書きを
     許すと、退行を焼き付けたことに誰も気づけない（レビュー 2026-08-06 §6-19）。
     """
     import tempfile

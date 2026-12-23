@@ -1,4 +1,4 @@
-"""ハーネスのビルドの口(tools/harness_build.py)の規則を、dotnet を使わずに確かめる。
+"""ハーネスのビルド(tools/harness_build.py)の規則を、dotnet を使わずに確かめる。
 
 - ソースの中身が前回と違うのに DLL が同じなら、CoreCompile が飛んだとみなして --no-incremental で作り直す(点検 B-7②)。
   mtime を保ったままのコピー(Copy-Item・unzip)では MSBuild が入力を古いと判断せず、古い DLL のまま「全ケース一致」になった。

@@ -24,7 +24,7 @@ namespace Iroca {
 
             // 境界からの深さはセパラブルな L1 距離変換で求める(作業配列は ExtendFringe と同じくプールから)。
             using var scratch = new WorkScratch();
-            // 反対側までの距離 1 本。mask の画素では内→外境界まで(distIn)、外の画素では外→内境界まで(distOut)。
+            // 反対側までの距離の配列は 1 本。mask の画素では内→外境界まで(distIn)、外の画素では外→内境界まで(distOut)。
             // 下で読むのはどれも mask0(= この時点の mask の写し)で分けた自分の側の画素だけなので、2 本の版と同じ値を読む。
             var distIn = DistanceToOpposite(scratch, mask, w, h, token);
             var distOut = distIn;
@@ -168,7 +168,7 @@ namespace Iroca {
             });
 
             // AA 境界画素(地色と背景の中間色)は二値分類がどちらへ転ぶか不安定で
-            // ±1px の点状ノイズになる。帯内のみ 3x3 多数決で平滑化して点滅を除去する
+            // ±1px の点状ノイズになる。帯内のみ 3x3 多数決で平滑化してこれを除去する
             // (帯外は不変なので形状は保たれる)。
             MajoritySmoothBand(scratch, mask, mask0, distIn, distOut, d, w, h, token);
         }

@@ -18,7 +18,7 @@ namespace Iroca {
         /// ゾーン宛のとき、全ゾーン共通の除外は消さない(重なりは数える)。
         /// 右クリックの「ここのマスクを消す」そのものは範囲を使わない: その場所を塗った操作の記録
         /// (<see cref="MaskRegionEdit.ErasePatch"/>)を、記録が無ければマスクのつながったかたまり
-        /// (<see cref="MaskRegionEdit.ErasePieceAt"/>)を消す(MaskWorkspace.ClearMaskAt)。これは、範囲を指して消すときの道。
+        /// (<see cref="MaskRegionEdit.ErasePieceAt"/>)を消す(MaskWorkspace.ClearMaskAt)。これは、範囲を指して消すときに使う経路。
         /// </summary>
         ClearHere,
     }
@@ -42,7 +42,7 @@ namespace Iroca {
     /// 操作のたびに反対側のマスクの同じ範囲を消して、最後の指示どおりに見えるようにする。合成の規則自体は変えない。
     /// </para>
     /// <para>
-    /// 全ゾーン共通の除外はここでは消さない(ほかのゾーンにも効いているため)。重なった画素数だけ返し、
+    /// 全ゾーン共通の除外はここでは消さない(ほかのゾーンにも使われているため)。重なった画素数だけ返し、
     /// 呼び出し側が知らせる。
     /// </para>
     /// </summary>
@@ -153,7 +153,7 @@ namespace Iroca {
 
         /// <summary>
         /// <see cref="MaskRegionOp.ClearHere"/> を当てたときの結果を、マスクを書き換えずに求める。消す物が無いときに、
-        /// 層を写さず Undo に空の手も積まないよう、当てる前に数える。
+        /// 層を写さず Undo に空の操作も積まないよう、当てる前に数える。
         /// </summary>
         public static MaskRegionEditResult CountClear(bool* region, int n, ulong* exclude, ulong* include, ulong* common)
             => region == null

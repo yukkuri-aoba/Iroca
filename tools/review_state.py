@@ -32,7 +32,7 @@ MAIN_TOOLS = (
     "tools/harness_build.py", "tools/harness_scope.py", "tools/review_state.py",
 )
 # dev_safe の測定器と基準(リポジトリのルートからの相対パス)。変われば、パネルの中身・採点・退行の判定が変わるものだけを入れる
-# (テストだけが使う物・import されるだけの物は入れない。入れると、測り方に効かない変更にも視覚レビューの承認が要る)。
+# (テストだけが使う物・import されるだけの物は入れない。入れると、測り方に影響しない変更にも視覚レビューの承認が要る)。
 # 2026-11-21(C6 の仕上げ)に今の作りに合わせて見直した。入れない物の理由は下の注に。
 DEV_SAFE_FILES = (
     # 状態 (b) の採点の行(run_case)・状態 (d) の右クリック(run_assisted)・GT 採点(_score)・満足の線
@@ -59,7 +59,7 @@ DEV_SAFE_FILES = (
     "dev_safe/Tests/regression/test_repro_cases.py",
     # 被写体の一覧(パネルの一覧と除外つきの変種)
     "dev_safe/Tests/subjects.json",
-    # 退行の判定の基準: 1 つの基準(pytest の床と同じ。cases の p50 と assisted)と、それを読む・作る口(load_reference・freeze)
+    # 退行の判定の基準: 1 つの基準(pytest の床と同じ。cases の p50 と assisted)と、それを読む関数・作る関数(load_reference・freeze)
     "dev_safe/scripts/generalization_report.py",
     "dev_safe/Tests/Baselines/generalization_reference.json",
 )
