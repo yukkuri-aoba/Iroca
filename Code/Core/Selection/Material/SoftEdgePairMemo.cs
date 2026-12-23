@@ -23,11 +23,11 @@ namespace Iroca {
     /// 組が多すぎて作れなかった帯は、同じ鍵の「空の控え」(<see cref="IsEmpty"/>)を一覧に置き、毎回数え直さない(使う側へは null を返す)。
     /// </summary>
     internal sealed unsafe class SoftEdgePairMemo : IDisposable {
-        // 鍵: 強さと F を決める入力。一覧の配列(Start・NearSelected)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
+        // 鍵: 強さと F を決める入力。一覧と値の表(Start・Table)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
         // 色移りの升(TintOn)は鍵に入れない: 色移りの升の領域は、強さの側でも F の側でも、この控えを引く前に別の式へ分かれる(引かない)。
-        // 強さ・F が読むのは Start・Near*・NearWeight・NearSelected・Selected(Start・NearSelected と同じ帯の写し)・Width・Lambda だけ。
+        // 強さ・F が読むのは Start・Near・Table・Selected(Start・Table と同じ帯の写し)・Width・Lambda だけ。
         private readonly int[] _start;
-        private readonly bool[] _nearSelected;
+        private readonly SoftEdgeRegion[] _table;
         private readonly double _width;
         private readonly double _lambda;
         private readonly int _w, _h;
@@ -65,9 +65,9 @@ namespace Iroca {
         /// <summary>この控えがヒープの外に持つバイト数。</summary>
         public long Bytes => _buffer != null ? _buffer.Bytes : 0L;
 
-        private SoftEdgePairMemo(int[] start, bool[] nearSelected, double width, double lambda, int w, int h, NativeBuffer buffer, int slots, int count) {
+        private SoftEdgePairMemo(int[] start, SoftEdgeRegion[] table, double width, double lambda, int w, int h, NativeBuffer buffer, int slots, int count) {
             _start = start;
-            _nearSelected = nearSelected;
+            _table = table;
             _width = width;
             _lambda = lambda;
             _w = w;
@@ -82,8 +82,8 @@ namespace Iroca {
         }
 
         /// <summary>強さ・F を決める入力(帯の一覧・幅・クリックの倍率・画像の大きさ)が同じか(<see cref="SoftEdgeSourceMemo.Matches"/> と同じ鍵)。</summary>
-        public bool Matches(int[] start, bool[] nearSelected, double width, double lambda, int w, int h) {
-            return ReferenceEquals(_start, start) && ReferenceEquals(_nearSelected, nearSelected)
+        public bool Matches(int[] start, SoftEdgeRegion[] table, double width, double lambda, int w, int h) {
+            return ReferenceEquals(_start, start) && ReferenceEquals(_table, table)
                 && _width == width && _lambda == lambda && _w == w && _h == h;
         }
 
@@ -160,9 +160,9 @@ namespace Iroca {
         /// 組の控えを作る(値は全部「まだ計算していない」)。帯の升の領域(start[r + 1] &gt; start[r])の画素から異なる (領域, 色) の組を集め、
         /// 組の数が maxPairs を超えるか 0 なら、空の控え(<see cref="IsEmpty"/>)を返す。labels は画素ごとの領域番号、rgba は画素ごとの 4 バイト(R, G, B, A)。
         /// </summary>
-        public static SoftEdgePairMemo TryBuild(int[] start, bool[] nearSelected, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
+        public static SoftEdgePairMemo TryBuild(int[] start, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
             if (maxPairs <= 0) {
-                return new SoftEdgePairMemo(start, nearSelected, width, lambda, w, h, null, 0, 0);
+                return new SoftEdgePairMemo(start, table, width, lambda, w, h, null, 0, 0);
             }
             // 集める表(鍵だけ。ヒープの外。大きさは上限の組の数 × 2 の枠)。スレッドをまたいで 1 つを共有し、鍵は CAS で空き枠へ入れる
             // (managed の集合をスレッドごとに作ると、LOH の使い捨てが GC を呼び、あとの段の時間に載る)。入れた数が上限を超えたら全員が止める。
@@ -225,17 +225,17 @@ namespace Iroca {
                     return recent;
                 }, recent => { });
                 if (over != 0 || count == 0) {
-                    return new SoftEdgePairMemo(start, nearSelected, width, lambda, w, h, null, 0, 0);
+                    return new SoftEdgePairMemo(start, table, width, lambda, w, h, null, 0, 0);
                 }
                 // 数えた組の数に合わせた表(値つき)へ移す。
                 int slots = SlotsFor(count);
                 var buffer = new NativeBuffer((long)slots * BytesPerSlot, NativeUsage.Selection);
-                Slot* table = (Slot*)buffer.Ptr;
+                Slot* filled = (Slot*)buffer.Ptr;
                 // 鍵と強さは全ビット 1(鍵 = 空き・強さ = 未計算の印)、F は 0(未計算の印)。
                 for (int k = 0; k < slots; k++) {
-                    table[k].Key = -1L;
-                    table[k].Strength = BitConverter.Int32BitsToSingle(-1);
-                    table[k].Source = 0u;
+                    filled[k].Key = -1L;
+                    filled[k].Strength = BitConverter.Int32BitsToSingle(-1);
+                    filled[k].Source = 0u;
                 }
                 int shift = 64 - Log2(slots);
                 int mask = slots - 1;
@@ -245,12 +245,12 @@ namespace Iroca {
                         continue;
                     }
                     int slot = (int)(((ulong)key * 0x9E3779B97F4A7C15UL) >> shift);
-                    while (table[slot].Key >= 0L) {
+                    while (filled[slot].Key >= 0L) {
                         slot = (slot + 1) & mask;
                     }
-                    table[slot].Key = key;
+                    filled[slot].Key = key;
                 }
-                return new SoftEdgePairMemo(start, nearSelected, width, lambda, w, h, buffer, slots, count);
+                return new SoftEdgePairMemo(start, table, width, lambda, w, h, buffer, slots, count);
             } finally {
                 tempBuffer.Release();
             }

@@ -20,9 +20,9 @@ namespace Iroca {
     /// 上限(控えを持つかの判断)は <see cref="MaterialMap.AcquireSoftSource"/> が決める。
     /// </summary>
     internal sealed unsafe class SoftEdgeSourceMemo : IDisposable {
-        // 鍵: F を決める入力。一覧の配列(Start・NearSelected)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
+        // 鍵: F を決める入力。一覧と値の表(Start・Table)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
         private readonly int[] _start;
-        private readonly bool[] _nearSelected;
+        private readonly SoftEdgeRegion[] _table;
         private readonly double _width;
         private readonly double _lambda;
         private readonly int _w, _h;
@@ -48,7 +48,7 @@ namespace Iroca {
 
         private SoftEdgeSourceMemo(MaterialMap.SoftEdge edge, int w, int h, NativeBuffer index, NativeBuffer values, NativeBuffer strengths, int wordsPerRow, long entryCount) {
             _start = edge.Start;
-            _nearSelected = edge.NearSelected;
+            _table = edge.Table;
             _width = edge.Width;
             _lambda = edge.Lambda;
             _w = w;
@@ -66,7 +66,7 @@ namespace Iroca {
 
         /// <summary>F を決める入力(帯の一覧・幅・クリックの倍率・画像の大きさ)が同じか。</summary>
         public bool Matches(MaterialMap.SoftEdge edge, int w, int h) {
-            return ReferenceEquals(_start, edge.Start) && ReferenceEquals(_nearSelected, edge.NearSelected)
+            return ReferenceEquals(_start, edge.Start) && ReferenceEquals(_table, edge.Table)
                 && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
         }
 

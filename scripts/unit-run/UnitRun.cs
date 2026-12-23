@@ -2785,7 +2785,7 @@ namespace Iroca.UnitRun {
         private static unsafe SoftEdgePairMemo BuildPairs(int[] start, int[] labels, byte[] rgba, int w, int h, int maxPairs) {
             fixed (int* l = labels)
             fixed (byte* c = rgba) {
-                return SoftEdgePairMemo.TryBuild(start, new bool[1], 1.0, 1.0, l, c, w, h, maxPairs);
+                return SoftEdgePairMemo.TryBuild(start, new SoftEdgeRegion[1], 1.0, 1.0, l, c, w, h, maxPairs);
             }
         }
 
@@ -2890,14 +2890,14 @@ namespace Iroca.UnitRun {
 
         public static void PairMemo_MatchesByReferenceAndValue() {
             PairImage(3, 32, 32, 10, out var start, out var labels, out var rgba, out _, out _);
-            var near = new bool[4];
+            var near = new SoftEdgeRegion[4];
             unsafe {
                 fixed (int* l = labels)
                 fixed (byte* c = rgba) {
                     using var m = SoftEdgePairMemo.TryBuild(start, near, 12.0, 1.5, l, c, 32, 32, 1 << 20);
                     Check.True(m.Matches(start, near, 12.0, 1.5, 32, 32), "同じ鍵");
                     Check.True(!m.Matches((int[])start.Clone(), near, 12.0, 1.5, 32, 32), "別の一覧(同じ中身でも参照が違う)は別の鍵");
-                    Check.True(!m.Matches(start, new bool[4], 12.0, 1.5, 32, 32), "別の NearSelected は別の鍵");
+                    Check.True(!m.Matches(start, new SoftEdgeRegion[4], 12.0, 1.5, 32, 32), "別の値の表は別の鍵");
                     Check.True(!m.Matches(start, near, 12.5, 1.5, 32, 32), "幅が違えば別の鍵");
                     Check.True(!m.Matches(start, near, 12.0, 2.0, 32, 32), "倍率が違えば別の鍵");
                     Check.True(!m.Matches(start, near, 12.0, 1.5, 32, 33), "寸法が違えば別の鍵");

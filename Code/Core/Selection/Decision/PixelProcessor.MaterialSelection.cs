@@ -27,7 +27,7 @@ namespace Iroca
                 Width = w;
                 Height = h;
                 Regions = RegionMap.Build(pixels, w, h, RegionMapSettings.Default);
-                Materials = MaterialMap.Build(Regions, Regions.FindBackground(pixels));
+                Materials = MaterialMap.Build(Regions, Regions.Background);
             }
 
             public void AddRef() => Interlocked.Increment(ref _refs);
@@ -113,7 +113,7 @@ namespace Iroca
                     int regionCount = selected.Length - 1;
                     edge = new MaterialMap.SoftEdge {
                         Start = new int[regionCount + 2], Near = new int[0], Selected = (bool[])selected.Clone(), InBand = new bool[regionCount + 1],
-                        NearWeight = new int[0], NearR = new float[0], NearG = new float[0], NearB = new float[0], NearSelected = new bool[0],
+                        Table = new SoftEdgeRegion[0],
                         Width = MaterialBandWidth(),
                     };
                 }

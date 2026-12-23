@@ -155,79 +155,75 @@ namespace Iroca
         }
 
         /// <summary>
-        /// 背景(UV の余白)の領域。隣り合う画素の差が 8 bit の 1 階調以内(<see cref="BackgroundStep"/>)でつながる面のうち、画像の 4 辺すべてに届く面のうち最大のものを背景とし、
+        /// 背景(UV の余白)の領域の印(添字は領域の番号)。隣り合う画素の差が 8 bit の 1 階調以内(<see cref="BackgroundStep"/>)でつながる面のうち、画像の 4 辺すべてに届く面を背景とし、
         /// 画素の過半(<see cref="MajorityShare"/>)がその面にある領域を背景の領域とする(縁として割り当てられた少数の画素は面の外でもよい)。
         /// 色のしきいは使わない。背景が無ければ(全部透明など)null。透明な画素は領域に入らないので、もともと背景の外。
         /// 平らな 1 色の服が画像の端に届くテクスチャでは、その服も背景になりうる(画素だけでは余白と見分けられない)。
+        /// 面は、地図を作る途中の「同じ色の塊」を差 1 の辺でつないで求める(画素をもう一度つなぎ直さない)。
         /// </summary>
-        public bool[] FindBackground(Color32* px)
+        public bool[] Background { get; private set; }
+
+        // 背景の面に入る画素の、領域ごとの数(添字は領域の番号)。地図を作る間だけ持ち、Background を決めたら手放す。背景の面が無ければ null。
+        private long[] _backgroundArea;
+
+        // 同じ色の塊 flat のうち、背景の面に入るものの印を作る。edges は差が BackgroundStep の辺(塊の番号の組が count 個)。背景の面が無ければ null。
+        // 4 辺すべてに届く面だけが余白(枠のように画像全体へ広がる)。1 つの辺にしか届かない平らな布は、余白と見ない。左右をつなぐ面と上下をつなぐ面は必ず
+        // 交わるので、4 辺すべてに届く面は多くても 1 つ。
+        private static int* BackgroundFlats(int* labels, int w, int h, int flatCount, int* edges, long count, WorkScratch scratch)
         {
-            int w = Width, h = Height, len = w * h;
-            if (len <= 0) return null;
-            using var scratch = new WorkScratch();
-            int* parent = scratch.Int(len, clear: false);
-            for (int i = 0; i < len; i++) parent[i] = i;
-            for (int y = 0, i = 0; y < h; y++)
+            if (flatCount == 0) return null;
+            int* root = scratch.Int(flatCount, clear: false);
+            for (int k = 0; k < flatCount; k++) root[k] = k;
+            int lastA = -1, lastB = -1;
+            for (long e = 0; e < count; e++)
             {
-                for (int x = 0; x < w; x++, i++)
-                {
-                    if (px[i].a == 0) continue;
-                    if (x > 0 && NearColor(px[i], px[i - 1])) Union(parent, i, i - 1);
-                    if (y > 0 && NearColor(px[i], px[i - w])) Union(parent, i, i - w);
-                }
+                int a = edges[e * 2], b = edges[e * 2 + 1];
+                if (a == lastA && b == lastB) continue;   // 境に沿って同じ組が続く
+                lastA = a;
+                lastB = b;
+                Union(root, a, b);
             }
-            int* area = scratch.Int(len, clear: true);
-            for (int i = 0; i < len; i++)
-            {
-                if (px[i].a != 0) area[Find(parent, i)]++;
-            }
-            // 4 辺すべてに届く面だけが余白(枠のように画像全体へ広がる)。1 つの辺にしか届かない平らな布は、余白と見ない。
-            var top = RootsOf(px, parent, 0, 1, w);
-            var bottom = RootsOf(px, parent, (h - 1) * w, 1, w);
-            var left = RootsOf(px, parent, 0, w, h);
-            var right = RootsOf(px, parent, w - 1, w, h);
-            int best = -1;
-            foreach (int root in top)
-            {
-                if (!bottom.Contains(root) || !left.Contains(root) || !right.Contains(root)) continue;
-                if (best < 0 || area[root] > area[best] || (area[root] == area[best] && root < best)) best = root;
-            }
-            if (best < 0) return null;
-            int n = RegionCount;
-            var count = new long[n + 1];
-            int* labels = Labels;
-            for (int i = 0; i < len; i++)
-            {
-                int label = labels[i];
-                if (label > 0 && Find(parent, i) == best) count[label]++;
-            }
-            RegionInfo* table = Regions;
-            bool[] background = null;
-            for (int r = 1; r <= n; r++)
-            {
-                if (table[r].Area > 0 && count[r] >= MajorityShare * table[r].Area)
-                {
-                    background ??= new bool[n + 1];
-                    background[r] = true;
-                }
-            }
-            return background;
+            var sides = RootsOf(labels, root, 0, 1, w);
+            sides.IntersectWith(RootsOf(labels, root, (h - 1) * w, 1, w));
+            sides.IntersectWith(RootsOf(labels, root, 0, w, h));
+            sides.IntersectWith(RootsOf(labels, root, w - 1, w, h));
+            if (sides.Count == 0) return null;
+            int best = int.MaxValue;
+            foreach (int side in sides) best = Math.Min(best, side);
+            // 親は自分以下の番号なので、小さい順に見れば親はもう印(0 / 1)になっている。
+            for (int k = 0; k < flatCount; k++)
+                root[k] = root[k] == k ? (k == best ? 1 : 0) : root[root[k]];
+            return root;
         }
 
-        private static HashSet<int> RootsOf(Color32* px, int* parent, int start, int step, int count)
+        private static HashSet<int> RootsOf(int* labels, int* parent, int start, int step, int count)
         {
             var roots = new HashSet<int>();
+            int last = -1;
             for (int k = 0, i = start; k < count; k++, i += step)
             {
-                if (px[i].a != 0) roots.Add(Find(parent, i));
+                if (labels[i] < 0 || labels[i] == last) continue;
+                last = labels[i];
+                roots.Add(Find(parent, last));
             }
             return roots;
         }
 
-        private static bool NearColor(Color32 a, Color32 b)
+        // 領域の表ができた後に、背景の領域の印を決める。
+        private void DecideBackground()
         {
-            return Math.Abs(a.r - b.r) <= BackgroundStep && Math.Abs(a.g - b.g) <= BackgroundStep
-                && Math.Abs(a.b - b.b) <= BackgroundStep && Math.Abs(a.a - b.a) <= BackgroundStep;
+            long[] inside = _backgroundArea;
+            _backgroundArea = null;
+            if (inside == null) return;
+            RegionInfo* table = Regions;
+            for (int r = 1; r <= RegionCount; r++)
+            {
+                if (table[r].Area > 0 && inside[r] >= MajorityShare * table[r].Area)
+                {
+                    Background ??= new bool[RegionCount + 1];
+                    Background[r] = true;
+                }
+            }
         }
 
         private static void Union(int* parent, int a, int b)
@@ -350,15 +346,16 @@ namespace Iroca
 
                     int* parent = scratch.Int(Math.Max(1, flatCount), clear: false);
                     int* area = scratch.Int(Math.Max(1, flatCount), clear: true);
-                    MergeFlat(px, w, h, map.Labels, flatCount, parent, area, settings, map.StepHistogram, scratch);
+                    int* background = MergeFlat(px, w, h, map.Labels, flatCount, parent, area, settings, map.StepHistogram, scratch);
                     map.PhaseMs[1] = sw.ElapsedMilliseconds;
                     sw.Restart();
 
-                    map.AssignSmall(px, parent, area, flatCount, settings.MinArea, scratch);
+                    map.AssignSmall(px, parent, area, flatCount, settings.MinArea, background, scratch);
                     map.PhaseMs[2] = sw.ElapsedMilliseconds;
                     sw.Restart();
                 }
                 map.BuildTables(px, settings.SoftStepMax);
+                map.DecideBackground();
                 map.PhaseMs[3] = sw.ElapsedMilliseconds;
                 return map;
             }
@@ -372,39 +369,31 @@ namespace Iroca
         // 同じ色(RGBA)でつながる画素に 0 からの番号を振る。透明な画素は -1。戻り値は塊の数。
         private static int LabelFlat(Color32* px, int w, int h, int* labels, WorkScratch scratch)
         {
+            // 仮の番号は行の帯ごとに並列に振る。帯の番号は「帯の最初の画素の位置」から始めるので、帯どうしで重ならず、画素の走査順に大きくなる。
+            // 帯の境目をつないだ後の根は、塊の最初の画素(走査順)の仮の番号。根を小さい順に詰めるので、番号は帯の分け方に依らない。
             int len = w * h;
             int* parent = scratch.Int(len, clear: false);
-            int next = 0;
-            for (int y = 0, i = 0; y < h; y++)
+            int bands = Math.Max(1, Math.Min(CoreParallelism.Max(), h / LabelBandMinRows));
+            var used = new int[bands];
+            Parallel.For(0, bands, CoreParallelism.Options(), b =>
             {
-                for (int x = 0; x < w; x++, i++)
+                int y0 = (int)((long)h * b / bands), y1 = (int)((long)h * (b + 1) / bands);
+                used[b] = LabelRows(px, w, y0, y1, labels, parent);
+            });
+            for (int b = 1; b < bands; b++)
+            {
+                int i0 = (int)((long)h * b / bands) * w;
+                for (int i = i0; i < i0 + w; i++)
                 {
-                    if (px[i].a == 0) { labels[i] = -1; continue; }
-                    uint c = *(uint*)(px + i);
-                    int left = x > 0 && *(uint*)(px + i - 1) == c ? labels[i - 1] : -1;
-                    int down = y > 0 && *(uint*)(px + i - w) == c ? labels[i - w] : -1;
-                    if (left < 0 && down < 0)
-                    {
-                        parent[next] = next;
-                        labels[i] = next++;
-                    }
-                    else if (left >= 0 && down >= 0)
-                    {
-                        int a = Find(parent, left), b = Find(parent, down);
-                        if (a != b) parent[Math.Max(a, b)] = Math.Min(a, b);
-                        labels[i] = Math.Min(a, b);
-                    }
-                    else
-                    {
-                        labels[i] = Math.Max(left, down);
-                    }
+                    if (labels[i] >= 0 && *(uint*)(px + i) == *(uint*)(px + i - w)) Union(parent, labels[i], labels[i - w]);
                 }
             }
 
             // 根の番号順に詰める(親は必ず自分より小さい番号なので、順に見れば根まで解決できる)。
             int count = 0;
-            for (int k = 0; k < next; k++)
-                parent[k] = parent[k] == k ? -(++count) : parent[parent[k]];
+            for (int b = 0; b < bands; b++)
+                for (int k = (int)((long)h * b / bands) * w; k < used[b]; k++)
+                    parent[k] = parent[k] == k ? -(++count) : parent[parent[k]];
             // 画素ごとの付け替え(読むのは根の番号の表だけ)は、行の帯ごとに並列に回す。
             int rowsPerBlockL = Math.Max(8, (h + 127) / 128);
             int blocksL = (h + rowsPerBlockL - 1) / rowsPerBlockL;
@@ -417,8 +406,49 @@ namespace Iroca
             return count;
         }
 
-        // 同じ色の塊を、差の小さい辺から順につなぐ。つないだ先の色の幅が上限を超える辺は使わない。
-        private static void MergeFlat(Color32* px, int w, int h, int* labels, int flatCount,
+        // 塊の仮の番号を並列に振る帯の、行の数の下限(小さいと、並列の起動と境目のつなぎのほうが高い)。
+        private const int LabelBandMinRows = 32;
+
+        // 行 y0〜y1-1 の画素に、同じ色でつながる塊の仮の番号を振る(y0 * w から順に。上の帯とはつながない)。戻り値は次の番号。
+        private static int LabelRows(Color32* px, int w, int y0, int y1, int* labels, int* parent)
+        {
+            int next = y0 * w;
+            for (int y = y0, i = y0 * w; y < y1; y++)
+            {
+                for (int x = 0; x < w; x++, i++)
+                {
+                    if (px[i].a == 0) { labels[i] = -1; continue; }
+                    uint c = *(uint*)(px + i);
+                    int left = x > 0 && *(uint*)(px + i - 1) == c ? labels[i - 1] : -1;
+                    int down = y > y0 && *(uint*)(px + i - w) == c ? labels[i - w] : -1;
+                    if (left < 0 && down < 0)
+                    {
+                        parent[next] = next;
+                        labels[i] = next++;
+                    }
+                    else if (left >= 0 && down >= 0)
+                    {
+                        // 面の内側では、左と下はたいてい同じ番号。
+                        int a = left, b = down;
+                        if (a != b)
+                        {
+                            a = Find(parent, left);
+                            b = Find(parent, down);
+                            if (a != b) parent[Math.Max(a, b)] = Math.Min(a, b);
+                        }
+                        labels[i] = Math.Min(a, b);
+                    }
+                    else
+                    {
+                        labels[i] = Math.Max(left, down);
+                    }
+                }
+            }
+            return next;
+        }
+
+        // 同じ色の塊を、差の小さい辺から順につなぐ。つないだ先の色の幅が上限を超える辺は使わない。戻り値は背景の面に入る塊の印(BackgroundFlats)。
+        private static int* MergeFlat(Color32* px, int w, int h, int* labels, int flatCount,
             int* parent, int* area, in RegionMapSettings s, long[] hist, WorkScratch scratch)
         {
             int len = w * h;
@@ -484,7 +514,7 @@ namespace Iroca
                 total += hist[d];
             }
             offset[stepMax + 1] = total;
-            if (total == 0) return;
+            if (total == 0) return BackgroundFlats(labels, w, h, flatCount, null, 0, scratch);
             if (total > int.MaxValue / 2)
                 throw new InvalidOperationException($"edges too many: {total}");
             int* ends = scratch.Int((int)total * 2, clear: false);
@@ -531,6 +561,8 @@ namespace Iroca
                 }
             });
 
+            // 辺は差の小さい順に並んでいるので、差 BackgroundStep(= 1)の辺は先頭にまとまっている。
+            int* background = BackgroundFlats(labels, w, h, flatCount, ends, stepMax >= BackgroundStep ? hist[BackgroundStep] : 0, scratch);
             int widthMax = s.WidthMax;
             for (long e = 0; e < total; e++)
             {
@@ -550,13 +582,15 @@ namespace Iroca
                 boxMin[ra] = rMin | (gMin << 8) | (bMin << 16);
                 boxMax[ra] = rMax | (gMax << 8) | (bMax << 16);
             }
+            return background;
         }
 
         // 塊に領域の番号を付ける。小さな塊の画素は、混色なら被覆率の高い側へ、そうでなければ色の近い隣へ割り当てる。
-        private void AssignSmall(Color32* px, int* parent, int* area, int flatCount, int minArea, WorkScratch scratch)
+        private void AssignSmall(Color32* px, int* parent, int* area, int flatCount, int minArea, int* background, WorkScratch scratch)
         {
             const int Pending = -2, InFrontier = -3;
-            int w = Width, h = Height, len = w * h;
+            const byte MixPendingBackground = 2;   // この関数の中だけの印
+            int w = Width, h = Height;
             int* labels = Labels;
             byte* mix = Mix;
             int* regionOf = scratch.Int(Math.Max(1, flatCount), clear: false);
@@ -574,10 +608,13 @@ namespace Iroca
             int rowsPerBlock = Math.Max(8, (h + 127) / 128);
             int blocks = (h + rowsPerBlock - 1) / rowsPerBlock;
             var smallOf = new int[blocks];
+            // 背景の面の画素は、領域ごとに数えておく(DecideBackground)。小さな塊の画素は、割り当て先が決まるまで種類の表に印を置く。
+            long[] inside = background != null ? new long[regions + 1] : null;
             Parallel.For(0, blocks, CoreParallelism.Options(), b =>
             {
                 int i0 = b * rowsPerBlock * w, i1 = Math.Min(h, (b + 1) * rowsPerBlock) * w;
                 int n0 = 0;
+                int insideRegion = 0, insideRun = 0;
                 for (int i = i0; i < i1; i++)
                 {
                     int flat = labels[i];
@@ -586,19 +623,46 @@ namespace Iroca
                     labels[i] = region;
                     mix[i] = MixInterior;
                     if (region == Pending) n0++;
+                    if (inside == null || background[flat] == 0) continue;
+                    if (region == Pending)
+                    {
+                        mix[i] = MixPendingBackground;
+                        continue;
+                    }
+                    if (region != insideRegion)
+                    {
+                        if (insideRun > 0) System.Threading.Interlocked.Add(ref inside[insideRegion], insideRun);
+                        insideRegion = region;
+                        insideRun = 0;
+                    }
+                    insideRun++;
                 }
+                if (insideRun > 0) System.Threading.Interlocked.Add(ref inside[insideRegion], insideRun);
                 smallOf[b] = n0;
             });
             int small = 0;
             for (int b = 0; b < blocks; b++) small += smallOf[b];
             SmallPixels = small;
-            if (small == 0) { RegionCount = regions; return; }
+            if (small == 0) { RegionCount = regions; _backgroundArea = inside; return; }
 
             int* list = scratch.Int(small, clear: false);
             int* assigned = scratch.Int(small, clear: false);
-            int n = 0;
-            for (int i = 0; i < len; i++)
-                if (labels[i] == Pending) list[n++] = i;
+            int n = small;
+            var listStart = new int[blocks];
+            for (int b = 1; b < blocks; b++) listStart[b] = listStart[b - 1] + smallOf[b - 1];
+            int* listInside = inside != null ? scratch.Int(small, clear: false) : null;
+            Parallel.For(0, blocks, CoreParallelism.Options(), b =>
+            {
+                if (smallOf[b] == 0) return;
+                int at = listStart[b];
+                for (int i = b * rowsPerBlock * w, end = Math.Min(h, (b + 1) * rowsPerBlock) * w; i < end; i++)
+                {
+                    if (labels[i] != Pending) continue;
+                    list[at] = i;
+                    if (listInside != null) listInside[at] = mix[i] == MixPendingBackground ? 1 : 0;
+                    at++;
+                }
+            });
 
             // 窓の中で見るのは大きな領域の画素だけ(割り当ての順で結果が変わらないように、書き戻しは後で)。
             // 小さな塊の画素ごとの混色の判定は、この時点の領域の番号(labels。この間は書かない)だけを読み、自分の位置にだけ書くので、並列に回せる。
@@ -704,6 +768,13 @@ namespace Iroca
                 }
             }
             RegionCount = regions;
+            if (inside != null)
+            {
+                Array.Resize(ref inside, regions + 1);
+                for (int k = 0; k < n; k++)
+                    if (listInside[k] != 0) inside[labels[list[k]]]++;
+                _backgroundArea = inside;
+            }
         }
 
         private static void Consider(Color32* px, int* labels, int i, int neighbor, ref int best, ref int bestDist)

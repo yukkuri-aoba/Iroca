@@ -149,6 +149,7 @@
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgePairMemo.cs` | 0 |
+| `Code/Core/Selection/Material/SoftEdgeRegion.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgeSourceMemo.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
@@ -521,8 +522,10 @@ T5（選択の再設計）の L1。0.5.0 の作り直しで移した（段 A）�
 | `MaxMixtureCandidates` | `4` | 近似 | — | 窓の中で見る領域の数の上限。5×5 の窓に 5 つ以上の大きな領域が入ることはまれ |
 | `InitialBits` | `12` | 量子化 | — | 隣接の表のハッシュの最初の大きさ（2 の冪）。足りなければ広げるので結果には効かない |
 | `BackgroundStep` | `1` | 量子化 | — | 背景(UV の余白)の面を作るとき、隣り合う画素の各チャンネルの差がこの階調以内なら同じ面とする。8 bit の 1 階調で、色のしきいではない(ほかの決め方は 0 画素の差か、量子化の揺れを超える差になり、どちらも根拠が無い) |
+| `LabelBandMinRows` | `32` | 計算 | — | 同色の塊のラベル付けを行の帯に分けて並列にするときの、1 つの帯の行数の下限。帯の分け方は出力に効かない（`--regionselftest` で並列度 1 と 6 の地図が一致することを確かめている） |
 | `MixInterior` | `0` | 定義 | — | 画素の種類の値（領域の内側） |
 | `MixThin` | `1` | 定義 | — | 画素の種類の値（混色でない小さな塊）。128 以上は被覆率 |
+| `MixPendingBackground` | `2` | 定義 | — | 地図を作る途中だけ使う `Mix` の印（背景の面に入る画素）。作り終えると残らない |
 | `MixCoverageMin` | `128` | 定義 | — | `Mix` の値の下限: 128 以上は被覆率（値 / 255）、128 未満は `MixInterior`・`MixThin` などの印。値の取り方の規約で、画素の被覆率は 128〜255 に切り上げて持つ |
 | `MajorityShare` | `0.5f` | 設計 | — | 過半（半分以上を多数の側と見る）。混色の画素をどちらの領域へ割り当てるか（被覆率が高い側）・領域の半分以上が AI 提案の中か・境の帯で近くの色の票の過半が選んだ側なら強さを 1 にする、の 3 か所で同じ意味に使う（以前は 0.5 の直書きが 4 か所）。掃引していない（過半という意味の値で、動かす対象ではない） |
 | `Pending` | `-2` | 定義 | — | 割り当て待ちの画素の印（領域の番号は正、透明は 0） |
@@ -534,6 +537,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
+| `Guard` | `0x0000800080008000UL` | 計算 | — | 境の帯で、近い色の箱を 1 回の引き算で判定するときの桁借りの番（16 ビットずつ 3 つに詰めた値の、それぞれの最上位ビット）。値の意味は無く、出力に効かない |
 | `PlaneChromaScale` | `0.01` | 実測 | — | 色の平面の半径を縮める幅。T5 の P1 の掃引（開発 33 被写体）で 0.0075〜0.015 が台地。アバターを 1 体ずつ外して選び直しても同じ値（dev_safe `docs/t5_p0_regions.md`） |
 | `PlaneLightFloor` | `0.1` | 設計 | — | 明度で割るときの下限。黒の近くの量子化で (a, b) / L が暴れないように。0.05〜0.2 で結果はほぼ同じ |
 | `PlaneBandwidth` | `0.3` | 実測 | — | 色の平面の分布のぼかしの幅。同じ掃引で 0.2〜0.3 が台地。アバターを外して選び直しても同じ値 |

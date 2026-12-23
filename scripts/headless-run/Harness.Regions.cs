@@ -107,6 +107,47 @@ namespace Iroca {
             return 0;
         }
 
+        // 背景の印の答え: 隣との差が 1 階調以内の画素を順に辿って面を求め、4 辺すべてに届く面に過半が入る領域を選ぶ(RegionMap.Background の作りとは別の求め方)。
+        private static unsafe bool[] BackgroundByPixels(Color32[] px, int w, int h, RegionMap map) {
+            var seen = new bool[px.Length];
+            var stack = new Stack<int>();
+            for (int s = 0; s < px.Length; s++) {
+                if (seen[s] || px[s].a == 0) {
+                    continue;
+                }
+                var member = new List<int>();
+                int sides = 0;
+                seen[s] = true;
+                stack.Push(s);
+                while (stack.Count > 0) {
+                    int i = stack.Pop(), x = i % w, y = i / w;
+                    member.Add(i);
+                    sides |= (x == 0 ? 1 : 0) | (x == w - 1 ? 2 : 0) | (y == 0 ? 4 : 0) | (y == h - 1 ? 8 : 0);
+                    foreach (int j in new[] { x > 0 ? i - 1 : -1, x + 1 < w ? i + 1 : -1, y > 0 ? i - w : -1, y + 1 < h ? i + w : -1 }) {
+                        if (j < 0 || seen[j] || px[j].a == 0 || Math.Abs(px[i].r - px[j].r) > 1 || Math.Abs(px[i].g - px[j].g) > 1
+                            || Math.Abs(px[i].b - px[j].b) > 1 || Math.Abs(px[i].a - px[j].a) > 1) {
+                            continue;
+                        }
+                        seen[j] = true;
+                        stack.Push(j);
+                    }
+                }
+                if (sides != 15) {
+                    continue;
+                }
+                var count = new int[map.RegionCount + 1];
+                foreach (int i in member) {
+                    count[map.Labels[i]]++;
+                }
+                var background = new bool[map.RegionCount + 1];
+                for (int r = 1; r <= map.RegionCount; r++) {
+                    background[r] = count[r] * 2 >= map.Regions[r].Area;
+                }
+                return background;
+            }
+            return null;
+        }
+
         /// <summary>
         /// --regionselftest: RegionMap を合成画像で確かめる。平塗り 2 色・1 画素の縁の混色・長いグラデの帯・透明に囲まれた島・
         /// 細い線と小さな点。終わったときに領域の用途の量が元へ戻ること。
@@ -262,8 +303,7 @@ namespace Iroca {
                 }
             }
             using (var m = Build(withMargin, N, N, s0)) {
-                bool[] background;
-                fixed (Color32* bp = withMargin) { background = m.FindBackground(bp); }
+                bool[] background = m.Background;
                 int margin = m.Labels[0], card = m.Labels[20 * N + 20];
                 Check(background != null && background[margin] && !background[card], "余白は 4 辺に届く一様な面だけ");
                 var plain = MaterialMap.Build(m);
@@ -287,6 +327,49 @@ namespace Iroca {
                 }
                 Check(same && ma[margin], "クリックが余白なら従来どおり");
             }
+
+            // 地図は並列の帯の分け方に依らず、背景の印は「1 階調以内でつながる画素の面のうち、4 辺すべてに届く面」を画素から直に求めたものと同じ。
+            int backgrounds = 0;
+            for (int seed = 0; seed < 6; seed++) {
+                const int RW = 150, RH = 200;
+                var rng = new System.Random(seed);
+                var framed = new Color32[RW * RH];
+                for (int y = 0; y < RH; y++) {
+                    for (int x = 0; x < RW; x++) {
+                        int cell = ((x / 23) * 7 + (y / 17) * 5 + seed) % 6;
+                        bool frame = x < 6 || y < 6 || x >= RW - 6 || y >= RH - 6;
+                        int n = rng.Next(seed % 3 + 1);
+                        framed[y * RW + x] = frame || cell == 0 ? Rgb(120 + n, 121, 119) : Rgb(60 + cell * 12 + n, 90 + n, 40 + cell * 20);
+                        if (!frame && rng.Next(60) == 0) {
+                            framed[y * RW + x] = rng.Next(2) == 0 ? Rgb(rng.Next(256), rng.Next(256), 10) : new Color32(0, 0, 0, 0);
+                        }
+                    }
+                }
+                int saved = CoreParallelism.Override;
+                try {
+                    CoreParallelism.Override = 1;
+                    using var one = Build(framed, RW, RH, s0);
+                    CoreParallelism.Override = 6;
+                    using var many = Build(framed, RW, RH, s0);
+                    bool sameMap = one.RegionCount == many.RegionCount && one.AdjacencyCount == many.AdjacencyCount;
+                    for (int i = 0; sameMap && i < framed.Length; i++) {
+                        sameMap = one.Labels[i] == many.Labels[i] && one.Mix[i] == many.Mix[i];
+                    }
+                    Check(sameMap, $"地図は並列の帯の数に依らない(種 {seed})");
+                    bool[] want = BackgroundByPixels(framed, RW, RH, one);
+                    bool sameBackground = true;
+                    for (int r = 1; r <= one.RegionCount; r++) {
+                        bool expected = want != null && want[r];
+                        sameBackground &= (one.Background != null && one.Background[r]) == expected && (many.Background != null && many.Background[r]) == expected;
+                    }
+                    backgrounds += want != null ? 1 : 0;
+                    Check(sameBackground, $"背景の印は、画素の面から直に求めたものと同じ(種 {seed}・背景 {(want != null ? "あり" : "なし")})");
+                } finally {
+                    CoreParallelism.Override = saved;
+                }
+            }
+
+            Check(backgrounds >= 3, $"上の場面の過半に背景がある({backgrounds} / 6)");
 
             // 管: 選んだ素材のなだらかな階調の途中と先は(階調の先の色は追加のサンプルで素材に入れる)、管の幅を超えるだけでは抜けない。戻すのは芯の明度の範囲の中だけで、その外と硬い境の先は抜けたまま。
             const int RampW = 188, RampH = 16;
@@ -1093,7 +1176,7 @@ namespace Iroca {
                                 }
                                 bool any = false;
                                 for (int i = edge.Start[x]; i < edge.Start[x + 1]; i++) {
-                                    any |= edge.NearSelected[i];
+                                    any |= edge.Table[edge.Near[i]].SelectedWeight > 0.0;
                                 }
                                 if (!any) {
                                     noSelected++;
