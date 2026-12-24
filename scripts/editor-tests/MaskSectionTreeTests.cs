@@ -140,6 +140,19 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(Q<Foldout>(section, "iroca-mask-foldout").value, "畳んだ状態が写っていない");
         }
 
+        // 「共通マスク」は製品の決まった文言なので、長い名前として切らない(英語の「Common Mask (All Zones)」が「Common Mask (…」になった)。
+        [TestCase(LanguageMode.Japanese)]
+        [TestCase(LanguageMode.English)]
+        public void Summary_ShowsTheCommonMaskInFull(LanguageMode language) {
+            Localization.CurrentLanguage = language;
+            var mv = _win._maskView;
+            mv.maskFoldout = true;
+            Assert.IsTrue(mv.ActiveTargetIsCommon, "テストの前提: 編集対象が共通マスク");
+            _win.RefreshSections();
+            Assert.AreEqual(string.Format(Localization.MaskCurrentTargetFormat, Localization.MaskTargetCommon, mv.ActiveLayerName()),
+                Q<Label>(Section, "iroca-mask-summary").text, "共通マスクの名前が切れた");
+        }
+
         // 長いゾーン名でも、マスクの種類(除外・含める)は省略されずに見え、全文はツールチップの 1 行目で読める。
         [Test]
         public void Summary_KeepsTheLayerAndShowsTheFullNameInTheTooltip() {

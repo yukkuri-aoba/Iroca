@@ -91,8 +91,9 @@ namespace Iroca {
                 _summaryTarget = target;
                 _summaryLayer = layer;
                 _summaryLang = Localization.CurrentLanguage;
-                // 切るのは名前だけにする。全体を後ろから省略すると、いちばん大事な種類(除外・含める)から消える。
-                ZoneCard.SetText(_summary, string.Format(Localization.MaskCurrentTargetFormat, ShortName(target), layer));
+                // 切るのは利用者が付けた名前だけにする。全体を後ろから省略すると、いちばん大事な種類(除外・含める)から消える。
+                string shown = mv.ActiveTargetIsCommon ? target : ShortName(target);
+                ZoneCard.SetText(_summary, string.Format(Localization.MaskCurrentTargetFormat, shown, layer));
                 ZoneCard.SetTooltip(_summary, string.Format(Localization.MaskCurrentTargetFormat, target, layer)
                     + "\n" + Localization.MaskCurrentTargetTooltip);
             }
