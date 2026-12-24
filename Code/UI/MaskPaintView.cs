@@ -288,10 +288,16 @@ namespace Iroca {
         internal const int BrushSizeMax = 64;
 
         /// <summary>
+        /// AI 提案の「直前のクリック」の注意書きを下ろす(ブラシ・クリア・右クリックの AI 以外の操作でマスクを変えるときに呼ぶ)。
+        /// </summary>
+        internal void ForgetLastAiClick() => SuggestControllerIfCreated?.ForgetLastClick();
+
+        /// <summary>
         /// 「対象 × 種類」で決まる 1 枚だけを消す(Undo の 1 手)。
         /// </summary>
         internal void ClearActiveMaskWithUndo() {
             EnforceLayerConsistency();
+            ForgetLastAiClick();
             _host.Editing.RecordMaskEdit(Localization.UndoClearMask);
             ClearActiveMask();
             _host.Editing.CommitMaskEdit();

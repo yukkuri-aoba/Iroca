@@ -358,6 +358,14 @@ namespace Iroca {
             if (_pending.Count > 0) {
                 ClearQueues();
             }
+            ForgetLastClick();
+        }
+
+        /// <summary>
+        /// 直前のクリックの結果(マスク編集ウィンドウの注意書き)だけを忘れる。ブラシ・クリアなど AI 以外の操作でマスクを変えた後に
+        /// 残ると、いま直した所の話に読める。待っているクリックには触らない。
+        /// </summary>
+        public void ForgetLastClick() {
             LastClickFloodWarning = false;
             LastCommitEmpty = false;
             LastProposalEmpty = false;
@@ -372,11 +380,7 @@ namespace Iroca {
             _pendingClicks.Clear();
             // ほかの要求(別のウィンドウ・自動化)が無ければ、サービスの処理も止めて元の参照を手放させる。
             AiSuggestBroker.Release(this);
-            LastClickFloodWarning = false;
-            LastCommitEmpty = false;
-            LastProposalEmpty = false;
-            LastProposalFailed = false;
-            LastCommitNearColorDone = false;
+            ForgetLastClick();
         }
     }
 }

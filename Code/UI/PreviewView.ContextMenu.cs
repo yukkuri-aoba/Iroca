@@ -382,6 +382,7 @@ namespace Iroca {
 
         // クリックした所のマスクを消す(その場で終わる。1 回の Undo で戻る。範囲の決め方は MaskPaintView.ClearMaskAt)。
         private void ClearMaskHere(MaskPaintView maskView, Vector2 uv, string zoneId, int radius) {
+            maskView.ForgetLastAiClick();
             bool ok = maskView.ClearMaskAt(uv, zoneId, radius, out var result);
             var dest = new MaskPaintView.MaskDestination(zoneId, MaskRegionOp.ClearHere);
             _host.ShowNotification(new GUIContent(maskView.DescribeRegionEdit(dest, ok, result)));
@@ -391,6 +392,7 @@ namespace Iroca {
         private void AddMeshPart(MeshPartController parts, Vector2 uv, MeshPartController.Region kind,
                                  MaskPaintView.MaskDestination dest) {
             var maskView = _host._maskView;
+            maskView.ForgetLastAiClick();
             var region = parts.RegionAt(uv.x, uv.y, kind);
             MaskRegionEditResult result = default;
             bool ok;

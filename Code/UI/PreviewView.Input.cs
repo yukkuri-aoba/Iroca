@@ -270,6 +270,7 @@ namespace Iroca {
                     if (e.button == 0 && isInRect && !e.alt) {
                         // マウスを離したイベントを受け取れなかった前のストロークが残っていれば、混ぜずに閉じる。
                         maskView.FinishStroke();
+                        maskView.ForgetLastAiClick();
                         GUIUtility.hotControl = controlId;
                         maskView.isPainting = true;
                         maskView._maskStrokeStarted = false;
