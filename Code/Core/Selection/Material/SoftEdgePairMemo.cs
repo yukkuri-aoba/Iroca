@@ -8,15 +8,14 @@ namespace Iroca {
     /// <summary>
     /// 境の帯の「(領域, 画素の色) → (強さ, F)」の控え(組の控え)。強さ(<see cref="MaterialMap.SoftEdgeStrength"/>)と
     /// 混ぜ直しの F(<see cref="MaterialMap.SoftEdgeSource"/> を四捨五入した RGB)は、(帯・領域・画素の色) だけで決まる。
-    /// 帯の升の画素は 100 万を超えることがあるが、異なる (領域, 色) の組は画素の 1% ほどしかないので、
-    /// 画素ごとの控え(<see cref="SoftEdgeSourceMemo"/>。1 画素 8 バイト・上限あり)でなく、組ごとに 1 つだけ持つ。
-    /// 大きさは組の数で決まり(開番地法の表。負荷 0.5 以下)、画素数の上限に縛られない。
+    /// 帯の升の画素は 1,000 万を超えることがあるが、異なる (領域, 色) の組は多くて数十万なので、組ごとに 1 つだけ持つ。
+    /// 大きさは組の数で決まる(開番地法の表。負荷 0.5 以下)。
     /// <para>
     /// 作り方: 帯の升の領域の画素から異なる鍵 <see cref="KeyOf"/> を並列に集め(ヒープの外の 1 つの表へ、空き枠への CAS で入れて重複を除く。
-    /// 行の中で直前と同じ鍵・スレッドごとに直近に見た鍵は飛ばす)、数えた組の数に合わせた表へ移す。作った後は鍵は読むだけ。値(強さ・F)は使う所で、無ければ計算して書く。
-    /// 強さの未計算の印は符号ビットが立った値(強さは 0 以上)、F の印は 0(<see cref="SoftEdgeSourceMemo.Pack"/> は 0 にならない)。
-    /// 同じ組を 2 つの仕事が同時に計算しても、値は (帯・領域・色) だけで決まるので同じビットが書かれるだけで、
-    /// 読む側は「印」か「確定した値」のどちらかを見る(4 バイトの揃った書き込みは割れない)。出力は控えが無いときと 1 ビットも変わらない。
+    /// 行の中で直前と同じ鍵・スレッドごとに直近に見た鍵は飛ばす)、数えた組の数に合わせた表へ移す。値は、作った直後に
+    /// <see cref="SoftEdgeKernel.FillPairs"/> が全部の組をまとめて求める。塗らない弱さの組の F だけは「まだ計算していない」印(0)のままで、要る所があれば計算して書く
+    /// (同じ組へ別の仕事が同時に書いても、値は (帯・領域・色) だけで決まるので同じビット。4 バイトの揃った書き込みは割れない)。
+    /// 出力は控えが無いときと 1 ビットも変わらない。
     /// </para>
     /// 寿命は <see cref="MaterialMap"/> の持つ控えの一覧と同じ(素材の地図 = 選択キャッシュが持つ地図と同じ)。持ち方は参照の数:
     /// 作った側(一覧)が 1 つ目を持ち、使う側は <see cref="MaterialMap.AcquireSoftPairs"/> で足し、<see cref="Release"/> で返す。
@@ -45,13 +44,10 @@ namespace Iroca {
         private readonly int _mask;             // 枠の数 - 1
         private int _refs = 1;
 
-        // 控えを持つ上限(速さと使う量の取り引きだけで、出力には効かない)。
-        // 組の表は 1 つ 32MB(枠 2M・組 1M)まで。かつ、1 つの組が平均 PixelsPerPairMin 画素以上を受け持つ帯だけ(組が画素に近い帯は、集める手間に対して得が無い。
-        // 組が PixelsPerPairMin 画素に 1 つなら、表は帯の升の画素 × 4 バイトで、画素ごとの控え(1 画素 8 バイト)の半分になる)。
+        // 控えを持つ上限(速さと使う量の取り引きだけで、出力には効かない)。組の表は 1 つ 64MB(枠 4M・組 2M)まで。
         // 持つ数は、持つ帯の数まで(空の控えを含む)・合計は画素数 × 3 バイト(かつ 96MB)まで。
-        internal const long MaxTableBytes = 32L << 20;
+        internal const long MaxTableBytes = 64L << 20;
         internal const int BytesPerSlot = 16;
-        internal const int PixelsPerPairMin = 8;
         internal static long BudgetBytesFor(long pixels) => Math.Min(pixels * 3, 96L << 20);
 
         /// <summary>組が多すぎて作れなかった帯の印(表は無い。<see cref="Find"/> は使えない)。</summary>
@@ -78,7 +74,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>強さ・F を決める入力(帯・幅・クリックの倍率・画像の大きさ)が同じか(<see cref="SoftEdgeSourceMemo.Matches"/> と同じ鍵)。</summary>
+        /// <summary>強さ・F を決める入力(帯・幅・クリックの倍率・画像の大きさ)が同じか。</summary>
         public bool Matches(SoftEdgeRegion[] table, double width, double lambda, int w, int h) {
             return IsOf(table) && _width == width && _lambda == lambda && _w == w && _h == h;
         }
@@ -129,11 +125,22 @@ namespace Iroca {
             }
         }
 
-        /// <summary>枠の強さの置き場(<see cref="SoftEdgeSourceMemo.TryGetStrength"/> / <see cref="SoftEdgeSourceMemo.StoreStrength"/> で読み書きする)。</summary>
+        /// <summary>枠の数(空きを含む)。</summary>
+        public int SlotCount => _mask + 1;
+
+        /// <summary>枠の鍵(<see cref="KeyOf"/>)。空きは負。</summary>
+        public long KeyAt(int slot) => _slots[slot].Key;
+
+        /// <summary>枠の強さの置き場(作った直後 = まとめて求める前は、全ビット 1)。</summary>
         public float* StrengthAt(int slot) => &_slots[slot].Strength;
 
-        /// <summary>枠の F の置き場(0 = まだ計算していない、0 でなければ <see cref="SoftEdgeSourceMemo.Pack"/> した RGB)。</summary>
+        /// <summary>枠の F の置き場(0 = まだ計算していない、0 でなければ <see cref="Pack"/> した RGB)。</summary>
         public uint* SourceAt(int slot) => &_slots[slot].Source;
+
+        /// <summary>四捨五入した F(RGB。0〜255)を値にする。0 にならない(印のビットを立てる)。</summary>
+        public static uint Pack(int r, int g, int b) {
+            return 0x01000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)b;
+        }
 
         private static int Log2(int pow2) {
             int n = 0;
@@ -160,6 +167,16 @@ namespace Iroca {
         /// 組の数が maxPairs を超えるか 0 なら、空の控え(<see cref="IsEmpty"/>)を返す。labels は画素ごとの領域番号、rgba は画素ごとの 4 バイト(R, G, B, A)。
         /// </summary>
         public static SoftEdgePairMemo TryBuild(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
+            // 集める表は、ふつうの帯が収まる大きさから始める(上限の大きさは、書き始めるだけで数 ms かかる)。あふれたら上限で集め直す。
+            int first = Math.Min(maxPairs, FirstMaxPairs);
+            SoftEdgePairMemo built = TryCollect(listed, table, width, lambda, labels, rgba, w, h, first);
+            return built.IsEmpty && first < maxPairs ? TryCollect(listed, table, width, lambda, labels, rgba, w, h, maxPairs) : built;
+        }
+
+        // 最初に試す組の数の上限(集める表 4MB)。集め直すかどうかだけで、結果には効かない。
+        private const int FirstMaxPairs = 1 << 18;
+
+        private static SoftEdgePairMemo TryCollect(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
             if (maxPairs <= 0) {
                 return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
             }

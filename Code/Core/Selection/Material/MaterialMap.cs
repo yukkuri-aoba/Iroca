@@ -1618,13 +1618,7 @@ namespace Iroca
             if (!(den > 0.0)) {
                 return edge.Selected[region] ? 1f : 0f;
             }
-            double t = Math.Min(1.0, (edge.Lambda > 1.0 ? SoftEdgeVote(edge.Lambda * num, den - num) : num / den) / RegionMap.MajorityShare);
-            return (float)(t * t * (3.0 - 2.0 * t));
-        }
-
-        // 選んだ側の票 sel(倍率を掛けた後)と選んでいない側の票 un の、選んだ側の割合。
-        private static double SoftEdgeVote(double sel, double un) {
-            return sel / (sel + un);
+            return SoftEdgeKernel.Strength(num, den, edge.Lambda);
         }
 
         /// <summary>
@@ -1668,7 +1662,7 @@ namespace Iroca
                 return true;
             }
             double inv = 1.0 / (2.0 * edge.Width * edge.Width);
-            double den = 0.0, selSum = 0.0, selR = 0.0, selG = 0.0, selB = 0.0, unSum = 0.0, unR = 0.0, unG = 0.0, unB = 0.0;
+            SoftEdgeKernel.Sums sums = default;
             byte[] page = edge.Lists.Page(region, out int at, out int count);
             fixed (byte* packed = page)
             fixed (SoftEdgeRegion* table = edge.Table) {
@@ -1682,136 +1676,24 @@ namespace Iroca
                     q += step;
                     double dr = r - q->R, dg = g - q->G, db = b - q->B;
                     double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
-                    double k = q->Weight * e, sel = q->SelectedWeight * e, un = (q->Weight - q->SelectedWeight) * e;
-                    den += k;
-                    selSum += sel;
-                    selR += sel * q->R;
-                    selG += sel * q->G;
-                    selB += sel * q->B;
-                    unSum += un;
-                    unR += un * q->R;
-                    unG += un * q->G;
-                    unB += un * q->B;
+                    sums.Add(q, q->Weight * e, q->SelectedWeight * e, (q->Weight - q->SelectedWeight) * e);
                 }
             }
-            fr = r;
-            fg = g;
-            fb = b;
-            if (!(selSum > 0.0) || !(unSum > 0.0)) {
-                return true;
-            }
-            double t = Math.Min(1.0, (edge.Lambda > 1.0 ? SoftEdgeVote(edge.Lambda * selSum, unSum) : selSum / den) / RegionMap.MajorityShare);
-            double rest = 1.0 - t * t * (3.0 - 2.0 * t);
-            fr = (float)Math.Max(0.0, Math.Min(255.0, r + rest * (selR / selSum - unR / unSum)));
-            fg = (float)Math.Max(0.0, Math.Min(255.0, g + rest * (selG / selSum - unG / unSum)));
-            fb = (float)Math.Max(0.0, Math.Min(255.0, b + rest * (selB / selSum - unB / unSum)));
+            sums.Source(edge.Lambda, r, g, b, out fr, out fg, out fb);
             return true;
         }
 
-        // 画素ごとの F(<see cref="SoftEdgeSource"/> を四捨五入した色)の控え(新しい順。<see cref="SoftEdgeSourceMemo"/>)。
-        private readonly object _sourceGate = new object();
-        private readonly List<SoftEdgeSourceMemo> _sourceMemos = new List<SoftEdgeSourceMemo>();
-
-        /// <summary>
-        /// 帯 edge(画像 w × h)の、画素ごとの F の控えを借りる(使い終わったら <see cref="SoftEdgeSourceMemo.Release"/>)。同じ帯(一覧・幅・倍率が同じ)の控えが
-        /// あればそれを、無ければ作って控えの一覧へ入れる。近くの領域が無い帯・上限(<see cref="SoftEdgeSourceMemo.MaxEntriesFor"/>)を超える帯は null(控えずに計算する)。
-        /// 領域の表の面積から、画素を数えずに上限を見積もる。
-        /// </summary>
-        internal SoftEdgeSourceMemo AcquireSoftSource(SoftEdge edge, int w, int h) {
-            if (edge == null || edge.Lists == null) {
-                return null;
-            }
-            lock (_sourceGate) {
-                for (int k = 0; k < _sourceMemos.Count; k++) {
-                    if (_sourceMemos[k].Matches(edge, w, h)) {
-                        SoftEdgeSourceMemo hit = _sourceMemos[k];
-                        _sourceMemos.RemoveAt(k);
-                        _sourceMemos.Insert(0, hit);
-                        return hit.AddRef();
-                    }
-                }
-            }
-            long pixels = (long)w * h;
-            long maxEntries = SoftEdgeSourceMemo.MaxEntriesFor(pixels);
-            long estimate = SoftEdgePixelEstimate(edge);
-            if (estimate == 0 || estimate > maxEntries) {
-                return null;
-            }
-            SoftEdgeSourceMemo built = SoftEdgeSourceMemo.TryBuild(edge, _regions.Labels, w, h, maxEntries);
-            if (built == null) {
-                return null;
-            }
-            lock (_sourceGate) {
-                for (int k = 0; k < _sourceMemos.Count; k++) {
-                    if (_sourceMemos[k].Matches(edge, w, h)) {
-                        // 別の仕事が先に同じ控えを入れていた: そちらを使う。
-                        built.Release();
-                        SoftEdgeSourceMemo hit = _sourceMemos[k];
-                        _sourceMemos.RemoveAt(k);
-                        _sourceMemos.Insert(0, hit);
-                        return hit.AddRef();
-                    }
-                }
-                _sourceMemos.Insert(0, built);
-                long budget = SoftEdgeSourceMemo.BudgetBytesFor(pixels);
-                long held = 0;
-                for (int k = 0; k < _sourceMemos.Count; k++) {
-                    held += _sourceMemos[k].Bytes;
-                }
-                while (_sourceMemos.Count > 1 && (_sourceMemos.Count > MaxHeldBands || held > budget)) {
-                    SoftEdgeSourceMemo old = _sourceMemos[_sourceMemos.Count - 1];
-                    _sourceMemos.RemoveAt(_sourceMemos.Count - 1);
-                    held -= old.Bytes;
-                    old.Release();
-                }
-                return built.AddRef();
-            }
-        }
-
-        // 帯の升の領域の画素の数(領域の表の面積から、画素を数えずに見積もる)。領域の数だけ回るので、同じ帯(領域の表が同じ)の間は直前の値を使い回す
-        // (手ごとに 2 回借りる。領域の数が多い地図の Mono では、1 回で数 ms かかる)。値は帯だけで決まる。
-        private sealed class PixelEstimateMemo {
-            public SoftEdgeRegion[] Table;
-            public long Value;
-        }
-
-        private PixelEstimateMemo _pixelEstimate;
-
-        private long SoftEdgePixelEstimate(SoftEdge edge) {
-            PixelEstimateMemo known = System.Threading.Volatile.Read(ref _pixelEstimate);
-            if (known != null && ReferenceEquals(known.Table, edge.Table)) {
-                return known.Value;
-            }
-            long estimate = 0;
-            RegionInfo* table = _regions.Regions;
-            for (int r = 1; r <= _regions.RegionCount; r++) {
-                if (edge.Listed[r]) {
-                    estimate += table[r].Area;
-                }
-            }
-            System.Threading.Volatile.Write(ref _pixelEstimate, new PixelEstimateMemo { Table = edge.Table, Value = estimate });
-            return estimate;
-        }
-
-        // 組の控え((領域, 色) → (強さ, F)。新しい順。空の控えは「組が多すぎて作れない」の印。<see cref="SoftEdgePairMemo"/>)。画素ごとの控えが作れない帯だけ。
+        // 組の控え((領域, 色) → (強さ, F)。新しい順。空の控えは「組が多すぎて作れない」の印。<see cref="SoftEdgePairMemo"/>)。
         private readonly object _pairGate = new object();
         private readonly List<SoftEdgePairMemo> _pairMemos = new List<SoftEdgePairMemo>();
 
         /// <summary>
         /// 帯 edge(画像 w × h。rgba は画素ごとの 4 バイト R, G, B, A = Color32 の並び)の、組の控え((領域, 色) → (強さ, F))を借りる(使い終わったら <see cref="SoftEdgePairMemo.Release"/>)。
-        /// 画素ごとの控え(<see cref="AcquireSoftSource"/>)が作れる帯・近くの領域が無い帯・組が多すぎる帯(表が上限を超える・1 つの組が平均
-        /// <see cref="SoftEdgePairMemo.PixelsPerPairMin"/> 画素に満たない)は null(呼ぶ側は画素ごとの控え、それも作れなければ今までどおりのスレッドごとの控えへ落ちる)。
-        /// 同じ帯の控えがあればそれを、無ければ作って一覧へ入れる。組が多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
+        /// 同じ帯の控えがあればそれを、無ければ全部の組をまとめて求めて(<see cref="SoftEdgeKernel.FillPairs"/>)一覧へ入れる。
+        /// 近くの領域が無い帯・組が多すぎる帯(表が上限を超える)は null(呼ぶ側は画素ごとに計算する)。多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
         /// </summary>
         internal SoftEdgePairMemo AcquireSoftPairs(SoftEdge edge, byte* rgba, int w, int h) {
             if (edge == null || edge.Lists == null) {
-                return null;
-            }
-            long pixels = (long)w * h;
-            long estimate = SoftEdgePixelEstimate(edge);
-            // 画素ごとの控えが作れる帯(上限に収まる)は、そちらを使う(今までどおり)。組の控えは、画素ごとの控えが上限を超える帯のためのもの
-            // (画素ごとの控えが作れる帯で組の控えを先に使うと、許容範囲の手が遅くなる被写体があった。実測は dev_safe の記録)。
-            if (estimate <= SoftEdgeSourceMemo.MaxEntriesFor(pixels)) {
                 return null;
             }
             lock (_pairGate) {
@@ -1820,9 +1702,22 @@ namespace Iroca
                     return known.IsEmpty ? null : known.AddRef();
                 }
             }
-            // 組の数の上限: 表が 32MB に収まり、かつ 1 つの組が平均 PixelsPerPairMin 画素以上を受け持つこと(組が画素に近い帯は、集めるだけ損)。
-            int maxPairs = estimate == 0 ? 0 : (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), estimate / SoftEdgePairMemo.PixelsPerPairMin);
+            long bandPixels = 0;    // 帯の升の画素の数(領域の表の面積から)。組の数はこれを超えない
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (edge.Listed[r]) {
+                    bandPixels += _regions.Regions[r].Area;
+                }
+            }
+            int maxPairs = (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), bandPixels);
             SoftEdgePairMemo built = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
+            if (!built.IsEmpty) {
+                try {
+                    SoftEdgeKernel.FillPairs(built, edge, PixelProcessor.RecolorMinStrength);
+                } catch {
+                    built.Release();
+                    throw;
+                }
+            }
             lock (_pairGate) {
                 SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
                 if (known != null) {
@@ -1831,7 +1726,7 @@ namespace Iroca
                     return known.IsEmpty ? null : known.AddRef();
                 }
                 _pairMemos.Insert(0, built);
-                long budget = SoftEdgePairMemo.BudgetBytesFor(pixels);
+                long budget = SoftEdgePairMemo.BudgetBytesFor((long)w * h);
                 long held = 0;
                 for (int k = 0; k < _pairMemos.Count; k++) {
                     held += _pairMemos[k].Bytes;
@@ -1861,14 +1756,6 @@ namespace Iroca
 
         // 領域の表が table の帯の、強さと F の控えを手放す(使っている最中の仕事は自分の参照を持つ)。
         private void ReleaseSoftMemosOf(SoftEdgeRegion[] table) {
-            lock (_sourceGate) {
-                for (int k = _sourceMemos.Count - 1; k >= 0; k--) {
-                    if (_sourceMemos[k].IsOf(table)) {
-                        _sourceMemos[k].Release();
-                        _sourceMemos.RemoveAt(k);
-                    }
-                }
-            }
             lock (_pairGate) {
                 for (int k = _pairMemos.Count - 1; k >= 0; k--) {
                     if (_pairMemos[k].IsOf(table)) {
@@ -1879,21 +1766,14 @@ namespace Iroca
             }
         }
 
-        /// <summary>画素ごとの F の控えと組の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
-        internal void ReleaseSoftSources() {
-            lock (_sourceGate) {
-                for (int k = 0; k < _sourceMemos.Count; k++) {
-                    _sourceMemos[k].Release();
-                }
-                _sourceMemos.Clear();
-            }
+        /// <summary>組の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
+        internal void ReleaseSoftPairs() {
             lock (_pairGate) {
                 for (int k = 0; k < _pairMemos.Count; k++) {
                     _pairMemos[k].Release();
                 }
                 _pairMemos.Clear();
             }
-            System.Threading.Volatile.Write(ref _pixelEstimate, null);
         }
 
         /// <summary>

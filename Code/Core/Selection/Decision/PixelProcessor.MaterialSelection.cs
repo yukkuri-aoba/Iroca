@@ -35,7 +35,7 @@ namespace Iroca
             public void Dispose()
             {
                 if (Interlocked.Decrement(ref _refs) == 0) {
-                    Materials.ReleaseSoftSources();
+                    Materials.ReleaseSoftPairs();
                     lock (_sampledBands) {
                         foreach (var held in _sampledBands) {
                             held.Release();
@@ -256,14 +256,10 @@ namespace Iroca
             // 余白(背景の面)は、クリックが背景の上でなければ塗らない(境の帯・色移りの升にも載せない)。クリックの場所が無いゾーンは従来どおり。
             bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
-            // 帯の強さは、同じ領域・同じ色なら同じ値なので、スレッドごとの小さな控え(MaterialMap.SoftEdgeMemo)に覚える。
-            // 加えて、画素ごとの強さの控え(SoftEdgeSourceMemo。F の控えと同じ帯の鍵・同じ索引)を借りる。同じ帯の間(許容範囲だけ動かした手・
-            // 色だけ変えた手)は、強さが (帯・領域・画素の色) だけで決まるので、手をまたいで使い回して exp の和を回さない。
-            // 選択キャッシュが無い処理(地図を使い回さない)・上限を超える帯は null で、今までどおり計算する。
-            // さらにその前に、組の控え((領域, 色) → 強さ。帯の画素の 1% ほどの組で足りるので、画素ごとの控えの上限を超える帯でも持てる)を借りる。
-            // 組の控えがあれば画素ごとの控えは借りない(組の控えが作れなかった帯・組が多すぎる帯だけが、画素ごとの控え → スレッドごとの控えへ落ちる)。
-            using SoftEdgePairMemo pairMemo = edge != null && run.SelectionCache != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
-            using SoftEdgeSourceMemo pixelMemo = edge != null && run.SelectionCache != null && pairMemo == null ? map.AcquireSoftSource(edge, w, h) : null;
+            // 帯の強さは (帯・領域・画素の色) だけで決まるので、組((領域, 色))ごとに 1 度だけまとめて求めた控えから引く。同じ帯の間
+            // (許容範囲だけ動かして選ぶ領域が変わらない手・色だけ変えた手)は、手をまたいで使い回す。
+            // 組が多すぎて控えを作れない帯だけ、画素ごとに計算し、スレッドごとの小さな控え(MaterialMap.SoftEdgeMemo)に覚える。
+            using SoftEdgePairMemo pairMemo = edge != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
             Parallel.For(0, h, run.Po, () => edge != null && pairMemo == null ? new MaterialMap.SoftEdgeMemo() : null, (y, loopState, memo) =>
             {
                 int rowOff = y * w;
@@ -295,29 +291,16 @@ namespace Iroca
                             strengthLocal[i] = 0f;
                             continue;
                         }
-                        // 組の控え(領域, 色)か画素ごとの控えに強さがあれば使う。無ければ計算して書く(同じ組・画素へ別の仕事が書いても同じ値。SoftEdgeSourceMemo.StoreStrength)。
-                        float* slot = null;
                         if (pairMemo != null) {
                             long pairKey = SoftEdgePairMemo.KeyOf(label, c.r, c.g, c.b);
                             if (pairKey != lastPairKey) {
                                 lastPairKey = pairKey;
                                 lastPairSlot = pairMemo.Find(pairKey);
                             }
-                            if (lastPairSlot >= 0) {
-                                slot = pairMemo.StrengthAt(lastPairSlot);
-                            }
-                        } else if (pixelMemo != null) {
-                            slot = pixelMemo.StrengthSlotAt(x, y);
+                            strengthLocal[i] = lastPairSlot >= 0 ? *pairMemo.StrengthAt(lastPairSlot) : map.SoftEdgeStrength(edge, label, c.r, c.g, c.b);
+                        } else {
+                            strengthLocal[i] = memo.Strength(map, edge, label, c.r, c.g, c.b);
                         }
-                        if (slot != null && SoftEdgeSourceMemo.TryGetStrength(slot, out float known)) {
-                            strengthLocal[i] = known;
-                            continue;
-                        }
-                        float computed = memo != null ? memo.Strength(map, edge, label, c.r, c.g, c.b) : map.SoftEdgeStrength(edge, label, c.r, c.g, c.b);
-                        if (slot != null) {
-                            SoftEdgeSourceMemo.StoreStrength(slot, computed);
-                        }
-                        strengthLocal[i] = computed;
                         continue;
                     }
                     bool ok = selected[label] && WithinNarrow(originalLocal[i]) && !IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask);
