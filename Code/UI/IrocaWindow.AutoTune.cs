@@ -490,10 +490,11 @@ namespace Iroca {
                 Localization.OK, Localization.Cancel);
         }
 
-        // 画素取得はメインスレッド必須で、大きいテクスチャでは一瞬フリーズする。
-        // 完全な非同期化はできないため、モーダル進捗バーで「解析中」を明示し、
+        // 画素取得はメインスレッド必須で、まだ読んでいない大きいテクスチャでは一瞬フリーズする。
+        // 完全な非同期化はできないため、読む必要があるときだけモーダル進捗バーで「解析中」を明示し、
         // 何も表示せずに固まったように見えないようにする（バックグラウンド解析本体は別途
-        // ウィンドウ内進捗バー＋キャンセルで表示される）。
+        // ウィンドウ内進捗バー＋キャンセルで表示される）。プレビューが読み終えた画素を持っていれば待ちは無いので
+        // 出さない（出すと、スポイトのクリックのたびに小さいウィンドウが一瞬だけ画面の中央に出て消えた）。
         //
         // 解析対象は選択・プレビューと同じ true source（ディスク原本を作業解像度にそろえたもの）を使う。
         // インポート済みテクスチャ（圧縮で劣化）を解析すると、彩度/距離分布が実処理経路とずれて
@@ -509,8 +510,12 @@ namespace Iroca {
                 return;
             }
 
+            bool progress = false;
             try {
-                EditorUtility.DisplayProgressBar(Localization.AutoTune, Localization.AnalyzingTexture, 0.1f);
+                if (_previewView == null || _previewView.PollSource(tex) != SourceState.Ready) {
+                    progress = true;
+                    EditorUtility.DisplayProgressBar(Localization.AutoTune, Localization.AnalyzingTexture, 0.1f);
+                }
                 if (_previewView != null &&
                     _previewView.TryGetTrueSourcePixels(tex, out var shared, out _, out _)) {
                     pixels = shared.AddRef();
@@ -519,7 +524,11 @@ namespace Iroca {
                 }
 
                 pixels = TextureIO.IsReadable(tex) ? WorkingResolution.NativePixelsOf(tex, null) : null;
-            } catch (UnityEngine.UnityException) { pixels = null; } finally { EditorUtility.ClearProgressBar(); }
+            } catch (UnityEngine.UnityException) { pixels = null; } finally {
+                if (progress) {
+                    EditorUtility.ClearProgressBar();
+                }
+            }
         }
 
         // EditorApplication.update から毎フレーム呼ばれる。Unity はそこで例外を受け止めないので、投げたまま
