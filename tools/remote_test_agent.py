@@ -681,6 +681,27 @@ def _read_tickets(now: float, me: Path | None = None) -> list[tuple[Path, dict]]
     return out
 
 
+def _write_ticket(me: Path, text: str) -> None:
+    tmp = me.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, me)
+
+
+def _keep_ticket(me: Path, text: str) -> bool:
+    """自分の札の時刻を新しくする。札が消されていたら、同じ名前（同じ順番）で作り直して True を返す。列の排他の中で呼ぶ。
+
+    PC がメモリ不足などで TICKET_STALE_S より長く固まると、並んでいる人が生きていても、先に動き出した別の実行が札を消す。
+    消えたままだと、_try_assign が自分の札に出会わず、順番が永久に来ない（2026-12-25、2 本が 3 時間半待ち続けた）。"""
+    try:
+        os.utime(me)
+    except FileNotFoundError:
+        _write_ticket(me, text)
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def _try_assign(me: Path) -> tuple[int | None, int | None, int]:
     """自分の札にスロットを配れるか見る。列の排他の中で呼ぶ。(スロット, 排他の fd, 前に並んでいる数) を返す。"""
     free = [i for i in range(MAX_SLOTS) if _slot_free(i)]
@@ -744,10 +765,8 @@ def cmd_queue(argv: list[str]) -> int:
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     since = time.time()
     me = QUEUE_DIR / f"{time.time_ns():020d}-{run_id}.json"
-    tmp = me.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"run_id": run_id, "slots": slots, "label": label, "since": since},
-                              ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, me)
+    text = json.dumps({"run_id": run_id, "slots": slots, "label": label, "since": since}, ensure_ascii=False)
+    _write_ticket(me, text)
     fd = None
     started = time.monotonic()
     last_note = None
@@ -757,10 +776,8 @@ def cmd_queue(argv: list[str]) -> int:
                 log("呼び手との接続が切れたので、予約を取り消します")
                 return SYNC_FAILED
             with _FileLock(QUEUE_LOCK):
-                try:
-                    os.utime(me)
-                except OSError:
-                    pass
+                if _keep_ticket(me, text):
+                    log("予約の札が消されていたので、同じ順番で作り直しました（この PC がしばらく固まっていた）")
                 slot, fd, ahead = _try_assign(me)
                 if slot is not None:
                     me.unlink(missing_ok=True)
