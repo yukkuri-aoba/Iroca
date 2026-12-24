@@ -168,6 +168,28 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(OutdatedRecipeUpload.ShouldConfirm(avatar, false, out _, out _), "確かめた後も聞いた");
         }
 
+        // 確認の画面に出す名前は 3 つまでと残りの数(全部並べると縦に伸びて、確かめてほしいことが埋もれる)。省いた名前は Console 用に残る。
+        [Test]
+        public void UploadConfirmation_ListsAtMostThreeRecipeNames() {
+            var avatar = Track(new GameObject("avatar"));
+            var c = avatar.AddComponent<IrocaRecolor>();
+            for (int i = 1; i <= 3; i++) {
+                c.recipes.Add(OutputRecipe("recipe-" + i, 0));
+            }
+            Assert.IsTrue(OutdatedRecipeUpload.ShouldConfirm(avatar, false, out var outdated, out var message));
+            StringAssert.Contains("recipe-3", message);
+            Assert.IsFalse(OutdatedRecipeUpload.NamesOmitted(outdated), "3 つなら省かない");
+
+            c.recipes.Add(OutputRecipe("recipe-4", 0));
+            c.recipes.Add(OutputRecipe("recipe-5", 0));
+            Assert.IsTrue(OutdatedRecipeUpload.ShouldConfirm(avatar, false, out outdated, out message));
+            Assert.AreEqual(5, outdated.Count, "確かめる対象は省かない");
+            StringAssert.Contains("recipe-3", message);
+            StringAssert.DoesNotContain("recipe-4", message);
+            Assert.IsTrue(OutdatedRecipeUpload.NamesOmitted(outdated));
+            StringAssert.Contains("recipe-5", OutdatedRecipeUpload.AllNames(outdated), "省いた名前が Console に残らない");
+        }
+
         // VRChat SDK のアップロード前の処理に組み込まれ、NDMF が使えないときに止める確認の後・NDMF などの前に動く。
         // batch mode では聞けないので、警告だけで続ける(確かめたことにはしない)。
         [Test]

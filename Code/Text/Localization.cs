@@ -1752,6 +1752,7 @@ namespace Iroca {
         public static string NameQuoteFormat => IsJapanese ? "「{0}」" : "\"{0}\"";
         public static string NameListSeparator => IsJapanese ? "" : ", ";
         // {0} = 並べた名前、{1} = 残りの数。
+        public static string NameListMoreRecipesFormat => IsJapanese ? "{0}ほか {1} 個" : "{0} and {1} more";
         public static string NameListMoreFormat => IsJapanese ? "{0}ほか {1} か所" : "{0} and {1} more";
         public static string RegisterLockedExportsFormat => IsJapanese
             ? "書き出した画像を使っているマテリアルのうち {0} 個は、書き換えられない場所（FBX の中・パッケージ）にあるのでそのままです。"
@@ -1873,13 +1874,13 @@ namespace Iroca {
         public static string RecolorOutsideAvatar => IsJapanese
             ? "このオブジェクトはアバターの中にないので、アップロードでもシーンのプレビューでも色替えされません。アバター（VRChat の Avatar Descriptor が付いたオブジェクト）か、その下の衣装へ付け直してください。"
             : "This object is not inside an avatar, so it is recolored neither in the upload nor in the scene preview. Put the component on the avatar (the object with the VRChat Avatar Descriptor) or an outfit under it.";
-        // 仕上がりの版(RecipeOutputVersion)。{0} = いろかのリリース。
+        // 仕上がりの版(RecipeOutputVersion)。{0} = いろかのリリース。日本語の終わりは「前」で、続く文は空白を挟まずにつなぐ。
         public static string OutputVersionBeforeFormat => IsJapanese ? "{0} より前" : "before {0}";
         // {0} = その版になった最初のリリース、{1} = 次の版になった最初のリリース。
         public static string OutputVersionRangeFormat => IsJapanese ? "{0} 以降 {1} より前" : "from {0} to before {1}";
         // {0} = 作ったいろかのリリースの範囲(OutputVersionBeforeFormat など)。
         public static string RecipeOutdatedFormat => IsJapanese
-            ? "いろかの {0} の版で作られたレシピです。今の版では仕上がりが変わることがあります。シーンのプレビューは今の版の仕上がりです。確かめたら「確かめた」を押してください（アップロードのときの確認も出なくなります）。"
+            ? "いろかの {0}の版で作られたレシピです。今の版では仕上がりが変わることがあります。シーンのプレビューは今の版の仕上がりです。確かめたら「確かめた」を押してください（アップロードのときの確認も出なくなります）。"
             : "This recipe was made with a version of Iroca {0}. The result can look different in this version. The scene preview shows this version's result. When you have checked it, press \"Checked\" (the confirmation at upload will no longer appear either).";
         public static string OutputCheckedButton => IsJapanese ? "確かめた" : "Checked";
         public static string OutputCheckedButtonTooltip => Keys(IsJapanese
@@ -1887,13 +1888,16 @@ namespace Iroca {
             : "Marks this recipe's result in this version as checked (press it after looking at the colors in the scene preview or in Play mode). This notice and the confirmation at upload no longer appear. Ctrl+Z restores it.");
         // いろかのウィンドウで開いたとき。{0} は RecipeOutdatedFormat と同じ。
         public static string RecipeOutdatedNoticeFormat => IsJapanese
-            ? "このレシピは、いろかの {0} の版で作られました。今の版では仕上がりが変わることがあります"
+            ? "このレシピは、いろかの {0}の版で作られました。今の版では仕上がりが変わることがあります"
             : "This recipe was made with a version of Iroca {0}. The result can look different in this version";
         public static string OutdatedUploadTitle => IsJapanese ? "いろか: 前の版で作ったレシピ" : "Iroca: Recipes from an Earlier Version";
         // {0} = レシピの数、{1} = いちばん古いものを作ったいろかのリリースの範囲、{2} = レシピの名前の並び(NameQuoteFormat)。
         public static string OutdatedUploadFormat => IsJapanese
-            ? "このアバターの色替えのレシピ {0} 個（{2}）は、いろかの {1} の版で作られました。今の版では仕上がりが変わることがあります（シーンのプレビューは今の版の仕上がりです）。\n\nこのままアップロードすると、確かめたことにして、次からは聞きません。"
+            ? "このアバターの色替えのレシピ {0} 個（{2}）は、いろかの {1}の版で作られました。今の版では仕上がりが変わることがあります（シーンのプレビューは今の版の仕上がりです）。\n\nこのままアップロードすると、確かめたことにして、次からは聞きません。"
             : "{0} recolor recipe(s) on this avatar ({2}) were made with a version of Iroca {1}. The result can look different in this version (the scene preview shows this version's result).\n\nIf you upload now, they are marked as checked and you will not be asked again.";
+        // 名前を省いたときに、全部の名前を Console に残す行。{0} = レシピの名前の並び(NameQuoteFormat)。
+        public static string OutdatedUploadAllNamesFormat => IsJapanese
+            ? "前の版で作ったレシピ: {0}" : "Recipes from an earlier version: {0}";
         public static string OutdatedUploadContinue => IsJapanese ? "このままアップロード（確かめたことにする）" : "Upload (Mark as Checked)";
         public static string OutdatedUploadStop => IsJapanese ? "やめる" : "Stop";
         public static string OutdatedUploadStopped => IsJapanese

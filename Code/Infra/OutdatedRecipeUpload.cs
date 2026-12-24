@@ -36,15 +36,35 @@ namespace Iroca {
             if (outdated.Count == 0) {
                 return false;
             }
-            var names = new List<string>();
             int oldest = RecipeOutputVersion.Current;
             foreach (var r in outdated) {
-                names.Add(string.Format(Localization.NameQuoteFormat, r.name));
                 oldest = Mathf.Min(oldest, r.outputVersion);
             }
-            message = string.Format(Localization.OutdatedUploadFormat, outdated.Count, RecipeOutputVersion.ReleasesOf(oldest),
-                string.Join(Localization.NameListSeparator, names));
+            // 名前は 3 つまで(登録の確認画面と同じ)。全部並べると画面が縦に伸び、確かめてほしいことが埋もれる。
+            string names = Names(outdated, MaxShownNames);
+            if (NamesOmitted(outdated)) {
+                names = string.Format(Localization.NameListMoreRecipesFormat, names, outdated.Count - MaxShownNames);
+            }
+            message = string.Format(Localization.OutdatedUploadFormat, outdated.Count, RecipeOutputVersion.ReleasesOf(oldest), names);
             return true;
+        }
+
+        // 確認の文に出すレシピの名前の数。
+        private const int MaxShownNames = 3;
+
+        /// <summary>確認の文で、名前を省いたか(省いたら <see cref="AllNames"/> を Console に残す)。</summary>
+        public static bool NamesOmitted(List<IrocaRecipe> outdated) => outdated.Count > MaxShownNames;
+
+        /// <summary>全部のレシピの名前を並べた 1 行(Console 用)。</summary>
+        public static string AllNames(List<IrocaRecipe> outdated) =>
+            string.Format(Localization.OutdatedUploadAllNamesFormat, Names(outdated, outdated.Count));
+
+        private static string Names(List<IrocaRecipe> recipes, int max) {
+            var names = new List<string>();
+            for (int i = 0; i < recipes.Count && i < max; i++) {
+                names.Add(string.Format(Localization.NameQuoteFormat, recipes[i].name));
+            }
+            return string.Join(Localization.NameListSeparator, names);
         }
     }
 
@@ -63,6 +83,9 @@ namespace Iroca {
             if (!OutdatedRecipeUpload.ShouldConfirm(avatarGameObject, EditorApplication.isPlayingOrWillChangePlaymode,
                     out var outdated, out var message)) {
                 return true;
+            }
+            if (OutdatedRecipeUpload.NamesOmitted(outdated)) {
+                Debug.Log("[Iroca] " + OutdatedRecipeUpload.AllNames(outdated), avatarGameObject);
             }
             if (Application.isBatchMode) {
                 Debug.LogWarning("[Iroca] " + message, avatarGameObject);
