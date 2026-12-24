@@ -31,8 +31,6 @@ namespace Iroca {
         [System.NonSerialized] private Button _closableRow;
         [System.NonSerialized] private VisualElement _closableList;
         [System.NonSerialized] private readonly PathTooltip _textureTip = new PathTooltip();
-        // 帯の右のボタンの列の幅をそろえた言語(替わったら測り直す)。
-        [System.NonSerialized] private LanguageMode _noticeColumnLang = (LanguageMode)(-1);
         // 影の色の案内の「影の色も合わせる」で合わせるマテリアル(写したときのもの)。
         [System.NonSerialized] private List<Material> _shadowNoticeMaterials;
         // 上部を写す間隔(秒)。読み込みの終わり・マテリアルの色の読み直しなど、UI の版を進めずに変わる状態を反映する。
@@ -189,7 +187,6 @@ namespace Iroca {
             };
 
             _topSection.RegisterCallback<GeometryChangedEvent>(_ => OnTopSectionGeometryChanged());
-            _noticeColumnLang = (LanguageMode)(-1);
             return _topSection;
         }
 
@@ -456,35 +453,42 @@ namespace Iroca {
             _closableList.EnableInClassList("iroca-notices__list--measure", !expanded);
         }
 
-        // 帯の右のボタンの列の幅を、上部の帯どうしでそろえる(いちばん広い列に合わせる)。言語が替わったら測り直す。
+        // 帯の右のボタンの列の幅を、上部の帯どうしでそろえる(いちばん広いボタンに合わせる)。列の配置された幅は、前にそろえた幅を下回らない
+        // ので、いちばん広い帯が消えた後も広いままになった。見えているボタンの文字から測り、狭くなる側にもそろえ直す。
         private void AlignNoticeButtonColumns() {
-            var lang = Localization.CurrentLanguage;
-            bool remeasure = _noticeColumnLang != lang;
-            _noticeColumnLang = lang;
             float max = 0f;
             foreach (var n in TopNotices()) {
-                var col = n.ButtonColumn;
-                if (remeasure) {
-                    col.style.minWidth = StyleKeyword.Null;
+                if (!ShownInTop(n) || n.ButtonColumn.style.display == DisplayStyle.None) {
                     continue;
                 }
-                if (!ShownInTop(n) || col.style.display == DisplayStyle.None) {
-                    continue;
-                }
-                float w = col.layout.width;
-                if (!float.IsNaN(w)) {
-                    max = Mathf.Max(max, w);
+                foreach (var child in n.ButtonColumn.Children()) {
+                    if (child is Button b && b.style.display != DisplayStyle.None) {
+                        max = Mathf.Max(max, NaturalButtonWidth(b));
+                    }
                 }
             }
-            if (remeasure || max <= 0f) {
+            if (max <= 0f) {
                 return;
             }
+            // 測った値は文字と余白だけで決まり、そろえた幅に依らない(配置の合図からも呼ばれるが、同じ値を書き続けない)。
             foreach (var n in TopNotices()) {
                 var col = n.ButtonColumn;
-                if (Mathf.Abs(col.resolvedStyle.minWidth.value - max) > 0.5f) {
+                var set = col.style.minWidth;
+                if (set.keyword != StyleKeyword.Undefined || Mathf.Abs(set.value.value - max) > 0.5f) {
                     col.style.minWidth = max;
                 }
             }
+        }
+
+        // ボタンの文字が入る幅(左右の余白と枠を含む。端数は切り上げる)。まだ配置されていない(書体が決まっていない)ときは 0。
+        private static float NaturalButtonWidth(Button b) {
+            if (b.panel == null || float.IsNaN(b.layout.width) || b.layout.width <= 0f) {
+                return 0f;
+            }
+            var text = b.MeasureTextSize(b.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+            var s = b.resolvedStyle;
+            float w = text.x + s.paddingLeft + s.paddingRight + s.borderLeftWidth + s.borderRightWidth + s.marginLeft + s.marginRight;
+            return float.IsNaN(w) ? 0f : Mathf.Ceil(w);
         }
 
         // 帯が上部で並べられているか(帯の外側の欄ごと隠れていれば、測った幅は古い)。

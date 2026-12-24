@@ -56,9 +56,11 @@ namespace Iroca {
             // 現在のテクスチャの編集内容(ゾーン・色・加工設定・マスク)を初期状態へ戻す逃げ道。確認の画面を挟み、Undo に載せる。
             _resetButton = new ToolbarButton(OnResetClicked) { name = "iroca-toolbar-reset" };
             _resetButton.AddToClassList("iroca-toolbar__reset");
+            _resetButton.AddToClassList("iroca-toolbar__button");
             _toolbar.Add(_resetButton);
 
             _manualButton = new ToolbarButton(IrocaManual.Open) { name = "iroca-toolbar-manual" };
+            _manualButton.AddToClassList("iroca-toolbar__button");
             _toolbar.Add(_manualButton);
 
             _creditButton = new ToolbarButton(() => {
@@ -67,9 +69,14 @@ namespace Iroca {
                     Application.OpenURL(Localization.CreditsUrl);
                 }
             }) { name = "iroca-toolbar-credit" };
+            _creditButton.AddToClassList("iroca-toolbar__button");
             _toolbar.Add(_creditButton);
 
-            _toolbar.RegisterCallback<GeometryChangedEvent>(_ => UpdateToolbarCompact());
+            // まとめるかは、ツールバーの幅が変わったときと、中の字の幅が変わったとき(言語の切り替え。ツールバー自身の大きさは変わらない)に
+            // 決め直す。まとめている間は 3 つ並べたときの幅を測らないので、出し入れを繰り返さない。
+            foreach (var part in new VisualElement[] { _toolbar, _langToggles, _resetButton, _manualButton, _creditButton }) {
+                part.RegisterCallback<GeometryChangedEvent>(_ => UpdateToolbarCompact());
+            }
             _toolbarLang = (LanguageMode)(-1);
             return _toolbar;
         }

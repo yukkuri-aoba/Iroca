@@ -494,6 +494,19 @@ namespace Iroca {
         // ウィンドウの幅が同じ間は測った中で高い方を使う。
         [System.NonSerialized] private float _noticeChromeAbove;
         [System.NonSerialized] private float _noticeChromeForWidth;
+        // まとめるかの答えと、それを決めたときの条件。書き出し欄の折りたたみを開くなど、離れた所の高さが変わっただけでお知らせが畳まれたり
+        // 開いたりしないよう、条件(ウィンドウの大きさ・お知らせの顔ぶれ・言語・テクスチャ・見出しの高さ)が同じ間は答えを保つ。
+        [System.NonSerialized] private bool _noticeFoldAnswer;
+        [System.NonSerialized] private Vector2 _noticeFoldSize;
+        [System.NonSerialized] private string _noticeFoldNames;
+        [System.NonSerialized] private LanguageMode _noticeFoldLang;
+        [System.NonSerialized] private Texture2D _noticeFoldTexture;
+        [System.NonSerialized] private float _noticeFoldChrome;
+        // 条件が変わってから答えを決めるまでの期限と、その間に決め直した回数(文を写した直後は、前の配置の高さしか測れない)。
+        [System.NonSerialized] private double _noticeFoldOpenUntil;
+        [System.NonSerialized] private int _noticeFoldRuns;
+        private const double NoticeFoldSettleSeconds = 0.5;
+        private const int NoticeFoldSettleRuns = 4;
 
         /// <summary>まとめているときに利用者が開いたか(Unity を閉じるまで覚える)。</summary>
         private static bool ClosableNoticesExpanded {
@@ -519,7 +532,8 @@ namespace Iroca {
         /// 全部出したときの高さ(まとめて隠している間も、場所を取らずに並べて測っている)で、横並びのプレビューの枠がお知らせ無しの
         /// ときより小さくなるかを見る(<see cref="NoticeBox.ShouldCollapse"/>)。今まとめているかに依らないよう、お知らせ無しの上部の
         /// 高さは「測った上部の高さ − 同じ時に測ったお知らせの高さ」で出す。プレビューを本体に描かないとき(縦並び・切り出し中・
-        /// テクスチャ無し)はまとめない。
+        /// テクスチャ無し)はまとめない。決め直すのは、ウィンドウの大きさ・お知らせの顔ぶれ・言語・テクスチャが変わったときだけ
+        /// (配置が落ち着くまでの少しの間は決め直す)。
         /// </summary>
         private void DecideClosableNoticesFold(System.Collections.Generic.List<string> names) {
             _closableNoticesFolded = false;
@@ -539,16 +553,42 @@ namespace Iroca {
                     _noticeChromeAbove = 0f;
                 }
                 _noticeChromeAbove = Mathf.Max(_noticeChromeAbove, PreviewHeaderHeight);
-                float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _topMeasuredH, _sideBySideClosableNoticesH);
-                PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
-                    out float byHeight, out float byWidth);
-                fold = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);
+                if (NoticeFoldOpen(string.Join("\n", names))) {
+                    float columnH = ColumnHeightWithoutClosableNotices(_topAndMiddleH, _topMeasuredH, _sideBySideClosableNoticesH);
+                    PreviewView.SquareFitSides(columnH, w - IrocaUiConsts.Layout.LeftColumnMin, _noticeChromeAbove,
+                        out float byHeight, out float byWidth);
+                    _noticeFoldAnswer = NoticeBox.ShouldCollapse(count, allH, byHeight, byWidth);
+                }
+                fold = _noticeFoldAnswer;
             }
             _closableNoticesFolded = fold;
             // {2}(▸ か ▾)は写すときに入れる。
             _closableNoticesRowText = fold
                 ? string.Format(Localization.TopNoticesRowFormat, count, string.Join(Localization.TopNoticesNameSeparator, names), "{0}")
                 : null;
+        }
+
+        // お知らせをまとめるかを決め直すか(条件が変わった・変わってから配置が落ち着くまでの間)。
+        private bool NoticeFoldOpen(string names) {
+            double now = EditorApplication.timeSinceStartup;
+            var size = ShellSize;
+            var lang = Localization.CurrentLanguage;
+            var tex = SourceTexture;
+            if (_noticeFoldSize != size || _noticeFoldNames != names || _noticeFoldLang != lang
+                || !ReferenceEquals(_noticeFoldTexture, tex) || Mathf.Abs(_noticeFoldChrome - _noticeChromeAbove) > 0.5f) {
+                _noticeFoldSize = size;
+                _noticeFoldNames = names;
+                _noticeFoldLang = lang;
+                _noticeFoldTexture = tex;
+                _noticeFoldChrome = _noticeChromeAbove;
+                _noticeFoldOpenUntil = now + NoticeFoldSettleSeconds;
+                _noticeFoldRuns = 0;
+            }
+            if (now >= _noticeFoldOpenUntil && _noticeFoldRuns >= NoticeFoldSettleRuns) {
+                return false;
+            }
+            _noticeFoldRuns++;
+            return true;
         }
 
         // 作業中の Unity が原本 1 画素あたりに使うメモリの目安(バイト)。2026-10-11 の実測で、16K の通し

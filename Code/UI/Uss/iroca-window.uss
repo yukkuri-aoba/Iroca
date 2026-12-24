@@ -70,6 +70,9 @@
     right: 0;
     bottom: 0;
     padding-bottom: 2px;
+    /* 帯は書き出し欄の字の途中を横切って重なるので、上端に線を引いて、重ねた帯だと分かるようにする。 */
+    border-top-width: 1px;
+    border-top-color: var(--unity-colors-default-border);
     background-color: var(--unity-colors-window-background);
     display: none;
 }
@@ -95,6 +98,11 @@
 /* 編集内容を消すリセットを、よく押すマニュアルと隣り合わせにしない。 */
 .iroca-toolbar__reset {
     margin-right: 16px;
+}
+
+/* 右のボタンは縮めない(縮むと字が欠けるうえ、入りきらないことが幅に出ず、言語のボタンをまとめる判断が働かない)。 */
+.iroca-toolbar__button {
+    flex-shrink: 0;
 }
 
 .iroca-toolbar__languages {
