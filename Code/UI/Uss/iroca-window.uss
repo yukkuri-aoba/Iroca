@@ -748,9 +748,13 @@
     margin-left: 0;
 }
 
+/* 名前は C# で切ってあり、ふつうは入る。入らないときの保険に、列の端で断ち切らず省略する。 */
 .iroca-mask__summary {
     font-size: 10px;
     margin: 0 3px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .iroca-mask__edit--armed {

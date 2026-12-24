@@ -91,9 +91,11 @@ namespace Iroca {
                 _summaryTarget = target;
                 _summaryLayer = layer;
                 _summaryLang = Localization.CurrentLanguage;
-                ZoneCard.SetText(_summary, string.Format(Localization.MaskCurrentTargetFormat, target, layer));
+                // 切るのは名前だけにする。全体を後ろから省略すると、いちばん大事な種類(除外・含める)から消える。
+                ZoneCard.SetText(_summary, string.Format(Localization.MaskCurrentTargetFormat, ShortName(target), layer));
+                ZoneCard.SetTooltip(_summary, string.Format(Localization.MaskCurrentTargetFormat, target, layer)
+                    + "\n" + Localization.MaskCurrentTargetTooltip);
             }
-            ZoneCard.SetTooltip(_summary, Localization.MaskCurrentTargetTooltip);
 
             ZoneCard.SetText(_edit, Localization.MaskEditOpen);
             ZoneCard.SetTooltip(_edit, Localization.MaskEditOpenTooltip);
@@ -101,6 +103,22 @@ namespace Iroca {
             ZoneCard.SetClass(_edit, UssClass + "__edit--armed", mv.maskPaintActive);
 
             _mesh.Refresh();
+        }
+
+        // まとめに出す名前の長さの上限(文字数。… を含む)。設定列の下限の幅でも、日英とも種類まで 1 行に入る長さ。
+        internal const int MaxSummaryNameLength = 14;
+
+        /// <summary>まとめの 1 行に出す名前(長ければ後ろを … にする。全文はツールチップに出す)。</summary>
+        internal static string ShortName(string name) {
+            if (name == null || name.Length <= MaxSummaryNameLength) {
+                return name;
+            }
+            int keep = MaxSummaryNameLength - 1;
+            // 2 つで 1 文字の組(絵文字など)の途中では切らない。
+            if (char.IsHighSurrogate(name[keep - 1])) {
+                keep--;
+            }
+            return name.Substring(0, keep) + "…";
         }
 
         /// <summary>メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。</summary>

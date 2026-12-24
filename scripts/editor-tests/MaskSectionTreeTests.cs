@@ -140,6 +140,32 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(Q<Foldout>(section, "iroca-mask-foldout").value, "畳んだ状態が写っていない");
         }
 
+        // 長いゾーン名でも、マスクの種類(除外・含める)は省略されずに見え、全文はツールチップの 1 行目で読める。
+        [Test]
+        public void Summary_KeepsTheLayerAndShowsTheFullNameInTheTooltip() {
+            var mv = _win._maskView;
+            mv.maskFoldout = true;
+            const string longName = "とても長いゾーンの名前 Very_Long_Zone_Name_2026_final";
+            int index = _win.Editing.AddZone();
+            _win.Session.zones[index].name = longName;
+            mv.SelectMaskTarget(index);
+            _win.RefreshSections();
+            var summary = Q<Label>(Section, "iroca-mask-summary");
+            Assert.AreEqual(string.Format(Localization.MaskCurrentTargetFormat, MaskSection.ShortName(longName), mv.ActiveLayerName()),
+                summary.text, "種類まで見えるまとめになっていない");
+            Assert.AreEqual(string.Format(Localization.MaskCurrentTargetFormat, longName, mv.ActiveLayerName()),
+                summary.tooltip.Split('\n')[0], "ツールチップの 1 行目に全文が無い");
+
+            Assert.AreEqual("上着", MaskSection.ShortName("上着"), "短い名前を変えた");
+            string cut = MaskSection.ShortName(longName);
+            Assert.LessOrEqual(cut.Length, MaskSection.MaxSummaryNameLength);
+            StringAssert.EndsWith("…", cut);
+            // 絵文字(2 つで 1 文字)の途中で切ると、文字化けの記号が残る。
+            string emoji = new string('a', MaskSection.MaxSummaryNameLength - 2) + "😀😀";
+            Assert.IsFalse(char.IsHighSurrogate(MaskSection.ShortName(emoji)[MaskSection.ShortName(emoji).Length - 2]),
+                "2 つで 1 文字の組の途中で切った");
+        }
+
         // メッシュが無いとき、島の表示と UV の詳しい表示は押せず、理由と使えるようにする方法をツールチップに出す。
         [Test]
         public void MeshRow_DisabledTogglesExplainWhy() {
