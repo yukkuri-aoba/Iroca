@@ -156,6 +156,102 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(mv.SuggestControllerIfCreated != null && MaskSuggestBridge.Service != null, Shown(ai));
         }
 
+        // 右クリックの AI 提案の注意書きは結果のたびに出入りするので、操作のボタンより下にまとまっていて、出入りしてもボタンを動かさない。
+        // 処理中の案内も、中身の並びに入らず下端に重なる。
+        [Test]
+        public void BrushPalette_NotesThatComeAndGoStayBelowTheButtons() {
+            var root = OpenBrushWindow(_win).rootVisualElement;
+            var content = Q<VisualElement>(root, "iroca-brush-content");
+            var notes = Q<VisualElement>(root, "iroca-brush-ai-notes");
+            foreach (string name in new[] { "iroca-brush-ai-no-zone", "iroca-brush-ai-flood", "iroca-brush-ai-empty-proposal",
+                         "iroca-brush-ai-empty-restart", "iroca-brush-ai-commit" }) {
+                Assert.AreSame(notes, Q<VisualElement>(root, name).parent, $"{name} が、いちばん下の入れ物に無い");
+            }
+            Assert.AreEqual(content.childCount - 1, content.IndexOf(notes), "注意書きがいちばん下に無い");
+            Assert.Less(content.IndexOf(Q<Button>(root, "iroca-brush-clear")), content.IndexOf(notes));
+            // AI が無いときは、前の結果の注意書きごと隠れる。
+            Assert.AreEqual(Shown(Q<VisualElement>(root, "iroca-brush-ai")), Shown(notes));
+
+            var job = Q<VisualElement>(root, "iroca-brush-job");
+            Assert.IsFalse(content.Contains(job), "処理中の案内が中身の並びに入っている");
+            Assert.IsTrue(job.ClassListContains("iroca-brush__job"), "処理中の案内が下端に重ねる見た目になっていない");
+        }
+
+        // クリアのボタンは長い名前を省略するので、種類を先に書き、全文をツールチップの 1 行目に出す。
+        [Test]
+        public void BrushPalette_ClearButtonKeepsKindFirstAndFullTextInTooltip() {
+            var brush = OpenBrushWindow(_win);
+            var clear = Q<Button>(brush.rootVisualElement, "iroca-brush-clear");
+            var mv = _win._maskView;
+            mv.SelectMaskTarget(-1);
+            brush.RefreshPalette();
+            StringAssert.Contains(Localization.MaskTargetCommonShort, clear.text);
+            StringAssert.StartsWith(string.Format(Localization.ClearMaskTargetFormat, Localization.MaskTargetCommon, Localization.Exclude) + "\n",
+                clear.tooltip);
+
+            int index = _win.Editing.AddZone();
+            string name = new string('W', 80);
+            _win.Session.zones[index].name = name;
+            mv.SelectMaskTarget(index);
+            mv.SelectIncludeLayer(true);
+            brush.RefreshPalette();
+            int kind = clear.text.IndexOf(Localization.Include, System.StringComparison.Ordinal);
+            Assert.GreaterOrEqual(kind, 0, "どちらの種類を消すかが無い");
+            Assert.Less(kind, clear.text.IndexOf(name, System.StringComparison.Ordinal), "省略で先に欠ける所に種類がある");
+            StringAssert.StartsWith(clear.text + "\n", clear.tooltip, "全文がツールチップの 1 行目に無い");
+        }
+
+        // 一覧の項目は、名前の「/」でサブメニューに割れず、同じ名前でも見分けられる。
+        [Test]
+        public void ZoneMenuItems_AreNumberedAndHaveNoSeparator() {
+            Assert.AreEqual("1. 袖／裾", MenuText.ZoneItem(0, "袖/裾"));
+            Assert.AreNotEqual(MenuText.ZoneItem(0, "同じ"), MenuText.ZoneItem(1, "同じ"));
+        }
+
+        // 言語を替えると、開いたままのマスク編集ウィンドウのタブの名前も替わる(替わらないときは作り直さない)。
+        [Test]
+        public void BrushWindow_TitleFollowsLanguage() {
+            var before = Localization.CurrentLanguage;
+            try {
+                Localization.CurrentLanguage = LanguageMode.Japanese;
+                var brush = OpenBrushWindow(_win);
+                brush.RefreshPalette();
+                Assert.AreEqual(Localization.MaskEditWindowTitle, brush.titleContent.text);
+                Localization.CurrentLanguage = LanguageMode.English;
+                brush.RefreshPalette();
+                Assert.AreEqual(Localization.MaskEditWindowTitle, brush.titleContent.text, "タブの名前が前の言語のまま");
+            } finally {
+                Localization.CurrentLanguage = before;
+            }
+        }
+
+        // インスペクターの影の色の行は、チェックの中の要素に省略のクラスを付ける。Unity の中の作りが変わって見つからなくなったら知らせる。
+        [Test]
+        public void ToggleParts_UsedForEllipsisExist() {
+            var toggle = new Toggle { text = "material" };
+            Assert.IsNotNull(toggle.Q(className: Toggle.inputUssClassName));
+            Assert.IsNotNull(toggle.Q(className: Toggle.checkmarkUssClassName));
+            Assert.IsNotNull(toggle.Q<Label>(className: Toggle.textUssClassName));
+        }
+
+        // 前の版で作ったレシピの案内に、差し込んだ範囲との間の余計な空白が無い(「より前 の版」にならない)。
+        [Test]
+        public void OutdatedRecipeText_HasNoStraySpaceInJapanese() {
+            var before = Localization.CurrentLanguage;
+            try {
+                Localization.CurrentLanguage = LanguageMode.Japanese;
+                string range = RecipeOutputVersion.ReleasesOf(0);
+                foreach (string text in new[] {
+                             string.Format(Localization.RecipeOutdatedFormat, range),
+                             string.Format(Localization.RecipeOutdatedNoticeFormat, range),
+                             string.Format(Localization.OutdatedUploadFormat, 1, range, "") }) {
+                    StringAssert.Contains(range + "の版で", text);
+                }
+            } finally {
+                Localization.CurrentLanguage = before;
+            }
+        }
+
         [Test]
         public void BrushPalette_ShowsMissingHostAndNoTexture() {
             var brush = OpenBrushWindow(null);
@@ -216,6 +312,7 @@ namespace Iroca.EditorTests {
             var scope = Q<Label>(first, "iroca-recolor-recipe-scope");
             Assert.IsTrue(Shown(scope), "読めるレシピなのに範囲の数が出ない");
             Assert.AreEqual(string.Format(Localization.RecolorScopeFormat, 1, 1), scope.text, "範囲(子のマテリアル)が数えられていない");
+            Assert.AreEqual(readable.name, Q<Label>(first, "iroca-recolor-recipe-name").tooltip, "省略された名前の全文が出ない");
             Assert.IsTrue(Q<Button>(first, "iroca-recolor-recipe-open").enabledSelf);
 
             var second = Q<VisualElement>(root, "iroca-recolor-recipe-1");
