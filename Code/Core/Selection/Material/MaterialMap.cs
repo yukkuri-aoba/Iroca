@@ -1488,15 +1488,17 @@ namespace Iroca
         /// 領域の数の配列だけを持つ(画素数の大きさの配列は作らない)。
         /// </summary>
         internal SoftEdge SoftEdgeBand(bool[] selected, double width, string zoneId = null) {
-            // 帯は、選んだ領域・幅・なだらかな接触の判定(診断の切り替えを含む)だけで決まる。ゾーンごとに最後の帯を持ち、入力が同じ手(色だけ変えた手・
-            // ほかのゾーンだけ変えた手)は使い回す。1 件だけだと、ゾーンが 2 つあるだけで互いに追い出し合い、強さと F の控えも毎回作り直しになる。
+            // 帯は、選んだ領域・幅・なだらかな接触の判定(診断の切り替えを含む)だけで決まる。ゾーンごとに直近の数個を持ち、入力が同じ手(許容範囲だけ
+            // 動かして選ぶ領域が変わらない手・行き来して前の選び方に戻った手・ほかのゾーンだけ変えた手)は使い回す。強さと F の控えも一緒に残る。
             // 返すのは写し(呼ぶ側が升の印や倍率を書き足すので、控えは書かせない)。
             bool contactAny = DebugCaptureHooks.SoftEdgeAny;
             lock (_bandGate) {
-                foreach (HeldBand held in _bands) {
-                    if (held.Width == width && held.ContactAny == contactAny && selected.AsSpan().SequenceEqual(held.Selected)) {
-                        return held.Edge?.Copy();
-                    }
+                int k = _bands.FindIndex(held => held.Width == width && held.ContactAny == contactAny && selected.AsSpan().SequenceEqual(held.Selected));
+                if (k >= 0) {
+                    HeldBand hit = _bands[k];
+                    _bands.RemoveAt(k);
+                    _bands.Insert(0, hit);
+                    return hit.Edge?.Copy();
                 }
             }
             SoftEdge built = SoftEdgeBandCompute(selected, width);
@@ -1504,8 +1506,8 @@ namespace Iroca
                 ZoneId = zoneId ?? "", Selected = built != null ? built.Selected : (bool[])selected.Clone(), Width = width, ContactAny = contactAny, Edge = built,
             };
             lock (_bandGate) {
-                DropBandsLocked(held => held.ZoneId == added.ZoneId);
                 _bands.Insert(0, added);
+                KeepNewestBandsLocked(added.ZoneId, MaxBandsPerZone);
                 if (_bands.Count > MaxHeldBands) {
                     HeldBand oldest = _bands[_bands.Count - 1];
                     DropBandsLocked(held => held == oldest);
@@ -1514,7 +1516,7 @@ namespace Iroca
             return built?.Copy();
         }
 
-        /// <summary>ゾーンの、最後に作った境の帯。</summary>
+        /// <summary>ゾーンの境の帯。</summary>
         private sealed class HeldBand {
             public string ZoneId;
             public bool[] Selected;
@@ -1523,8 +1525,10 @@ namespace Iroca
             public SoftEdge Edge;       // null = 帯は無い
         }
 
-        // 持つ帯の数の上限。ふつうはゾーンの数だけ(RetainZoneBands が、無くなったゾーンの分を外す)。
+        // 持つ帯の数の上限(全部のゾーンの合計)。無くなったゾーンの分は RetainZoneBands が、動かし終えたゾーンの古い分は KeepNewestBand が外す。
         internal const int MaxHeldBands = 16;
+        // 1 つのゾーンの、持つ帯の数の上限。許容範囲を行き来すると、直近の数個の帯の間を往復する。
+        internal const int MaxBandsPerZone = 3;
 
         private readonly object _bandGate = new object();
         private readonly List<HeldBand> _bands = new List<HeldBand>();   // 新しい順
@@ -1535,10 +1539,24 @@ namespace Iroca
                 if (which(_bands[k])) {
                     SoftEdge edge = _bands[k].Edge;
                     _bands.RemoveAt(k);
-                    if (edge != null) {
-                        ReleaseSoftMemosOf(edge.Table);
-                    }
+                    ReleaseSoftPairsOf(edge);
                 }
+            }
+        }
+
+        // ゾーンの帯を、新しい順に keep 個だけ残す(_bandGate を持って呼ぶ)。
+        private void KeepNewestBandsLocked(string zoneId, int keep) {
+            List<HeldBand> own = _bands.FindAll(held => held.ZoneId == zoneId);
+            if (own.Count > keep) {
+                own.RemoveRange(0, keep);
+                DropBandsLocked(own.Contains);
+            }
+        }
+
+        /// <summary>ゾーンの境の帯を、一番新しい 1 つだけにする(動かし終えた後の確定から。帯の控えは大きいので、行き来のための分は残さない)。</summary>
+        internal void KeepNewestBand(string zoneId) {
+            lock (_bandGate) {
+                KeepNewestBandsLocked(zoneId ?? "", 1);
             }
         }
 
@@ -1690,6 +1708,8 @@ namespace Iroca
         /// <summary>
         /// 帯 edge(画像 w × h。rgba は画素ごとの 4 バイト R, G, B, A = Color32 の並び)の、組の控え((領域, 色) → (強さ, F))を借りる(使い終わったら <see cref="SoftEdgePairMemo.Release"/>)。
         /// 同じ帯の控えがあればそれを、無ければ全部の組をまとめて求めて(<see cref="SoftEdgeKernel.FillPairs"/>)一覧へ入れる。
+        /// 同じゾーンのほかの帯の控えがあれば、一番新しいものから値の変わらない組を写し、変わった組だけを求める
+        /// (<see cref="SoftEdgePairMemo.TryCarry"/>。許容範囲を 1 段動かすと選ぶ領域が少しだけ変わる)。
         /// 近くの領域が無い帯・組が多すぎる帯(表が上限を超える)は null(呼ぶ側は画素ごとに計算する)。多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
         /// </summary>
         internal SoftEdgePairMemo AcquireSoftPairs(SoftEdge edge, byte* rgba, int w, int h) {
@@ -1702,6 +1722,7 @@ namespace Iroca
                     return known.IsEmpty ? null : known.AddRef();
                 }
             }
+            SoftEdgePairMemo previous = AcquireNewestOfZone(edge, out SoftEdge before);
             long bandPixels = 0;    // 帯の升の画素の数(領域の表の面積から)。組の数はこれを超えない
             for (int r = 1; r <= _regions.RegionCount; r++) {
                 if (edge.Listed[r]) {
@@ -1709,7 +1730,14 @@ namespace Iroca
                 }
             }
             int maxPairs = (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), bandPixels);
-            SoftEdgePairMemo built = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
+            SoftEdgePairMemo built;
+            try {
+                built = previous != null
+                    ? SoftEdgePairMemo.TryCarry(previous, edge, before.Listed, _regions, rgba, w, h, maxPairs)
+                    : SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
+            } finally {
+                previous?.Release();
+            }
             if (!built.IsEmpty) {
                 try {
                     SoftEdgeKernel.FillPairs(built, edge, PixelProcessor.RecolorMinStrength);
@@ -1741,6 +1769,84 @@ namespace Iroca
             }
         }
 
+        /// <summary>
+        /// 帯 edge の升の画素(labels・rgba は w × h の画素ごとの領域番号と 4 バイトの色)の F を、まとめて求めて sources へ書く(0 = まだ、の所だけ)。
+        /// 値は <see cref="SoftEdgeSource"/> を四捨五入した物と同じ。操作中の縮小の画素は平均した色なので、元の解像度の組の控えに無く、1 画素ずつ求めると
+        /// 帯が替わったコマだけ 0.4 秒止まっていた(4096 の黒い布。.NET・16 並列)。組にまとめると、指数関数の項を同じ色の画素で使い回せる。
+        /// 書くのは強さ strength が strengthMin より大きい画素だけ(塗らない画素の F は読まれない)。色移りの升(別の式)と、近くの領域の和が 0 の組も
+        /// 書かない。書かなかった画素の F が要れば、使う所で 1 つずつ求める。
+        /// </summary>
+        internal void FillSources(SoftEdge edge, int* labels, byte* rgba, int w, int h, float* strength, float strengthMin, uint* sources) {
+            if (edge.Lists == null) {
+                return;
+            }
+            // 求める画素だけ領域の番号を残し、ほかは 0(帯の升でない)にした写し。
+            using var wantedBuffer = new NativeBuffer((long)w * h * sizeof(int), NativeUsage.Work);
+            int* wanted = (int*)wantedBuffer.Ptr;
+            int any = 0;
+            Parallel.For(0, h, CoreParallelism.Options(), y => {
+                bool rowAny = false;
+                for (int i = y * w, end = i + w; i < end; i++) {
+                    int label = labels[i];
+                    bool want = sources[i] == 0u && strength[i] > strengthMin && edge.Listed[label] && !(edge.TintOn != null && edge.TintOn[label]);
+                    wanted[i] = want ? label : 0;
+                    rowAny |= want;
+                }
+                if (rowAny) {
+                    System.Threading.Volatile.Write(ref any, 1);
+                }
+            });
+            if (any == 0) {
+                return;
+            }
+            using SoftEdgePairMemo pairs = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, wanted, rgba, w, h,
+                Math.Min(w * h, SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes)));
+            if (pairs.IsEmpty) {
+                return;
+            }
+            SoftEdgeKernel.FillPairs(pairs, edge, -1f);     // どの強さの組の F も求める(縮小の画素の強さは、組の強さと別に決まる)
+            Parallel.For(0, h, CoreParallelism.Options(), y => {
+                for (int i = y * w, end = i + w; i < end; i++) {
+                    if (wanted[i] != 0) {
+                        byte* p = rgba + (long)i * 4;
+                        int slot = pairs.Find(SoftEdgePairMemo.KeyOf(wanted[i], p[0], p[1], p[2]));
+                        sources[i] = slot >= 0 ? *pairs.SourceAt(slot) : 0u;
+                    }
+                }
+            });
+        }
+
+        // 帯 edge と同じゾーンのほかの帯の、組の控えのうち一番新しいものを借りる(無ければ null。使い終わったら Release)。before はその帯。
+        private SoftEdgePairMemo AcquireNewestOfZone(SoftEdge edge, out SoftEdge before) {
+            lock (_bandGate) {
+                string zoneId = _bands.Find(held => held.Edge != null && held.Edge.Table == edge.Table)?.ZoneId;
+                foreach (HeldBand held in _bands) {
+                    before = held.Edge;
+                    if (held.ZoneId != zoneId || before == null || before.Table == edge.Table || before.Lists != edge.Lists || before.Width != edge.Width) {
+                        continue;
+                    }
+                    SoftEdgeRegion[] table = before.Table;
+                    lock (_pairGate) {
+                        SoftEdgePairMemo memo = _pairMemos.Find(m => m.IsOf(table) && !m.IsEmpty);
+                        if (memo != null) {
+                            return memo.AddRef();
+                        }
+                    }
+                }
+            }
+            before = null;
+            return null;
+        }
+
+        /// <summary>地図が持っている組の控えの数(検査用)。</summary>
+        internal int SoftPairMemoCount {
+            get {
+                lock (_pairGate) {
+                    return _pairMemos.Count;
+                }
+            }
+        }
+
         // 一覧から同じ鍵の控えを探し、あれば先頭へ移して返す(_pairGate を持って呼ぶ)。
         private SoftEdgePairMemo FindPairMemoLocked(SoftEdge edge, int w, int h) {
             for (int k = 0; k < _pairMemos.Count; k++) {
@@ -1754,11 +1860,14 @@ namespace Iroca
             return null;
         }
 
-        // 領域の表が table の帯の、強さと F の控えを手放す(使っている最中の仕事は自分の参照を持つ)。
-        private void ReleaseSoftMemosOf(SoftEdgeRegion[] table) {
+        // 帯 edge(null 可)の、強さと F の控えを手放す(使っている最中の仕事は自分の参照を持つ)。
+        private void ReleaseSoftPairsOf(SoftEdge edge) {
+            if (edge == null) {
+                return;
+            }
             lock (_pairGate) {
                 for (int k = _pairMemos.Count - 1; k >= 0; k--) {
-                    if (_pairMemos[k].IsOf(table)) {
+                    if (_pairMemos[k].IsOf(edge.Table)) {
                         _pairMemos[k].Release();
                         _pairMemos.RemoveAt(k);
                     }

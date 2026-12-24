@@ -79,8 +79,13 @@ namespace Iroca {
             /// <summary>
             /// マスクの契約の後の強度を書く。後段が読むのは範囲 scan の中だけ(<see cref="ZoneState.Scan"/>)なので、
             /// その外は 0 として書く(ぼかしの書き先は範囲の外を書かない)。行ごとに自分の行だけを書く。
+            /// 操作中の縮小の写しが差し込む口があれば、写さずにそのまま縮める(範囲の外の強さは 0 のまま)。
             /// </summary>
             public void Write(float* strength, int w, int h, in SelectionCache.PostBox scan, ParallelOptions po) {
+                if (Probe != null) {
+                    BoxDownsampleStrength(strength, w, h, Probe.Into, Probe.W, Probe.H, po);
+                    return;
+                }
                 bool* sel = Selected;
                 float* outS = Strength;
                 bool has = scan.Has;
@@ -104,20 +109,55 @@ namespace Iroca {
 
         /// <summary>
         /// 操作中の縮小の写し(<see cref="RunMaterialSelectionFromFull"/>)が、元の解像度の選択(<see cref="SimulateSelection"/>)の
-        /// 途中へ差し込む口。元の解像度の選択キャッシュの項目が合う(取り出す前)と、その項目の番号で <see cref="TryServe"/> を呼ぶ。
-        /// true が返ったら、呼び出し側が縮小後の強さを自分の選択キャッシュから取り出し済みなので、元の解像度の選択はそこで止まる
-        /// (強さを書かず、取り出しも縮小もしない)。
+        /// 途中へ差し込む口。縮小後の強さの書き先と、その控え(縮小用の選択キャッシュの項目)を持つ。
+        /// 元の解像度の選択は、控えがあれば取り出してそこで止まり(<see cref="TryServe"/>・<see cref="TryServeDecided"/>)、無ければ
+        /// 強さを行ごとに求めながら縮めるか(<see cref="MaterialStrengthRows.ShrinkInto"/>)、強さの配列を作ってから縮める(<see cref="SelectionSink.Write"/>)。
+        ///
+        /// 控えの鍵は「地図の番号(<see cref="MaterialScene.Id"/>。原本ごとに別) + 元の解像度の選択の鍵(許容範囲を含む) + 縮小側の選択の鍵
+        /// (許容範囲を除く)」。縮小前の強さを決めるのは、原本・元の解像度の選択の鍵・除外マスクの 3 つで、除外マスクは取り出しが中身を比べる。
+        /// 含めるマスクは鍵に入らないので、あるゾーンは控えない(Cache が null)。縮小の寸法は項目の寸法が見る。
         /// </summary>
         private sealed class FullSelectionProbe {
-            public System.Func<long, bool> TryServe;
-            /// <summary>
-            /// 元の解像度の選択が最後に使った(取り出した)項目の番号。0 = 選択を計算し直した(項目の番号が分からない)。
-            /// 取り出しと取り出しの間に項目が替わっても、強さを写した項目の番号になるよう、取り出すたびに書き直す。
-            /// </summary>
+            /// <summary>縮小後の強さの書き先(W × H)。</summary>
+            public float* Into;
+            public int W, H;
+            /// <summary>縮小用の選択キャッシュ(null = 控えない)と、その項目の鍵の材料。</summary>
+            public SelectionCache Cache;
+            public string ZoneId, KeyTail;
+            public NativeBitMask CommonMask, ZoneMask;
+            public SelectionCache.MaskReuseCheck ExclusionUnchanged;
+
+            /// <summary>控えから取り出した(Into・Box・EntryId が揃っている)。</summary>
+            public bool Served;
+            public SelectionCache.PostBox Box;
             public long EntryId;
+            /// <summary>この手の控えの鍵と、選択を決めた材料(決めていなければ null)。</summary>
+            public string Key;
+            public SelectionCache.DecisionNote Note;
             /// <summary>選択を計算し直したときの、境の帯(BandKnown が偽なら計算していない。Band の null は「帯が無い」)。</summary>
             public MaterialMap.SoftEdge Band;
             public bool BandKnown;
+
+            /// <summary>地図 scene・元の解像度の選択の鍵 fullKey の強さを控えていれば取り出す。</summary>
+            public bool TryServe(MaterialScene scene, string fullKey) {
+                if (Cache == null) {
+                    return false;
+                }
+                // 先頭の "ff|" で、縮小した画像で選ぶ道の鍵(BuildSelectionKey は数字で始まる)と取り違えない。
+                Key = "ff|" + scene.Id + "|" + fullKey + "|" + KeyTail;
+                return TryCopy();
+            }
+
+            /// <summary>前の手と同じ材料 note から決めた選択なら、控えの鍵を付け替えて取り出す(<see cref="SelectionCache.TryRekey"/>)。</summary>
+            public bool TryServeDecided(SelectionCache.DecisionNote note, CancellationToken ct) {
+                Note = note;
+                return Cache != null && Cache.TryRekey(ZoneId, Key, note, W, H, ct) && TryCopy();
+            }
+
+            private bool TryCopy() {
+                Served = Cache.TryCopy(ZoneId, Key, W, H, Into, CommonMask, ZoneMask, ExclusionUnchanged, out Box, out EntryId);
+                return Served;
+            }
         }
 
         /// <summary>

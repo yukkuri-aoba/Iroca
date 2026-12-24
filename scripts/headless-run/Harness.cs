@@ -124,6 +124,8 @@ namespace Iroca {
         public string zones { get; set; }
         public string mask { get; set; }
         public string @out { get; set; }
+        // true なら、確定ではなく操作中のコマ(ドラッグ中の追従)として処理する。出力は縮小寸法(ProxyMaxSize)。
+        public bool drag { get; set; }
     }
 
     internal sealed class SessionConfig {
@@ -1627,7 +1629,9 @@ namespace Iroca {
         // セッション内で持ち越す(PreviewView._selectionCache)。ここを再現し、
         // 「各ステップの出力がフレッシュ単発実行と byte 一致するか」を Python 側テスト
         // (test_session_state.py)が検証する。キーの取りこぼし=誤ヒットはここで露見する。
-        private static int RunSession(string sessionPath) {
+        // drag の手は、操作中のコマ(PreviewPipeline.ScheduleProxyPreview)と同じ組み立てで回す: 縮小用の選択キャッシュを別に持ち越し、
+        // 元の解像度の地図と選択は確定と同じキャッシュを使う。確定 → ドラッグの数十コマ → 確定、の並びの速さと出力を見るのに使う。
+        private static unsafe int RunSession(string sessionPath) {
             var cfg = JsonSerializer.Deserialize<SessionConfig>(File.ReadAllText(sessionPath), CaseInsensitiveJson);
 
             var (w, h, basePixels) = ReadRgbaRaw(cfg.input);
@@ -1637,6 +1641,14 @@ namespace Iroca {
             // 値になるので、性能計測(dev_safe/scripts/perf_bench.py)はこの経路を使う。
             DebugCaptureHooks.OnPerfReport += WritePerfPhases;
             var ids = new Dictionary<string, string>();
+            using var proxySelCache = new SelectionCache();
+            Color32[] proxyRaw = null, proxyStats = null;
+            int proxyW = 0, proxyH = 0;
+            if (cfg.steps.Exists(s => s.drag)) {
+                PixelProcessor.ComputeFitSize(w, h, IrocaConsts.Preview.ProxyMaxSize, out proxyW, out proxyH, out float proxyScale);
+                proxyRaw = PixelProcessor.BoxDownsample(basePixels, w, h, proxyW, proxyH, proxyScale);
+                proxyStats = ProxyStatsPixels(basePixels, w, h);
+            }
             int step = 0;
             foreach (var s in cfg.steps) {
                 var (mw, mh, common) = ReadMaskRaw(s.mask);
@@ -1648,6 +1660,19 @@ namespace Iroca {
                 };
                 var (zoneList, st, zoneMasks, _) = LoadZones(s.zones, ids);
                 AttachZoneMasks(masks, zoneMasks);
+                if (s.drag) {
+                    var frame = (Color32[])proxyRaw.Clone();
+                    fixed (Color32* fullPx = basePixels) {
+                        var settings = st.ToRecolorSettings();
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, selCache);
+                        ProcessZones(frame, proxyW, proxyH, masks, zoneList, st, proxySelCache, source: proxyRaw, proxyFrom: from, stats: proxyStats);
+                    }
+                    masks.Release();
+                    WriteRawRgba(s.@out, proxyW, proxyH, frame);
+                    Console.WriteLine($"OK-SESSION step={step} {proxyW}x{proxyH} -> {s.@out} (zones={zoneList.Count}, drag)");
+                    step++;
+                    continue;
+                }
                 var pixels = (Color32[])basePixels.Clone();
                 ProcessZones(pixels, w, h, masks, zoneList, st, selCache, source: basePixels);
                 masks.Release();

@@ -147,10 +147,14 @@
 | `Code/Core/Selection/PixelProcessor.Selection.cs` | 2 |
 | `Code/Core/Selection/PixelProcessor.SelectionKey.cs` | 0 |
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs` | 0 |
+| `Code/Core/Selection/Decision/PixelProcessor.MaterialShrink.cs` | 0 |
+| `Code/Core/Selection/Decision/PixelProcessor.MaterialStrength.cs` | 0 |
+| `Code/Core/Selection/Decision/PixelProcessor.TranslucentReach.cs` | 0 |
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
 | `Code/Core/Selection/Material/NearRegionLists.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgeKernel.cs` | 0 |
+| `Code/Core/Selection/Material/SoftEdgePairMemo.Carry.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgePairMemo.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgeRegion.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
@@ -547,7 +551,8 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `MaxHeldBands` | `16` | 設計 | — | 地図が持つ境の帯の数の上限（ふつうはゾーンの数だけ。帯 1 つは領域の数の大きさ）。組の控えの数の上限も同じ（合計のバイト数の上限は別にある）。速さと使う量の取り引きで、出力には効かない |
+| `MaxHeldBands` | `16` | 設計 | — | 地図が持つ境の帯の数の上限（全部のゾーンの合計。帯 1 つは領域の数の大きさ）。組の控えの数の上限も同じ（合計のバイト数の上限は別にある）。速さと使う量の取り引きで、出力には効かない |
+| `MaxBandsPerZone` | `3` | 設計 | — | 許容範囲を動かしている間に、1 つのゾーンが持つ境の帯の数の上限。行き来すると直近の数個の帯の間を往復するので、その分を作り直さない。手を離した後の確定で 1 つに減らす。速さと使う量の取り引きで、出力には効かない |
 | `PlaneChromaScale` | `0.01` | 実測 | — | 色の平面の半径を縮める幅。T5 の P1 の掃引（開発 33 被写体）で 0.0075〜0.015 が台地。アバターを 1 体ずつ外して選び直しても同じ値（dev_safe `docs/t5_p0_regions.md`） |
 | `PlaneLightFloor` | `0.1` | 設計 | — | 明度で割るときの下限。黒の近くの量子化で (a, b) / L が暴れないように。0.05〜0.2 で結果はほぼ同じ |
 | `PlaneBandwidth` | `0.3` | 実測 | — | 色の平面の分布のぼかしの幅。同じ掃引で 0.2〜0.3 が台地。アバターを外して選び直しても同じ値 |
@@ -603,7 +608,36 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 |---|---|---|---|---|
 | `ThinLeftoverMargin` | `(int)Math.Ceiling((1f - MixAlphaPure) * 255f)` | 計算 | — | 細い縁の画素が選ばれた領域の色の箱に入るとみなす余白（各成分 26）。被覆率が「素材そのもの」（`MixAlphaPure` = 0.9。再着色側の定数の流用）とみなせる範囲 = 素材から 1 − 0.9 の割合。`MixAlphaPure` を動かすとここも動く（以前は式が直書きだった） |
 | `MaxSampledBands` | `3` | 設計 | — | 操作中の縮小の画素へ写した境の帯の数の上限（1 つ約 2.3MB）。色だけ変えたコマは段の控えが同じ写しを持つので、直近の数個で足りる。速さと使う量の取り引きで、出力には効かない |
+| `MaxShrunk` | `4` | 設計 | — | 操作中の縮小後の強さの控えの数の上限（全部のゾーンの合計。1 つ約 3MB。1 つのゾーンの分は `MaxBandsPerZone` まで）。動かしているゾーンの帯の分だけあれば足りる。速さと使う量の取り引きで、出力には効かない |
+| `MaxChoices` | `4` | 設計 | — | 領域の選び方（領域の選択と色移りの升）の控えの数の上限（1 つは領域の数の大きさ）。許容範囲を標準より下で動かすコマと、行き来して同じ値に戻るコマで、選び直さない。出力には効かない |
 | `BothOne` | `0x3F8000003F800000L` | 定義 | — | 1f が 2 つ並んだビット。強さの行を 2 画素ずつ読み飛ばすための比較の相手 |
+
+## `Code/Core/Selection/Decision/PixelProcessor.MaterialShrink.cs`
+
+操作中の縮小後の強さの控えと、縮小の区切り。どちらの定数も、直す縮小先の画素を見つける細かさだけで、出力は 1 ビットも変わらない。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `LevelShift` | `2` | 計算 | — | スポイト色から離れた階調（0〜255）を 64 段に分けるときの桁の数。縮小先の画素ごとの印を 1 つの `ulong`（64 ビット）に収めるため。粗いほど、変わらない画素まで求め直す |
+| `NoLevel` | `255` | 定義 | — | 「どの階調でも強さが 0 の画素」の印。段は 0〜63 なので重ならない |
+
+## `Code/Core/Selection/Decision/PixelProcessor.MaterialStrength.cs`
+
+新しい選択の、画素ごとの強さを 1 行ずつ求める段。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MaxStackRow` | `16384` | 定義 | — | 操作中に、元の画像の 1 行ぶんの作業（1 画素 5 バイト）をスタックに置く幅の上限。Unity のテクスチャの辺の上限なので、製品では届かない。超えたら強さの配列を作る道へ戻るだけで、出力は変わらない |
+
+## `Code/Core/Selection/Decision/PixelProcessor.TranslucentReach.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MaxPixels` | `1 << 22` | 設計 | — | 半透明の画素の、つながりの境を前もって求める数の上限（1 画素に作業 4 バイトと、選んだものだけ 21 バイト）。超える画像は強さの配列を作る道へ戻るだけで、出力は変わらない |
+| `RowsPerTask` | `64` | 設計 | — | 並列の 1 つの仕事の行の数（仕事の頭で 2 行を余分に求める）。出力は変わらない |
+| `HasLeft` | `1` | 定義 | — | 印の bit（左の隣も並びにある） |
+| `HasRight` | `2` | 定義 | — | 印の bit（右の隣も並びにある） |
+| `Settled` | `4` | 定義 | — | 印の bit（境が決まった） |
 
 ## `Code/Core/Selection/Material/NearRegionLists.cs`
 

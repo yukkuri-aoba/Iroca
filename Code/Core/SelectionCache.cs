@@ -86,6 +86,18 @@ namespace Iroca {
 
         // 項目の番号(作るたびに進める。控えを、作った時の項目にだけ戻すため)。
         private static long s_nextEntryId;
+
+        /// <summary>
+        /// 選択を決めた材料の控え。鍵が違っても、これが同じ(<see cref="SameAs"/>)なら選択の強さは 1 ビットも違わない、という物だけを入れる。
+        /// 許容範囲を 1 段動かしても選ぶ領域が変わらなかった手で、項目の鍵だけを付け替えて使い回す(<see cref="TryRekey"/>)。
+        /// </summary>
+        internal abstract class DecisionNote {
+            internal abstract bool SameAs(DecisionNote other);
+        }
+
+        private int _decisionHits;
+        /// <summary>材料が同じで鍵を付け替えた数(検査用)。</summary>
+        internal int DecisionHits => Volatile.Read(ref _decisionHits);
         /// <summary>
         /// 保存時の除外マスク(共通・ゾーン。null は除外なし)のままでも、今の除外マスクで計算し直したのと同じ選択に
         /// なるか(中身が同じか)。true なら保存した選択を使う。
@@ -104,6 +116,8 @@ namespace Iroca {
             public long Id;
             // 添えた段の控え(無ければ null)。項目が持ち主。
             public Attachment Memo;
+            // 選択を決めた材料(無ければ null)。
+            public DecisionNote Decision;
             // マスクを掛ける直前の strength のコピー(w×h。通常の作り)。辞書が参照を 1 つ持つ
             public NativeRunLengthFloats Strength;
             // 標本だけを控える作り(ForSamples)の、標本の並びの strength(長さは標本の数)。辞書が参照を 1 つ持つ。
@@ -206,6 +220,18 @@ namespace Iroca {
         /// 使った項目の番号(<paramref name="entryId"/>。外れたら 0)を足したもの。番号は段の控えを取り出す・戻すときに渡す。
         /// </summary>
         public bool TryCopy(string zoneId, string key, int w, int h, float* strengthDst,
+            NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box, out long entryId)
+            => TryRead(zoneId, key, w, h, strength => {
+                if (strengthDst != null) {
+                    strength.CopyTo(strengthDst, w, h);
+                }
+            }, common, zoneMask, reusable, out box, out entryId);
+
+        /// <summary>
+        /// <see cref="TryCopy(string, string, int, int, float*, NativeBitMask, NativeBitMask, MaskReuseCheck, out PostBox, out long)"/> の、全画素へ
+        /// 広げずに畳んだままの強さを read へ渡す形(read の間だけ読める。操作中のコマが 1 行ずつ広げて縮めるため)。
+        /// </summary>
+        internal bool TryRead(string zoneId, string key, int w, int h, Action<NativeRunLengthFloats> read,
             NativeBitMask common, NativeBitMask zoneMask, MaskReuseCheck reusable, out PostBox box, out long entryId) {
             box = default;
             entryId = 0;
@@ -231,9 +257,7 @@ namespace Iroca {
                     }
                     reused = true;
                 }
-                if (strengthDst != null) {
-                    e.Strength.CopyTo(strengthDst, w, h);
-                }
+                read(e.Strength);
             } finally {
                 if (reused) {
                     lock (_gate) {
@@ -254,6 +278,27 @@ namespace Iroca {
             }
             box = e.Box;   // 作った後は変えない項目
             entryId = e.Id;
+            return true;
+        }
+
+        /// <summary>
+        /// ゾーンの項目が、鍵は違っても同じ材料 decision から決めた選択なら、鍵を key へ付け替えて true を返す。項目の番号と、添えた段の控えは
+        /// そのまま残る。除外マスクは見ない(呼ぶ側は、続けて <see cref="TryCopy(string, string, int, int, float*, NativeBitMask, NativeBitMask, MaskReuseCheck, out PostBox, out long)"/>
+        /// で取り出し、そこで比べる)。控えを持たない作り(<see cref="KeepAttachments"/> が偽)と、
+        /// 取り消された処理(<see cref="Clear"/> の後の項目は新しい原本のもの。<see cref="StoreFrom"/> と同じ約束)では、いつも false。
+        /// </summary>
+        internal bool TryRekey(string zoneId, string key, DecisionNote decision, int w, int h, CancellationToken ct) {
+            if (!KeepAttachments || decision == null || string.IsNullOrEmpty(zoneId)) {
+                return false;
+            }
+            lock (_gate) {
+                if (_disposed || ct.IsCancellationRequested || _samples != null || !_byZone.TryGetValue(zoneId, out var e) || e.W != w || e.H != h
+                    || e.Decision == null || !decision.SameAs(e.Decision)) {
+                    return false;
+                }
+                e.Key = key;
+            }
+            Interlocked.Increment(ref _decisionHits);
             return true;
         }
 
@@ -280,7 +325,7 @@ namespace Iroca {
         /// </summary>
         public long StoreFrom(string zoneId, string key, float* strength,
             in PostBox box, NativeBitMask common, NativeBitMask zoneMask, int maskW, int maskH, int w, int h,
-            CancellationToken ct = default) {
+            CancellationToken ct = default, DecisionNote decision = null) {
             if (string.IsNullOrEmpty(zoneId) || (_samples != null && _samples.Length == 0)) {
                 return 0;
             }
@@ -338,6 +383,7 @@ namespace Iroca {
                 }
                 var entry = new Entry {
                     Key = key,
+                    Decision = decision,
                     Id = Interlocked.Increment(ref s_nextEntryId),
                     Strength = runBuf,
                     SampleValues = sampleBuf,
@@ -797,6 +843,15 @@ namespace Iroca {
             void AddRef();
             /// <summary>地図がゾーンごとに持つ物のうち、liveZoneIds に無いゾーンの分を手放す(<see cref="RetainOnly"/> と一緒に呼ばれる)。</summary>
             void RetainZones(ICollection<string> liveZoneIds);
+            /// <summary>動かしている間だけ持つ控えを、ゾーンの一番新しい 1 つだけにする(<see cref="SettleZone"/> から)。</summary>
+            void KeepNewest(string zoneId);
+        }
+
+        /// <summary>ゾーンの操作が終わった(離した後の確定)ことを地図へ伝える。動かしている間の控えを、一番新しい 1 つだけにする。</summary>
+        internal void SettleZone(string zoneId) {
+            lock (_gate) {
+                _scene?.KeepNewest(zoneId);
+            }
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。

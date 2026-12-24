@@ -275,6 +275,35 @@ namespace Iroca {
             });
         }
 
+        /// <summary>印 of の付いた領域ごとに、一覧に any の印の領域が 1 つも載っていないか(<see cref="Ensure"/> した領域だけ)。中身が同じ一覧は 1 度だけ見る。</summary>
+        public bool[] WithoutAny(bool[] of, bool[] any) {
+            var without = new bool[_regionCount + 1];
+            var known = new Dictionary<long, bool>();
+            for (int r = 1; r <= _regionCount; r++) {
+                if (!of[r]) {
+                    continue;
+                }
+                if (!known.TryGetValue(_at[r], out bool none)) {
+                    none = true;
+                    byte[] page = Page(r, out int at, out int count);
+                    fixed (byte* start = page) {
+                        byte* p = start + at;
+                        int id = 0;
+                        for (int k = 0; k < count && none; k++) {
+                            int d = *p++;
+                            if (d >= 128) {
+                                d = ReadRest(d, ref p);
+                            }
+                            none = !any[id += d];
+                        }
+                    }
+                    known.Add(_at[r], none);
+                }
+                without[r] = none;
+            }
+            return without;
+        }
+
         /// <summary>
         /// 探索が読む形に直した領域のつながり: なだらかな接触だけの隣の一覧(CSR)と、色の箱。
         /// 箱は成分ごとに 16 ビットの枠へ分けた 64 ビットで持ち、3 成分の比べを 1 回の引き算で済ませる。

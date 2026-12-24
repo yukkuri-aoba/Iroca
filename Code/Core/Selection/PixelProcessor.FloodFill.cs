@@ -332,7 +332,7 @@ namespace Iroca {
         /// 丸ごと塗っていた(2026-10-20、ワンショット p50: 過検出 922 万のうち 49.5 万、肌の過検出の 58%・瞳の 77%)。
         /// 部位の縁の AA や、残した部位に重なる半透明の層は地続きなので残る。
         /// </summary>
-        private static void DropDetachedTranslucent(float* strength, Color32* px, int w, int h,
+        internal static void DropDetachedTranslucent(float* strength, Color32* px, int w, int h,
             int keepX, int keepY, CancellationToken ct) {
             int len = w * h;
             var po = CoreParallelism.Options(ct);

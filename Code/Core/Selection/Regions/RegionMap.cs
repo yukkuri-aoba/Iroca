@@ -115,6 +115,8 @@ namespace Iroca
         public int* MixtureIndex => _mixtureIndex != null ? (int*)_mixtureIndex.Ptr : null;
         /// <summary>混色の画素の、割り当てなかった側の領域(<see cref="MixtureIndex"/> と同じ並び)。</summary>
         public int* MixturePartner => _mixturePartner != null ? (int*)_mixturePartner.Ptr : null;
+        /// <summary>混色の画素の並び(<see cref="MixtureIndex"/>)は画素の番号の昇順。行 y のぶんは [MixtureRowFirst[y], MixtureRowFirst[y + 1])。</summary>
+        public int[] MixtureRowFirst { get; private set; }
         /// <summary>領域の表。添字は領域の番号(0 は使わない)。</summary>
         public RegionInfo* Regions => (RegionInfo*)_regions.Ptr;
 
@@ -140,6 +142,7 @@ namespace Iroca
             Height = height;
             _labels = new NativeBuffer((long)width * height * sizeof(int), NativeUsage.Selection);
             _mix = new NativeBuffer((long)width * height, NativeUsage.Selection);
+            MixtureRowFirst = new int[height + 1];
         }
 
         public void Dispose()
@@ -314,6 +317,7 @@ namespace Iroca
                 int y = i / w, x = i % w;
                 MixtureIndex[k] = (flipV ? h - 1 - y : y) * w + (flipH ? w - 1 - x : x);
             }
+            SortMixtureRows(w, h, flipV, flipH);
             RegionInfo* table = Regions;
             for (int r = 1; r <= RegionCount; r++)
             {
@@ -329,6 +333,47 @@ namespace Iroca
                     table[r].MaxY = h - 1 - minY;
                 }
             }
+        }
+
+        // 混色の画素の並び(番号の昇順)の、行ごとの始まりを数える。
+        private void CountMixtureRows(int w, int h) {
+            int[] first = MixtureRowFirst;
+            Array.Clear(first, 0, first.Length);
+            for (int k = 0; k < MixturePixels; k++) {
+                first[MixtureIndex[k] / w + 1]++;
+            }
+            for (int y = 0; y < h; y++) {
+                first[y + 1] += first[y];
+            }
+        }
+
+        // 向きを替えた後の混色の画素を、番号の昇順へ並べ直す。替える前は昇順なので、上下を替えると行の並びが逆順に、左右を替えると行の中の並びが
+        // 逆順になっている。上下を替えたら全体を逆にし(行の中も逆になる)、行の中が逆順で残る向き(上下だけ・左右だけ)は、行ごとにも逆にする。
+        private void SortMixtureRows(int w, int h, bool flipV, bool flipH) {
+            if (flipV) {
+                ReverseMixture(0, MixturePixels);
+            }
+            CountMixtureRows(w, h);
+            if (flipV != flipH) {
+                for (int y = 0; y < h; y++) {
+                    ReverseMixture(MixtureRowFirst[y], MixtureRowFirst[y + 1]);
+                }
+            }
+        }
+
+        // 混色の画素の並びの [from, to) を逆順にする。
+        private void ReverseMixture(int from, int to) {
+            for (int a = from, b = to - 1; a < b; a++, b--) {
+                SwapMixture(a, b);
+            }
+        }
+
+        private void SwapMixture(int a, int b) {
+            int index = MixtureIndex[a], partner = MixturePartner[a];
+            MixtureIndex[a] = MixtureIndex[b];
+            MixturePartner[a] = MixturePartner[b];
+            MixtureIndex[b] = index;
+            MixturePartner[b] = partner;
         }
 
         private static RegionMap BuildCore(Color32* px, int w, int h, in RegionMapSettings settings)
@@ -704,6 +749,7 @@ namespace Iroca
                     at++;
                 }
             }
+            CountMixtureRows(w, h);
             for (int k = 0; k < n; k++)
                 labels[list[k]] = assigned[k];
 

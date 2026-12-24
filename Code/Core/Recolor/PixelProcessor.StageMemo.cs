@@ -149,7 +149,9 @@ namespace Iroca {
             sb.Append(mixMode ? '1' : '0').Append(',');
             sb.Append(run.Buf.Claimed != null ? '1' : '0');
             sb.Append(run.Buf.ClaimedFlag != null ? '1' : '0');
-            sb.Append(run.StatsPixels != null ? '1' : '0');   // 統計を数える色(中身は原本と寸法で決まる)
+            sb.Append(run.StatsPixels != null ? '1' : '0').Append(',');   // 統計を数える色(中身は原本と寸法で決まる)
+            // 混色帯の解析が許容範囲から読む値。選択キャッシュの項目は、決めた領域が同じなら許容範囲をまたいで使い回される(SelectionCache.TryRekey)。
+            sb.Append(BitConverter.SingleToInt32Bits(ColorZone.HighlightHueCap(zone.tolerance)));
             return sb.ToString();
         }
 

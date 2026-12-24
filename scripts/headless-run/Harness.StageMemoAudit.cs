@@ -14,13 +14,15 @@ namespace Iroca {
     // 手の並び:
     //   (1) 塗り先だけを変える(無彩の重みが変わる白・黒・灰を含む)。無彩のサンプルでも同じ。控えが実際に使われたかも数える。
     //   (1c) 許容範囲を変えて選択を計算し直し、その直後に塗り先だけを変える。計算し直した手の控えが、次の手で使われることを数える。
+    //   (1d) 許容範囲を 1 段ずつ動かす。新しい選択で、決めた領域が前の手と同じ手は、選択の項目の鍵を付け替えて使い回す(SelectionCache.TryRekey)。
+    //       使い回した数を数え、新しい選択なら 1 度も無ければ失敗にする。間に塗り先・含める・除外の変化も挟む。操作中の道では、途中で確定も挟む。
     //   (2) ゾーンの項目と全体の設定を 1 つずつ変える(項目は反射で数え、下の一覧に無い項目があれば失敗にする)。
     //   (3) 含める・除外マスクを足す・変える・外す。
     //   (4) 上のゾーンを足す・消す・並べ替える・上のゾーンの塗り先を白にする。
     //   (5) 元に戻す(塗り先・含めるを戻した後に、また控えが使われる)。
     // 行の形: "STAGEMEMO <群> <手> diff=<食い違う画素数> hits=<この手で控えを使ったゾーンの数> bytes=<控えのバイト数>"。
     // 最後に "STAGEMEMO_TOTAL steps=… mismatched=… hits=… unknown_fields=…"。食い違い・未知の項目・変えられない項目・
-    // (1)・(1c) で控えが 1 度も使われない、のどれかで終了コード 1。
+    // (1)・(1c)・(1d) で控えが 1 度も使われない、のどれかで終了コード 1。
     internal sealed class StageMemoAuditSpec {
         public string input { get; set; }
         public string mask { get; set; }
@@ -74,11 +76,13 @@ namespace Iroca {
             RecolorSettings baseSettings = stCfg.ToRecolorSettings();
 
             int steps = 0, mismatched = 0, totalHits = 0, unknown = 0, unperturbable = 0;
-            int targetHits = 0, freshHits = 0;
+            int targetHits = 0, freshHits = 0, rekeyed = 0;
             using var on = new SelectionCache { KeepAttachments = true };
             using var off = new SelectionCache { KeepAttachments = false };
             // 操作中の道(spec.proxy)のとき、「控えあり」が手の間で持ち越す元の解像度の選択キャッシュ(on は縮小用)。
-            using var onFull = new SelectionCache();
+            using var onFull = new SelectionCache { KeepAttachments = true };
+            int confirms = 0;    // 「控えあり」の側で、操作中の道の前に確定を通した回数
+            bool confirmNext = false;   // 次のコマの前に、控えがあっても確定を通す(手を離して確定した後に、また動かす)
             int proxyW = w, proxyH = h;
             Color32[] proxyRaw = null;
             if (spec.proxy) {
@@ -102,14 +106,22 @@ namespace Iroca {
 
             // 操作中の道(製品の PreviewPipeline.ScheduleProxyPreview と同じ組み立て): 元の解像度の地図があれば、選択を元の解像度で決めて
             // 縮小の画素へ写す。cache が on なら、元の解像度の選択キャッシュを持ち越し、縮小用に cache を渡す。off なら手ごとに作り直す。
+            // 元の解像度で一度も選んでいないゾーンは、製品では縮小の道で粗く先に出し、確定が届いてから元の解像度で選ぶ。ここで見たいのは
+            // 確定が届いた後の道なので、選んでいないゾーンがあれば先に確定を 1 回通す(off は毎回通る。確定の選択を縮めた物がお手本になる)。
             unsafe Color32[] RunProxyLikeProduct(SelectionCache cache, MaskSnapshot masks, List<ColorZone> zones, RecolorSettings st) {
-                var fullCache = ReferenceEquals(cache, on) ? onFull : new SelectionCache();
+                var fullCache = ReferenceEquals(cache, on) ? onFull : new SelectionCache { KeepAttachments = false };
                 try {
                     var px = (Color32[])proxyRaw.Clone();
                     fixed (Color32* fullPx = basePixels) {
                         Color32* scenePx = fullPx;
                         int sw = w, sh = h;
                         fullCache.AcquireScene(sw, sh, () => new PixelProcessor.MaterialScene(scenePx, sw, sh)).Dispose();
+                        if (confirmNext || zones.Exists(z => !fullCache.HasZoneSelection(z.id, w, h))) {
+                            confirmNext = false;
+                            PixelProcessor.ProcessPixelsArray((Color32[])basePixels.Clone(), w, h, masks, zones, st,
+                                selectionCache: fullCache, sourcePixels: basePixels);
+                            confirms += ReferenceEquals(fullCache, onFull) ? 1 : 0;
+                        }
                         var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in st, masks, fullCache);
                         if (from == null) {
                             throw new InvalidOperationException("--stagememo-audit: 新しい選択が無効(IROCA_MATERIAL_SELECTION=1 で回す)");
@@ -166,6 +178,8 @@ namespace Iroca {
                     return px;
                 }
                 int before = on.AttachmentHits;
+                var selects = spec.proxy ? onFull : on;     // 選択を決める側の選択キャッシュ
+                int rekeyedBefore = selects.DecisionHits;
                 // 操作中の道は、縮小後の強さの控え(2 コマ目で作り、3 コマ目から使う)と段の控え(4 コマ目から使う)が働くまで、同じ手を 4 コマ回す。
                 int reps = spec.proxy ? 4 : 1;
                 var aList = new List<Color32[]>();
@@ -173,6 +187,8 @@ namespace Iroca {
                     aList.Add(Run(on));
                 }
                 int hits = on.AttachmentHits - before;
+                int rekeyedNow = selects.DecisionHits - rekeyedBefore;
+                rekeyed += rekeyedNow;
                 var b = Run(off);
                 int diff = 0;
                 foreach (var a in aList) {
@@ -193,7 +209,7 @@ namespace Iroca {
                 if (diff != 0) {
                     mismatched++;
                 }
-                Console.WriteLine($"STAGEMEMO {group} {label} diff={diff} hits={hits} bytes={on.AttachmentBytes}");
+                Console.WriteLine($"STAGEMEMO {group} {label} diff={diff} hits={hits} rekeyed={rekeyedNow} bytes={on.AttachmentBytes}");
             }
 
             List<ColorZone> CloneAll(List<ColorZone> src) {
@@ -281,6 +297,45 @@ namespace Iroca {
                         l[zi] = pair[k];
                         Step("fresh", $"tol_{tol:F2}_{(k == 0 ? "recomputed" : "next")}", l, baseSettings);
                     }
+                }
+            }
+
+            // ── (1d) 許容範囲を 1 段ずつ(上げて、戻して、ゼロにして、また戻す) ──
+            {
+                List<ColorZone> At(float tol, Color t) {
+                    var l = WithTarget(baseZones, zi, t);
+                    l[zi].tolerance = tol;
+                    return l;
+                }
+                float t0 = baseZones[zi].tolerance;
+                var walk = Rect(0.30f, 0.30f, 0.60f, 0.50f);
+                try {
+                    var ex = new List<(string, bool, NativeBitMask)> { (baseZones[zi].id, false, walk) };
+                    var inc = new List<(string, bool, NativeBitMask)> { (baseZones[zi].id, true, walk) };
+                    foreach (int k in new[] { 0, 1, 2, 3, 4, 6, 9, 13, 9, 6, 3, 2, 1, 0, -1, -2, -4, -2, 0 }) {
+                        Step("rekey", $"step_{k}", At(Mathf.Max(0f, t0 + 0.01f * k), ta), baseSettings);
+                    }
+                    Step("rekey", "color_after", At(t0, tb), baseSettings);
+                    Step("rekey", "both_at_once", At(t0 + 0.01f, tc), baseSettings);
+                    Step("rekey", "exclude_same_tolerance", At(t0 + 0.01f, tc), baseSettings, ex);
+                    Step("rekey", "exclude_next", At(t0 + 0.02f, tc), baseSettings, ex);
+                    Step("rekey", "exclude_off_next", At(t0 + 0.01f, tc), baseSettings);
+                    Step("rekey", "include_next", At(t0 + 0.02f, tc), baseSettings, inc);
+                    Step("rekey", "include_off_next", At(t0 + 0.01f, tc), baseSettings);
+                    Step("rekey", "zero", At(0f, ta), baseSettings);
+                    Step("rekey", "zero_back", At(t0, ta), baseSettings);
+                    if (spec.proxy) {
+                        // 動かして離し(確定が、動かしている間の控えを 1 つへ減らす)、また動かす。行き来で前の控えへ戻る手も挟む。
+                        foreach (int k in new[] { -3, 6, -3, 2, 6 }) {
+                            Step("rekey", $"drag_{k}", At(Mathf.Max(0f, t0 + 0.01f * k), ta), baseSettings);
+                            confirmNext = true;
+                            Step("rekey", $"release_{k}", At(Mathf.Max(0f, t0 + 0.01f * k), ta), baseSettings);
+                            Step("rekey", $"after_release_{k - 1}", At(Mathf.Max(0f, t0 + 0.01f * (k - 1)), ta), baseSettings);
+                            Step("rekey", $"after_release_{k + 2}", At(Mathf.Max(0f, t0 + 0.01f * (k + 2)), ta), baseSettings);
+                        }
+                    }
+                } finally {
+                    walk.Release();
                 }
             }
 
@@ -442,9 +497,10 @@ namespace Iroca {
                 incU.Release();
             }
 
-            Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} fresh_hits={freshHits} "
+            Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} fresh_hits={freshHits} rekeyed={rekeyed} confirms={confirms} "
                 + $"unknown_fields={unknown} unperturbable={unperturbable}");
-            return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 && (spec.proxy || freshHits > 0) ? 0 : 1;
+            return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 && (spec.proxy || freshHits > 0)
+                && (rekeyed > 0 || !DebugCaptureHooks.UseMaterialSelection) ? 0 : 1;
         }
     }
 }

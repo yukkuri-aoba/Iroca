@@ -54,7 +54,7 @@ namespace Iroca {
         /// 選択キャッシュから戻したときは同じ地図と選択で作り直す(同じ結果)。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
         /// 画素数の大きさの配列は作らない。
         /// </summary>
-        private static BandPixels MaterialBandOf(RunContext run, ZoneState z) {
+        private static BandPixels MaterialBandOf(RunContext run, ZoneState z, bool needSources = false) {
             if (!z.MaterialSelected) {
                 return default;
             }
@@ -62,7 +62,7 @@ namespace Iroca {
             int w = run.W, h = run.H;
             ZoneBuffers zb = z.Buffers;
             if (zb.BandFromFull) {
-                return MaterialBandFromFull(run, z);
+                return MaterialBandFromFull(run, z, needSources);
             }
             var scene = run.Materials ??= run.SelectionCache != null
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
@@ -135,6 +135,11 @@ namespace Iroca {
             internal uint* Sources => (uint*)_buffer.Ptr + (long)_w * _h;
             internal byte* Mix => (byte*)((uint*)_buffer.Ptr + 2L * _w * _h);
             internal long Bytes => _buffer.Bytes;
+
+            /// <summary>塗る画素の、まだ求めていない F をまとめて求める(<see cref="MaterialMap.FillSources"/>)。original・strength は縮小の画素とその強さ。</summary>
+            internal void FillSources(MaterialMap map, MaterialMap.SoftEdge edge, Color32* original, float* strength) {
+                map.FillSources(edge, Labels, (byte*)original, _w, _h, strength, RecolorMinStrength, Sources);
+            }
             internal SampledBandPixels AddRef() {
                 _buffer.AddRef();
                 return this;
@@ -145,8 +150,9 @@ namespace Iroca {
         /// <summary>
         /// 操作中の処理で、元の解像度で選んだゾーンの境の帯(<see cref="SampledBand"/>)。段の控えにあればそれを使う。無ければ、同じコマの
         /// 元の解像度の選択が決めた帯(<see cref="ZoneBuffers.Band"/>。選択を控えから取り出したコマは、同じ地図と選択で引き直す)を縮小の画素へ写す。
+        /// needSources = 画素ごとの F を読む(合成の段)。まだなら、ここでまとめて求める。
         /// </summary>
-        private static BandPixels MaterialBandFromFull(RunContext run, ZoneState z) {
+        private static BandPixels MaterialBandFromFull(RunContext run, ZoneState z, bool needSources) {
             SampledBand band = z.Memo.Band;
             if (band == null) {
                 ZoneBuffers zb = z.Buffers;
@@ -163,6 +169,9 @@ namespace Iroca {
             }
             if (band.Edge == null) {
                 return default;
+            }
+            if (needSources) {
+                band.Pixels.FillSources(band.Map, band.Edge, run.Original, z.Strength);
             }
             return new BandPixels(band.Pixels.Labels, band.Pixels.Mix, band.Edge.InBand, band.Edge, band.Map, band.Pixels.Sources);
         }

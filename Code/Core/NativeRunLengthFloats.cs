@@ -203,6 +203,18 @@ namespace Iroca {
             });
         }
 
+        /// <summary>行 y の全画素(<see cref="Width"/> 個)を dst へ戻す。</summary>
+        public void CopyRow(int y, float* dst) {
+            uint* words = (uint*)_mem.Ptr;
+            if (words == null) {
+                throw new ObjectDisposedException(nameof(NativeRunLengthFloats));
+            }
+            if (y < 0 || y >= Height) {
+                throw new ArgumentOutOfRangeException(nameof(y));
+            }
+            DecodeRow(words + words[y], Width, (uint*)dst);
+        }
+
         /// <summary><see cref="CopyTo(float*, int, int)"/> の配列版(長さ w*h 以上)。</summary>
         public void CopyTo(float[] dst, int w, int h) {
             if ((long)w * h > dst.Length) {

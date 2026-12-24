@@ -18,10 +18,11 @@ namespace Iroca {
         // マスクの中身も含めない: 含めるマスクは保存する選択に効かず、除外マスクは保存時の配列と比べて
         // 使えるかを判定する(SelectionCache・ExclusionUnchanged。除外が 1 画素でも変われば計算し直す)。
         // internal はハーネスの --selkey-audit が直接呼ぶため(名前の文字列で反射して呼ぶと、改名がコンパイルで分からない)。
+        // anyTolerance は、許容範囲の値だけを抜いた鍵(新しい選択が「決めた領域が同じなら同じ選択」と言うときに使う。MaterialDecisionNote)。
         internal static string BuildSelectionKey(
             ColorZone z, float edgeFeather, int aaCleanup, int holeFillPasses, int holeFillMinNeighbors,
             float relaxedSatMin, int maskW, int maskH, bool mixtureBand, SelectionMatch match = SelectionMatch.Paint,
-            bool material = false) {
+            bool material = false, bool anyTolerance = false) {
             var sb = new StringBuilder(320);
             void F(float v) { sb.Append(BitConverter.SingleToInt32Bits(v)); sb.Append(','); }
             void I(int v) { sb.Append(v); sb.Append(','); }
@@ -35,7 +36,11 @@ namespace Iroca {
             for (int i = 0; i < extraN; i++) {
                 C(z.extraSamples[i]);
             }
-            F(z.tolerance);
+            if (anyTolerance) {
+                sb.Append("*,");
+            } else {
+                F(z.tolerance);
+            }
             F(z.uvRect.x); F(z.uvRect.y); F(z.uvRect.width); F(z.uvRect.height);
             B(z.useFloodFill); F(z.seedUV.x); F(z.seedUV.y); F(z.sampleUV.x); F(z.sampleUV.y);
             F(z.edgeSoftness); F(z.saturationStrictness); F(z.valueWeight); F(z.satDistWeight);

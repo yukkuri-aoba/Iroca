@@ -64,7 +64,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 組の控えの全部の組の強さと F を求めて書く。F は、強さが sourceMin より大きい組だけ(ほかは「まだ計算していない」のまま。使う所で要れば求める)。
+        /// 組の控えの、まだ計算していない組(<see cref="SoftEdgePairMemo.IsUnset"/>。作った直後は全部)の強さと F を求めて書く。F は、強さが sourceMin より大きい組だけ(ほかは「まだ計算していない」のまま。使う所で要れば求める)。
         /// <para>
         /// 和の項の大半は指数関数で、項は (画素の色, 近くの領域) だけで決まる。同じ色の画素は多くの領域にまたがるので、組を色ごとにまとめ、
         /// 色ごとに 1 度求めた項を、その色の全部の組が使い回す(4096 の黒い布で 3.9 億回 → 1,450 万回)。足す順(領域の番号の昇順)は変えない。
@@ -72,7 +72,13 @@ namespace Iroca {
         /// </para>
         /// </summary>
         public static void FillPairs(SoftEdgePairMemo memo, MaterialMap.SoftEdge edge, float sourceMin) {
-            int pairs = memo.Count, slots = memo.SlotCount;
+            int pairs = 0, slots = memo.SlotCount;
+            for (int s = 0; s < slots; s++) {
+                pairs += memo.KeyAt(s) >= 0L && memo.IsUnset(s) ? 1 : 0;
+            }
+            if (pairs == 0) {
+                return;
+            }
             // 色のハッシュで組を区画へ分ける(数え上げ)。1 つの色は 1 つの区画に入り、区画どうしは独立なので並列に回せる。
             int bits = 0;
             while (bits < MaxBucketBits && (pairs >> bits) > PairsPerBucket) {
@@ -82,7 +88,7 @@ namespace Iroca {
             var start = new int[buckets + 1];
             for (int s = 0; s < slots; s++) {
                 long key = memo.KeyAt(s);
-                if (key >= 0L) {
+                if (key >= 0L && memo.IsUnset(s)) {
                     start[BucketOf(key, bits) + 1]++;
                 }
             }
@@ -95,7 +101,7 @@ namespace Iroca {
             Array.Copy(start, next, buckets);
             for (int s = 0; s < slots; s++) {
                 long key = memo.KeyAt(s);
-                if (key >= 0L) {
+                if (key >= 0L && memo.IsUnset(s)) {
                     order[next[BucketOf(key, bits)]++] = s;
                 }
             }

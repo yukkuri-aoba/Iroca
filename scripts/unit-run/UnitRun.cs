@@ -2518,6 +2518,8 @@ namespace Iroca.UnitRun {
             public FakeScene(int w, int h) { Width = w; Height = h; }
             public string[] Retained;   // 最後に渡された、残すゾーンの一覧(呼ばれていなければ null)
             public void RetainZones(ICollection<string> liveZoneIds) => Retained = liveZoneIds.ToArray();
+            public string Settled;      // 最後に渡された、操作の終わったゾーン
+            public void KeepNewest(string zoneId) => Settled = zoneId;
             public void AddRef() => System.Threading.Interlocked.Increment(ref _refs);
             public void Dispose() => System.Threading.Interlocked.Decrement(ref _refs);
         }
@@ -2572,9 +2574,12 @@ namespace Iroca.UnitRun {
         public static void SelectionCacheScene_RetainOnlyReachesTheScene() {
             using (var c = new SelectionCache()) {
                 c.RetainOnly(new[] { "a" });   // 地図が無くても落ちない
+                c.SettleZone("a");
                 var got = c.AcquireScene(4, 3, () => new FakeScene(4, 3));
                 c.RetainOnly(new[] { "a", "b" });   // 選択の項目が 1 つも無くても、地図には伝える
                 Check.True(got.Retained != null && got.Retained.SequenceEqual(new[] { "a", "b" }), "残すゾーンを地図へ伝える");
+                c.SettleZone("a");
+                Check.Equal("a", got.Settled, "操作の終わったゾーンを地図へ伝える");
                 got.Dispose();
             }
         }

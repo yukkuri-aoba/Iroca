@@ -51,7 +51,7 @@ namespace Iroca {
                 int rcMinX = z.RcMinX, rcMinY = z.RcMinY, rcMaxX = z.RcMaxX, rcMaxY = z.RcMaxY;
                 float* mixAlphaLocal = z.MixAlpha;
                 // 境の帯(新しい選択)の選んでいない升の画素は、混ぜ直す。
-                BandPixels band = MaterialBandOf(run, z);
+                BandPixels band = MaterialBandOf(run, z, needSources: rcMaxX >= 0);
                 bool remixActive = band.Active;
                 // 帯の升の画素の F(選んだ側の色)は、選択の段と同じ組の控え((領域, 色) → F)から引く。色だけ変えた手では同じ帯なので、
                 // F の計算(近くの領域の数だけ exp)をやり直さない。控えが無い帯(組が多すぎる)だけ画素ごとに計算する。参照はこのメソッドの終わりで返す。

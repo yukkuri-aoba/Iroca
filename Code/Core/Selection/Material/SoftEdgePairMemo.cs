@@ -21,7 +21,7 @@ namespace Iroca {
     /// 作った側(一覧)が 1 つ目を持ち、使う側は <see cref="MaterialMap.AcquireSoftPairs"/> で足し、<see cref="Release"/> で返す。
     /// 組が多すぎて作れなかった帯は、同じ鍵の「空の控え」(<see cref="IsEmpty"/>)を一覧に置き、毎回数え直さない(使う側へは null を返す)。
     /// </summary>
-    internal sealed unsafe class SoftEdgePairMemo : IDisposable {
+    internal sealed unsafe partial class SoftEdgePairMemo : IDisposable {
         // 鍵: 強さと F を決める入力。領域の表(Table)は帯を作るたびに新しい配列で、作った後は書き換えないので、参照が同じなら同じ帯。
         // 色移りの升(TintOn)は鍵に入れない: 色移りの升の領域は、強さの側でも F の側でも、この控えを引く前に別の式へ分かれる(引かない)。
         // 強さ・F が読むのは帯の一覧(Lists・Listed)・Table・Selected(どれも Table と同じ帯のもの)・Width・Lambda だけ。
@@ -45,10 +45,11 @@ namespace Iroca {
         private int _refs = 1;
 
         // 控えを持つ上限(速さと使う量の取り引きだけで、出力には効かない)。組の表は 1 つ 64MB(枠 4M・組 2M)まで。
-        // 持つ数は、持つ帯の数まで(空の控えを含む)・合計は画素数 × 3 バイト(かつ 96MB)まで。
+        // 持つ数は、持つ帯の数まで(空の控えを含む)・合計は画素数 × 3 バイト(16〜96MB の間)まで。
+        // 下限が要るのは小さい画像: 1024² の 3MB では、2MB の表を 2 つ持てず、ゾーンが 2 つあるだけで毎回追い出し合う。
         internal const long MaxTableBytes = 64L << 20;
         internal const int BytesPerSlot = 16;
-        internal static long BudgetBytesFor(long pixels) => Math.Min(pixels * 3, 96L << 20);
+        internal static long BudgetBytesFor(long pixels) => Math.Min(Math.Max(pixels * 3, 16L << 20), 96L << 20);
 
         /// <summary>組が多すぎて作れなかった帯の印(表は無い。<see cref="Find"/> は使えない)。</summary>
         public bool IsEmpty => _buffer == null;
@@ -167,16 +168,51 @@ namespace Iroca {
         /// 組の数が maxPairs を超えるか 0 なら、空の控え(<see cref="IsEmpty"/>)を返す。labels は画素ごとの領域番号、rgba は画素ごとの 4 バイト(R, G, B, A)。
         /// </summary>
         public static SoftEdgePairMemo TryBuild(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
-            // 集める表は、ふつうの帯が収まる大きさから始める(上限の大きさは、書き始めるだけで数 ms かかる)。あふれたら上限で集め直す。
-            int first = Math.Min(maxPairs, FirstMaxPairs);
-            SoftEdgePairMemo built = TryCollect(listed, table, width, lambda, labels, rgba, w, h, first);
-            return built.IsEmpty && first < maxPairs ? TryCollect(listed, table, width, lambda, labels, rgba, w, h, maxPairs) : built;
+            return CollectWithin(listed, table, width, lambda, labels, rgba, w, h, new Box { MaxX = w - 1, MaxY = h - 1 }, maxPairs);
         }
+
+        // 範囲 box の画素から集める。集める表は、ふつうの帯が収まる大きさから始める(上限の大きさは、書き始めるだけで数 ms かかる)。あふれたら上限で集め直す。
+        private static SoftEdgePairMemo CollectWithin(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, Box box, int maxPairs) {
+            int first = Math.Min(maxPairs, FirstMaxPairs);
+            SoftEdgePairMemo built = TryCollect(listed, table, width, lambda, labels, rgba, w, h, box, first);
+            return built.IsEmpty && first < maxPairs ? TryCollect(listed, table, width, lambda, labels, rgba, w, h, box, maxPairs) : built;
+        }
+
+        // 集める画素の範囲(両端を含む)。
+        private struct Box {
+            public int MinX, MinY, MaxX, MaxY;
+        }
+
+        // count 個の組が入る空の表(鍵 = 空き・強さと F = 未計算の印)。
+        private static SoftEdgePairMemo Allocate(SoftEdgeRegion[] table, double width, double lambda, int w, int h, int count) {
+            int slots = SlotsFor(count);
+            var buffer = new NativeBuffer((long)slots * BytesPerSlot, NativeUsage.Selection);
+            Slot* filled = (Slot*)buffer.Ptr;
+            for (int k = 0; k < slots; k++) {
+                filled[k].Key = -1L;
+                filled[k].Strength = BitConverter.Int32BitsToSingle(-1);
+                filled[k].Source = 0u;
+            }
+            return new SoftEdgePairMemo(table, width, lambda, w, h, buffer, slots, count);
+        }
+
+        // 表に無い鍵を入れ、枠の番号を返す(作っている間だけ。1 つの仕事から呼ぶ)。
+        private int Insert(long key) {
+            int slot = (int)(((ulong)key * 0x9E3779B97F4A7C15UL) >> _shift);
+            while (_slots[slot].Key >= 0L) {
+                slot = (slot + 1) & _mask;
+            }
+            _slots[slot].Key = key;
+            return slot;
+        }
+
+        /// <summary>枠の組の値が、まだ計算していない印のままか(強さの印。空きの枠も真)。</summary>
+        public bool IsUnset(int slot) => BitConverter.SingleToInt32Bits(_slots[slot].Strength) == -1;
 
         // 最初に試す組の数の上限(集める表 4MB)。集め直すかどうかだけで、結果には効かない。
         private const int FirstMaxPairs = 1 << 18;
 
-        private static SoftEdgePairMemo TryCollect(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
+        private static SoftEdgePairMemo TryCollect(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, Box box, int maxPairs) {
             if (maxPairs <= 0) {
                 return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
             }
@@ -192,7 +228,7 @@ namespace Iroca {
             int over = 0;
             try {
                 var po = CoreParallelism.Options();
-                Parallel.For(0, h, po, () => new long[RecentSlots], (y, loopState, recent) => {
+                Parallel.For(box.MinY, box.MaxY + 1, po, () => new long[RecentSlots], (y, loopState, recent) => {
                     if (Volatile.Read(ref over) != 0) {
                         loopState.Stop();
                         return recent;
@@ -200,7 +236,7 @@ namespace Iroca {
                     int* rowLabels = labels + (long)y * w;
                     byte* row = rgba + (long)y * w * 4;
                     long last = -1L;
-                    for (int x = 0; x < w; x++) {
+                    for (int x = box.MinX; x <= box.MaxX; x++) {
                         int label = rowLabels[x];
                         if (!listed[label]) {
                             continue;
@@ -244,29 +280,13 @@ namespace Iroca {
                     return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
                 }
                 // 数えた組の数に合わせた表(値つき)へ移す。
-                int slots = SlotsFor(count);
-                var buffer = new NativeBuffer((long)slots * BytesPerSlot, NativeUsage.Selection);
-                Slot* filled = (Slot*)buffer.Ptr;
-                // 鍵と強さは全ビット 1(鍵 = 空き・強さ = 未計算の印)、F は 0(未計算の印)。
-                for (int k = 0; k < slots; k++) {
-                    filled[k].Key = -1L;
-                    filled[k].Strength = BitConverter.Int32BitsToSingle(-1);
-                    filled[k].Source = 0u;
-                }
-                int shift = 64 - Log2(slots);
-                int mask = slots - 1;
+                SoftEdgePairMemo built = Allocate(table, width, lambda, w, h, count);
                 for (int t = 0; t < tempSlots; t++) {
-                    long key = tempKeys[t];
-                    if (key < 0L) {
-                        continue;
+                    if (tempKeys[t] >= 0L) {
+                        built.Insert(tempKeys[t]);
                     }
-                    int slot = (int)(((ulong)key * 0x9E3779B97F4A7C15UL) >> shift);
-                    while (filled[slot].Key >= 0L) {
-                        slot = (slot + 1) & mask;
-                    }
-                    filled[slot].Key = key;
                 }
-                return new SoftEdgePairMemo(table, width, lambda, w, h, buffer, slots, count);
+                return built;
             } finally {
                 tempBuffer.Release();
             }
