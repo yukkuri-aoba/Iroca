@@ -1,7 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Diagnostics;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -254,14 +253,12 @@ namespace Iroca {
                 float* zRegMidMap = null;
                 float* zRegUpMap = null;
                 // 成分の地図は帯の前の(硬い)選択で作る: 帯の升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
-                // 強さの写しは作業配列のプールから借りる(ゾーンの強さと同じ持ち方。この段の終わりで返す)。強さは Scan の外で 0 なので、書き換えるのは Scan の中だけ。
+                // 硬くした強さの写しは作らず、地図を作る側が画素の印を付けるときに直に判定する(MarkComponentRow)。
                 // 元の解像度の選択を縮めた強さ(操作中)は、選んだ領域の外側の画素にも小さな値を持つので、床を過半に上げる(DownsampledMemberMin)。
                 float mapThr = zb.BandFromFull ? DownsampledMemberMin : ColorZone.MatchStrengthFloor;
-                float* mapStrength = strength;
-                float* mapCopy = null;
                 // 新しい選択は縁の混色(隣の色との中間)まで塗るので、成分の地色の基準は芯の画素だけで数える(細い部品の基準が
-                // 縁の明るさへ寄り、芯が部品ごとに違う明るさで塗られる)。硬い地図ではなく、選択の強さそのものを読む。
-                float* coreStrength = z.MaterialSelected ? strength : null;
+                // 縁の明るさへ寄り、芯が部品ごとに違う明るさで塗られる)。硬くした強さではなく、選択の強さそのもので芯かを見る。
+                bool refFromCore = z.MaterialSelected;
                 BandPixels bm = default;
                 // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
                 // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
@@ -269,33 +266,6 @@ namespace Iroca {
                 bool keptMaps = canKeepMaps && z.Memo.RegMid != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
                 if (zHasRegL && !keptMaps) {
                     bm = MaterialBandOf(run, z);
-                }
-                // 行ごとに並列で書く。順序に依らない理由: mapCopy[i] を書くのは画素 i の行を受け持つ 1 本だけ(行は重ならない)で、
-                // 値は strength[i]・bm の読み取り(領域の番号の表と領域ごとの選択の印。どれも書かれない)・includedPx[i] だけから決まる。
-                // ほかの画素の mapCopy・書いた値を読まない(読むのは strength で、これは書かない)ので、行を回す順・本数が変わっても
-                // 同じ値が書かれる(逐次の 2 重ループと同じ出力)。まず行ごとに強さをそのまま写し、走査範囲の中だけ帯の升の画素を 0 / 1 に直す。
-                void FillHardMap(bool afterInclude) {
-                    float* src = strength, dst = mapCopy;
-                    bool scanHas = z.Scan.Has;
-                    int scanMinX = z.Scan.MinX, scanMaxX = z.Scan.MaxX, scanMinY = z.Scan.MinY, scanMaxY = z.Scan.MaxY;
-                    long rowBytes = (long)w * sizeof(float);
-                    Parallel.For(0, run.H, run.Po, y => {
-                        long rowOff = (long)y * w;
-                        System.Buffer.MemoryCopy(src + rowOff, dst + rowOff, rowBytes, rowBytes);
-                        if (scanHas && y >= scanMinY && y <= scanMaxY) {
-                            for (int x = scanMinX; x <= scanMaxX; x++) {
-                                int i = y * w + x;
-                                if (bm.Is(i)) {
-                                    dst[i] = src[i] > 0f && (bm.SelectedAt(i) || (afterInclude && includedPx != null && includedPx[i])) ? 1f : 0f;
-                                }
-                            }
-                        }
-                    });
-                }
-                if (bm.Active) {
-                    mapCopy = s_floatPool.Rent(run.Len);
-                    FillHardMap(false);
-                    mapStrength = mapCopy;
                 }
                 if (keptMaps) {
                     zb.RegMidMap = zRegMidMap = s_floatPool.Rent(run.Len);
@@ -305,8 +275,8 @@ namespace Iroca {
                 } else if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
-                    zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                        out zRegUpMap, cancellationToken, palette, coreStrength: coreStrength);
+                    zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, null, refFromCore,
+                        out zRegUpMap, cancellationToken, palette);
                     zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                 }
 
@@ -322,24 +292,19 @@ namespace Iroca {
                 // 違う所がなだらかにつながる所を選択の境が横切ると、境に濃淡の逆転したぎざぎざの段差が出た。
                 // 含めるマスクのある無彩寄りのゾーンでだけ、地図をもう 1 回数える。
                 if (zHasRegL && includedPx != null && z.IncludedBox.Has) {
-                    if (mapCopy != null) {
-                        FillHardMap(true);   // 含めた後の強さで写し直す(含めた画素は選ばれた扱い)
-                    }
+                    // 帯の升の画素も、含めた画素は選ばれた扱い(includedPx を渡す)。
                     if (zRegMidMap != null) {
-                        BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                            out _, cancellationToken, palette, zRegMidMap, zRegUpMap, coreStrength);
+                        BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
+                            out _, cancellationToken, palette, zRegMidMap, zRegUpMap);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
-                        zRegMidMap = BuildComponentMedianLMap(originalPixels, mapStrength, w, h, mapThr, z.Scan,
-                            out zRegUpMap, cancellationToken, palette, coreStrength: coreStrength);
+                        zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
+                            out zRegUpMap, cancellationToken, palette);
                         zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
                     }
                 }
 
-                if (mapCopy != null) {
-                    s_floatPool.Return(mapCopy);
-                }
-                // 帯の升の画素は地図に入らない(上の硬い地図で 0)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
+                // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
                 if (bm.Active && zRegMidMap != null) {
                     SpreadComponentRefToBand(strength, w, h, zRegMidMap, zRegUpMap, bm, zRegLmid, z.Scan, cancellationToken);
                 }

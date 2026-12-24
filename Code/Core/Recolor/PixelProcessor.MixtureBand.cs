@@ -591,11 +591,9 @@ namespace Iroca {
                     bdsq = bdR * bdR + bdG * bdG + bdB * bdB;
                 }
                 bool bandMixture = bandSampleZone != null && bS >= HlBandMinSampleSat && bdsq >= 1e-6f;
-                if (bandMixture) {
-                    // 選ばれていない不透明の画素のビット列。範囲 S は下の走査で一緒に立て、S の外の ±R の縁は後で足す。
-                    unselBits = (ulong*)s_bytePool.Rent(bitBytes);
-                    new Span<byte>(unselBits, bitBytes).Clear();
-                }
+                // 選ばれていない不透明の画素のビット列。範囲 S は下の走査で一緒に立て、S の外の ±R の縁は後で足す。
+                unselBits = (ulong*)s_bytePool.Rent(bitBytes);
+                new Span<byte>(unselBits, bitBytes).Clear();
                 var unselL = unselBits;
                 Parallel.For(sy0, sy1 + 1, po, y => {
                     int rowOff = y * w;
@@ -626,9 +624,7 @@ namespace Iroca {
                             if (thinL != null) {
                                 thinL[wb + (x >> 6)] = wt;
                             }
-                            if (unselL != null) {
-                                unselL[wb + (x >> 6)] = wu;
-                            }
+                            unselL[wb + (x >> 6)] = wu;
                             ws = 0; wa = 0; wu = 0; wt = 0;
                         }
                     }
@@ -810,25 +806,24 @@ namespace Iroca {
                                         if (pass == 1 && isSolid) {
                                             break;
                                         }
+                                        ulong* from = pass == 0 ? ib : sb;     // 内側の画素(ib)は確かな選択(sb)の一部
                                         for (int d = R; d <= B && setN == 0; d++) {
                                             int y0w = Mathf.Max(0, y - d), y1w = Mathf.Min(h - 1, y + d);
                                             int x0w = Mathf.Max(0, x - d), x1w = Mathf.Min(w - 1, x + d);
                                             for (int yy = y0w; yy <= y1w; yy++) {
                                                 int r2 = yy * w;
                                                 int ady = yy > y ? yy - y : y - yy;
-                                                for (int xx = x0w; xx <= x1w; xx++) {
-                                                    // d > R のときは輪(チェビシェフ距離 = d)だけを見る。
+                                                ulong* fromRow = from + (long)yy * wpr;
+                                                for (int xx = Bits.Next(fromRow, x0w, x1w); xx <= x1w; xx = Bits.Next(fromRow, xx + 1, x1w)) {
+                                                    // d > R のときは輪(チェビシェフ距離 = d)だけを見る。上下の端でない行は、輪の右端へ飛ぶ。
                                                     if (d > R && ady < d && (xx > x ? xx - x : x - xx) < d) {
+                                                        xx = x + d - 1;
                                                         continue;
                                                     }
                                                     int j = r2 + xx;
-                                                    if (j == i || (sb[yy * wpr + (xx >> 6)] & (1UL << (xx & 63))) == 0) {
-                                                        continue;
+                                                    if (j != i) {
+                                                        setIdx[setN++] = j;
                                                     }
-                                                    if (pass == 0 && (ib[yy * wpr + (xx >> 6)] & (1UL << (xx & 63))) == 0) {
-                                                        continue;
-                                                    }
-                                                    setIdx[setN++] = j;
                                                 }
                                             }
                                         }
@@ -908,23 +903,23 @@ namespace Iroca {
                                 // c(B) の候補: 近くの「面になっている未選択画素」。輪を 1px ずつ広げ、最初に見つかった輪の平均。
                                 float bR = 0f, bG = 0f, bB = 0f;
                                 int bN = 0;
-                                for (int d = 1; d <= B && bN == 0; d++) {
+                                bool anyUnselected = CountBitsInRect(unselL, wpr, sx0, sy0, sx1, sy1, x - B, y - B, x + B, y + B) > 0;
+                                for (int d = 1; anyUnselected && d <= B && bN == 0; d++) {
                                     int y0w = Mathf.Max(0, y - d), y1w = Mathf.Min(h - 1, y + d);
                                     int x0w = Mathf.Max(0, x - d), x1w = Mathf.Min(w - 1, x + d);
                                     for (int yy = y0w; yy <= y1w; yy++) {
                                         int r2 = yy * w;
                                         int gr2 = (yy - gy0) * gW - gx0;   // flatL の行の頭(G 相対。+ xx で引く)
                                         int ady = yy > y ? yy - y : y - yy;
-                                        for (int xx = x0w; xx <= x1w; xx++) {
+                                        ulong* unselRow = unselL + (long)yy * wpr;
+                                        for (int xx = Bits.Next(unselRow, x0w, x1w); xx <= x1w; xx = Bits.Next(unselRow, xx + 1, x1w)) {
                                             if (ady < d && (xx > x ? xx - x : x - xx) < d) {
+                                                xx = x + d - 1;     // 上下の端でない行は、輪の右端へ飛ぶ
                                                 continue;
                                             }
                                             int j = r2 + xx;
-                                            if (strength[j] > 0f && !thin.Is(j)) {
-                                                continue;
-                                            }
                                             Color32 o = originalPixels[j];
-                                            if (o.a == 0 || (maskExcluded != null && maskExcluded[j])) {
+                                            if (maskExcluded != null && maskExcluded[j]) {
                                                 continue;
                                             }
                                             byte fc = flatL[gr2 + xx];

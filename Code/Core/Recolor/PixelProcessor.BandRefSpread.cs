@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 namespace Iroca {
     /// <summary>境の帯の画素へ、近い成分の地色の基準を配る段。</summary>
     internal static unsafe partial class PixelProcessor {
-        // 配る先のまわりを探す窓の、最初の余白(画素)。足りなければ倍々に広げる。結果には効かない。
+        // 配る先の 1 画素ずつ、この距離(画素)までを輪で探す。見つからなかったものだけ、窓(余白はこの倍から倍々)で探す。結果には効かない。
         private const int SpreadFirstMargin = 16;
 
         /// <summary>
@@ -17,7 +17,8 @@ namespace Iroca {
         /// 同じ距離に複数あるときは mid の大きい方(同じなら up の大きい方)。値だけで決めるので、走査の順や上下反転に依らない。
         /// ゾーン全体の基準(zoneMid)より高い基準(暗く塗れる)のときだけ配る。もとから地図にあった画素の値は変えない。
         /// <para>
-        /// 配る先はふつう画像のごく一部(4096 で数万画素)なので、配る先を升目に分け、升ごとに余白つきの窓の中だけで距離を求める。
+        /// 帯は選んだ部品の縁にあるので、最も近い地図の画素はたいてい数画素の所にある。まず配る先ごとに、距離 1 の輪から順に近い所だけを読む。
+        /// 遠くて見つからなかった配る先は、升目に分け、升ごとに余白つきの窓の中だけで距離を求める。
         /// 見つかった距離が「窓の外までの距離」より短ければ、窓の外にもっと近い(同じ距離の)画素は無い。そうでない画素だけ、余白を倍にしてやり直す。
         /// 窓の合計が全体の広さに届いたら、全体を 1 つの窓にして並列に求める。どの道でも答えは同じ(定義だけで決まる)。
         /// </para>
@@ -38,13 +39,19 @@ namespace Iroca {
                 return;
             }
             float* gotMid = scratch.Float(count, clear: false), gotUp = scratch.Float(count, clear: false);
-            int* open = scratch.Int(count, clear: false), ordered = scratch.Int(count, clear: false);
             bool* done = scratch.Bool(count, clear: true);
+            // 地図は全部決まるまで書かないので、配る先どうしは独立(分け方で変わるのは、輪を始める距離だけ)。
+            Parallel.ForEach(Partitioner.Create(0, count), po, range =>
+                NearestRefsOnRings(boxMid, boxUp, w, bw, bh, targets, range.Item1, range.Item2, gotMid, gotUp, done));
+            int* open = scratch.Int(count, clear: false);
+            int openCount = 0;
             for (int j = 0; j < count; j++) {
-                open[j] = j;
+                if (!done[j]) {
+                    open[openCount++] = j;
+                }
             }
-            int openCount = count;
-            for (int margin = SpreadFirstMargin; openCount > 0; margin *= 2) {
+            int* ordered = openCount > 0 ? scratch.Int(openCount, clear: false) : null;
+            for (int margin = SpreadFirstMargin * 2; openCount > 0; margin *= 2) {
                 using var round = new WorkScratch();
                 SpreadWindow* windows = SpreadWindows(targets, open, openCount, ordered, bw, bh, margin, round, out int windowCount, out int largest);
                 void Solve(int t, SpreadBuffers buffers, ParallelOptions inner) {
@@ -97,18 +104,16 @@ namespace Iroca {
         }
 
         // 配る先(塗る帯の升の画素のうち地図に値が無いもの)の並び(箱の中の y * 幅 + x。走査の順)。
+        // 画素の 3 つの表を読むのは 1 回だけにし、1 画素 1 ビットの印に残して、並びは印から作る。
         private static int* SpreadTargets(float* strength, int w, float* mid, BandPixels band, SelectionCache.PostBox scan, ParallelOptions po,
             WorkScratch scratch, out int count) {
             int bw = scan.MaxX - scan.MinX + 1, bh = scan.MaxY - scan.MinY + 1;
+            int minX = scan.MinX, minY = scan.MinY;
+            int words = (bw + 63) >> 6;
+            ulong* marks = (ulong*)scratch.Long(checked(words * bh), clear: false);
             int* rowStart = scratch.Int(bh + 1, clear: true);
             Parallel.For(0, bh, po, y => {
-                int row = (y + scan.MinY) * w + scan.MinX, found = 0;
-                for (int i = row; i < row + bw; i++) {
-                    if (mid[i] < 0f && strength[i] > RecolorMinStrength && band.Is(i)) {
-                        found++;
-                    }
-                }
-                rowStart[y + 1] = found;
+                rowStart[y + 1] = MarkSpreadTargets(strength, mid, band, (y + minY) * w + minX, bw, marks + (long)y * words);
             });
             for (int y = 0; y < bh; y++) {
                 rowStart[y + 1] += rowStart[y];
@@ -119,15 +124,105 @@ namespace Iroca {
             }
             int* targets = scratch.Int(count, clear: false);
             Parallel.For(0, bh, po, y => {
-                int row = (y + scan.MinY) * w + scan.MinX, at = rowStart[y];
-                for (int x = 0; x < bw && at < rowStart[y + 1]; x++) {
-                    int i = row + x;
-                    if (mid[i] < 0f && strength[i] > RecolorMinStrength && band.Is(i)) {
-                        targets[at++] = y * bw + x;
+                int at = rowStart[y];
+                if (at == rowStart[y + 1]) {
+                    return;
+                }
+                ulong* row = marks + (long)y * words;
+                for (int k = 0; k < words; k++) {
+                    for (ulong bits = row[k]; bits != 0; bits &= bits - 1) {
+                        // 立っている最も下のビットの番号 = それより下の 0 の数。
+                        targets[at++] = y * bw + k * 64 + Bits.PopCount((bits - 1) & ~bits);
                     }
                 }
             });
             return targets;
+        }
+
+        // 箱の 1 行(先頭の画素が row、幅 bw)の配る先に印を付け、その数を返す。
+        private static int MarkSpreadTargets(float* strength, float* mid, in BandPixels band, int row, int bw, ulong* marks) {
+            ulong signs = 0x8000000080000000UL;
+            int found = 0;
+            for (int x0 = 0; x0 < bw; x0 += 64) {
+                int end = Math.Min(bw, x0 + 64);
+                ulong bits = 0;
+                for (int x = x0; x < end; x += 8) {
+                    // 8 画素とも符号が正(地図に値がある)か、8 画素とも強さが 0 なら、配る先は無い。画像の大半はどちらか。
+                    if (x + 8 <= end) {
+                        ulong* m = (ulong*)(mid + row + x), s = (ulong*)(strength + row + x);
+                        if (((m[0] | m[1] | m[2] | m[3]) & signs) == 0 || (s[0] | s[1] | s[2] | s[3]) == 0) {
+                            continue;
+                        }
+                    }
+                    int stop = Math.Min(end, x + 8);
+                    for (int q = x; q < stop; q++) {
+                        int i = row + q;
+                        if (mid[i] < 0f && strength[i] > RecolorMinStrength && band.Is(i)) {
+                            bits |= 1UL << (q - x0);
+                        }
+                    }
+                }
+                marks[x0 >> 6] = bits;
+                found += Bits.PopCount(bits);
+            }
+            return found;
+        }
+
+        // 配る先 from〜to-1 について、距離 SpreadFirstMargin までの最も近い地図のある画素を求める。見つかったものだけ done を立てる。
+        // 同じ行の前の配る先が g 画素左にあって最も近い距離が d なら、こちらの距離は d - g 以上(三角不等式)。それより内側の輪は読まない。
+        private static void NearestRefsOnRings(float* boxMid, float* boxUp, int w, int bw, int bh, int* targets, int from, int to,
+            float* gotMid, float* gotUp, bool* done) {
+            int prevX = 0, prevY = -1, prevDist = 0;
+            for (int j = from; j < to; j++) {
+                int y = targets[j] / bw, x = targets[j] - y * bw;
+                int first = y == prevY ? Math.Max(1, prevDist - (x - prevX)) : 1;
+                int dist = NearestRefOnRings(boxMid, boxUp, w, bw, bh, x, y, first, SpreadFirstMargin, out float m, out float u);
+                if (dist <= SpreadFirstMargin) {
+                    gotMid[j] = m;
+                    gotUp[j] = u;
+                    done[j] = true;
+                }
+                prevX = x;
+                prevY = y;
+                prevDist = dist;
+            }
+        }
+
+        // (x, y) からの 4 近傍の距離がちょうど r の画素(ひし形の縁)を、r = first〜last の順に読む。地図のある画素があった最初の輪で止まり、
+        // その輪の中で mid の最も大きい(同じなら up の大きい)基準を返す。戻り値は距離(無ければ last + 1)。first より内側に地図の画素が無いこと。
+        private static int NearestRefOnRings(float* boxMid, float* boxUp, int w, int bw, int bh, int x, int y, int first, int last,
+            out float bestMid, out float bestUp) {
+            float m = -1f, u = -1f;
+            long at = (long)y * w + x;
+            int r = first;
+            for (; r <= last; r++) {
+                int bottom = Math.Min(r, bh - 1 - y);
+                for (int dy = Math.Max(-r, -y); dy <= bottom; dy++) {
+                    int dx = r - Math.Abs(dy);
+                    long row = at + (long)dy * w;
+                    if (dx <= x) {
+                        TakeHigherRef(boxMid, boxUp, row - dx, ref m, ref u);
+                    }
+                    if (dx > 0 && dx < bw - x) {
+                        TakeHigherRef(boxMid, boxUp, row + dx, ref m, ref u);
+                    }
+                }
+                if (m >= 0f) {
+                    break;
+                }
+            }
+            bestMid = m;
+            bestUp = u;
+            return r;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void TakeHigherRef(float* boxMid, float* boxUp, long k, ref float m, ref float u) {
+            float v = boxMid[k];
+            if (v >= 0f && (v > m || (v == m && boxUp[k] > u))) {
+                m = v;
+                u = boxUp[k];
+            }
         }
 
         /// <summary>配る先の升 1 つ分の窓(箱の中の座標。端を含む)と、その升の配る先(並べ直した並びの From〜To-1)。</summary>

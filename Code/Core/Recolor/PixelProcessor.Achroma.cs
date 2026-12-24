@@ -2,6 +2,7 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
@@ -193,6 +194,9 @@ namespace Iroca {
         /// 同型の模様が均一に仕上がるため。各成分は自分の地色を基準に再着色されるので、巻き込まれた
         /// 背景と対象の模様はそれぞれ自分の陰影を保ったまま target 側へ写る。
         /// strength>thr の画素のみ連結対象。マッチ無しは null。
+        /// band: 新しい選択の境の帯。帯の升の画素は、強さの大小に依らず、領域が選ばれていれば強さ 1・いなければ 0 とみなす(強さ 0 =
+        /// 除外・範囲外は 0 のまま)。included(null 可)を渡すと、含めた画素も選ばれた扱いにする。判定は <see cref="MarkComponentRow"/>。
+        /// refFromCore: 地色の基準を、強さが芯(AnchorStrengthMin 以上)の画素だけで数える(芯が 1 つも無い成分は全画素)。
         /// upMap: 同じ成分ごとに、白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)を配る地図。
         /// 戻り値の地図と同じ画素に値が入る(戻り値が null なら null)。
         /// preMap / preUp(どちらも null か、どちらも非 null): 含めるマスクを足す前の強さで作った、この関数の地図
@@ -207,25 +211,24 @@ namespace Iroca {
         // 返す地図(upMap も)は s_floatPool から借りる(呼び出し側がゾーンの終わりに返す)。preMap を渡したときは借りない。
         private static float* BuildComponentMedianLMap(
             Color32* px, float* strength, int w, int h, float thr, in SelectionCache.PostBox scan,
+            BandPixels band, bool* included, bool refFromCore,
             out float* upMap, CancellationToken ct = default,
-            ColorPalette palette = null, float* preMap = null, float* preUp = null, float* coreStrength = null) {
+            ColorPalette palette = null, float* preMap = null, float* preUp = null) {
             upMap = null;
             int len = w * h;
             var bboxPo = CoreParallelism.Options(ct);
-            // 対象画素の bbox(連結予測子と同条件)。連結成分アンカリングと同じ共通版を使う。対象の画素は scan
-            // (ZoneState.Scan)の外に無いので、走査はその中だけ。
-            if (!TryComputeMatchedBBox(strength, px, w, h, thr, scan,
-                    out int minX, out int minY, out int maxX, out int maxY, ct)) {
+            if (!scan.Has) {
                 return null;
             }
-
-            int bw = maxX - minX + 1, bh = maxY - minY + 1;
-            int bwh = bw * bh;
+            // 対象の画素は scan(ZoneState.Scan)の外に無いので、行も列も scan の中の座標で数える。
+            int minX = scan.MinX, minY = scan.MinY;
+            int bw = scan.MaxX - minX + 1, bh = scan.MaxY - minY + 1;
+            // 成分に数える画素の印(1 画素 1 ビット。scan の 1 行 = words 語)。
+            int words = (bw + 63) >> 6;
+            ulong* marks = null;
             // ヒストグラムのビン(OkLab L の 255 段)。色の表があれば色ごとに 1 回だけ求め、画素へは番号で
-            // 引く(同じ色に同じ変換を当てた値なのでビット単位で同じ。bbox 全画素の L の配列も要らない)。
-            // 無ければ L を bbox 全画素ぶん並列で前計算する(旧: 逐次 DFS の内側で RgbToOklab)。
+            // 引く(同じ色に同じ変換を当てた値なのでビット単位で同じ)。無ければ数えるときに画素ごとに求める(ComponentRuns.Count)。
             // 意図した変更では両経路を同時に直すこと(色の表あり・なしの出力の一致は scripts/golden/test_palette_parity.py が確かめる)。
-            float* okL = null;
             int* pIdx = null; int* binOf = null;
             // 行 run 方式の連結成分ラベリングで使う配列(確保は run 数 R が確定してから)。run そのものは RunLabeler が持つ。
             RunLabels runs = default;
@@ -245,24 +248,12 @@ namespace Iroca {
                         }
                     });
                     binOf = bins;
-                } else {
-                    okL = s_floatPool.Rent(bwh);
-                    var okLL = okL;
-                    Parallel.For(0, bh, bboxPo, ly => {
-                        int lrb = ly * bw;
-                        int grb = (ly + minY) * w + minX;
-                        for (int lx = 0; lx < bw; lx++) {
-                            var p = px[grb + lx];
-                            OkLab.RgbToOklab(p.r, p.g, p.b, out float L, out _, out _);
-                            okLL[lrb + lx] = L;
-                        }
-                    });
                 }
 
                 // ───────── 連結成分ラベリング: 行 run + union-find ─────────
                 // 旧実装は画素単位の逐次 DFS で、bbox 全画素 × 4 近傍を単スレッドで舐めていた
                 // (無彩サンプルのケースでは RegionStats フェーズの支配項)。ここでは
-                //   ① 行内の連続 matched 区間(run)を行並列で抽出   ← O(N) 並列
+                //   ① 画素の印を行並列で付け、行内の連続区間(run)を印から抽出   ← O(N) 並列
                 //   ② 上下に重なる run だけを union-find で結合     ← O(R α), R ≪ N
                 //   ③ run 単位の連続アクセスでヒストグラム集計
                 // に置き換える。run は「行内の左右連結」そのもの、上下は x 範囲の重なり = 4 近傍の
@@ -270,25 +261,27 @@ namespace Iroca {
                 // 変わるが、出力は「成分ごとの L の P80 をその成分の全画素へ配る」だけで番号に
                 // 依存せず、ヒストグラムは整数加算なので集計順にも依存しない = 出力ビット不変。
 
-                // run = 外接矩形の行の中で、強度がしきい値を超えて不透明な画素が並ぶ区間(手順は RunLabeler)。
+                // 強さ・原本・帯の表を読むのは、印を付ける 1 回だけ(run の列挙は 2 回回るが、印だけを読む)。
+                marks = (ulong*)s_bytePool.Rent(checked(words * bh * sizeof(ulong)));
+                ulong* marksL = marks;
+                Parallel.For(0, bh, bboxPo, ly =>
+                    MarkComponentRow(px, strength, thr, band, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words));
+
+                // run = 行の中で印が並ぶ区間(手順は RunLabeler)。
                 runs = RunLabeler.Label(bh, (ly, rx0, rx1) => {
-                    int grb = (ly + minY) * w + minX;
-                    int n = 0, lx = 0;
-                    while (lx < bw) {
-                        int gi = grb + lx;
-                        if (!(strength[gi] > thr && px[gi].a >= OpaqueAlphaMin)) { lx++; continue; }
-                        int s0 = lx;
-                        while (lx < bw && strength[grb + lx] > thr && px[grb + lx].a >= OpaqueAlphaMin) {
-                            lx++;
-                        }
-                        if (rx0 != null) { rx0[n] = s0; rx1[n] = lx - 1; }
+                    ulong* row = marksL + (long)ly * words;
+                    int n = 0;
+                    for (int s0 = NextMark(row, words, 0, 0UL); s0 < bw;) {
+                        int end = NextMark(row, words, s0, ulong.MaxValue);
+                        if (rx0 != null) { rx0[n] = s0; rx1[n] = end - 1; }
                         n++;
+                        s0 = NextMark(row, words, end, 0UL);
                     }
                     return n;
                 }, bboxPo, ct, withRows: true);
                 int R = runs.Count;
                 if (R == 0) {
-                    return null;   // マッチ皆無(bbox はあるが α などで全て落ちた)
+                    return null;   // マッチ皆無
                 }
                 int[] rowOff = runs.RowStart;
                 int* runX0 = runs.X0, runX1 = runs.X1, runY = runs.Y;
@@ -318,81 +311,47 @@ namespace Iroca {
                 up = s_floatPool.Rent(compCount);
                 int* compStartL = compStart;
                 float* medL = med, upL = up;
-                var orderL = order; var runX0L = runX0; var runX1L = runX1; var runYL = runY;
                 float* preMapL = preMap, preUpL = preUp;
-                float* coreL = coreStrength;
-                Parallel.For(0, compCount, bboxPo, () => (new int[256], new int[256], coreL != null ? new int[256] : null), (c, _, hs) => {
-                    var (hist, histCore, histRef) = hs;
-                    Array.Clear(hist, 0, 256);
-                    Array.Clear(histCore, 0, 256);
-                    if (histRef != null) {
-                        Array.Clear(histRef, 0, 256);
-                    }
-                    int size = 0, coreSize = 0, refSize = 0;
-                    // 書き直し(preMap あり)のときは、成分の中の含める前から地図に値があった画素だけで数え、その値が
-                    // 1 つだけかも見る。そういう画素が無い成分(足した画素だけで成る)は、全画素で数える(2 周目)。
-                    bool uniform = true;
-                    float firstMid = -1f, firstUp = 0f;
-                    for (int pass = preMapL != null ? 0 : 1; pass < 2; pass++) {
-                        bool preOnly = pass == 0;
-                        for (int q = compStartL[c]; q < compStartL[c + 1]; q++) {
-                            int r = orderL[q];
-                            int x0 = runX0L[r], x1 = runX1L[r];
-                            int grb = (runYL[r] + minY) * w + minX;
-                            int lrb = runYL[r] * bw;
-                            for (int lx = x0; lx <= x1; lx++) {
-                                int gi = grb + lx;
-                                if (preOnly) {
-                                    float pm = preMapL[gi];
-                                    if (pm < 0f) {
-                                        continue;
-                                    }
-                                    float pu = preUpL[gi];
-                                    if (firstMid < 0f) {
-                                        firstMid = pm; firstUp = pu;
-                                    } else if (pm != firstMid || pu != firstUp) {
-                                        uniform = false;
-                                    }
-                                }
-                                int bin = binOf != null
-                                    ? binOf[pIdx[gi]]
-                                    : Mathf.Clamp((int)(okL[lrb + lx] * 255f), 0, 255);
-                                hist[bin]++;
-                                size++;
-                                if (strength[gi] >= AnchorStrengthMin) { histCore[bin]++; coreSize++; }
-                                if (histRef != null && coreL[gi] >= AnchorStrengthMin) { histRef[bin]++; refSize++; }
-                            }
+                var counter = new ComponentRuns {
+                    Px = px, Strength = strength, Band = band, W = w, MinX = minX, MinY = minY,
+                    Order = order, X0 = runX0, X1 = runX1, Y = runY, Index = pIdx, BinOf = binOf, PreMid = preMap, PreUp = preUp,
+                };
+                // 1 つの成分が選択の大半を占めることが多く(1 枚の布など)、成分ごとの並列だけでは 1 本に偏る。画素の 1/4 を超える成分
+                // (多くて 3 つ)は run の束に分けて数え、整数の個数を足し合わせる(足す順に依らない)。
+                long splitOver = counter.Pixels(0, R) / 4;
+                Parallel.For(0, compCount, bboxPo, () => new ComponentCounts(), (c, _, counts) => {
+                    if (counter.Pixels(compStartL[c], compStartL[c + 1]) <= splitOver) {
+                        counts.Clear();
+                        // 書き直し(preMap あり)のときは、成分の中の含める前から地図に値があった画素だけで数え、その値が
+                        // 1 つだけかも見る。そういう画素が無い成分(足した画素だけで成る)は、全画素で数える。
+                        if (preMapL != null) {
+                            counter.Count(compStartL[c], compStartL[c + 1], true, counts);
                         }
-                        if (size > 0) {
-                            break;
+                        if (counts.Total == 0) {
+                            counter.Count(compStartL[c], compStartL[c + 1], false, counts);
                         }
+                        counts.Reference(refFromCore, out medL[c], out upL[c]);
                     }
-                    if (firstMid >= 0f && uniform) {
-                        // 含める前の成分 1 つに足した画素がつながった成分: 含める前の値をそのまま配る。数え直すと、含めて
-                        // 強さ 1 になった画素がコアに入り、白側の余白がわずかに変わる。
-                        medL[c] = firstMid;
-                        upL[c] = firstUp;
-                        return hs;
-                    }
-                    // 地色の基準。coreStrength があるときは芯の画素だけで数える(芯が 1 つも無い成分は全画素)。
-                    medL[c] = refSize > 0
-                        ? Histogram.ValueAtPercentile(histRef, refSize, AchromaRefPercentile, 1f)
-                        : Histogram.ValueAtPercentile(hist, size, AchromaRefPercentile, 1f);
-                    // 明部の幅はコアマッチ(strength≥AnchorStrengthMin)の画素だけで測る。AA 縁は素材と隣の色の
-                    // 混色で、隣が明るいと芯より明るい画素が並ぶが、それは陰影ではない(アンカー推定と同じ除外)。
-                    // コアが無い成分(全体が淡い縁など)は全画素で測る。
-                    float hi = coreSize > 0
-                        ? Histogram.ValueAtPercentile(histCore, coreSize, AchromaHeadroomPercentile, 1f)
-                        : Histogram.ValueAtPercentile(hist, size, AchromaHeadroomPercentile, 1f);
-                    upL[c] = Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, hi - medL[c]));
-                    return hs;
+                    return counts;
                 }, _ => { });
+                for (int c = 0; c < compCount; c++) {
+                    if (counter.Pixels(compStartL[c], compStartL[c + 1]) > splitOver) {
+                        var counts = new ComponentCounts();
+                        if (preMapL != null) {
+                            counter.CountParallel(compStartL[c], compStartL[c + 1], true, counts, bboxPo);
+                        }
+                        if (counts.Total == 0) {
+                            counter.CountParallel(compStartL[c], compStartL[c + 1], false, counts, bboxPo);
+                        }
+                        counts.Reference(refFromCore, out medL[c], out upL[c]);
+                    }
+                }
 
                 // 成分 → 代表 L の配り直し。行ごとに書き込み先が独立なので並列化しても同一結果。
                 // run の外は ComponentMapNone(読む側は < 0 を「地図なし」として全体の中央値へ戻す)。upMap は地図ありの
                 // 画素だけ読まれるが、run の外も 0 にしておく(借りた配列は前の中身が残る)。
                 // 各画素を 1 回だけ書く: 行ごとに「run の間は印・run は値」を左から順に埋める(run は行の中で左から
-                // 重ならずに並ぶ)。bbox の外の行は印だけ。以前は全域を印で埋めてから run をもう 1 回書いていた
+                // 重ならずに並ぶ)。scan の外の行は印だけ。以前は全域を印で埋めてから run をもう 1 回書いていた
                 // (4K で 128MB の全域書き + run の分。書く値は同じなので出力は変わらない)。
                 if (preMapL != null) {
                     // 書き直し: run の画素だけに書く。run の外は含める前も地図の外(含める前に値があった画素は、強さが
@@ -425,13 +384,12 @@ namespace Iroca {
                             for (int k = rowOff[ly]; k < rowOff[ly + 1]; k++) {
                                 int x0 = minX + runX0[k];
                                 int x1 = minX + runX1[k];
-                                for (; x < x0; x++) { mrow[x] = ComponentMapNone; urow[x] = 0f; }
-                                float v = medL[comp[k]];
-                                float u = upL[comp[k]];
-                                for (; x <= x1; x++) { mrow[x] = v; urow[x] = u; }
+                                FillRefs(mrow, urow, x, x0, ComponentMapNone, 0f);
+                                FillRefs(mrow, urow, x0, x1 + 1, medL[comp[k]], upL[comp[k]]);
+                                x = x1 + 1;
                             }
                         }
-                        for (; x < w; x++) { mrow[x] = ComponentMapNone; urow[x] = 0f; }
+                        FillRefs(mrow, urow, x, w, ComponentMapNone, 0f);
                     });
                 } catch {
                     s_floatPool.Return(map);
@@ -460,12 +418,211 @@ namespace Iroca {
                     s_intPool.Return(comp);
                 }
                 runs.Dispose();
-                if (okL != null) {
-                    s_floatPool.Return(okL);
+                if (marks != null) {
+                    s_bytePool.Return((byte*)marks);
                 }
                 if (binOf != null) {
                     s_intPool.Return(binOf);
                 }
+            }
+        }
+
+        // 地図 2 枚の 1 行の [x0, x1) を、同じ値で埋める。
+        private static void FillRefs(float* mid, float* up, int x0, int x1, float midValue, float upValue) {
+            new Span<float>(mid + x0, x1 - x0).Fill(midValue);
+            new Span<float>(up + x0, x1 - x0).Fill(upValue);
+        }
+
+        // 1 行(先頭の画素が row、幅 bw)の、成分に数える画素に印を付ける。
+        // 帯の升の画素は、領域が選ばれているか(included を渡したら、含めた画素も)だけで決める。それ以外は強さが thr を超える画素。
+        // どちらも強さ 0 と、不透明でない画素は数えない。書くのは自分の行の語だけなので、行を回す順・本数に依らない。
+        private static void MarkComponentRow(Color32* px, float* strength, float thr, in BandPixels band, bool* included, int row, int bw,
+            ulong* marks) {
+            bool hasBand = band.Active;
+            for (int x0 = 0; x0 < bw; x0 += 64) {
+                int end = Math.Min(bw, x0 + 64);
+                ulong bits = 0;
+                for (int lx = x0; lx < end; lx++) {
+                    int i = row + lx;
+                    float s = strength[i];
+                    if (!(s > 0f) || px[i].a < OpaqueAlphaMin) {
+                        continue;
+                    }
+                    bool on = hasBand && band.Is(i) ? band.SelectedAt(i) || (included != null && included[i]) : s > thr;
+                    if (on) {
+                        bits |= 1UL << (lx - x0);
+                    }
+                }
+                marks[x0 >> 6] = bits;
+            }
+        }
+
+        // 印の 1 行(words 語)で、x 以上の最初の「印のある」位置。flip に全ビット 1 を渡すと「印の無い」位置。無ければ words * 64。
+        private static int NextMark(ulong* row, int words, int x, ulong flip) {
+            int k = x >> 6;
+            if (k >= words) {
+                return words * 64;
+            }
+            ulong bits = (row[k] ^ flip) & (ulong.MaxValue << (x & 63));
+            while (bits == 0) {
+                if (++k >= words) {
+                    return words * 64;
+                }
+                bits = row[k] ^ flip;
+            }
+            return k * 64 + Bits.PopCount((bits - 1) & ~bits);   // 最も下のビットの番号
+        }
+
+        /// <summary>
+        /// 1 つの成分の画素の、明るさ(OkLab L の 255 段)ごとの個数。整数の個数だけなので、run を分けて数えて <see cref="Add"/> で
+        /// 合わせても、分け方・合わせる順に依らない。並列の仕事ごとに 1 つ持って使い回す。
+        /// </summary>
+        private sealed class ComponentCounts {
+            // 1 画素はどれか 1 つにだけ数える(3 つの分布へ別々に足すより軽い): 強さが芯(AnchorStrengthMin 以上)・芯でない帯の升の画素・残り。
+            public readonly int[] Core = new int[256], Band = new int[256], Rest = new int[256];
+            // 含める前の地図の値(ComponentRuns.Count の preOnly)。まだ見ていなければ FirstMid が負。値が 2 種類以上あれば Uniform が偽。
+            public float FirstMid = -1f, FirstUp;
+            public bool Uniform = true;
+            public int Total;
+
+            public void Clear() {
+                Array.Clear(Core, 0, Core.Length);
+                Array.Clear(Band, 0, Band.Length);
+                Array.Clear(Rest, 0, Rest.Length);
+                FirstMid = -1f;
+                FirstUp = 0f;
+                Uniform = true;
+                Total = 0;
+            }
+
+            /// <summary>同じ成分の別の run を数えた結果を足す。</summary>
+            public void Add(ComponentCounts other) {
+                for (int b = 0; b < Core.Length; b++) {
+                    Core[b] += other.Core[b];
+                    Band[b] += other.Band[b];
+                    Rest[b] += other.Rest[b];
+                }
+                Total += other.Total;
+                if (other.FirstMid < 0f) {
+                    return;
+                }
+                if (FirstMid < 0f) {
+                    FirstMid = other.FirstMid;
+                    FirstUp = other.FirstUp;
+                    Uniform = other.Uniform;
+                } else {
+                    Uniform &= other.Uniform && other.FirstMid == FirstMid && other.FirstUp == FirstUp;
+                }
+            }
+
+            /// <summary>成分の地色の基準と白側の余白を求める。個数の並びは累計に書き換わるので、続けて数えるなら <see cref="Clear"/> する。</summary>
+            public void Reference(bool refFromCore, out float mid, out float up) {
+                if (FirstMid >= 0f && Uniform) {
+                    // 含める前の成分 1 つに足した画素がつながった成分: 含める前の値をそのまま配る。数え直すと、含めて
+                    // 強さ 1 になった画素がコアに入り、白側の余白がわずかに変わる。
+                    mid = FirstMid;
+                    up = FirstUp;
+                    return;
+                }
+                int[] core = Core, coreAndBand = Band, all = Rest;
+                int coreSize = 0, coreAndBandSize = 0;
+                for (int b = 0; b < core.Length; b++) {
+                    coreAndBand[b] += core[b];
+                    all[b] += coreAndBand[b];
+                    coreSize += core[b];
+                    coreAndBandSize += coreAndBand[b];
+                }
+                // 地色の基準。refFromCore なら芯の画素だけで数える(芯が 1 つも無い成分は全画素)。
+                mid = refFromCore && coreSize > 0
+                    ? Histogram.ValueAtPercentile(core, coreSize, AchromaRefPercentile, 1f)
+                    : Histogram.ValueAtPercentile(all, Total, AchromaRefPercentile, 1f);
+                // 明部の幅はコアマッチ(strength≥AnchorStrengthMin。帯の升で選ばれた画素は強さ 1 とみなすので入る)の画素だけで
+                // 測る。AA 縁は素材と隣の色の混色で、隣が明るいと芯より明るい画素が並ぶが、それは陰影ではない(アンカー推定と
+                // 同じ除外)。コアが無い成分(全体が淡い縁など)は全画素で測る。
+                float hi = coreAndBandSize > 0
+                    ? Histogram.ValueAtPercentile(coreAndBand, coreAndBandSize, AchromaHeadroomPercentile, 1f)
+                    : Histogram.ValueAtPercentile(all, Total, AchromaHeadroomPercentile, 1f);
+                up = Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, hi - mid));
+            }
+        }
+
+        /// <summary>成分ごとに並べた run と、その画素から読む表。作った後は書き換えない(並列に読んでよい)。</summary>
+        private sealed class ComponentRuns {
+            public Color32* Px;
+            public float* Strength;
+            public BandPixels Band;
+            public int W, MinX, MinY;          // 画像の幅と、run の座標の原点
+            public int* Order, X0, X1, Y;      // 成分の順に並べた run の番号と、run の左端・右端(含む)・行
+            public int* Index, BinOf;          // 画素 → 色の番号 → ビン(色の表が無ければ BinOf が null)
+            public float* PreMid, PreUp;       // 含める前の地図(preOnly のときだけ読む)
+
+            /// <summary>並びの [from, to) の run の画素数。</summary>
+            public long Pixels(int from, int to) {
+                long n = 0;
+                for (int q = from; q < to; q++) {
+                    n += X1[Order[q]] - X0[Order[q]] + 1;
+                }
+                return n;
+            }
+
+            /// <summary>並びの [from, to) の run の画素を into へ数え足す。preOnly なら、含める前から地図に値があった画素だけ。</summary>
+            public void Count(int from, int to, bool preOnly, ComponentCounts into) {
+                Color32* px = Px;
+                float* strength = Strength;
+                int* index = Index, binOf = BinOf;
+                BandPixels band = Band;
+                bool hasBand = band.Active;
+                int total = 0;
+                fixed (int* core = into.Core, inBand = into.Band, rest = into.Rest) {
+                    for (int q = from; q < to; q++) {
+                        int r = Order[q];
+                        int row = (Y[r] + MinY) * W + MinX;
+                        int end = row + X1[r];
+                        for (int i = row + X0[r]; i <= end; i++) {
+                            if (preOnly) {
+                                float pm = PreMid[i];
+                                if (pm < 0f) {
+                                    continue;
+                                }
+                                float pu = PreUp[i];
+                                if (into.FirstMid < 0f) {
+                                    into.FirstMid = pm;
+                                    into.FirstUp = pu;
+                                } else if (pm != into.FirstMid || pu != into.FirstUp) {
+                                    into.Uniform = false;
+                                }
+                            }
+                            int bin;
+                            if (binOf != null) {
+                                bin = binOf[index[i]];
+                            } else {
+                                OkLab.RgbToOklab(px[i].r, px[i].g, px[i].b, out float L, out _, out _);
+                                bin = Mathf.Clamp((int)(L * 255f), 0, 255);
+                            }
+                            if (strength[i] >= AnchorStrengthMin) {
+                                core[bin]++;
+                            } else if (hasBand && band.Is(i)) {
+                                inBand[bin]++;
+                            } else {
+                                rest[bin]++;
+                            }
+                            total++;
+                        }
+                    }
+                }
+                into.Total += total;
+            }
+
+            /// <summary><see cref="Count"/> を run の束に分けて並列に回す(1 つの成分が画像の大半を占めるとき)。</summary>
+            public void CountParallel(int from, int to, bool preOnly, ComponentCounts into, ParallelOptions po) {
+                Parallel.ForEach(Partitioner.Create(from, to), po, () => new ComponentCounts(), (range, _, local) => {
+                    Count(range.Item1, range.Item2, preOnly, local);
+                    return local;
+                }, local => {
+                    lock (into) {
+                        into.Add(local);
+                    }
+                });
             }
         }
 

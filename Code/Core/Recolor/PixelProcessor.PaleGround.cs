@@ -36,6 +36,11 @@ namespace Iroca {
         // 入力は選択の強さ・元の画素・ゾーンの素材色・マスク・混色帯の被覆率だけ(照合の理由や帯成長の途中の状態に依らない)。
         // 計算の順: 波は A に依らないので先に回し、A に入るかは波が着いた候補についてだけ調べる(着かない候補は弱めないので要らない)。
         // 波は歩数ごとの並列(同じ歩数の取り合いは、並びの先に積んだ画素が取る、という直列の先入れ先出しと同じ結果になる)。
+        // 使うのは候補に着いた種と歩数だけなので、種と波は候補に届きうる所でだけ扱う。画素 q からいちばん近い候補までの歩数を
+        // D(q) とすると、歩数 l で q に入った波が候補へ着けるのは l + D(q) ≤ Rmax のときだけ。隣り合う画素の D の差は 1 以下
+        // なので、l + D(q) ≤ Rmax の画素へ入る波は、同じ条件を満たす画素からしか来ない(取り合う相手もみな条件を満たす)。
+        // だから条件を満たさない画素へ入らなくても、満たす画素に着く種・歩数・並びの前後は変わらない。D はタイルごとの
+        // 下限で代える(入る画素が増えるだけで、条件を満たす画素の結果は同じ)。
 
         // 弱めた結果がこれ以上(ほぼ元の塗り)なら触らない。
         private const float PaleTakeBelow = 0.98f;
@@ -44,8 +49,8 @@ namespace Iroca {
 
         /// <summary>色み t が 8bit の 1 階調に満たない画素は、色みが有るとも無いとも言えない(κ の分母の下限)。</summary>
         private const float PaleTintFloor = 1f;
-        // 波・候補を数えるタイルの一辺(計算の都合)。
-        private const int PaleTile = 16;
+        // 候補までの距離の下限を持つタイルの一辺(計算の都合。上のとおり出力に効かない)。
+        private const int PaleTile = 8;
 
         // MixPaint.Kind: 自分の色の再着色を、元の強さの代わりに倍率で塗る(淡い地の被覆率)。
         private const byte MixPaintSelf = 4;
@@ -60,7 +65,7 @@ namespace Iroca {
         private static int PaleRmax(int w, int h) => Mathf.Clamp(Mathf.Max(w, h) / PaleRmaxDiv, PaleRmaxMin, PaleRmaxMax);
 
         // 画素ごとの印(1 バイトにまとめる)。
-        private const byte PaleTgt = 1, PaleEdge = 2, PaleAtt = 4, PaleSeed = 8, PaleOpaque = 16, PaleOk = 32;
+        private const byte PaleTgt = 1, PaleEdge = 2, PaleAtt = 4, PaleSeed = 8, PaleOk = 32;
 
         // 画素の t(素材の色度の向きの成分)と明るさ m。解析のどこでも同じ式で求め、作業の配列には持たない(e = m − ρ·t)。
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -131,59 +136,74 @@ namespace Iroca {
             int tLen = tW * tH;
             int wpr = (w + 63) >> 6;
 
-            // W の画素ごとに 10 B(着いた種・待ち行列・歩数・印。A の探索は待ち行列を作業の並びに使い回す)。t・e は
-            // 画素から都度求める。種の (t_B, e_B) は種の数だけ持つ(種を数える前は、まだ空いている seedOf・queue に仮置きする)。
+            // W の画素ごとに 10 B(着いた種・待ち行列・歩数・印。A の探索は待ち行列を作業の並びに使い回す)。印のほかは、候補の
+            // 近くのタイルでだけ書いて読む。t・e は画素から都度求める。種の (t_B, e_B) は種の数だけ持つ(種を数える前は、
+            // まだ空いている seedOf・queue に仮置きする)。
             int* seedOf = null;   // 着いた種の番号(−1 = 未着)
             byte* dist = null;    // 種からの歩数
-            byte* flag = null;    // PaleTgt・PaleEdge・PaleAtt・PaleSeed・PaleOpaque(不透明)・PaleOk(使える)
+            byte* flag = null;    // PaleTgt・PaleEdge・PaleAtt・PaleSeed・PaleOk(使える。候補の近くのタイルでだけ付ける)
             int* queue = null;
             int* scratch = null;  // 波が着いた弱める候補の並び(A を調べるあいだだけ)
-            int* tile = null;     // タイルごとの弱める候補の数
-            int* tileAct = null;  // 候補のあるタイルから Rmax ぶん広げた所(1)
+            int* tileDist = null; // いちばん近い候補のあるタイルまでの距離(タイル単位・8 近傍の歩数。0 = 候補がある)
             int* rowSeeds = null; // 行ごとの種の数 → 行の頭の番号
             float* sT = null;     // 種の t_B(種の番号ごと)
             float* sE = null;     // 種の e_B
             int* rowQ = null;     // 行ごとの波に積む種の数 → 行の頭の位置
             try {
                 flag = s_bytePool.Rent(wLen);
-                tile = s_intPool.Rent(tLen);
-                new Span<int>(tile, tLen).Clear();
+                tileDist = s_intPool.Rent(tLen);
+                new Span<int>(tileDist, tLen).Fill(tW + tH);   // どのタイルの間の距離よりも大きい値
                 int nTgt = 0;
-                // 1) 不透明・使える画素の印と、弱める候補。
+                // 1) 印を消し、弱める候補を探す。候補は範囲のごく一部なので、強さと混色帯の被覆率だけで先にふるい、画素の色は
+                //    残ったものだけ読む(不透明・使えるの印を範囲の全部に付けると、画素の列を端から端まで読むことになる)。
                 Parallel.For(0, wH, po, ly => {
                     int y = wy0 + ly;
-                    int nRow = 0, nTile = 0;
-                    for (int lx = 0; lx < wW; lx++) {
-                        int x = wx0 + lx;
-                        int i = y * w + x;
-                        int li = ly * wW + lx;
-                        Color32 c = px[i];
-                        bool ok = c.a > 0 && (maskExcluded == null || !maskExcluded[i]) && (includedPx == null || !includedPx[i]);
-                        // 縁の判定は不透明の画素ぜんぶで見る。
-                        flag[li] = (byte)((c.a > 0 ? PaleOpaque : 0) | (ok ? PaleOk : 0));
-                        if (ok) {
-                            // 選ばれているかを先に見る(選ばれていない画素が大半なので、t を求めずに済ませる)。
-                            float s = strength[i];
-                            bool inR4 = x >= r4x0 && x <= r4x1 && y >= r4y0 && y <= r4y1;
-                            float ma = inR4 ? mixAlpha[i] : -1f;
+                    int liRow = ly * wW;
+                    new Span<byte>(flag + liRow, wW).Clear();
+                    float* sRow = strength + (long)y * w;
+                    float* maRow = mixAlpha + (long)y * w;
+                    int* tileRow = tileDist + (ly / PaleTile) * tW;
+                    // 混色帯が書いた範囲とこの行の重なり [ra, rb](無ければ空)。外は「書いていない」(−1)とみなす。
+                    int ra = wx1 + 1, rb = wx1;
+                    if (y >= r4y0 && y <= r4y1 && Mathf.Max(wx0, r4x0) <= Mathf.Min(wx1, r4x1)) {
+                        ra = Mathf.Max(wx0, r4x0);
+                        rb = Mathf.Min(wx1, r4x1);
+                    }
+                    float unwritten = -1f;
+                    ulong unwritten2 = *(uint*)&unwritten;
+                    unwritten2 |= unwritten2 << 32;
+                    int nRow = 0;
+                    int x = wx0;
+                    while (x <= wx1) {
+                        bool inR4 = x >= ra && x <= rb;
+                        int segEnd = x < ra ? ra - 1 : (inR4 ? rb : wx1);
+                        for (; x <= segEnd; x++) {
+                            // 強さが 0 で混色帯も書いていない所(大半)は 4 画素ずつ飛ばす。
+                            if (x + 3 <= segEnd && *(ulong*)(sRow + x) == 0UL && *(ulong*)(sRow + x + 2) == 0UL
+                                && (!inR4 || (*(ulong*)(maRow + x) == unwritten2 && *(ulong*)(maRow + x + 2) == unwritten2))) {
+                                x += 3;
+                                continue;
+                            }
+                            float s = sRow[x];
+                            float ma = inR4 ? maRow[x] : -1f;
                             bool asMat = ma >= MixAsMaterial;
                             // 合成の段が塗らない弱さ(RecolorMinStrength 以下)は選ばれていないのと同じ。
-                            if ((s > RecolorMinStrength && ma < MixAsMaterial) || asMat) {
-                                float t = PaleT(c, uR, uG, uB, out float m);
-                                // 素材より明るい画素だけ。t ≤ 0 も候補に入れる(割合の式が t について連続なので、
-                                // 地とみなされて元の色のまま残る)。
-                                if (m > fM && t < MixAlphaPure * tF) {
-                                    flag[li] |= PaleTgt;
-                                    nTile++;
-                                    nRow++;
-                                }
+                            if (!((s > RecolorMinStrength && ma < MixAsMaterial) || asMat)) {
+                                continue;
                             }
-                        }
-                        // タイルの数は、同じタイルの画素をまとめて 1 回で足す(画素ごとの原子的な加算は取り合いが重い)。
-                        if ((lx % PaleTile) == PaleTile - 1 || lx == wW - 1) {
-                            if (nTile > 0) {
-                                Interlocked.Add(ref tile[(ly / PaleTile) * tW + lx / PaleTile], nTile);
-                                nTile = 0;
+                            int i = y * w + x;
+                            Color32 c = px[i];
+                            if (!PaleUsable(c, maskExcluded, includedPx, i)) {
+                                continue;
+                            }
+                            float t = PaleT(c, uR, uG, uB, out float m);
+                            // 素材より明るい画素だけ。t ≤ 0 も候補に入れる(割合の式が t について連続なので、
+                            // 地とみなされて元の色のまま残る)。
+                            if (m > fM && t < MixAlphaPure * tF) {
+                                int lx = x - wx0;
+                                flag[liRow + lx] = PaleTgt;
+                                tileRow[lx / PaleTile] = 0;   // 同じタイルへ何本のスレッドが書いても同じ値
+                                nRow++;
                             }
                         }
                     }
@@ -194,39 +214,50 @@ namespace Iroca {
                 if (nTgt == 0) {
                     return res;   // 素材より明るい淡い選択済みの画素が無い(大半のテクスチャはここで抜ける)
                 }
-                // 2) 候補のあるタイルから Rmax のタイルぶん広げた所だけで種と波を扱う。
-                tileAct = s_intPool.Rent(tLen);
-                int td = (rmax + 1 + PaleTile - 1) / PaleTile;
-                Parallel.For(0, tH, po, ty => {
-                    for (int tx = 0; tx < tW; tx++) {
-                        int f = 0;
-                        for (int yy = Mathf.Max(0, ty - td); yy <= Mathf.Min(tH - 1, ty + td) && f == 0; yy++) {
-                            for (int xx = Mathf.Max(0, tx - td); xx <= Mathf.Min(tW - 1, tx + td); xx++) {
-                                if (tile[yy * tW + xx] > 0) {
-                                    f = 1;
-                                    break;
-                                }
-                            }
-                        }
-                        tileAct[ty * tW + tx] = f;
-                    }
-                });
+                // 2) タイルごとに、いちばん近い候補のあるタイルまでの距離。種は、候補まで Rmax 歩以内でありうるタイルだけで探す。
+                PaleTileDistance(tileDist, tW, tH);
+                int seedReach = PaleTileReach(rmax);
+                var ctx = new PaleCtx {
+                    Px = px, Strength = strength, MixAlpha = mixAlpha, Flag = flag, Excluded = maskExcluded, Included = includedPx,
+                    W = w, H = h, WW = wW, WH = wH, WX0 = wx0, WY0 = wy0, WX1 = wx1, WY1 = wy1,
+                    R4X0 = r4x0, R4Y0 = r4y0, R4X1 = r4x1, R4Y1 = r4y1,
+                    UR = uR, UG = uG, UB = uB, EdgeTh = edgeTh, PureT = MixAlphaPure * tF, Rho = rho, SeedMin = seedMin,
+                };
                 // 3) 種の印を付けて行ごとに数える(種が無ければ縁と A を求めずに抜ける)。種の (t_B, e_B) は、まだ使っていない
                 //    seedOf・queue の領域(画素ごとの 4 B)へ float のまま書いておき、4) で種の番号の配列へ写す(求め直さない)。
+                //    波が読む所(種を探すタイルと、その 1 つ外のタイルまで。波の画素の 8 近傍が必ず入る)の用意も同じ行でする。
                 queue = s_intPool.Rent(wLen);
                 seedOf = s_intPool.Rent(wLen);
+                dist = s_bytePool.Rent(wLen);
                 float* seedTb = (float*)seedOf, seedEb = (float*)queue;
                 rowSeeds = s_intPool.Rent(wH);
                 Parallel.For(0, wH, po, ly => {
+                    int y = wy0 + ly;
+                    int liRow = ly * wW;
+                    int* tileRow = tileDist + (ly / PaleTile) * tW;
+                    int tx = 0;
+                    while (PaleNextRun(tileRow, tW, wW, seedReach + 1, ref tx, out int a0, out int a1)) {
+                        new Span<byte>(seedOf + liRow + a0, (a1 - a0) * sizeof(int)).Fill(0xFF);   // −1(未着)
+                        new Span<byte>(dist + liRow + a0, a1 - a0).Clear();
+                        for (int lx = a0; lx < a1; lx++) {
+                            int i = y * w + wx0 + lx;
+                            if (PaleUsable(px[i], maskExcluded, includedPx, i)) {
+                                flag[liRow + lx] |= PaleOk;
+                            }
+                        }
+                    }
                     int n = 0;
-                    for (int lx = 0; lx < wW; lx++) {
-                        int li = ly * wW + lx;
-                        if (SeedGround(px, strength, mixAlpha, flag, tileAct, li, lx, ly, wx0, wy0, wx1, wy1, wW, tW,
-                            r4x0, r4y0, r4x1, r4y1, w, h, seedMin, uR, uG, uB, rho, orientFree, out float st, out float se)) {
-                            flag[li] |= PaleSeed;
-                            seedTb[li] = st;
-                            seedEb[li] = se;
-                            n++;
+                    tx = 0;
+                    while (PaleNextRun(tileRow, tW, wW, seedReach, ref tx, out int b0, out int b1)) {
+                        for (int lx = b0; lx < b1; lx++) {
+                            int li = liRow + lx;
+                            if ((flag[li] & PaleOk) != 0
+                                && SeedGround(ref ctx, wx0 + lx, y, orientFree, out float tB, out float eB)) {
+                                flag[li] |= PaleSeed;
+                                seedTb[li] = tB;
+                                seedEb[li] = eB;
+                                n++;
+                            }
                         }
                     }
                     rowSeeds[ly] = n;
@@ -240,55 +271,62 @@ namespace Iroca {
                 if (nSeed == 0) {
                     return res;   // 塗られていない明るい面が近くに無い
                 }
-                var ctx = new PaleCtx {
-                    Px = px, Strength = strength, Flag = flag, W = w, WW = wW, WH = wH, WX0 = wx0, WY0 = wy0,
-                    UR = uR, UG = uG, UB = uB, EdgeTh = edgeTh, PureT = MixAlphaPure * tF, Rho = rho,
-                };
-                // 4) 種に番地の順の番号を振り、(t_B, e_B) を写す。8 近傍がみな種の種は誰にも着かないので波に積まない
-                //    (着く先と順は変わらない)。積む数を行ごとに数え、番地の順に積む。
-                dist = s_bytePool.Rent(wLen);
+                // 4) 種に番地の順の番号を振り、(t_B, e_B) を写す。8 近傍に波が入れる画素(使える・種でない)が無い種は誰にも
+                //    着かないので波に積まない(着く先と、残りの種の順は変わらない)。積む数を行ごとに数え、番地の順に積む。
                 sT = s_floatPool.Rent(nSeed);
                 sE = s_floatPool.Rent(nSeed);
                 rowQ = s_intPool.Rent(wH);
                 Parallel.For(0, wH, po, ly => {
                     int id = rowSeeds[ly];
+                    int idEnd = ly + 1 < wH ? rowSeeds[ly + 1] : nSeed;
                     int nq = 0;
-                    for (int lx = 0; lx < wW; lx++) {
-                        int li = ly * wW + lx;
-                        dist[li] = 0;
-                        if ((flag[li] & PaleSeed) == 0) {
-                            seedOf[li] = -1;
-                            continue;
-                        }
-                        sT[id] = seedTb[li];
-                        sE[id] = seedEb[li];
-                        seedOf[li] = id++;
-                        if (!AllNeighbors(flag, li, wW, wH, PaleSeed)) {
-                            dist[li] = 1;   // 波に積む種の印(積むときに 0 へ戻す)
-                            nq++;
+                    if (id < idEnd) {
+                        int liRow = ly * wW;
+                        int* tileRow = tileDist + (ly / PaleTile) * tW;
+                        int tx = 0;
+                        while (id < idEnd && PaleNextRun(tileRow, tW, wW, seedReach, ref tx, out int lx0, out int lx1)) {
+                            for (int lx = lx0; lx < lx1; lx++) {
+                                int li = liRow + lx;
+                                if ((flag[li] & PaleSeed) == 0) {
+                                    continue;
+                                }
+                                sT[id] = seedTb[li];
+                                sE[id] = seedEb[li];
+                                seedOf[li] = id++;
+                                if (PaleHasOpenNeighbor(flag, lx, ly, wW, wH)) {
+                                    dist[li] = 1;   // 波に積む種の印(積むときに 0 へ戻す)
+                                    nq++;
+                                }
+                            }
                         }
                     }
                     rowQ[ly] = nq;
                 });
-                int qt = 0;
+                int nSeedQ = 0;
                 for (int ly = 0; ly < wH; ly++) {
                     int n = rowQ[ly];
-                    rowQ[ly] = qt;
-                    qt += n;
+                    rowQ[ly] = nSeedQ;
+                    nSeedQ += n;
                 }
                 Parallel.For(0, wH, po, ly => {
-                    if (rowSeeds[ly] == (ly + 1 < wH ? rowSeeds[ly + 1] : nSeed)) {
-                        return;   // この行に種が無い
+                    int k = rowQ[ly], kEnd = ly + 1 < wH ? rowQ[ly + 1] : nSeedQ;
+                    if (k == kEnd) {
+                        return;   // この行に積む種が無い
                     }
-                    int k = rowQ[ly];
-                    for (int lx = 0; lx < wW; lx++) {
-                        int li = ly * wW + lx;
-                        if (dist[li] == 1) {
-                            dist[li] = 0;
-                            queue[k++] = li;
+                    int liRow = ly * wW;
+                    int* tileRow = tileDist + (ly / PaleTile) * tW;
+                    int tx = 0;
+                    while (k < kEnd && PaleNextRun(tileRow, tW, wW, seedReach, ref tx, out int lx0, out int lx1)) {
+                        for (int lx = lx0; lx < lx1; lx++) {
+                            int li = liRow + lx;
+                            if (dist[li] == 1) {
+                                dist[li] = 0;
+                                queue[k++] = li;
+                            }
                         }
                     }
                 });
+                int qt = nSeedQ;
                 // 5) 波(複数始点の幅優先)。地は強い縁を越えない範囲でだけ同じとみなす: 種でない縁の画素へは入るが、
                 //    そこから先へは進まない。種は番地の順に積むので、同じ歩数の取り合いは決まった順で解ける。
                 //    歩数ごとに並列で回す(順に依らない作りにして、直列の先入れ先出しの待ち行列と同じ結果を得る):
@@ -296,6 +334,7 @@ namespace Iroca {
                 //    種の e_B の 1−MixAlphaPure 倍以上)近傍へ名乗りを上げ、近傍ごとに一番小さい i を残す。直列では
                 //    先に積んだ画素から順に近傍を取るので、取るのは名乗りを上げた中で一番小さい i のもの。
                 //    (b) 取った近傍を、i の順・近傍の順(dy・dx の昇順)で次の歩数の並びの後ろへ積む(直列と同じ並び)。
+                //    残りの歩数で候補に届かないタイルへは入らない(ファイルの頭のコメント)。
                 {
                     float passK = 1f - MixAlphaPure;
                     const int chunkLen = 1024;
@@ -307,45 +346,56 @@ namespace Iroca {
                             ct.ThrowIfCancellationRequested();
                             int la = fa, lb = fb, ll = lvl;
                             int nCh = (lb - la + chunkLen - 1) / chunkLen;
+                            int reach = PaleTileReach(rmax - (ll + 1));   // 歩数 ll + 1 で入ってよいタイル
                             Action<int> claimPass = ch => {
+                                int* q = queue, so = seedOf, tiles = tileDist;
+                                byte* fl = flag;
+                                float* seedE = sE, seedT = sT;
                                 int i1 = Mathf.Min(lb, la + (ch + 1) * chunkLen);
                                 for (int i = la + ch * chunkLen; i < i1; i++) {
-                                    int li = queue[i];
-                                    int sd = seedOf[li];
-                                    if (ll > 0 && PaleWaveStops(ref ctx, li, sE[sd])) {
-                                        continue;
-                                    }
-                                    float passE = passK * sE[sd];
+                                    int li = q[i];
+                                    int sd = so[li];
+                                    float passE = passK * seedE[sd];
                                     int ly = li / wW, lx = li - ly * wW;
-                                    for (int dy = -1; dy <= 1; dy++) {
-                                        int ny = ly + dy;
-                                        if (ny < 0 || ny >= wH) {
-                                            continue;
-                                        }
-                                        for (int dx = -1; dx <= 1; dx++) {
-                                            int nx = lx + dx;
-                                            if ((dx == 0 && dy == 0) || nx < 0 || nx >= wW) {
+                                    int ny1 = Mathf.Min(wH - 1, ly + 1), nx0 = Mathf.Max(0, lx - 1), nx1 = Mathf.Min(wW - 1, lx + 1);
+                                    // 名乗りは seedOf の負の値で持つ(−1 = 未着・名乗りなし、−2 − i = 並びの i が名乗り)。
+                                    // 小さい i ほど値が大きいので、値が大きくなる方へだけ書き換える。
+                                    // 向きに依らない版(orientFree)は、同じ歩数で複数の種が着くとき、並びの先の画素(= 走査の順で先の
+                                    // 画素。上下を反転すると変わる)ではなく、種の値(e_B・t_B の小さい方)で勝者を決める。
+                                    int enc = -2 - i;
+                                    // 止まるかの判定(3×3 を読む)は重いので、名乗りを上げる近傍が見つかってから 1 回だけ求める。
+                                    // 種(歩数 0)は止まらない。
+                                    bool mayStop = ll > 0, stopped = false;
+                                    for (int ny = Mathf.Max(0, ly - 1); ny <= ny1 && !stopped; ny++) {
+                                        int* tileRow = tiles + (ny / PaleTile) * tW;
+                                        int ljRow = ny * wW;
+                                        for (int nx = nx0; nx <= nx1; nx++) {
+                                            // タイルを先に見る(遠いタイルの seedOf は用意していない)。
+                                            if (tileRow[nx / PaleTile] > reach) {
                                                 continue;
                                             }
-                                            int lj = ny * wW + nx;
-                                            if (seedOf[lj] >= 0 || tileAct[(ny / PaleTile) * tW + nx / PaleTile] == 0) {
-                                                continue;
+                                            int lj = ljRow + nx;
+                                            int* pc = so + lj;
+                                            int cur = *pc;
+                                            if (cur >= 0 || (fl[lj] & PaleOk) == 0) {
+                                                continue;   // 着いている(自分の画素も)か、使えない
                                             }
-                                            if ((flag[lj] & PaleOk) == 0) {
+                                            // もう負けている名乗りは色を読まずに飛ばす(勝者は強い方へしか替わらない)。
+                                            if (cur != -1 && !(orientFree ? WaveClaimBeats(so, q, seedE, seedT, i, -2 - cur) : enc > cur)) {
                                                 continue;
                                             }
                                             float te = PaleT(px[(wy0 + ny) * w + wx0 + nx], uR, uG, uB, out float me);
                                             if (me - rho * te < passE) {
                                                 continue;
                                             }
-                                            // 名乗りは seedOf の負の値で持つ(−1 = 未着・名乗りなし、−2 − i = 並びの i が名乗り)。
-                                            // 小さい i ほど値が大きいので、値が大きくなる方へだけ書き換える。
-                                            // 向きに依らない版(orientFree)は、同じ歩数で複数の種が着くとき、並びの先の画素(= 走査の順で先の
-                                            // 画素。上下を反転すると変わる)ではなく、種の値(e_B・t_B の小さい方)で勝者を決める。
-                                            int enc = -2 - i;
-                                            int* pc = seedOf + lj;
-                                            int cur = *pc;
-                                            while (cur == -1 || (orientFree ? WaveClaimBeats(seedOf, queue, sE, sT, i, -2 - cur) : enc > cur)) {
+                                            if (mayStop) {
+                                                mayStop = false;
+                                                if (PaleWaveStops(ref ctx, li, seedE[sd])) {
+                                                    stopped = true;
+                                                    break;
+                                                }
+                                            }
+                                            while (cur == -1 || (orientFree ? WaveClaimBeats(so, q, seedE, seedT, i, -2 - cur) : enc > cur)) {
                                                 int prev = Interlocked.CompareExchange(ref *pc, enc, cur);
                                                 if (prev == cur) {
                                                     break;
@@ -357,22 +407,18 @@ namespace Iroca {
                                 }
                             };
                             Action<int> countPass = ch => {
+                                int* q = queue, so = seedOf;
                                 int i1 = Mathf.Min(lb, la + (ch + 1) * chunkLen);
                                 int n = 0;
                                 for (int i = la + ch * chunkLen; i < i1; i++) {
-                                    int li = queue[i];
+                                    int li = q[i];
                                     int ly = li / wW, lx = li - ly * wW;
-                                    for (int dy = -1; dy <= 1; dy++) {
-                                        int ny = ly + dy;
-                                        if (ny < 0 || ny >= wH) {
-                                            continue;
-                                        }
-                                        for (int dx = -1; dx <= 1; dx++) {
-                                            int nx = lx + dx;
-                                            if (nx < 0 || nx >= wW) {
-                                                continue;
-                                            }
-                                            if (seedOf[ny * wW + nx] == -2 - i) {
+                                    int ny1 = Mathf.Min(wH - 1, ly + 1), nx0 = Mathf.Max(0, lx - 1), nx1 = Mathf.Min(wW - 1, lx + 1);
+                                    int enc = -2 - i;
+                                    for (int ny = Mathf.Max(0, ly - 1); ny <= ny1; ny++) {
+                                        int* soRow = so + ny * wW;
+                                        for (int nx = nx0; nx <= nx1; nx++) {
+                                            if (soRow[nx] == enc) {
                                                 n++;
                                             }
                                         }
@@ -380,49 +426,47 @@ namespace Iroca {
                                 }
                                 chCnt[ch] = n;
                             };
-                            if (nCh == 1) {
-                                claimPass(0);
-                                countPass(0);
-                            } else {
-                                Parallel.For(0, nCh, po, claimPass);
-                                Parallel.For(0, nCh, po, countPass);
-                            }
-                            int next = lb;
-                            for (int ch = 0; ch < nCh; ch++) {
-                                int n = chCnt[ch];
-                                chCnt[ch] = next;
-                                next += n;
-                            }
+                            // chCnt[ch] の位置から積み、積み終わりの位置を chCnt[ch] へ返す。
                             Action<int> pushPass = ch => {
+                                int* q = queue, so = seedOf;
+                                byte* ds = dist;
                                 int i1 = Mathf.Min(lb, la + (ch + 1) * chunkLen);
                                 int pos = chCnt[ch];
                                 for (int i = la + ch * chunkLen; i < i1; i++) {
-                                    int li = queue[i];
-                                    int sd = seedOf[li];
+                                    int li = q[i];
+                                    int sd = so[li];
                                     int ly = li / wW, lx = li - ly * wW;
-                                    for (int dy = -1; dy <= 1; dy++) {
-                                        int ny = ly + dy;
-                                        if (ny < 0 || ny >= wH) {
-                                            continue;
-                                        }
-                                        for (int dx = -1; dx <= 1; dx++) {
-                                            int nx = lx + dx;
-                                            if (nx < 0 || nx >= wW) {
-                                                continue;
-                                            }
-                                            int lj = ny * wW + nx;
-                                            if (seedOf[lj] == -2 - i) {
-                                                seedOf[lj] = sd;
-                                                dist[lj] = (byte)(ll + 1);
-                                                queue[pos++] = lj;
+                                    int ny1 = Mathf.Min(wH - 1, ly + 1), nx0 = Mathf.Max(0, lx - 1), nx1 = Mathf.Min(wW - 1, lx + 1);
+                                    int enc = -2 - i;
+                                    for (int ny = Mathf.Max(0, ly - 1); ny <= ny1; ny++) {
+                                        int ljRow = ny * wW;
+                                        for (int nx = nx0; nx <= nx1; nx++) {
+                                            int lj = ljRow + nx;
+                                            if (so[lj] == enc) {
+                                                so[lj] = sd;
+                                                ds[lj] = (byte)(ll + 1);
+                                                q[pos++] = lj;
                                             }
                                         }
                                     }
                                 }
+                                chCnt[ch] = pos;
                             };
+                            int next = lb;
                             if (nCh == 1) {
+                                // 仕事が 1 つなら積む位置は並びの後ろと決まっているので、数えずに積む。
+                                claimPass(0);
+                                chCnt[0] = lb;
                                 pushPass(0);
+                                next = chCnt[0];
                             } else {
+                                Parallel.For(0, nCh, po, claimPass);
+                                Parallel.For(0, nCh, po, countPass);
+                                for (int ch = 0; ch < nCh; ch++) {
+                                    int n = chCnt[ch];
+                                    chCnt[ch] = next;
+                                    next += n;
+                                }
                                 Parallel.For(0, nCh, po, pushPass);
                             }
                             fa = lb;
@@ -437,38 +481,40 @@ namespace Iroca {
                 // 6) 波が着いた弱める候補だけ、素材へなめらかにつながる集合 A に入るかを調べ、入るものは候補から外す
                 //    (波は A に依らないので、着かない候補の A は調べない)。着いた候補だけを小さな並びへ写し、波の並びは
                 //    A の探索の作業の並びに使い回す(画素数の大きさの並びを足さない)。調べる順は波の並びのまま。
+                //    並びの頭の種は候補でない(種は選ばれておらず、混色帯も塗っていない)ので見ない。
                 int nReach = 0;
-                for (int k = 0; k < qt; k++) {
+                for (int k = nSeedQ; k < qt; k++) {
                     if ((flag[queue[k]] & PaleTgt) != 0) {
                         nReach++;
                     }
                 }
-                if (nReach > 0) {
-                    scratch = s_intPool.Rent(nReach);
-                    int n = 0;
-                    for (int k = 0; k < qt; k++) {
-                        int li = queue[k];
-                        if ((flag[li] & PaleTgt) != 0) {
-                            scratch[n++] = li;
-                        }
-                    }
-                    ctx.Queue = queue;
-                    for (int k = 0; k < nReach; k++) {
-                        if ((k & 0xFFFF) == 0) {
-                            ct.ThrowIfCancellationRequested();
-                        }
-                        int li = scratch[k];
-                        bool inA = !PaleIsEdge(ref ctx, li) ? PaleInA(ref ctx, li) : PaleEdgeLeaf(ref ctx, li);
-                        if (inA) {
-                            flag[li] = (byte)(flag[li] & ~PaleTgt);
-                        }
-                    }
-                    s_intPool.Return(scratch);
-                    scratch = null;
+                if (nReach == 0) {
+                    return res;   // どの候補にも波が着かなかった(弱める画素が無い)
                 }
+                scratch = s_intPool.Rent(nReach);
+                int nr = 0;
+                for (int k = nSeedQ; k < qt; k++) {
+                    int li = queue[k];
+                    if ((flag[li] & PaleTgt) != 0) {
+                        scratch[nr++] = li;
+                    }
+                }
+                ctx.Queue = queue;
+                for (int k = 0; k < nReach; k++) {
+                    if ((k & 0xFFFF) == 0) {
+                        ct.ThrowIfCancellationRequested();
+                    }
+                    int li = scratch[k];
+                    bool inA = !PaleIsEdge(ref ctx, li) ? PaleInA(ref ctx, li) : PaleEdgeLeaf(ref ctx, li);
+                    if (inA) {
+                        flag[li] = (byte)(flag[li] & ~PaleTgt);
+                    }
+                }
+                s_intPool.Return(scratch);
+                scratch = null;
                 s_intPool.Return(queue);
                 queue = null;
-                // 7) 弱める。
+                // 7) 弱める。候補のあるタイル(距離 0)だけを見る。
                 int bitBytes = h * wpr * sizeof(ulong);
                 res.Bits = (ulong*)s_bytePool.Rent(bitBytes);
                 new Span<byte>(res.Bits, bitBytes).Clear();
@@ -478,7 +524,12 @@ namespace Iroca {
                     Parallel.For(0, wH, po, builder.NewChunk, (ly, _, chunk) => {
                         int y = wy0 + ly;
                         int rMinX = int.MaxValue, rMaxX = -1;
-                        for (int lx = 0; lx < wW; lx++) {
+                        int* tileRow = tileDist + (ly / PaleTile) * tW;
+                        int tx = 0, lx1 = 0;
+                        for (int lx = 0; ; lx++) {
+                            if (lx >= lx1 && !PaleNextRun(tileRow, tW, wW, 0, ref tx, out lx, out lx1)) {
+                                break;
+                            }
                             int li = ly * wW + lx;
                             if ((flag[li] & PaleTgt) == 0) {
                                 continue;
@@ -564,11 +615,8 @@ namespace Iroca {
                 if (queue != null) {
                     s_intPool.Return(queue);
                 }
-                if (tile != null) {
-                    s_intPool.Return(tile);
-                }
-                if (tileAct != null) {
-                    s_intPool.Return(tileAct);
+                if (tileDist != null) {
+                    s_intPool.Return(tileDist);
                 }
                 if (rowSeeds != null) {
                     s_intPool.Return(rowSeeds);
@@ -595,69 +643,145 @@ namespace Iroca {
             return i < iCur;
         }
 
+        /// <summary>使える画素か: 不透明・除外するマスクでない・含めるマスクでない。</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool PaleUsable(Color32 p, bool* excluded, bool* included, int i)
+            => p.a > 0 && (excluded == null || !excluded[i]) && (included == null || !included[i]);
+
         /// <summary>
-        /// 画素 li が種(地)かを決め、種なら 3×3 の平均の (t_B, e_B) を返す。種 = 候補の近くのタイルにあり、使える・選ばれて
-        /// いない・混色帯が塗っていない・明るい(m ≥ seedMin)・3×3 が全部選ばれていない・e_B &gt; 0。
+        /// タイルごとに、いちばん近い 0 のタイルまでの距離(8 近傍の歩数)を求める。呼ぶ前は 0 か十分大きい値。8 近傍の歩数は、
+        /// 左上からと右下からの 2 回の走査でちょうど求まる。
         /// </summary>
-        private static bool SeedGround(Color32* px, float* strength, float* mixAlpha, byte* flag, int* tileAct,
-            int li, int lx, int ly, int wx0, int wy0, int wx1, int wy1, int wW, int tW,
-            int r4x0, int r4y0, int r4x1, int r4y1, int w, int h, float seedMin, float uR, float uG, float uB, float rho,
-            bool orientFree, out float tB, out float eB) {
+        private static void PaleTileDistance(int* d, int tW, int tH) {
+            for (int ty = 0; ty < tH; ty++) {
+                int* row = d + ty * tW;
+                int* up = ty > 0 ? row - tW : null;
+                for (int tx = 0; tx < tW; tx++) {
+                    int v = row[tx];
+                    if (tx > 0) {
+                        v = Math.Min(v, row[tx - 1] + 1);
+                    }
+                    if (up != null) {
+                        v = Math.Min(v, up[tx] + 1);
+                        if (tx > 0) {
+                            v = Math.Min(v, up[tx - 1] + 1);
+                        }
+                        if (tx + 1 < tW) {
+                            v = Math.Min(v, up[tx + 1] + 1);
+                        }
+                    }
+                    row[tx] = v;
+                }
+            }
+            for (int ty = tH - 1; ty >= 0; ty--) {
+                int* row = d + ty * tW;
+                int* down = ty + 1 < tH ? row + tW : null;
+                for (int tx = tW - 1; tx >= 0; tx--) {
+                    int v = row[tx];
+                    if (tx + 1 < tW) {
+                        v = Math.Min(v, row[tx + 1] + 1);
+                    }
+                    if (down != null) {
+                        v = Math.Min(v, down[tx] + 1);
+                        if (tx > 0) {
+                            v = Math.Min(v, down[tx - 1] + 1);
+                        }
+                        if (tx + 1 < tW) {
+                            v = Math.Min(v, down[tx + 1] + 1);
+                        }
+                    }
+                    row[tx] = v;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 候補まで steps 歩以内の画素を含みうるタイルの、<see cref="PaleTileDistance"/> の値の上限。距離 k ≥ 1 のタイルの画素から
+        /// 候補までは、間に k − 1 個のタイルを挟むので (k − 1)·PaleTile + 1 歩以上ある。
+        /// </summary>
+        private static int PaleTileReach(int steps) => steps <= 0 ? 0 : (steps - 1) / PaleTile + 1;
+
+        /// <summary>タイルの 1 行で、距離が reach 以下のタイルの続きを tx から探し、W の中の列 [lx0, lx1) で返す。無ければ false。</summary>
+        private static bool PaleNextRun(int* tileRow, int tW, int wW, int reach, ref int tx, out int lx0, out int lx1) {
+            int t = tx;
+            while (t < tW && tileRow[t] > reach) {
+                t++;
+            }
+            lx0 = t * PaleTile;
+            int from = t;
+            while (t < tW && tileRow[t] <= reach) {
+                t++;
+            }
+            lx1 = Math.Min(wW, t * PaleTile);
+            tx = t;
+            return t > from;
+        }
+
+        /// <summary>
+        /// 使える画素 (x, y)(W の中)が種(地)かを決め、種なら 3×3 の平均の (t_B, e_B) を返す。種 = 選ばれていない・混色帯が
+        /// 塗っていない・明るい(m ≥ SeedMin)・3×3 が全部選ばれていない・e_B &gt; 0。候補の近くのタイルでだけ呼ぶ。
+        /// </summary>
+        private static bool SeedGround(ref PaleCtx c, int x, int y, bool orientFree, out float tB, out float eB) {
             tB = 0f;
             eB = 0f;
-            if (tileAct[(ly / PaleTile) * tW + lx / PaleTile] == 0 || (flag[li] & PaleOk) == 0) {
-                return false;
-            }
-            int x = wx0 + lx, y = wy0 + ly;
+            int w = c.W, h = c.H;
             int i = y * w + x;
+            float* strength = c.Strength;
             if (strength[i] > 0f) {
                 return false;
             }
-            bool inR4 = x >= r4x0 && x <= r4x1 && y >= r4y0 && y <= r4y1;
-            if (inR4 && mixAlpha[i] > 0f) {
+            bool inR4 = x >= c.R4X0 && x <= c.R4X1 && y >= c.R4Y0 && y <= c.R4Y1;
+            if (inR4 && c.MixAlpha[i] > 0f) {
                 return false;   // 混色帯が塗った画素は「塗られていない面」でない
             }
-            Color32 c = px[i];
-            if ((c.r + c.g + c.b) * (1f / 3f) < seedMin) {
+            Color32* px = c.Px;
+            Color32 p = px[i];
+            if ((p.r + p.g + p.b) * (1f / 3f) < c.SeedMin) {
                 return false;
             }
+            int ny0 = Mathf.Max(0, y - 1), ny1 = Mathf.Min(h - 1, y + 1);
+            int nx0 = Mathf.Max(0, x - 1), nx1 = Mathf.Min(w - 1, x + 1);
+            // 3×3 に選ばれた画素があれば種でない(色の平均より先に見る)。
+            for (int ny = ny0; ny <= ny1; ny++) {
+                float* sRow = strength + (long)ny * w;
+                for (int nx = nx0; nx <= nx1; nx++) {
+                    if (sRow[nx] > 0f) {
+                        return false;
+                    }
+                }
+            }
+            // 平均は W の中の使える画素だけで取る(maskExcluded が埋まっているのは W の中だけ)。
+            ny0 = Mathf.Max(ny0, c.WY0);
+            ny1 = Mathf.Min(ny1, c.WY1);
+            nx0 = Mathf.Max(nx0, c.WX0);
+            nx1 = Mathf.Min(nx1, c.WX1);
+            float uR = c.UR, uG = c.UG, uB = c.UB, rho = c.Rho;
+            bool* excluded = c.Excluded;
+            bool* included = c.Included;
             float st = 0f, se = 0f;
             // 向きに依らない版は、3×3 の和を倍精度で足す(9 個の float の和は倍精度でちょうど表せるので、足す順
             // (上下を反転すると変わる)で丸めが変わらない)。
             double dst = 0.0, dse = 0.0;
             int n = 0;
-            for (int dy = -1; dy <= 1; dy++) {
-                int ny = y + dy;
-                if (ny < 0 || ny >= h) {
-                    continue;
-                }
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = x + dx;
-                    if (nx < 0 || nx >= w) {
+            for (int ny = ny0; ny <= ny1; ny++) {
+                for (int nx = nx0; nx <= nx1; nx++) {
+                    int j = ny * w + nx;
+                    Color32 q = px[j];
+                    if (!PaleUsable(q, excluded, included, j)) {
                         continue;
                     }
-                    if (strength[ny * w + nx] > 0f) {
-                        return false;
+                    float t = PaleT(q, uR, uG, uB, out float m);
+                    if (orientFree) {
+                        dst += t;
+                        dse += m - rho * t;
+                    } else {
+                        st += t;
+                        se += m - rho * t;
                     }
-                    if (nx >= wx0 && nx <= wx1 && ny >= wy0 && ny <= wy1) {
-                        int lj = (ny - wy0) * wW + (nx - wx0);
-                        if ((flag[lj] & PaleOk) != 0) {
-                            float t = PaleT(px[ny * w + nx], uR, uG, uB, out float m);
-                            if (orientFree) {
-                                dst += t;
-                                dse += m - rho * t;
-                            } else {
-                                st += t;
-                                se += m - rho * t;
-                            }
-                            n++;
-                        }
-                    }
+                    n++;
                 }
             }
-            if (n == 0) {
-                return false;
-            }
+            // n ≥ 1(真ん中の画素は使える)。
             if (orientFree) {
                 st = (float)(dst / n);
                 se = (float)(dse / n);
@@ -676,14 +800,16 @@ namespace Iroca {
         // 縁を求めたか・A でないと決まったか(A の印は PaleAtt)。
         private const byte PaleEdgeKnown = 64, PaleNotA = 128;
 
-        /// <summary>A の探索と縁の判定が読む範囲と画素(解析の中だけで使う)。</summary>
+        /// <summary>種・縁の判定と A の探索が読む範囲と画素(解析の中だけで使う)。</summary>
         private struct PaleCtx {
             public Color32* Px;
-            public float* Strength;
+            public float* Strength, MixAlpha;
             public byte* Flag;
+            public bool* Excluded, Included;
             public int* Queue;
-            public int W, WW, WH, WX0, WY0;
-            public float UR, UG, UB, EdgeTh, PureT, Rho;
+            public int W, H, WW, WH, WX0, WY0, WX1, WY1;
+            public int R4X0, R4Y0, R4X1, R4Y1;
+            public float UR, UG, UB, EdgeTh, PureT, Rho, SeedMin;
         }
 
         /// <summary>
@@ -707,10 +833,11 @@ namespace Iroca {
                     if (nx < 0 || nx >= c.WW) {
                         continue;
                     }
-                    if ((c.Flag[ny * c.WW + nx] & PaleOpaque) == 0) {
+                    Color32 p = c.Px[(c.WY0 + ny) * c.W + c.WX0 + nx];
+                    if (p.a == 0) {
                         continue;
                     }
-                    float t = PaleT(c.Px[(c.WY0 + ny) * c.W + c.WX0 + nx], c.UR, c.UG, c.UB, out _);
+                    float t = PaleT(p, c.UR, c.UG, c.UB, out _);
                     if (t < lo) {
                         lo = t;
                     }
@@ -748,10 +875,11 @@ namespace Iroca {
                     if (nx < 0 || nx >= c.WW) {
                         continue;
                     }
-                    if ((c.Flag[ny * c.WW + nx] & PaleOpaque) == 0) {
+                    Color32 p = c.Px[(c.WY0 + ny) * c.W + c.WX0 + nx];
+                    if (p.a == 0) {
                         continue;
                     }
-                    float t = PaleT(c.Px[(c.WY0 + ny) * c.W + c.WX0 + nx], c.UR, c.UG, c.UB, out float m);
+                    float t = PaleT(p, c.UR, c.UG, c.UB, out float m);
                     float e = m - c.Rho * t;
                     if (t < tLo) {
                         tLo = t;
@@ -779,12 +907,13 @@ namespace Iroca {
 
         /// <summary>素材そのもの(A の出発点)か: 不透明・確かな選択・t ≥ MixAlphaPure·t_F。印は書かない。</summary>
         private static bool PaleIsStart(ref PaleCtx c, int li) {
-            if ((c.Flag[li] & PaleOpaque) == 0) {
-                return false;
-            }
             int ly = li / c.WW, lx = li - ly * c.WW;
             int i = (c.WY0 + ly) * c.W + c.WX0 + lx;
-            return c.Strength[i] >= MixSolidStrength && PaleT(c.Px[i], c.UR, c.UG, c.UB, out _) >= c.PureT;
+            Color32 p = c.Px[i];
+            if (p.a == 0) {
+                return false;
+            }
+            return c.Strength[i] >= MixSolidStrength && PaleT(p, c.UR, c.UG, c.UB, out _) >= c.PureT;
         }
 
         /// <summary>
@@ -798,15 +927,16 @@ namespace Iroca {
             if ((f & PaleAtt) != 0) {
                 return true;
             }
-            if ((f & PaleNotA) != 0 || (f & PaleOpaque) == 0) {
+            int ly0 = li / c.WW;
+            int i0 = (c.WY0 + ly0) * c.W + c.WX0 + li - ly0 * c.WW;
+            if ((f & PaleNotA) != 0 || c.Px[i0].a == 0) {
                 return false;
             }
             if (PaleIsStart(ref c, li)) {
                 flag[li] |= PaleAtt;
                 return true;
             }
-            int ly0 = li / c.WW;
-            if (!(c.Strength[(c.WY0 + ly0) * c.W + c.WX0 + li - ly0 * c.WW] > RecolorMinStrength) || PaleIsEdge(ref c, li)) {
+            if (!(c.Strength[i0] > RecolorMinStrength) || PaleIsEdge(ref c, li)) {
                 return false;
             }
             int* q = c.Queue;
@@ -833,14 +963,19 @@ namespace Iroca {
                             hit = true;
                             break;
                         }
-                        if ((fj & PaleNotA) != 0 || (fj & PaleOpaque) == 0) {
+                        if ((fj & PaleNotA) != 0) {
+                            continue;
+                        }
+                        // 選ばれていない画素は素材そのものでも A の通り道でもない(強さを先に見れば色を読まずに済む)。
+                        int j = (c.WY0 + ny) * c.W + c.WX0 + nx;
+                        if (!(c.Strength[j] > RecolorMinStrength) || c.Px[j].a == 0) {
                             continue;
                         }
                         if (PaleIsStart(ref c, lj)) {
                             hit = true;
                             break;
                         }
-                        if (!(c.Strength[(c.WY0 + ny) * c.W + c.WX0 + nx] > RecolorMinStrength) || PaleIsEdge(ref c, lj)) {
+                        if (PaleIsEdge(ref c, lj)) {
                             continue;
                         }
                         flag[lj] |= PaleNotA;
@@ -871,7 +1006,7 @@ namespace Iroca {
                         continue;
                     }
                     int lj = ny * c.WW + nx;
-                    if ((c.Flag[lj] & PaleOpaque) == 0 || PaleIsEdge(ref c, lj)) {
+                    if (c.Px[(c.WY0 + ny) * c.W + c.WX0 + nx].a == 0 || PaleIsEdge(ref c, lj)) {
                         continue;
                     }
                     if (PaleIsStart(ref c, lj) || PaleInA(ref c, lj)) {
@@ -882,25 +1017,18 @@ namespace Iroca {
             return false;
         }
 
-        /// <summary>W の中の 8 近傍(範囲の外は数えない)がみな印 bit を持つか。</summary>
-        private static bool AllNeighbors(byte* flag, int li, int wW, int wH, byte bit) {
-            int ly = li / wW, lx = li - ly * wW;
-            for (int dy = -1; dy <= 1; dy++) {
-                int ny = ly + dy;
-                if (ny < 0 || ny >= wH) {
-                    continue;
-                }
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = lx + dx;
-                    if ((dx == 0 && dy == 0) || nx < 0 || nx >= wW) {
-                        continue;
-                    }
-                    if ((flag[ny * wW + nx] & bit) == 0) {
-                        return false;
+        /// <summary>W の中の 8 近傍(範囲の外は数えない)に、波が入れる画素(使える・種でない)があるか。</summary>
+        private static bool PaleHasOpenNeighbor(byte* flag, int lx, int ly, int wW, int wH) {
+            int ny1 = Mathf.Min(wH - 1, ly + 1), nx0 = Mathf.Max(0, lx - 1), nx1 = Mathf.Min(wW - 1, lx + 1);
+            for (int ny = Mathf.Max(0, ly - 1); ny <= ny1; ny++) {
+                byte* row = flag + ny * wW;
+                for (int nx = nx0; nx <= nx1; nx++) {
+                    if ((row[nx] & (PaleSeed | PaleOk)) == PaleOk) {
+                        return true;   // 真ん中は種なので当たらない
                     }
                 }
             }
-            return true;
+            return false;
         }
 
         /// <summary>

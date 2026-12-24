@@ -20,5 +20,21 @@ namespace Iroca {
             return (int)((v * 0x0101010101010101UL) >> 56);
 #endif
         }
+
+        /// <summary>1 行ぶんのビット列 row で、列 x 以上 x1 以下の、最初に立っているビットの列。無ければ x1 より大きい値。</summary>
+        internal static unsafe int Next(ulong* row, int x, int x1) {
+            if (x > x1) {
+                return x;
+            }
+            int k = x >> 6, last = x1 >> 6;
+            ulong v = row[k] & (~0UL << (x & 63));
+            while (v == 0UL) {
+                if (++k > last) {
+                    return x1 + 1;
+                }
+                v = row[k];
+            }
+            return (k << 6) + PopCount((v & (~v + 1UL)) - 1UL);
+        }
     }
 }
