@@ -98,16 +98,16 @@ namespace Iroca {
         /// (<see cref="ComputeFitScale"/> の幅と高さの制約がちょうど釣り合う幅)。ホストはこれを目安に左右の列を分け、
         /// 横に広いウィンドウでプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
         /// 枠より上の UI(プレビューの見出しの欄。UI Toolkit が配置した高さ)。まだ配置されていなければ(0 以下)0 を返す。
-        /// テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。
+        /// テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。UI Toolkit の配置の合図の中(OnGUI の外)から
+        /// 呼ばれるので、余白と縦バーの幅は描画の中で覚えた値を使う。まだ覚えていなければ 0 を返す。
         /// </summary>
         internal float ColumnWidthForSquareFit(float columnHeight, float chromeAbove) {
-            if (columnHeight <= 0f || chromeAbove <= 0f) {
+            if (columnHeight <= 0f || chromeAbove <= 0f || !s_scrollMetrics.HasValue) {
                 return 0f;
             }
             float budget = Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
                 columnHeight - chromeAbove - ViewportBottomPadding);
-            var m = ScrollMetrics.FromSkin(GUI.skin);
-            s_scrollMetrics = m;
+            var m = s_scrollMetrics.Value;
             float side = budget - m.PadVertical - FitSlack;
             return side + m.PadHorizontal + FitSlack + m.VBarWidth + m.VBarMarginLeft;
         }
@@ -137,8 +137,13 @@ namespace Iroca {
             }
         }
 
-        // 描画の中(ColumnWidthForSquareFit)で覚えた値。まだ描いていなければ null。
+        // 描画の中(RememberScrollMetrics)で覚えた値。まだ描いていなければ null。
         private static ScrollMetrics? s_scrollMetrics;
+
+        /// <summary>今のスキンの余白と縦バーの幅を覚える(プレビューの列の描画の中から呼ぶ)。</summary>
+        internal static void RememberScrollMetrics() {
+            s_scrollMetrics = ScrollMetrics.FromSkin(GUI.skin);
+        }
 
         /// <summary>OnGUI の外でも読める <see cref="ScrollMetrics"/>。描画の中で覚えた値、無ければ組み込みのスキンの値。</summary>
         internal static ScrollMetrics CurrentScrollMetrics {

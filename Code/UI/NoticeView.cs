@@ -97,6 +97,16 @@ namespace Iroca {
             }
         }
 
+        /// <summary>要素が縦に使っている高さ(上下の余白を含む)。まだ配置されていなければ 0。</summary>
+        internal static float OuterHeight(VisualElement e) {
+            float h = e != null ? e.layout.height : 0f;
+            if (float.IsNaN(h) || h <= 0f) {
+                return 0f;
+            }
+            h += e.resolvedStyle.marginTop + e.resolvedStyle.marginBottom;
+            return float.IsNaN(h) ? 0f : h;
+        }
+
         internal static HelpBoxMessageType ToHelpBoxType(MessageType type) {
             switch (type) {
                 case MessageType.Info:

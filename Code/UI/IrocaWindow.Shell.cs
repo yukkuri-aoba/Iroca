@@ -44,6 +44,16 @@ namespace Iroca {
         [System.NonSerialized] private double _sectionsPollAt;
         // 設定列の幅(横並びのとき。殻が当てた値)。
         [System.NonSerialized] private float _settingsColumnWidth;
+        // 設定列の幅を決めるのに使うプレビューの見出しの高さ(操作の行が出ているときの値)と、それを固定したか。
+        // 決め直すのは、ウィンドウの大きさか言語が変わったときだけ(FitSettingsColumnWidth)。
+        [System.NonSerialized] private VisualElement _previewHeaderModeRow;
+        [System.NonSerialized] private float _fitHeaderH;
+        [System.NonSerialized] private bool _fitHeaderFixed;
+        [System.NonSerialized] private Vector2 _fitForSize;
+        [System.NonSerialized] private LanguageMode _fitForLang = (LanguageMode)(-1);
+        [System.NonSerialized] private double _fitOpenedAt;
+        // エディタの更新 1 回の間に、配置の中で幅を当てた回数(上限は FitWritesPerUpdate)。
+        [System.NonSerialized] private int _fitWrites;
         // 上部(ツールバー＋上部の欄)の高さと、その中で閉じられるお知らせ(まとめた行を含む)が使っている高さ。閉じられるお知らせを
         // まとめるかの判断に使う(IrocaWindow.TopSection が上部の大きさが変わったときに測る)。
         [System.NonSerialized] private float _topMeasuredH;
@@ -113,6 +123,7 @@ namespace Iroca {
             // プレビューの見出し(題名・比較/差分・元を表示・ズーム・モードの行)。本体にプレビューを描いている間だけ出す。
             _previewHeader = new PreviewHeader("iroca-preview-header", () => this, () => DrawsPreviewInWindow);
             _previewColumn.Add(_previewHeader);
+            _previewHeaderModeRow = _previewHeader.Q<VisualElement>("iroca-preview-header-mode-row");
             // プレビューの欄(枠だけ)。大きさは欄の contentRect から決める(DrawPreviewColumnGUI)。見出しの高さは UI Toolkit の配置が
             // 欄から除くので、枠の高さは欄の高さで決まる。
             _previewGui = new IMGUIContainer(DrawPreviewColumnGUI) { name = "iroca-preview" };
@@ -135,9 +146,15 @@ namespace Iroca {
 
             root.RegisterCallback<GeometryChangedEvent>(OnShellGeometryChanged);
             _exportSection.RegisterCallback<GeometryChangedEvent>(OnShellGeometryChanged);
+            // 設定列の幅は、幅を決める材料が配置されたその場で決める(次のエディタの更新で当てると、ウィンドウの幅を変えている間、
+            // 1 コマ前の幅で描かれ続ける)。
+            foreach (var part in new VisualElement[] { _body, _topSection, _previewHeader }) {
+                part.RegisterCallback<GeometryChangedEvent>(_ => FitSettingsColumnWidth());
+            }
 
             _shellBuilt = true;
             _settingsColumnWidth = 0f;
+            _fitForSize = Vector2.zero;
             _stacked = position.width < IrocaUiConsts.Layout.SideBySideMinWidth;
             ApplyShellMode(force: true);
             RefreshShell();
@@ -184,7 +201,7 @@ namespace Iroca {
                          _presetsSection, _previewDetachedStacked, _previewDetachedColumn }) {
                 JobBlock.Apply(section, !blocking, pending);
             }
-            ApplySettingsColumnWidth();
+            FitSettingsColumnWidth();
         }
 
         private void ApplyShellMode(bool force) {
@@ -203,10 +220,9 @@ namespace Iroca {
                 if (_topSection.parent != rootVisualElement) {
                     rootVisualElement.Insert(rootVisualElement.IndexOf(_toolbar) + 1, _topSection);
                 }
-                // 幅はプレビューの列が決める(DrawPreviewColumnGUI)。決まるまでは比率で分ける。
+                // 幅は FitSettingsColumnWidth が決める。決まるまでは比率で分ける。
                 if (force || _settingsColumnWidth <= 0f) {
-                    _settingsColumnWidth = Mathf.Clamp(position.width * IrocaUiConsts.Layout.LeftColumnRatio,
-                        IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
+                    _settingsColumnWidth = SettingsColumnWidthFor(position.width, 0f);
                 }
                 _settingsScroll.style.width = _settingsColumnWidth;
             }
@@ -257,7 +273,9 @@ namespace Iroca {
             if (!_shellBuilt) {
                 return;
             }
-            ApplySettingsColumnWidth();
+            _fitWrites = 0;
+            FitSettingsColumnWidth();
+            FixPreviewHeaderHeightWhenSettled();
             // 押したまま(UI Toolkit のスライダーのドラッグなど)から離したら、描き直しを頼んで版を進める。押している間に待たせた
             // プレビューの確定段と、欄の読み直し(次の一手の案内・素材の色・書き出し物の数え直し)をすぐ走らせる。UI Toolkit の
             // つまみを離しても値は変わらず、ウィンドウへ描き直しの合図が来ないことがある。
@@ -362,7 +380,8 @@ namespace Iroca {
                 return;
             }
             if (Event.current.type == EventType.Layout) {
-                FitSettingsColumnWidth();
+                // 書体の余白は描画の中でしか読めないので、設定列の幅を決める所(FitSettingsColumnWidth)のために覚えておく。
+                PreviewView.RememberScrollMetrics();
             }
             EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
             // 列の中だけを GUILayout で並べる(欄の高さは UI Toolkit が決めるので、中身の高さを殻に返さない)。
@@ -389,49 +408,115 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 設定列の幅を決める(プレビューの列の Layout のとき。GUI の書体を使うので描画の中で決め、当てるのは描画の後)。
+        /// 設定列の幅を決めて当てる(エディタの更新ごとと、幅を決める材料が配置されたとき)。
         /// プレビューを本体に描くときは、正方形の画像がカラムの高さいっぱいに収まる幅をプレビューに渡し、残りを
         /// 設定列にする(下限・上限の範囲で)。比率だけで分けると、横に広いウィンドウではプレビューが幅で頭打ちになって
-        /// 下が空き、縦に長いウィンドウでは左右が空いた(2026-11-18)。枠より上の UI(見出しの欄)が配置されるまでは比率で分ける。
-        /// プレビューの見出しが 1 行か 2 行か(列の幅で flex-wrap が決める)で枠より上の高さが変わるが、幅が広いほど 1 行になって
-        /// さらに広い幅を求める向きにしか動かないので、行ったり来たりせずに落ち着く。
+        /// 下が空き、縦に長いウィンドウでは左右が空いた(2026-11-18)。見出しの操作の行が一度も配置されないうちは比率で分ける。
+        ///
+        /// 高さは、出入りするもの(上部の案内・次の手順・お知らせ、書き出し欄のエラーや折りたたみの中身など)が 1 つも無いときの
+        /// 値(<see cref="SteadyBodyHeight"/>)を使う。そのときの高さで決めると、案内が消えるだけで設定列とプレビューが横にも動いた。
+        /// 出ている間は、縮んだ分だけプレビューの左右に余白が残る。見出しの高さも、操作の行が出ているときの値を、ウィンドウの大きさと
+        /// 言語が同じ間は固定する(テクスチャを替えた直後は題名だけになり、ボタンの増減で折り返しも変わる)。
+        ///
+        /// 配置の中で当てても行き来しない: 材料のうち設定列の幅で変わるのは見出しの行数だけで、プレビューが広がれば行数は増えず、
+        /// 行数が減ればさらに広い幅を求める(狭まるときはその逆)ので、一方向にしか動かない。幅は整数で、同じ入力には同じ答えになる。
+        /// UI Toolkit の配置の繰り返しには上限があるので、当てる回数も抑え、残りは次の更新で当てる。
         /// </summary>
         private void FitSettingsColumnWidth() {
-            float w = _body.layout.width;
-            float h = _body.layout.height;
-            if (float.IsNaN(w) || float.IsNaN(h) || w <= 1f) {
+            if (!_shellBuilt || _stacked || _previewView == null) {
                 return;
             }
-            float left = Mathf.Clamp(w * IrocaUiConsts.Layout.LeftColumnRatio,
-                IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
-            if (!IrocaPreviewWindow.IsOpen && SourceTexture != null) {
-                float wantRight = _previewView.ColumnWidthForSquareFit(h, PreviewHeaderHeight);
-                if (wantRight > 0f) {
-                    left = Mathf.Clamp(w - wantRight, IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
+            var size = rootVisualElement.layout.size;
+            if (float.IsNaN(size.x) || float.IsNaN(size.y) || size.x <= 1f || size.y <= 1f) {
+                return;
+            }
+            var lang = Localization.CurrentLanguage;
+            if (_fitForSize != size || _fitForLang != lang) {
+                _fitForSize = size;
+                _fitForLang = lang;
+                _fitHeaderFixed = false;
+                _fitOpenedAt = EditorApplication.timeSinceStartup;
+                _fitWrites = 0;
+            }
+            if (!_fitHeaderFixed) {
+                float header = PreviewHeaderHeightWithControls;
+                if (header > 0f) {
+                    _fitHeaderH = header;
                 }
             }
-            // 等倍(100%)プレビューがバー無しで収まる幅(PreviewColumnReserve)を右カラムへ優先確保し、
-            // 左カラムは下限(LeftColumnMin)までの範囲で譲る(Preview.MaxSize や比率を変えたときの保険)。
-            left = Mathf.Max(IrocaUiConsts.Layout.LeftColumnMin, Mathf.Min(left, w - IrocaUiConsts.Layout.PreviewColumnReserve));
-            // 列の幅は整数にする(端数で設定列の中身が横にあふれない)。
-            left = Mathf.Floor(left);
-            if (Mathf.Abs(left - _settingsColumnWidth) <= 0.5f) {
+            float wantRight = 0f;
+            if (!IrocaPreviewWindow.IsOpen && _fitHeaderH > 0f) {
+                float h = SteadyBodyHeight(size.y);
+                if (h <= 0f) {
+                    return;
+                }
+                wantRight = _previewView.ColumnWidthForSquareFit(h, _fitHeaderH);
+            }
+            float left = SettingsColumnWidthFor(size.x, wantRight);
+            // 固定した後は、各行の高さの丸めで出る 1〜2px の違いも動かさない。
+            if (Mathf.Abs(left - _settingsColumnWidth) <= (_fitHeaderFixed ? 2f : 0.5f) || _fitWrites >= FitWritesPerUpdate) {
                 return;
             }
-            // 描画の途中で並びを変えない。当てるのは次のエディタの更新(ApplySettingsColumnWidth)。
+            _fitWrites++;
             _settingsColumnWidth = left;
+            _settingsScroll.style.width = left;
         }
 
-        /// <summary>決めた設定列の幅を当てる(エディタの更新ごと・殻の大きさが変わったときに呼ぶ。同じなら触らない)。</summary>
-        private void ApplySettingsColumnWidth() {
-            if (!_shellBuilt || _stacked || _settingsColumnWidth <= 0f) {
+        // 配置の中で幅を当てる回数の上限(エディタの更新 1 回・ウィンドウの大きさ 1 つにつき)。1 回目で決まり、見出しの行数が変わったら 2 回目。
+        private const int FitWritesPerUpdate = 2;
+        // ウィンドウの大きさ・言語が変わってから、見出しの高さを固定するまでの長さ(秒)。文字の書き換えと配置が済むのを待つ。
+        private const double FitSettleSeconds = 0.5;
+
+        /// <summary>
+        /// 設定列の幅。<paramref name="previewWidth"/> はプレビューの列が欲しい幅(0 以下なら比率で分ける)。整数で返す
+        /// (端数があると、設定列の中身が横にあふれる)。internal はテストが見るため。
+        /// </summary>
+        internal static float SettingsColumnWidthFor(float width, float previewWidth) {
+            float left = previewWidth > 0f ? width - previewWidth : width * IrocaUiConsts.Layout.LeftColumnRatio;
+            left = Mathf.Clamp(left, IrocaUiConsts.Layout.LeftColumnMin, IrocaUiConsts.Layout.LeftColumnMax);
+            // 等倍(100%)プレビューがバー無しで収まる幅(PreviewColumnReserve)を右カラムへ優先確保し、
+            // 左カラムは下限(LeftColumnMin)までの範囲で譲る(Preview.MaxSize や比率を変えたときの保険)。
+            left = Mathf.Max(IrocaUiConsts.Layout.LeftColumnMin, Mathf.Min(left, width - IrocaUiConsts.Layout.PreviewColumnReserve));
+            return Mathf.Floor(left);
+        }
+
+        /// <summary>
+        /// 出入りするものが 1 つも無いときの、中ほどの領域の高さ(ウィンドウの高さから、いつもある行だけを引く。まだ配置されていなければ 0)。
+        /// 出ているものを足し戻すのと同じ値で、写し直しの途中(出し入れしたが、まだ配置されていない間)に読んでも変わらない。
+        /// </summary>
+        private float SteadyBodyHeight(float windowHeight) {
+            float toolbar = NoticeView.OuterHeight(_toolbar);
+            float row = NoticeView.OuterHeight(_textureRow);
+            float export = _exportView.SteadyHeight;
+            if (toolbar <= 0f || row <= 0f || export <= 0f) {
+                return 0f;
+            }
+            float top = row + _topSection.resolvedStyle.paddingTop + _topSection.resolvedStyle.paddingBottom;
+            float h = windowHeight - toolbar - top - export;
+            return float.IsNaN(h) ? 0f : h;
+        }
+
+        // プレビューの見出しの高さ。操作とモードの行が出て、配置されているときだけ(題名だけの間・出した直後は 0)。
+        private float PreviewHeaderHeightWithControls {
+            get {
+                float h = PreviewHeaderHeight;
+                var row = _previewHeaderModeRow;
+                if (h <= 0f || row == null || row.style.display == DisplayStyle.None) {
+                    return 0f;
+                }
+                var r = row.layout;
+                return r.height > 0.5f && r.yMax <= h + 0.5f ? h : 0f;
+            }
+        }
+
+        // 見出しの高さが落ち着いたら固定する(エディタの更新ごと。配置の中では固定しない)。
+        private void FixPreviewHeaderHeightWhenSettled() {
+            if (_fitHeaderFixed || _stacked || PreviewHeaderHeightWithControls <= 0f
+                || EditorApplication.timeSinceStartup - _fitOpenedAt < FitSettleSeconds) {
                 return;
             }
-            var width = _settingsScroll.style.width;
-            if (width.keyword == StyleKeyword.Undefined && Mathf.Abs(width.value.value - _settingsColumnWidth) <= 0.5f) {
-                return;
-            }
-            _settingsScroll.style.width = _settingsColumnWidth;
+            // 当てた幅で配置し直した後の高さを固定する。
+            _fitHeaderFixed = Mathf.Abs(_settingsScroll.layout.width - _settingsColumnWidth) < 1f;
         }
 
         // ジョブの帯。無効の範囲の外で描くので、窓全体が無効でもキャンセルだけは押せる。

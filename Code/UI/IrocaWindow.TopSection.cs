@@ -18,7 +18,7 @@ namespace Iroca {
     //
     // AI(Sentis とモデル)の知らせと導入の案内は AiAlertsView・AiSetupView(段 5b。出す条件と押したときの入口は MaskSuggestSection)。
     public partial class IrocaWindow {
-        [System.NonSerialized] private VisualElement _topSection;
+        [System.NonSerialized] private VisualElement _topSection, _textureRow;
         [System.NonSerialized] private ObjectField _textureField;
         [System.NonSerialized] private Button _closeTextureButton;
         [System.NonSerialized] private VisualElement _emptyState;
@@ -63,6 +63,7 @@ namespace Iroca {
             }) { name = "iroca-texture-close" };
             row.Add(_closeTextureButton);
             _topSection.Add(row);
+            _textureRow = row;
 
             // 空の状態(何も開いていないウィンドウ): 何をするウィンドウかと、最初にすること。
             _emptyState = new VisualElement { name = "iroca-empty" };

@@ -14,6 +14,9 @@ namespace Iroca {
     internal partial class ExportView {
         [System.NonSerialized] private VisualElement _section;
         [System.NonSerialized] private VisualElement _mainGroup;
+        // いつもある行(SteadyHeight)。
+        [System.NonSerialized] private readonly System.Collections.Generic.List<VisualElement> _steadyRows =
+            new System.Collections.Generic.List<VisualElement>();
         [System.NonSerialized] private Label _heading;
         [System.NonSerialized] private Button _primary;
         [System.NonSerialized] private Foldout _textureFoldout;
@@ -47,6 +50,8 @@ namespace Iroca {
             _primary.AddToClassList("iroca-export__primary");
             primaryRow.Add(_primary);
             _mainGroup.Add(primaryRow);
+            _steadyRows.Clear();
+            _steadyRows.Add(primaryRow);
 
 #if IROCA_NDMF_PRESENT
             // 非破壊(NDMF)が主: 元のテクスチャを書き換えず、アバターのビルド時にだけ差し替える。
@@ -62,12 +67,16 @@ namespace Iroca {
             _applyAndSaveInFoldout = new Button(ApplyRecolor) { name = "iroca-export-apply" };
             _textureFoldout.Add(_applyAndSaveInFoldout);
             _mainGroup.Add(_textureFoldout);
+            _steadyRows.Add(_textureFoldout.Q<Toggle>(className: Foldout.toggleUssClassName));
 #else
             AddTextureExportOptions(_mainGroup);
+            _steadyRows.Add(_mainGroup.Q<VisualElement>("iroca-export-file-row"));
+            _steadyRows.Add(_mainGroup.Q<VisualElement>("iroca-export-import-row"));
             // NDMF が無いので非破壊の登録は使えない。理由の案内の右に登録のボタンを置く(押すと、使えない理由と直し方を出す)。
             _ndmfNotice = new NoticeView("iroca-export-ndmf");
             _ndmfNotice.Pressed += _ => _host.RegisterToAvatar();
             _mainGroup.Add(_ndmfNotice);
+            _steadyRows.Add(_ndmfNotice);
             AddRegisterDetails(_mainGroup);
 #endif
 
@@ -80,6 +89,31 @@ namespace Iroca {
             _errorNotice.Show(false);
             _section.Add(_errorNotice);
             return _section;
+        }
+
+        /// <summary>
+        /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行の合計。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
+        /// エラー・保存先のレシピ・影の色のチェック・案内・折りたたみの中身は、出ていても数えない(数えると、出入りのたびに
+        /// 設定列の幅まで動く)。
+        /// </summary>
+        internal float SteadyHeight {
+            get {
+                if (_section == null) {
+                    return 0f;
+                }
+                float sum = _section.resolvedStyle.paddingTop + _section.resolvedStyle.paddingBottom;
+                if (_textureFoldout != null) {
+                    sum += _textureFoldout.resolvedStyle.marginTop + _textureFoldout.resolvedStyle.marginBottom;
+                }
+                foreach (var row in _steadyRows) {
+                    float h = NoticeView.OuterHeight(row);
+                    if (h <= 0f) {
+                        return 0f;
+                    }
+                    sum += h;
+                }
+                return float.IsNaN(sum) ? 0f : sum;
+            }
         }
 
         private static VisualElement Row(string name) {
