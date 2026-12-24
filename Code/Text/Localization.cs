@@ -277,7 +277,7 @@ namespace Iroca {
 
         public static string ResetZoneTuning => IsJapanese ? "詳細を既定値に戻す" : "Reset Details to Default";
         public static string ResetZoneTuningTooltip => IsJapanese
-            ? "このゾーンの詳細パラメータ（エッジ・彩度・シャドウ/ハイライト等）と、模様保持・出力彩度を既定値に戻します。\nサンプル/変更先カラー・許容範囲・名前・連続領域モード・シードは変わりません。試行錯誤で値を崩したときの復旧用です。"
+            ? "このゾーンの詳細パラメータ（エッジ・彩度・暗部・ハイライトなど）と、模様保持・出力彩度を既定値に戻します。\nサンプル/変更先カラー・許容範囲・名前・連続領域モード・シードは変わりません。試行錯誤で値を崩したときの復旧用です。"
             : "Resets this zone's detailed parameters (edge, saturation, shadow/highlight, etc.) and Pattern Preserve / Output Saturation to defaults.\nSample/target color, tolerance, name, Connected Region, and the seed are kept. Handy to recover after over-tweaking.";
 
         public static string HoleFillPasses => IsJapanese ? "穴埋めパス数" : "Hole Fill Passes";
@@ -529,7 +529,7 @@ namespace Iroca {
         public static string MeshSourceTooltip => IsJapanese
             ? "このテクスチャを使っているメッシュ（FBX・Prefab）。右クリックメニューの「メッシュの形で」と、UV の島の表示に使います。\n"
               + "開いているシーン → テクスチャと同じ素材フォルダの Prefab の順に自動で探します。\n"
-              + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへ（窓のどこへ落としても可）ドラッグするか、◎ で選びます。\n"
+              + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへ（ウィンドウのどこへ落としても可）ドラッグするか、◎ で選びます。\n"
               + "欄を空にする（選んで Delete）と自動に戻ります"
             : "The meshes (FBX or prefab) that use this texture. Used by the \"By Mesh Shape\" items of the right-click menu and to show the UV islands.\n"
               + "Searched automatically in the open scene, then in prefabs in the texture's asset folder.\n"
@@ -601,7 +601,7 @@ namespace Iroca {
             : "Drag on the preview to paint or erase the mask";
 
         public static string Preview => IsJapanese ? "プレビュー" : "Preview";
-        public static string GeneratingPreview => IsJapanese ? "⟳ プレビュー生成中…" : "⟳ Generating preview...";
+        public static string GeneratingPreview => IsJapanese ? "⟳ プレビュー生成中…" : "⟳ Generating preview…";
         public static string SetTexture => IsJapanese
             ? "テクスチャを設定してください。"
             : "Please set a texture.";
@@ -644,7 +644,7 @@ namespace Iroca {
         // 出力が原本と同じ解像度・画質とは限らない。何も知らせずに書き出さないための表示。
         public static string ExportInterruptedByReload => IsJapanese
             ? "スクリプトの読み込みが始まったので書き出しを中止しました。ファイルは書かれていません。もう一度「適用して保存」を押してください。"
-            : "The export was stopped because scripts started to reload. No file was written. Press Apply and Save again.";
+            : "The export was stopped because scripts started to reload. No file was written. Press \"Apply & Save\" again.";
         public static string ExportDiscardedByClose => IsJapanese
             ? "書き出しの途中でいろかのウィンドウを閉じたので、書き出しを中止しました。ファイルは書かれていません。"
             : "The export was stopped because the Iroca window was closed during it. No file was written.";
@@ -739,7 +739,7 @@ namespace Iroca {
             ? "「塗る」または「消す」を押すとペイントモードになります。同じボタンを押すと解除。"
             : "Click Paint or Erase to enter paint mode. Click the active button again to exit.";
 
-        public static string GeneratingDetailPreview => IsJapanese ? "⟳ 詳細プレビュー生成中…" : "⟳ Generating detail preview...";
+        public static string GeneratingDetailPreview => IsJapanese ? "⟳ 詳細プレビュー生成中…" : "⟳ Generating detail preview…";
 
         public static string Presets => IsJapanese ? "プリセット" : "Presets";
         public static string PresetForeignMaskConfirm => Keys(IsJapanese
@@ -802,7 +802,7 @@ namespace Iroca {
         public static string EditSaveFailed => IsJapanese ? "編集内容の保存に失敗しました" : "Failed to save your edits";
         // ウィンドウの上の帯。保存の失敗は Console だけでは気づけない。
         public static string EditSaveFailedBanner => IsJapanese
-            ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。窓か Unity を閉じる・テクスチャを切り替えると、保存していない編集は消えます（その前に確かめます）。"
+            ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。ウィンドウか Unity を閉じる・テクスチャを切り替えると、保存していない編集は消えます（その前に確かめます）。"
             : "Your edits could not be saved to a file. Check the free disk space and the permissions of the project's UserSettings folder (they are written at the next save once fixed). Edits that are not saved are lost when you close the window or Unity, or switch textures (you are asked first).";
         // 保存に失敗したままウィンドウを閉じるときの、Unity 標準の確認(保存/破棄/キャンセル)の文。
         public static string EditSaveFailedCloseMessage => Keys(IsJapanese
@@ -810,7 +810,7 @@ namespace Iroca {
             : "Iroca: Your edits could not be saved to a file. Choose Save to try again (the window stays open if it fails). If you discard, the unsaved edits are lost and cannot be undone.");
         // 保存に失敗したままテクスチャを切り替えるときの確認。{0} = 今のテクスチャの名前。
         public static string SwitchAfterSaveFailedFormat => Keys(IsJapanese
-            ? "「{0}」の編集内容をファイルに保存できませんでした（ほかのソフトが使っている・ディスクの空きが無いなど）。保存せずに切り替えると、その編集は Ctrl+Z で戻ったときにしか残らず、窓か Unity を閉じると消えます。"
+            ? "「{0}」の編集内容をファイルに保存できませんでした（ほかのソフトが使っている・ディスクの空きが無いなど）。保存せずに切り替えると、その編集は Ctrl+Z で戻ったときにしか残らず、ウィンドウか Unity を閉じると消えます。"
             : "The edits of '{0}' could not be saved to a file (another app may be using it, or the disk may be full). If you switch without saving, they remain only in Ctrl+Z, and are lost when the window or Unity closes.");
         public static string Retry => IsJapanese ? "再試行" : "Retry";
 
@@ -846,8 +846,8 @@ namespace Iroca {
             ? "テクスチャを開いていないので使えません。上の「元テクスチャ」でテクスチャを選んでください。"
             : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
         public static string FileNameDisabledTooltip => IsJapanese
-            ? "「新規ファイルとして保存」がオフなので、元のテクスチャに上書きします。名前を付けて保存するときは、左のチェックを入れてください。"
-            : "\"Save as New File\" is off, so the original texture is overwritten. To save under a name, turn on the checkbox on the left.";
+            ? "「新規ファイルとして保存」がオフなので、名前は付けられません（元のテクスチャと同じ名前で保存します）。名前を付けて保存するときは、左のチェックを入れてください。"
+            : "\"Save as New File\" is off, so a name cannot be set (it is saved under the original texture's name). To save under a name, turn on the checkbox on the left.";
         public static string RevealInProjectDisabledTooltip => IsJapanese
             ? "表示できる保存済みのテクスチャがありません。「適用して保存」で保存すると使えます。"
             : "There is no saved texture to show. Save with \"Apply & Save\" to use this.";
@@ -861,14 +861,14 @@ namespace Iroca {
             : "Iroca changes the colors of an avatar texture while keeping its shading. Start by picking the texture to recolor.";
         // ウィンドウの見た目(USS)のファイルが見つからないとき(Console に 1 回だけ出す)。
         internal static string StyleSheetMissing(string file) => IsJapanese
-            ? $"いろかの窓の見た目のファイル（{file}）が見つからないため、既定の見た目で表示しています。いろかの入れ方が崩れているかもしれません。VCC か ALCOM でいろかを入れ直してください。"
+            ? $"いろかのウィンドウの見た目のファイル（{file}）が見つからないため、既定の見た目で表示しています。いろかの入れ方が崩れているかもしれません。VCC か ALCOM でいろかを入れ直してください。"
             : $"The Iroca window style file ({file}) was not found, so the window uses the default look. The Iroca installation may be broken. Reinstall Iroca with VCC or ALCOM.";
         public static string ResetSessionConfirm => Keys(IsJapanese
             ? "今のテクスチャのゾーン・色・加工設定・マスクをすべて消して、最初の状態に戻します。よろしいですか？\n（Ctrl+Z で戻せます）"
             : "This clears all zones, colors, processing settings and masks for the current texture. Continue?\n(You can undo this.)");
         // リセットの確認に、レシピに結び付いているときだけ足す。{0} = レシピの名前。
         public static string ResetSessionBoundRecipeFormat => Keys(IsJapanese
-            ? "レシピ「{0}」に結び付いています。登録したアバターの色替えも消えます（窓か Unity を閉じるまで Ctrl+Z で戻せます）。"
+            ? "レシピ「{0}」に結び付いています。登録したアバターの色替えも消えます（ウィンドウか Unity を閉じるまで Ctrl+Z で戻せます）。"
             : "This texture is linked to the recipe '{0}'. The recoloring of the avatars it is registered to is cleared too (you can undo this with Ctrl+Z until the window or Unity closes).");
 
         // 一括書き出しの計画(ExportPipeline.PlanBatch)が見つけた、書き出し先の重なりの 1 行ずつ(ExportPipeline.DescribeConflicts)。
@@ -921,7 +921,7 @@ namespace Iroca {
             : "Undo the last action, same as Unity's Ctrl+Z. This is not mask-specific: "
               + "if your last action was not a mask edit, that action is undone instead.");
 
-        public static string MaskEditOpen => IsJapanese ? "マスクを編集…" : "Edit Masks...";
+        public static string MaskEditOpen => IsJapanese ? "マスクを編集…" : "Edit Masks…";
         public static string MaskEditOpenTooltip => IsJapanese
             ? "マスク編集ウィンドウを開いて、塗れる状態にします\n編集するゾーン・マスクの種類（除外/含める）・塗る/消すは、そのウィンドウで切り替えます\nウィンドウを閉じると編集は終わります"
             : "Opens the mask editing window, ready to paint\nSwitch the zone, the mask type (Exclude/Include) and Paint/Erase in that window\nClosing the window ends mask editing.";
@@ -960,7 +960,7 @@ namespace Iroca {
             : "Installs {0} (version {1}) via the Unity Package Manager.\nUnity recompiles automatically afterward, then you will be asked to download the AI models.\nBurst and Collections, which the VRChat SDK also uses, are updated to newer versions along with it (Unity may ask you to restart).\n(Equivalent to adding it manually via 'Add package by name'.)";
         public static string AiSuggestInstalling => IsJapanese
             ? "Sentis を導入中… 完了すると Unity が自動で再コンパイルします。"
-            : "Installing Sentis... Unity will recompile automatically when it finishes.";
+            : "Installing Sentis… Unity will recompile automatically when it finishes.";
         public static string AiSuggestSentisVersionReplace => IsJapanese
             ? "このプロジェクトには Sentis {0} が導入済みですが、AI マスク提案は {1} でのみ動作確認しています。\n下のボタンを押すと {1} に差し替わります。他のツールが Sentis {0} を使っている場合は、そちらへの影響をご確認ください。"
             : "Sentis {0} is already installed in this project, but AI mask suggestion is verified only with {1}.\nThe button below will replace it with {1}. If another tool depends on Sentis {0}, please check the impact on it first.";
@@ -1016,7 +1016,7 @@ namespace Iroca {
         // Unity の Background Tasks のウィンドウとステータスバーに出す名前(BackgroundProgress)。
         public static string ProgressExportName => IsJapanese ? "いろか: テクスチャの書き出し" : "Iroca: Export Texture";
         public static string ProgressModelDownloadName => IsJapanese ? "いろか: AI モデルのダウンロード" : "Iroca: Download AI Models";
-        public static string AiSuggestDownloading => IsJapanese ? "モデルをダウンロード中…" : "Downloading models...";
+        public static string AiSuggestDownloading => IsJapanese ? "モデルをダウンロード中…" : "Downloading models…";
         public static string AiSuggestDownloadCancel => IsJapanese ? "中止" : "Cancel";
         public static string AiSuggestDownloadCancelTooltip => IsJapanese
             ? "ダウンロードを中止します（ダウンロード済みの部分ファイルは削除されます）"
@@ -1035,7 +1035,7 @@ namespace Iroca {
             : "The AI returned no region. Try right-clicking elsewhere, or try \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.\nIf every click behaves this way, the internal compiler (Burst) may have failed to initialize — restarting Unity fixes it.";
         // 右クリックの AI 提案の結果をウィンドウの通知で知らせる(マスク編集ウィンドウを閉じていても気づけるように)。英語の例外の文は入れない。
         public static string NotifyAiSuggestFailed => IsJapanese
-            ? "AI 提案に失敗しました（マスクは変わっていません）。右クリックからもう一度選ぶとやり直します。直らないときは Unity を再起動してください（詳しくはマスク編集の窓）"
+            ? "AI 提案に失敗しました（マスクは変わっていません）。右クリックからもう一度選ぶとやり直します。直らないときは Unity を再起動してください（詳しくはマスク編集ウィンドウ）"
             : "The AI suggestion failed (the mask is unchanged). Choose it again from the right-click menu to retry. If it keeps failing, restart Unity (details in the mask editing window).";
         public static string NotifyAiSuggestNotReceived => IsJapanese
             ? "AI 提案を受け取れませんでした（マスクは変わっていません）。右クリックからもう一度選んでください"
@@ -1166,8 +1166,8 @@ namespace Iroca {
             : "Mask save/apply options and JSON export/import of settings.";
 
         public static string SaveAsNewFileTooltip => IsJapanese
-            ? "オンにすると、元のファイルを残して新しいファイルに保存します。オフにすると、元のテクスチャに上書きします。"
-            : "When on, saves to a new file and keeps the original. When off, overwrites the original texture.";
+            ? "オンにすると、元のファイルを残して新しいファイルに保存します。オフにすると、元のテクスチャに上書きします（元が PNG でないときは、同じ場所に PNG を新しく作ります）。"
+            : "When on, saves to a new file and keeps the original. When off, overwrites the original texture (if the original is not a PNG, a new PNG is made in the same place).";
         public static string FileNameTooltip => IsJapanese
             ? "新規保存するファイルの名前です（拡張子なし）。"
             : "The name of the new file (without extension).";
@@ -1181,8 +1181,8 @@ namespace Iroca {
             ? "インポート設定を引き継ぐ"
             : "Inherit Import Settings";
         public static string InheritImportSettingsTooltip => IsJapanese
-            ? "ON: 元テクスチャのインポート設定（テクスチャタイプ・圧縮・ミップマップなど）を出力ファイルに引き継ぎます\nOFF: Unity の既定のインポート設定を使います"
-            : "ON: Copy import settings (texture type, compression, mipmaps, etc.) from the source texture to the output file\nOFF: Use Unity's default import settings";
+            ? "オンにすると、元テクスチャのインポート設定（テクスチャタイプ・圧縮・ミップマップなど）を出力ファイルに引き継ぎます。オフにすると、Unity の既定のインポート設定を使います。"
+            : "When on, copies the import settings (texture type, compression, mipmaps, etc.) from the source texture to the output file. When off, uses Unity's default import settings.";
 
         public static string ComparisonModeTooltip => IsJapanese
             ? "変更前と変更後を横並びで比較表示します。拡大しているときも、両方とも同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で細部まで表示します"
@@ -1195,23 +1195,23 @@ namespace Iroca {
             ? "プリセットを Project の Assets フォルダ内に保存します。Git などでチームと共有できます"
             : "Save presets inside the project's Assets folder. Can be shared via Git.";
         public static string PresetStorageUserTooltip => IsJapanese
-            ? "プリセットを OS のユーザーフォルダに保存します。この端末の全プロジェクトで共有されます"
+            ? "プリセットを OS のユーザーフォルダに保存します。この PC の全プロジェクトで共有されます"
             : "Save presets in the OS user folder. Shared across all projects on this machine.";
         public static string PresetNameTooltip => IsJapanese
             ? "保存するプリセットの名前を入力してください"
             : "Enter a name for the preset to save.";
         public static string SavePresetTooltip => IsJapanese
-            ? "現在のゾーン設定と加工設定をプリセットとして保存します"
-            : "Save current zone and processing settings as a preset.";
+            ? "現在のゾーン設定と加工設定をプリセットとして保存します。「詳細」の「マスクも保存する」がオンなら、マスクも入れます"
+            : "Save current zone and processing settings as a preset. Masks are included too when \"Include Masks When Saving\" under Advanced is on.";
         public static string ExportJsonTooltip => IsJapanese
-            ? "現在のゾーン設定と加工設定を JSON ファイルに書き出します"
-            : "Export the current zone and processing settings to a JSON file.";
-        public static string ImportJsonTooltip => IsJapanese
-            ? "JSON ファイルを読み込み、現在のゾーン設定と加工設定を上書きします"
-            : "Load a JSON file and overwrite the current zone and processing settings.";
-        public static string LoadPresetTooltip => IsJapanese
-            ? "このプリセットを読み込み、現在のゾーン設定と加工設定を上書きします"
-            : "Load this preset and overwrite the current zone and processing settings.";
+            ? "現在のゾーン設定と加工設定を JSON ファイルに書き出します。上の「マスクも保存する」がオンなら、マスクも入れます"
+            : "Export the current zone and processing settings to a JSON file. Masks are included too when \"Include Masks When Saving\" above is on.";
+        public static string ImportJsonTooltip => Keys(IsJapanese
+            ? "JSON ファイルを読み込み、現在のゾーン設定と加工設定を上書きします。マスクが入っていれば、マスクも置き換えます（上の「マスクも読み込む」をオフにすると置き換えません。Ctrl+Z で戻せます）"
+            : "Load a JSON file and overwrite the current zone and processing settings. If it contains masks, the masks are replaced too (turn off \"Apply Masks When Loading\" above to keep yours; undoable with Ctrl+Z).");
+        public static string LoadPresetTooltip => Keys(IsJapanese
+            ? "このプリセットを読み込み、現在のゾーン設定と加工設定を上書きします。マスクが入っていれば、マスクも置き換えます（「詳細」の「マスクも読み込む」をオフにすると置き換えません。Ctrl+Z で戻せます）"
+            : "Load this preset and overwrite the current zone and processing settings. If it contains masks, the masks are replaced too (turn off \"Apply Masks When Loading\" under Advanced to keep yours; undoable with Ctrl+Z).");
         public static string DeletePresetTooltip => IsJapanese
             ? "このプリセットを削除します"
             : "Delete this preset.";
@@ -1574,7 +1574,7 @@ namespace Iroca {
         // {0} = プレビューに入っていない設定の並び。
         public static string MaterialColorNotPreviewedFormat => IsJapanese
             ? "{0}はプレビューに入っていません。シーンのアバターで確かめてください。"
-            : "{0} not included in the preview. Check the avatar in the Scene view.";
+            : "Not included in the preview: {0}. Check the avatar in the Scene view.";
         public static string MaterialColorGradationFull => IsJapanese
             ? "グラデーションマップの強さが 1 なので、色相を変えても見た目にはほとんど出ません。"
             : "The Gradation Map strength is 1, so hue changes barely show on the avatar.";
