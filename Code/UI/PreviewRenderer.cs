@@ -266,7 +266,8 @@ namespace Iroca {
 
         /// <summary>
         /// 1 枚の表示: 変更後(「元を表示」を押している間は変更前)を描き、拡大中は切り出しを重ねる。差分表示ではその上に
-        /// 差分を、それ以外ではマスクの重ね表示を描く。
+        /// 差分を、それ以外ではマスクの重ね表示を描く。差分表示でもブラシを構えている間は、差分の上にマスクの重ね表示も描く
+        /// (描かないと、塗っても計算し直すまで何も変わらず、塗れたかが分からない)。
         /// </summary>
         internal void DrawSingle(Rect rect, bool peekOriginal, bool diffMode, in DetailPlacement d, MaskPaintView mv) {
             // 「元を表示」で押下中は、変更後の切り出しと同じ範囲・寸法の変更前の切り出しを、拡大表示の土台(取り込み後の
@@ -277,6 +278,7 @@ namespace Iroca {
             var shownDetail = ShownDetail;
             bool detailShown = d.Allowed && shownDetail != null;
             Texture peekDetail = detailShown && peekOriginal ? ShownDetailRaw() : null;
+            bool showMasks = !peekOriginal && (!diffMode || mv.maskPaintActive);
             // 差分表示の間は、変更前の切り出しを差分が読むので持っておく。
             // Repaint のときだけ見る(「元を表示」の RepeatButton は Layout で false を返すので、押している間も毎フレーム手放して作り直していた)。
             if (Event.current.type == EventType.Repaint && !peekOriginal && !diffMode) {
@@ -289,7 +291,7 @@ namespace Iroca {
                 GUI.DrawTexture(detailScreenRect, peekOriginal ? peekDetail : shownDetail,
                     ScaleMode.StretchToFill, false);
 
-                // 変更前を見せている間は差分ハイライトを重ねない(下の全体表示と同じ理由)。
+                // 変更前を見せている間は差分もマスクも重ねない(下の全体表示と同じ理由)。
                 if (!peekOriginal && diffMode) {
                     // 切り出しの上は、変更後の切り出しと同じ範囲の変更前の切り出しから差分を描く(描いている 2 枚から
                     // 作るので、切り出しと差分が食い違わない)。切り出しの外側(新しく見えた端)は、下に描いている
@@ -300,7 +302,8 @@ namespace Iroca {
                     if (detailBefore != null) {
                         _diff.Draw(detailScreenRect, detailBefore, Detail.detailPreviewTexture, new Rect(0f, 0f, 1f, 1f));
                     }
-                } else {
+                }
+                if (showMasks) {
                     // マスクの重ね表示: 詳細の範囲は、詳細と同じ範囲・寸法で描いた等倍のもの
                     // (MaskPaintView.RebuildDetailOverlay)を重ね、その外は全体用を引き伸ばす。等倍のものが
                     // まだ無い・範囲が古いときは全体用だけ(以前と同じ)。ペイント中の直接書き込み(PaintMask)は
@@ -314,11 +317,12 @@ namespace Iroca {
             } else {
                 EditorGUI.DrawPreviewTexture(rect, peekOriginal ? ShownRaw : ShownPreview);
 
-                // 変更前を見せている間は差分ハイライトを重ねない（変更前に「変わった場所」を
+                // 変更前を見せている間は差分もマスクも重ねない（変更前に「変わった場所」やマスクの色を
                 // 塗ると、元テクスチャに無い色が乗って見え、確認したい当のものが隠れる）。
                 if (!peekOriginal && diffMode) {
                     _diff.DrawOutside(rect, default, Raw, Preview);
-                } else {
+                }
+                if (showMasks) {
                     DrawMaskOverlays(rect, mv);
                 }
             }
