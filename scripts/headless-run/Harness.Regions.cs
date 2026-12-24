@@ -543,6 +543,7 @@ namespace Iroca {
                     same &= plain.AsSpan().SequenceEqual(Run(f.Item1, f.Item2));
                 }
                 Check(same, "帯の基準: 左右・上下の反転で変わらない");
+                CheckSpreadMatchesDefinition(Check);
             }
 
             // 操作中(縮小)と確定が一致する: 元の解像度の地図があるときは、操作中の選択を元の解像度で決めて縮小の画素へ写す
@@ -1478,6 +1479,94 @@ namespace Iroca {
             Console.WriteLine($"{softSummaryD}・単一の升 {softSingle}");
             Console.WriteLine(fails == 0 ? "REGIONSELFTEST ALL PASS" : $"REGIONSELFTEST {fails} FAILED");
             return fails == 0 ? 0 : 1;
+        }
+
+        // 帯の画素へ配る基準が、定義どおりの総当たり(箱の中の地図のある画素のうち、4 近傍の距離 → mid の大きい方 → up の大きい方)と同じこと。
+        // 近い所だけの窓・倍々に広げた窓・全体の 1 つの窓のどれも通るように、配る元の遠さと配る先の多さを変える。並列度にも依らない。
+        private static unsafe void CheckSpreadMatchesDefinition(Action<bool, string> check) {
+            const int W = 331, H = 257;
+            var rng = new System.Random(20261224);
+            for (int round = 0; round < 12; round++) {
+                int[] labels = new int[W * H];
+                var mix = new byte[W * H];
+                float[] strength = new float[W * H], mid = new float[W * H], up = new float[W * H];
+                Array.Fill(mid, -1f);
+                Array.Fill(up, -1f);
+                var scan = round % 3 == 0
+                    ? new SelectionCache.PostBox { Has = true, MinX = 0, MinY = 0, MaxX = W - 1, MaxY = H - 1 }
+                    : new SelectionCache.PostBox { Has = true, MinX = 7 + round, MinY = 5, MaxX = W - 11, MaxY = H - 3 - round };
+                int parts = 1 + round % 4;                                  // 地図のある矩形(少ないほど、遠い配る先ができる)
+                for (int k = 0; k < parts; k++) {
+                    int rx = rng.Next(W - 20), ry = rng.Next(H - 20), rw = 1 + rng.Next(18), rh = 1 + rng.Next(18);
+                    float v = rng.Next(1, 5) * 0.2f, uv = rng.Next(1, 3) * 0.05f;    // 同じ基準の部品も混ぜる(同点の決め方)
+                    for (int y = ry; y < ry + rh; y++) {
+                        for (int x = rx; x < rx + rw; x++) {
+                            mid[y * W + x] = v;
+                            up[y * W + x] = uv;
+                        }
+                    }
+                }
+                int spread = round < 4 ? 40 : round < 8 ? 6 : 2;            // 配る先の割合(1 / spread)
+                for (int i = 0; i < W * H; i++) {
+                    labels[i] = rng.Next(spread) == 0 ? 1 : 0;
+                    strength[i] = rng.Next(5) == 0 ? 0f : 1f;
+                    mix[i] = (byte)(rng.Next(9) == 0 ? 200 : 0);
+                }
+                const float Zone = 0.3f;
+                var sources = new List<int>();
+                for (int y = scan.MinY; y <= scan.MaxY; y++) {
+                    for (int x = scan.MinX; x <= scan.MaxX; x++) {
+                        // 総当たりを速くするため、まわり 4 画素が全部地図にある画素は、配る元の候補から外す(それより近い画素が必ずある)。
+                        int i = y * W + x;
+                        bool inner = x > scan.MinX && x < scan.MaxX && y > scan.MinY && y < scan.MaxY
+                            && mid[i - 1] == mid[i] && mid[i + 1] == mid[i] && mid[i - W] == mid[i] && mid[i + W] == mid[i]
+                            && up[i - 1] == up[i] && up[i + 1] == up[i] && up[i - W] == up[i] && up[i + W] == up[i];
+                        if (mid[i] >= 0f && !inner) {
+                            sources.Add(i);
+                        }
+                    }
+                }
+                float[] wantMid = (float[])mid.Clone(), wantUp = (float[])up.Clone();
+                for (int y = scan.MinY; y <= scan.MaxY; y++) {
+                    for (int x = scan.MinX; x <= scan.MaxX; x++) {
+                        int i = y * W + x;
+                        if (mid[i] >= 0f || !(strength[i] > 0.5f) || labels[i] != 1 || mix[i] >= 128) {
+                            continue;
+                        }
+                        int best = int.MaxValue;
+                        float bm = -1f, bu = -1f;
+                        foreach (int s in sources) {
+                            int d = Math.Abs(s % W - x) + Math.Abs(s / W - y);
+                            if (d < best || (d == best && (mid[s] > bm || (mid[s] == bm && up[s] > bu)))) {
+                                best = d;
+                                bm = mid[s];
+                                bu = up[s];
+                            }
+                        }
+                        if (bm > Zone) {
+                            wantMid[i] = bm;
+                            wantUp[i] = bu;
+                        }
+                    }
+                }
+                foreach (int degree in new[] { 0, 1, 3 }) {
+                    int saved = CoreParallelism.Override;
+                    CoreParallelism.Override = degree;
+                    float[] gotMid = (float[])mid.Clone(), gotUp = (float[])up.Clone();
+                    try {
+                        fixed (int* pl = labels)
+                        fixed (byte* px = mix)
+                        fixed (float* ps = strength, pm = gotMid, pu = gotUp) {
+                            var band = new PixelProcessor.BandPixels(pl, px, new[] { false, true }, null, null);
+                            PixelProcessor.SpreadComponentRefToBand(ps, W, H, pm, pu, band, Zone, scan, default);
+                        }
+                    } finally {
+                        CoreParallelism.Override = saved;
+                    }
+                    check(gotMid.AsSpan().SequenceEqual(wantMid) && gotUp.AsSpan().SequenceEqual(wantUp),
+                        $"帯の基準: 定義どおりの総当たりと同じ(配置 {round}・並列度 {degree})");
+                }
+            }
         }
     }
 }

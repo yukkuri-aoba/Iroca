@@ -127,6 +127,7 @@
 | `Code/Core/Recolor/PixelProcessor.Achroma.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaSolidifyStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.BandRefSpread.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.ComposeStage.cs` | 3 |
 | `Code/Core/Recolor/PixelProcessor.Decontam.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.DecontamStage.cs` | 0 |
@@ -310,6 +311,14 @@
 | `ComponentMapNone` | `-1f` | 定義 | — | 成分の地図で「成分の外(地図なし)」を表す印。成分の代表 L は 0（純黒）以上なので負の値で区別する。NaN は毒入れの 0xFF と見分けられない |
 | `AchromaRegionCoreThr` | `0.5f` | 不明 | — | 領域の L 中央値に使う strength の下限。選んだ記録なし |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | SA | 同上（内部固め側の別名） |
+
+## `Code/Core/Recolor/PixelProcessor.BandRefSpread.cs`
+
+境の帯の画素へ、近い成分の地色の基準を配る段。新しい選択のときだけ効く。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `SpreadFirstMargin` | `16` | 計算 | — | 近い地図の画素を探す窓の、最初の余白（画素）。足りなければ倍々に広げる。答えは定義だけで決まり、出力には効かない |
 
 ## `Code/Core/Recolor/PixelProcessor.Decontam.cs`
 
