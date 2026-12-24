@@ -352,6 +352,18 @@ namespace Iroca.EditorTests {
             Assert.DoesNotThrow(() => _win.ReleaseZoneFields(), "使っていないときに手放すと例外");
         }
 
+        // 境の近くで案内の 1 行(最大 2 行で約 30px)が出入りしても、カードの畳み/開きが入れ替わらない。余裕を求めるのは畳んでいるとき
+        // だけで、全部開いているカードは、収まる限り畳まない。
+        [Test]
+        public void CollapseDecision_DoesNotFlipOnSmallHeightChanges() {
+            const float total = 400f;
+            Assert.IsTrue(ZoneListSection.FitsWhenAllOpen(total, 400f, collapsedNow: false), "収まるのに畳んだ");
+            Assert.IsFalse(ZoneListSection.FitsWhenAllOpen(total, 399f, collapsedNow: false), "収まらないのに開いたままにした");
+            // 案内が消えて 28px 高くなっても、また出れば入らないので、畳んだままにする。
+            Assert.IsFalse(ZoneListSection.FitsWhenAllOpen(total, 428f, collapsedNow: true), "境の近くで開いた(案内が戻るとまた畳まれる)");
+            Assert.IsTrue(ZoneListSection.FitsWhenAllOpen(total, 430f, collapsedNow: true), "余裕があるのに畳んだまま");
+        }
+
         // マウスのボタンを押している途中(スライダーのつまみを掴んでいるなど)も使用中。0.4.0 は hotControl で数えていた。UI Toolkit の
         // つまみは hotControl を立てずにパネルの捕捉で押している途中になる(IrocaWindow.PointerHeld。捕捉の側は PointerHeldTests)。
         // 表示していないウィンドウにはパネルが無いので、ここは IMGUI の側(hotControl)で入口がつながっていることを見る。掴んだまま今のゾーンが

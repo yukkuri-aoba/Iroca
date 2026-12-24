@@ -145,6 +145,10 @@ namespace Iroca {
             if (IsJobBlockingUI) {
                 return;
             }
+            // 押した人は新しいゾーンへ移ったので、前のカードの欄(色のウィンドウ・打ちかけの入力)を手放す(畳んだカードを押したときと同じ)。
+            // 手放さないと、色のウィンドウが出たまま元のカードが畳まれ、選んだ色が何も知らせずに捨てられうる。打ちかけの値が
+            // 入るのは手放したときなので、ゾーンを足す前に呼ぶ。
+            ReleaseZoneFields();
             CancelZoneDrag();
             SetCurrentZoneIndex(Editing.AddZone());
             RequestRepaint();

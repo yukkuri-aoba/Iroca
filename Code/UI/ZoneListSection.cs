@@ -274,7 +274,8 @@ namespace Iroca {
         /// ゾーンのカードを残してほかを畳む。収まるなら全部開く(畳むと、別のゾーンの値を見る・触るのに 1 回押す手間が増える。
         /// 2026-11-12 のユーザーの要望で、常に畳むのをやめた)。全部開いたときの高さは、今の欄の高さに、畳んだカードの本文(隠して
         /// 並べてある)の高さを足し、開いている詳細設定の中身を引いて求める(ZoneCard.ExtraHeightIfAllOpen)。畳んだかどうかで
-        /// 変わらないので、畳む/開くを行き来しない。ドラッグの途中は変えない(掴んだカードの位置がずれる)。
+        /// 変わらないので、畳む/開くを行き来しない(境には余裕も持たせる。<see cref="FitsWhenAllOpen"/>)。ドラッグの途中は
+        /// 変えない(掴んだカードの位置がずれる)。
         /// </summary>
         private int ZoneToExpand(List<ColorZone> zones, int current) {
             if (zones.Count < 2 || current < 0 || current >= zones.Count) {
@@ -292,8 +293,8 @@ namespace Iroca {
             foreach (var card in _byKey.Values) {
                 total += card.ExtraHeightIfAllOpen();
             }
-            int want = total > visible ? current : -1;
             int now = CurrentlyExpanded();
+            int want = FitsWhenAllOpen(total, visible, now >= 0) ? -1 : current;
             bool inUse = want != now && Host.ZoneFieldsInUse();
             if (inUse) {
                 WaitForFieldsToFree();
@@ -302,6 +303,16 @@ namespace Iroca {
             }
             return ChooseExpanded(want, now, inUse);
         }
+
+        // 畳んだカードを全部開くのに要る余裕(上の「次の手順」の案内 2 行分)。
+        internal const float ExpandSlack = 30f;
+
+        /// <summary>
+        /// 全部開いて収まるか。畳んでいるときだけ余裕を求める: 見えている高さは上の案内の 1 行の出入りで、全部開いた高さはカードの注記や
+        /// 端数で少し動くので、同じ境で決めると、色を 1 つ決めただけで触っていないカードまでまとめて開いたり畳まれたりした。
+        /// </summary>
+        internal static bool FitsWhenAllOpen(float total, float visible, bool collapsedNow)
+            => total <= visible - (collapsedNow ? ExpandSlack : 0f);
 
         /// <summary>
         /// 開いておくカードを決める(<paramref name="want"/> = 高さから決めた先、<paramref name="now"/> = 今)。欄を使っている間
@@ -341,7 +352,8 @@ namespace Iroca {
             }
         }
 
-        // 今の開き方(どれかを畳んでいれば開いているカードの番号、全部開いていれば -1)。
+        // 今の開き方(どれかを畳んでいれば開いているカードの番号、全部開いていれば -1)。足したばかりのカードは開いた状態で末尾に付くので、
+        // 開いているカードが 2 枚あるときは先の方を返す(後の方を返すと、使用中のカードを畳んでしまう)。
         private int CurrentlyExpanded() {
             int open = -1;
             bool anyCollapsed = false;
@@ -349,7 +361,7 @@ namespace Iroca {
                 if (_byKey.TryGetValue(_keys[i], out var c)) {
                     if (c.Collapsed) {
                         anyCollapsed = true;
-                    } else {
+                    } else if (open < 0) {
                         open = i;
                     }
                 }
