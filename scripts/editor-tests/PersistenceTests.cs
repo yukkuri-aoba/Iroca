@@ -84,10 +84,10 @@ namespace Iroca.EditorTests {
             return s;
         }
 
-        // ─── レシピの仕上がりの版の印(RecipeOutputVersion) ───
+        // ─── レシピの仕上がりのバージョンの目印(RecipeOutputVersion) ───
 
-        // 作ったときと中身を変えて保存したときに今の版になり、同じ中身の保存(開いただけの自動保存など)では変わらない。
-        // 「確かめた」(登録・インスペクタ・アップロード)は中身が同じでも今の版にし、Undo で戻る。
+        // 作ったときと中身を変えて保存したときに今のバージョンになり、同じ中身の保存(開いただけの自動保存など)では変わらない。
+        // 「確かめた」(登録・インスペクタ・アップロード)は中身が同じでも今のバージョンにし、Undo で戻る。
         [Test]
         public void Recipe_OutputVersion_IsCurrentWhenCreatedOrChanged_NotWhenSavedUnchanged() {
             var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(_tex);
@@ -95,7 +95,7 @@ namespace Iroca.EditorTests {
             var recipe = RecipeStore.Create(texture, state, _assets.Folder);
             Assert.AreEqual(RecipeOutputVersion.Current, recipe.outputVersion, "作ったレシピが今の版になっていない");
 
-            recipe.outputVersion = 0;   // 前の版のいろかで作ったもの
+            recipe.outputVersion = 0;   // 前のバージョンのいろかで作ったもの
             Assert.IsFalse(RecipeStore.Save(recipe, state));
             Assert.AreEqual(0, recipe.outputVersion, "同じ中身の保存で印を上げた(開いただけで確かめたことになる)");
             state.zones[0].tolerance = 0.4f;
@@ -312,7 +312,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 窓を開いたときの掃除の後で GUID が引けるようになったテクスチャでも、退避されたファイルを読む
+        // ウィンドウを開いたときの掃除の後で GUID が引けるようになったテクスチャでも、退避されたファイルを読む
         // (読まないと空で始まり、次の掃除で退避が消えて以前の編集を失っていた)。
         [Test]
         public void OrphanedFiles_AreRestoredWhenTheTextureIsLoaded() {
@@ -344,7 +344,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // テクスチャの入ったフォルダごと消しても、中のテクスチャの編集内容(セッション・マスク)を退避する(窓を開かない間、
+        // テクスチャの入ったフォルダごと消しても、中のテクスチャの編集内容(セッション・マスク)を退避する(ウィンドウを開かない間、
         // GUID の引けないファイルとして残り続けない。同じ GUID で戻せば読み込みのときに復元する)。
         [Test]
         public void DeletingTheFolder_RetiresTheEditsOfTexturesInside() {

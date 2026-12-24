@@ -170,7 +170,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0.1f + 0.75f * 0.3f, hit.hitUv.y, 1e-3f);
         }
 
-        // 窓と同じ呼び方で、当たりから強調の中身を作る(塗りの下絵は頼まない)。
+        // ウィンドウと同じ呼び方で、当たりから強調の中身を作る(塗りの下絵は頼まない)。
         private static SceneClickHighlight Highlight(Texture2D tex, SceneMeshPicker.Hit hit, Vector2 scale, Vector2 offset)
             => SceneClickHighlight.Compute(tex, hit.renderer != null ? hit.renderer.name : null, hit.uv, hit.submeshTriangles,
                                            hit.triangle, hit.hitUv, scale, offset, 0, 0);
@@ -193,7 +193,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void BackgroundComputeMatchesTheMainThreadAndPreparesTheFill() {
-            // 窓は島の計算を背景のスレッドで行い(Compute)、塗りの下絵もそこで作る。メインスレッドで呼んだときと同じ島・輪郭で、
+            // ウィンドウは島の計算を背景のスレッドで行い(Compute)、塗りの下絵もそこで作る。メインスレッドで呼んだときと同じ島・輪郭で、
             // 下絵は描くときに作るもの(FillMaskOf)と同じ。
             MeshObject(Far, StandardMaterial());
             var hit = SceneMeshPicker.Pick(FromFront(Far, new Vector2(0.25f, 0.75f)));

@@ -6,7 +6,7 @@ namespace Iroca {
     /// <summary>
     /// AI の提案の範囲を、マスクの寸法の範囲にする(右クリックの提案と自動化の共通の部品)。規則(被覆を保って写す・AA 包含と
     /// 細い描き込みの地はがしのやり直し)は Ops の <see cref="ProposalMaskTransfer"/> にあり、ここはテクスチャから画素を読む所・
-    /// 計算の区間の数え・時間の記録を持つ。
+    /// 計算の区間を数える処理と時間の記録を持つ。
     /// </summary>
     internal static class ProposalMaskRegion {
         /// <summary>段ごとの時間(計測の記録用)。</summary>

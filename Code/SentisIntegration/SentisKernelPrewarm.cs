@@ -15,7 +15,7 @@ namespace Iroca.SentisIntegration {
     /// その場で起こす(1 つ 25〜130ms)。カーネルのコンパイルの結果はプロジェクトの Library/ShaderCache に残るので、
     /// 重いのはプロジェクトで初めて GPU の推論を使うとき(Sentis・Unity を入れ替えたとき、Library を消したときも)だけだが、
     /// そのときは 1 回の MoveNext(=エディタの更新 1 回)が 8〜15 秒止まっていた。先に 1 つずつコンパイルさせておけば、
-    /// 静的初期化はコンパイル済みのものを引くだけになり、止まりはカーネル 1 つ分に割れる。
+    /// 静的初期化はコンパイル済みのものを引くだけになり、1 回に止まる時間はカーネル 1 つ分に分かれる。
     ///
     /// カーネルの名前は使わない(Sentis の内部の一覧を写さない)。Resources の "Sentis" の下のコンピュートシェーダを、
     /// カーネルの番号 0, 1, 2, … の順に、範囲の外で例外が出るまで回す。Sentis が使わないカーネルも少し含む(2.1.3 で 3 個)。
@@ -32,7 +32,7 @@ namespace Iroca.SentisIntegration {
         int _kernel;
         readonly Action<float> _onProgress;
 
-        /// <param name="onProgress">シェーダを 1 つ終えるごとの進み(0〜1。終えたシェーダの割合。null = 知らせない)。</param>
+        /// <param name="onProgress">シェーダを 1 つ終えるごとの進捗(0〜1。終えたシェーダの割合。null = 知らせない)。</param>
         public SentisKernelPrewarm(Action<float> onProgress = null) {
             _onProgress = onProgress;
         }
@@ -60,7 +60,7 @@ namespace Iroca.SentisIntegration {
                         return true;
                     } catch (Exception) {
                         // 範囲の外(このシェーダは終わり)。ほかの理由で失敗したカーネルも、ここでは飛ばす
-                        // (推論で使えば、推論の側が普段どおりの失敗の道で扱う)。
+                        // (推論で使えば、推論の側が普段どおりの失敗の経路で扱う)。
                     }
                 }
                 _shader++;

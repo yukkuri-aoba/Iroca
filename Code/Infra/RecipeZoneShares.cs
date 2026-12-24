@@ -7,11 +7,11 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// レシピの色替えで、どのゾーンがどこを塗るか(<see cref="ZoneShareGrid"/>)の控え。非破壊ビルドとシーンのプレビューが、
+    /// レシピの色替えで、どのゾーンがどこを塗るか(<see cref="ZoneShareGrid"/>)の記録。非破壊ビルドとシーンのプレビューが、
     /// 影の色をマテリアルごとに合わせるのに使う(<see cref="MaterialShadowColors"/>)。
     /// 鍵は差し替えテクスチャのキャッシュと同じ(<see cref="RecipeTextureBuilder.CacheKey(IrocaRecipe, Texture2D)"/>。レシピの中身・
-    /// 元テクスチャの取り込み・作業解像度・いろかのコードが同じなら同じ)。差し替えテクスチャを作る計算が同じ計算の中で控えて
-    /// 入れる(<see cref="Store"/>)。テクスチャをキャッシュから読んで計算しなかったときに無ければ、1 回だけ計算して控える。
+    /// 元テクスチャの取り込み・作業解像度・いろかのコードが同じなら同じ)。差し替えテクスチャを作るときは、その計算の中で
+    /// 記録して入れる(<see cref="Store"/>)。テクスチャをキャッシュから読んで計算しなかったときに無ければ、1 回だけ計算して記録する。
     /// メモリ(最近のもの)とファイル(Library/Iroca/ZoneShareCache。1 つ 64KB × ゾーンの数ほど)に置く。メインスレッドで使う。
     /// ファイルは、同じ鍵の差し替えテクスチャのキャッシュを消すときに一緒に消す(<see cref="RecipeTextureBuilder.SweepCache"/> ほか)。
     /// </summary>
@@ -26,13 +26,13 @@ namespace Iroca {
         internal static string CacheDir =>
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Library/Iroca/ZoneShareCache"));
 
-        /// <summary>鍵の控えのファイル(internal はテストが後で消すため)。</summary>
+        /// <summary>鍵ごとの記録のファイル(internal はテストが後で消すため)。</summary>
         internal static string CachePath(string key) => Path.Combine(CacheDir, key + ".shares");
 
         private static string PathOf(string key) => CachePath(key);
 
         /// <summary>
-        /// レシピの控えを返す。無ければ <paramref name="computeIfMissing"/> のときだけ計算する(元テクスチャを作業解像度で読み、
+        /// レシピの記録を返す。無ければ <paramref name="computeIfMissing"/> のときだけ計算する(元テクスチャを作業解像度で読み、
         /// 色替えを 1 回走らせる。4K で 1 秒ほど)。作れなければ null。
         /// </summary>
         internal static ZoneShareGrid Get(IrocaRecipe recipe, bool computeIfMissing) {
@@ -52,7 +52,7 @@ namespace Iroca {
             return grid;
         }
 
-        /// <summary>メモリかファイルにある控え(無ければ null)。</summary>
+        /// <summary>メモリかファイルにある記録(無ければ null)。</summary>
         internal static ZoneShareGrid Find(string key) {
             if (string.IsNullOrEmpty(key)) {
                 return null;
@@ -80,7 +80,7 @@ namespace Iroca {
             return grid;
         }
 
-        /// <summary>控えを入れる(メモリとファイル)。ファイルに書けなくても、メモリには残る。</summary>
+        /// <summary>記録を入れる(メモリとファイル)。ファイルに書けなくても、メモリには残る。</summary>
         internal static void Store(string key, ZoneShareGrid grid) {
             if (string.IsNullOrEmpty(key) || grid == null) {
                 return;
@@ -136,7 +136,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>メモリの控えを捨てる(テスト用)。</summary>
+        /// <summary>メモリの記録を捨てる(テスト用)。</summary>
         internal static void ClearMemory() {
             s_memory.Clear();
             s_order.Clear();

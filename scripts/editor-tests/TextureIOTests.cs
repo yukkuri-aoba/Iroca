@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// Unity との境目でヒープの外のまま画素を読み書きする口(<see cref="TextureIO"/>。0.4.0 の計画の 2-4)が、今の管理配列の
+    /// Unity との境目でヒープの外のまま画素を読み書きするクラス(<see cref="TextureIO"/>。0.4.0 の計画の 2-4)が、今の管理配列の
     /// 経路(<see cref="ExportPipeline"/>)と同じ画素・同じバイト列になること。PNG 化(<c>EncodeNativeArrayToPNG</c>)を
     /// 別スレッドから呼べるかもここで確かめる(計画の「確かめること」)。
     /// </summary>

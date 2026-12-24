@@ -10,8 +10,8 @@ namespace Iroca {
     /// (エッジぼかし・縁のドット回収・境界クリーンアップ)と、「詳細設定」の折りたたみの中の内部パラメータ(穴埋め・境界復元・
     /// 境界クリーンアップの半径)。既定値のまま使う項目なので、既定で畳む(2026-10-04)。
     ///
-    /// 状態は窓の文書(IrocaSessionState)と窓の開閉のフィールドにあり、ここは写すだけ(<see cref="Refresh"/>。SetValueWithoutNotify、
-    /// 前と同じなら触らない)。書くのは要素のコールバックから窓の入口(<see cref="IrocaWindow.WriteProcessing"/>)へ。
+    /// 状態はウィンドウの文書(IrocaSessionState)とウィンドウの開閉のフィールドにあり、ここは写すだけ(<see cref="Refresh"/>。SetValueWithoutNotify、
+    /// 前と同じなら触らない)。書くのは要素のコールバックからウィンドウの入口(<see cref="IrocaWindow.WriteProcessing"/>)へ。
     /// </summary>
     internal sealed class ProcessingSection : VisualElement {
         public const string UssClass = "iroca-processing";
@@ -39,7 +39,7 @@ namespace Iroca {
             _foldoutToggle = _foldout.Q<Toggle>();
             _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
             _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
-            // 中身の左の字下げを外すための印(USS は自分の名前だけで選ぶ)。
+            // 中身の左の字下げを外すための目印(USS は自分の名前だけで選ぶ)。
             _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
@@ -91,7 +91,7 @@ namespace Iroca {
                 () => Localization.RelaxedSatMin, _ => Localization.RelaxedSatMinTooltip, indent: true);
             // relaxedSatRamp は出さない。緩和マッチで使わなくなり、動かしても何も変わらないため。
             // 値はプリセット・セッションの保存形式の互換のためにだけ残している(処理は読まない)。
-            // 半径は境界クリーンアップがオンのときだけ効く(オフでは押せなくして、ツールチップで理由を出す)。
+            // 半径は境界クリーンアップがオンのときだけ使われる(オフでは押せなくして、ツールチップで理由を出す)。
             AddIntSlider(details, "iroca-processing-decontamination-radius",
                 RecolorValueRanges.DecontaminationRadiusMin, RecolorValueRanges.DecontaminationRadiusMax,
                 s => s.decontaminationRadius, (s, v) => s.decontaminationRadius = v,
@@ -104,7 +104,7 @@ namespace Iroca {
         private const float RelaxedSatMinMin = 0f;
         private const float RelaxedSatMinMax = 0.2f;
 
-        /// <summary>窓の文書と開閉の状態を写す(前と同じなら触らない)。</summary>
+        /// <summary>ウィンドウの文書と開閉の状態を写す(前と同じなら触らない)。</summary>
         public void Refresh() {
             bool open = Host.ProcessingFoldout;
             if (_foldout.value != open) {
@@ -208,7 +208,7 @@ namespace Iroca {
             if (indent) {
                 field.AddToClassList(UssClass + "__indent");
             }
-            // 数値欄の高さを USS で詰めるための印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
+            // 数値欄の高さを USS で詰めるための目印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
             field.Q(className: BaseSlider<float>.textFieldClassName)?.AddToClassList(UssClass + "__slider-input");
             parent.Add(field);
             _labels.Add((field.labelElement, indent ? IndentWidth : 0f));

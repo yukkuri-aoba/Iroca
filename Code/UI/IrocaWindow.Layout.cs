@@ -22,7 +22,7 @@ namespace Iroca {
 
         // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む
         // (PreviewView.availableColumnHeight)が、下限(MinViewportHeight)まで縮んでも
-        // 収まらない低ウィンドウではあふれるため、プレビューの列の中に ScrollView を挟んで逃がす。
+        // 収まらない低ウィンドウではあふれるため、プレビューの列の中に ScrollView を挟み、あふれた分はスクロールで見られるようにする。
         private Vector2 rightScrollPos;
 
         /// <summary>
@@ -38,7 +38,7 @@ namespace Iroca {
             || _autoTune != null;
 
         /// <summary>
-        /// 設定とプレビューを横に並べるか(狭い窓は縦に並べ、本体にプレビューを描かない)。窓の殻(IrocaWindow.Shell)を
+        /// 設定とプレビューを横に並べるか(狭いウィンドウは縦に並べ、本体にプレビューを描かない)。ウィンドウの殻(IrocaWindow.Shell)を
         /// 組んだ後は、殻が実際に並べている形を返す(幅が変わった直後の 1 回も、描く中身と並びを食い違わせない)。
         /// </summary>
         internal bool IsSideBySideLayout =>
@@ -65,7 +65,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 殻の欄(IMGUIContainer)の描画の頭で毎回呼ぶ。以前の OnGUI の頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
+        /// 殻の欄(IMGUIContainer)の描画の先頭で毎回呼ぶ。以前の OnGUI の先頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
         /// テクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
         /// </summary>
         private void BeginShellGUI() {
@@ -116,7 +116,7 @@ namespace Iroca {
         // ただし比率だけで決めると、狭いカラムでは最長ラベルが入りきらず末尾が欠ける
         // （実キャプチャで JA「サンプル自動補正（再着色）」が閉じ括弧ごと切れ、EN は
         // "Shadow Forgiveness Sat Min" など複数が欠けていた）。設定行のラベルを実測し、
-        // その幅までは広げる。広げすぎるとスライダーが潰れるので、スライダー＋数値欄に
+        // その幅までは広げる。広げすぎるとスライダーが押し縮められるので、スライダー＋数値欄に
         // 最低限（SettingsFieldReserve）を残す範囲に限る。
         private static float SettingsLabelWidth(float contentWidth, float measuredLabelWidth) {
             float byRatio = LabelWidthByRatio(contentWidth);
@@ -177,7 +177,7 @@ namespace Iroca {
             return true;
         }
 
-        // 測った幅の控え(言語ごと。文字列は Localization 由来なので言語を切り替えたときだけ測り直す)。
+        // 測った幅の記録(言語ごと。文字列は Localization 由来なので言語を切り替えたときだけ測り直す)。
         [System.NonSerialized] private LanguageMode _labelWidthLang = (LanguageMode)(-1);
         [System.NonSerialized] private float _measuredLabelWidth;
 
@@ -255,7 +255,7 @@ namespace Iroca {
             var run = _autoTune;
             if (run != null) {
                 float pct = run.Progress;
-                // 解析開始前の証拠（AI 提案セグメント）待ちは、無言だと押しても無反応に見えるので、
+                // 解析開始前の証拠（AI 提案セグメント）待ちは、何も表示しないと押しても無反応に見えるので、
                 // 解析中と同じ場所に何を待っているかを出す。中止は解析を始めない。
                 string label = run.Status == AutoTuneService.Status.WaitingForEvidence
                     ? $"{Localization.AutoTune}  {(run.EvidencePreparing ? Localization.AutoTuneEvidencePreparing : Localization.AutoTuneEvidenceFetching)}"
@@ -356,7 +356,7 @@ namespace Iroca {
         /// null なら何も描かない。
         /// </summary>
         /// <summary>
-        /// マスクを戻せない版まで Undo して、ゾーンと設定だけが戻り、マスクは新しいままか(窓の帯で知らせる)。
+        /// マスクを戻せない版まで Undo して、ゾーンと設定だけが戻り、マスクは新しいままか(ウィンドウの帯で知らせる)。
         /// internal は WindowUndoTests が見るため。
         /// </summary>
         internal bool MaskUndoTooOld => _editing != null && _editing.MasksNewerThanDocument;
@@ -406,7 +406,7 @@ namespace Iroca {
             return Mathf.Approximately(z.tolerance, EditingSession.NewZoneInitialTolerance);
         }
 
-        // テクスチャ欄で選んだテクスチャ(次の Layout で切り替える)。外す(null)こともあるので、選んだかどうかは別の印で持つ。
+        // テクスチャ欄で選んだテクスチャ(次の Layout で切り替える)。外す(null)こともあるので、選んだかどうかは別のフラグで持つ。
         [System.NonSerialized] private bool _pendingSourceTextureSet;
         [System.NonSerialized] private Texture2D _pendingSourceTexture;
 
@@ -449,14 +449,14 @@ namespace Iroca {
         // 2 つ以上あって全部出すとプレビューの枠が小さくなるときだけ「お知らせ N 件（…）▸」の 1 行にまとめ、押すと全部出す
         // (描くのは IrocaWindow.TopSection)。
 
-        // 上部と中ほどの領域で分ける高さ(窓の描画領域 − 書き出し欄)。殻の大きさが変わったときに入れる(IrocaWindow.Shell)。
+        // 上部と中ほどの領域で分ける高さ(ウィンドウの描画領域 − 書き出し欄)。殻の大きさが変わったときに入れる(IrocaWindow.Shell)。
         [System.NonSerialized] private float _topAndMiddleH;
         // 閉じられるお知らせをまとめるか(写すたびに決める)と、まとめた行の文言。
         [System.NonSerialized] private bool _closableNoticesFolded;
         [System.NonSerialized] private string _closableNoticesRowText;
         // 判断に使うプレビューの枠より上の UI の高さ。枠より上の見出しは列の幅で 1 行か 2 行になり、列の幅はお知らせを
         // まとめたかで変わる。そのときの値で決めると、まとめる → 列が広がって見出しが 1 行 → 収まる → 開く…と行き来するので、
-        // 窓の幅が同じ間は測った中で高い方を使う。
+        // ウィンドウの幅が同じ間は測った中で高い方を使う。
         [System.NonSerialized] private float _noticeChromeAbove;
         [System.NonSerialized] private float _noticeChromeForWidth;
 
@@ -471,7 +471,7 @@ namespace Iroca {
 
         /// <summary>
         /// 閉じられるお知らせを 1 つも出さないときの、横並びの中ほどの領域(プレビューのカラム)の高さ。
-        /// <paramref name="topAndMiddleH"/> = 窓の描画領域 − 書き出し欄、<paramref name="measuredTop"/> = 測った上部の高さ、
+        /// <paramref name="topAndMiddleH"/> = ウィンドウの描画領域 − 書き出し欄、<paramref name="measuredTop"/> = 測った上部の高さ、
         /// <paramref name="measuredNoticesH"/> = 同じ描画でお知らせ(まとめた行を含む)が使った高さ。まとめていても開いていても、
         /// 上部の高さはお知らせの分だけ違うので同じ答えになる(まとめる判断の入力が、まとめたかで変わらない)。
         /// internal はテストが見るため。
@@ -522,7 +522,7 @@ namespace Iroca {
         private const string LargeSourceDismissedKeyPrefix = IrocaPrefs.LargeSourceDismissedPrefix;
 
         // ───────────── 「閉じる」付きの、テクスチャごとの案内 ─────────────
-        // 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。覚えは SessionState で、
+        // 閉じると、そのテクスチャでは Unity を閉じるまで出さない(上部の高さを奪い続けないため)。閉じた記録は SessionState に持ち、
         // 鍵は案内ごとの接頭辞 + テクスチャのパス。大きな画像・PNG のガンマ・マテリアルの色・影の色の 4 つが使う
         // (閉じるのは IrocaWindow.TopSection の DismissTextureNotice)。
 
@@ -574,7 +574,7 @@ namespace Iroca {
             return string.Format(Localization.LargeSourceNoticeFormat, w, h, needGB, haveGB);
         }
 
-        // gAMA の案内の覚え(OnGUI ごとにファイルを開かないよう、テクスチャと取り込み結果(imageContentsHash。
+        // gAMA の案内を出すかの記録(OnGUI ごとにファイルを開かないよう、テクスチャと取り込み結果(imageContentsHash。
         // Ignore PNG file gamma を切り替えて取り込み直すと変わる)が変わったときだけ引き直す)。
         [System.NonSerialized] private Texture2D _gammaFor;
         [System.NonSerialized] private Hash128 _gammaHash;
@@ -582,7 +582,7 @@ namespace Iroca {
         [System.NonSerialized] private uint _gammaValue;
 
         /// <summary>
-        /// 原本の PNG に gAMA があり(1/2.2 以外)、sRGB の印が無く、取り込みの Ignore PNG file gamma が切れているときの案内。
+        /// 原本の PNG に gAMA があり(1/2.2 以外)、sRGB チャンクが無く、取り込みの Ignore PNG file gamma が切れているときの案内。
         /// Unity の取り込みはこのとき gAMA でアバターの色を補正するが、いろかが読むファイルの色(LoadImage も同じ)は補正前なので、
         /// 色替えの結果がアバターで見える色と少し違う。補正そのものは真似しない。
         /// ここは出すかどうかだけを返す(文面は <see cref="_gammaValue"/> から。描くのは IrocaWindow.TopSection)。
@@ -609,7 +609,7 @@ namespace Iroca {
             return _gammaNotice && !TextureNoticeDismissed(IrocaPrefs.PngGammaDismissedPrefix);
         }
 
-        // 元ファイルの寸法の覚え(案内は OnGUI ごとに通るので、取り込み設定を引くのはテクスチャか
+        // 元ファイルの寸法の記録(案内は OnGUI ごとに通るので、取り込み設定を引くのはテクスチャか
         // 取り込み後の寸法が変わったときだけにする)。
         [System.NonSerialized] private Texture2D _fileSizeFor;
         [System.NonSerialized] private int _fileSizeImportW, _fileSizeImportH, _fileW, _fileH;

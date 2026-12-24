@@ -9,8 +9,8 @@
     VPM zip（com.yukkuri-aoba.iroca-<VERSION>.zip）は VCC / ALCOM とインストーラが取得する
     パッケージ本体で、package.json を頂点に置く決まった形なので、こちらに混ぜない。
 
-    インストーラは読み込んだ時点の最新版を入れ、README も版に依らない書き方にしているので、
-    zip の中身は版を上げても変わらない。BOOTH の zip は、中身（README の原稿・LICENSE・
+    インストーラは読み込んだ時点の最新版を入れ、README もバージョンに依らない書き方にしているので、
+    zip の中身はバージョンを上げても変わらない。BOOTH の zip は、中身（README の原稿・LICENSE・
     インストーラの設定・応援メッセージ）を変えたときだけ作り直して差し替える。
     エントリの日時は実行時刻ではなく、中身の元になるファイルの最後のコミット日時にする。
     中身が同じなら zip もバイト単位で同じになり、SHA256 で差し替えが要るかどうかを見分けられる。
@@ -61,7 +61,7 @@ if ($SupporterMessage -eq "") {
     $SupporterMessage = Join-Path $DevSafe "promo\応援パックを購入してくださった方へ.txt"
 }
 
-# zip の中身の元になるファイル（インストーラは設定と Build-Installer.ps1 の creator の版で決まる）。
+# zip の中身の元になるファイル（インストーラは設定と Build-Installer.ps1 の creator のバージョンで決まる）。
 $Sources = @("scripts/download/README.txt", "scripts/download/THIRD_PARTY_NOTICES.txt", "LICENSE",
              "scripts/installer/vpai-config.json", "scripts/Build-Installer.ps1")
 

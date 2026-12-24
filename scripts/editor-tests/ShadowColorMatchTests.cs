@@ -7,8 +7,8 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 影の色を塗り先に合わせる設定(<see cref="IrocaRecolor.shadowMatchMaterials"/>)の非破壊ビルドでの効き方。
-    /// 複製にだけ効き、元のマテリアルは変わらない。計算そのものは unit-run の ShadowMatch_*。
+    /// 影の色を塗り先に合わせる設定(<see cref="IrocaRecolor.shadowMatchMaterials"/>)の非破壊ビルドでの反映のされ方。
+    /// 複製にだけ反映され、元のマテリアルは変わらない。計算そのものは unit-run の ShadowMatch_*。
     /// lilToon が無いホストでは Ignore。
     /// </summary>
     public class ShadowColorMatchTests {
@@ -18,7 +18,7 @@ namespace Iroca.EditorTests {
 
         private TestAssets _assets;
         private readonly List<Object> _created = new List<Object>();
-        // 非破壊ビルドが残す、どのゾーンがどこを塗るかの控え(後で消す)。
+        // 非破壊ビルドが残す、どのゾーンがどこを塗るかの記録(後で消す)。
         private readonly List<string> _shareFiles = new List<string>();
 
         [SetUp] public void SetUp() => _assets = TestAssets.Create();
@@ -59,7 +59,7 @@ namespace Iroca.EditorTests {
         }
 
         // 影色テクスチャ(lilToon の _Shadow*ColorTex)が元テクスチャと別に描かれていると、そのテクスチャは色替えされないので
-        // 影はその色のまま残る。インスペクタと窓で知らせるため、そういう影色テクスチャを返す。同じテクスチャ(一緒に色替え
+        // 影はその色のまま残る。インスペクタとウィンドウで知らせるため、そういう影色テクスチャを返す。同じテクスチャ(一緒に色替え
         // される)・空・使っていない影(色の α が 0)の欄・lilToon 以外は入れない。
         [Test]
         public void SeparateShadowTextures_AreTheSetOnesThatDifferFromTheSource() {
@@ -262,7 +262,7 @@ namespace Iroca.EditorTests {
         }
 
         // レシピのゾーンの色を読む(非破壊ビルドとシーンのプレビューが、複製・枠ごとに呼ぶ)。中身が同じ間は読み直さず、
-        // 中身か形式の版が変われば読み直す。
+        // 中身か形式のバージョンが変われば読み直す。
         [Test]
         public void ColorsOf_FromRecipe_FollowsTheRecipeContent() {
             var src = Tex("src");
@@ -281,7 +281,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(MaterialShadowColors.ColorsOf(recipe).TryGet(id, out _, out target));
             AssertColor(Color.yellow, target, "レシピを書き換えた後の塗り先の色");
 
-            // 読めない形式の版になったら空(中身の文字列は同じ)。
+            // 読めない形式のバージョンになったら空(中身の文字列は同じ)。
             int version = recipe.formatVersion;
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             try {
@@ -344,7 +344,7 @@ namespace Iroca.EditorTests {
                 "右のパーツが自分のゾーンの色になっていない");
         }
 
-        // 影が塗ったパーツの元の色に合わせたものでなければ(画風の紫の影・白い布の影)、オンにしても変えない。
+        // 影が、塗ったパーツの元の色に合わせたものでなければ(画風の紫の影・白い布の影)、オンにしても変えない。
         [Test]
         public void Applier_StylisticShadow_IsKept() {
             var src = Tex("src");
@@ -395,7 +395,7 @@ namespace Iroca.EditorTests {
             CollectionAssert.AreEqual(new[] { inScope }, c.shadowMatchMaterials);
         }
 
-        // 窓の「影の色を合わせる」の候補は、設定を足す範囲(登録先とその子)のマテリアルに揃える。範囲の外のマテリアルを候補に
+        // ウィンドウの「影の色を合わせる」の候補は、設定を足す範囲(登録先とその子)のマテリアルに揃える。範囲の外のマテリアルを候補に
         // 入れると、押しても足されず混在の表示のまま変わらない。範囲は AddShadowMatch が足す所と同じ。
         [Test]
         public void ShadowScopeMaterials_AreWhatAddShadowMatchCanAdd() {

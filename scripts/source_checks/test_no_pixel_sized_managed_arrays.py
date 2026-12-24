@@ -6,7 +6,7 @@
 （`NativeWorkPool`・`NativePixels`。計画の 3.4）で持つ。
 
 残っている分は PIXEL_SIZED_ALLOWED（`pixel_sized_managed_arrays.json`）に、ファイルごとの理由（`reasons`）つきで
-載せてある。製品の通常の経路には残っていない（2026-10-31。テスト・ハーネスの口と Unity の API の都合だけ）。
+載せてある。製品の通常の経路には残っていない（2026-10-31。テスト・ハーネス用の関数と Unity の API の都合だけ）。
 この一覧は**減らすことしかできない**: 一覧に無い確保が現れたら落ち、一覧にあるのに無くなった（または減った）確保も落ちる（一覧を減らすこと）。
 ファイルを移したときは、一覧のパスも同じコミットで直す。
 
@@ -16,7 +16,7 @@
   - 画素数を入れる名前 `len`（`int len = w * h;` がこのコードの決まり）・`nWords`（1 画素 1 ビットの語数）と、
     配列の長さ `Length`
   - Unity の API が返す画素の管理配列（`GetPixels32()`・`GetPixels()`・`GetRawTextureData()`・`EncodeToPNG()` など）
-この見分け方が拾うのに画素数の大きさでないもの（ヒストグラムの長さ・小さな窓など）は、
+この見分け方が検出するのに画素数の大きさでないもの（ヒストグラムの長さ・小さな窓など）は、
 NOT_PIXEL_SIZED に理由つきで載せる。名前を変えて大きさを隠せば通ってしまうので、決まり 8 はレビューでも見る。
 
 C# ソースを直接読むだけなのでハーネス不要・常時実行。
@@ -47,7 +47,7 @@ _CAST = re.compile(r"\((?:int|long|uint|ulong)\)")
 # len は画素数（`int len = w * h;`）、nWords は 1 画素 1 ビットの語数（`(len + 63) >> 6`）を入れるこのコードの名前。
 _PIXEL_NAMES = re.compile(r"\blen\b|\bnWords\b|\bLength\b")
 
-# 見分け方が拾うが画素数の大きさでないもの。(ファイル, 式) → 理由。**理由を必ず書くこと。**
+# 見分け方が検出するが画素数の大きさでないもの。(ファイル, 式) → 理由。**理由を必ず書くこと。**
 NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
     ("Code/Core/Selection/Material/MaterialMap.cs", "new double[size * size]"):
         "色の平面のマス(181 x 181)の分布。画像の大きさに依らない",

@@ -92,8 +92,8 @@ DATA_DIRS = ("texture_sample", "Tests/Baselines")
 SYNC_FAILED = 97  # remote_test_agent.py と合わせる（相手で同期に失敗し、何も実行していない）
 HEARTBEAT_S = 10  # 実行中に相手へ送る生存の合図の間隔。6 回分途絶えると相手は実行を止める
 FETCH_FAILED = 96  # 実行は済んだが、結果のファイルを持ち帰れなかった（実行そのものが失敗していれば、その終了コードを返す）
-# 相手の実行を、空きの見張りつきで包む(dev_safe/Tests/regression/cache_gc.py --run。2026-12-18)。始める前に空きを見て、下限を切っていれば
-# 掃除し、それでも足りなければ実行せず(93)、実行中に危ない線を切れば止める(94)。相手の agent は変えずに済む(dev_safe は毎回送る)。
+# 相手の実行を、空き容量の監視つきで包む(dev_safe/Tests/regression/cache_gc.py --run。2026-12-18)。始める前に空きを見て、下限を切っていれば
+# 掃除し、それでも足りなければ実行せず(93)、実行中に空きが危ない水準を下回れば止める(94)。相手の agent は変えずに済む(dev_safe は毎回送る)。
 # IROCA_REMOTE_GUARD=0 で包まない。終了コードは cache_gc.GUARD_REFUSED・GUARD_KILLED と合わせる
 GUARD_REFUSED = 93
 GUARD_KILLED = 94
@@ -164,8 +164,8 @@ class Transport:
         return subprocess.Popen(self.agent_cmd(*args), **kw)
 
     def gc_report(self) -> str | None:
-        """相手の空きと大きい物の内訳(掃除が数えた控え。dev_safe/Tests/regression/cache_gc.py --report)。出せなければ None。
-        読むだけで、掃除はしない。相手の dev_safe がまだこの入口を持たない版なら None(次の実行で送られる)。"""
+        """相手の空きと大きい物の内訳(掃除が数えた記録。dev_safe/Tests/regression/cache_gc.py --report)。出せなければ None。
+        読むだけで、掃除はしない。相手の dev_safe がまだこの入口を持たないバージョンなら None(次の実行で送られる)。"""
         # -X utf8: 相手の既定の文字コード(Windows は cp932)で出ると、ここで読めない
         cmd = [*self.ssh, *self.python.split(), "-X", "utf8",
                r"iroca-remote\Iroca\dev_safe\Tests\regression\cache_gc.py", "--report"]
@@ -323,7 +323,7 @@ def snapshot(repo: Path, tmpdir: Path) -> str:
     （2 回目以降の add -A は 0.2 秒）。前回のスナップショットの索引（stat の記録つき）を HEAD ごとに残し、
     次回はそれから `add -A` する。`add -A` が作る木は作業ツリーの中身で決まるので、始めの索引が違っても同じ木になる
     （無視の規則が動いたときだけ食い違うので、その名前を変えて使わない）。"""
-    # リポジトリの根でないフォルダに git -C すると親のリポジトリが開き、別のものを黙って送ってしまう
+    # リポジトリの根でないフォルダに git -C すると親のリポジトリが開き、別のものを気づかないうちに送ってしまう
     if not (repo / ".git").exists():
         raise RuntimeError(f"{repo} は git のリポジトリではない")
     index = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "index"))
@@ -371,7 +371,7 @@ def snapshot(repo: Path, tmpdir: Path) -> str:
     return commit
 
 
-# --code-from で、送る木のうち指定したコミットの中身に替える置き場（2026-12-20）。製品コード・EditMode のテスト・
+# --code-from で、送る木のうち指定したコミットの中身に差し替えるフォルダ（2026-12-20）。製品コード・EditMode のテスト・
 # それと突き合わせるハーネス。道具（tools/・Run-EditorTests.ps1）は今の作業ツリーのまま。
 CODE_DIRS = ("Code", "scripts/editor-tests", "scripts/headless-run")
 
@@ -448,8 +448,8 @@ def make_bundle(repo: Path, commit: str, remote_has: str | None, out: Path,
 # ---- 試作の DLL を相手で作り直す（2026-11-20）----
 # 試作は変種のコミットから作った DLL を --dll <パス>（や name=<パス>・IROCA_HARNESS_DLL）で渡す。手元のパスは相手に無いので、
 # DLL の来歴（同じフォルダの provenance.json。tools/harness_build.py が書く）から元のソースのコミットを決めて一緒に送り、
-# 引数のパスを印 @@IROCA_DLL:<コミット>@@ に置き換える。相手は harness_build.py --source rev:<コミット> で作り直して
-# 印を自分のパスへ戻す。作業ツリーや索引から作った DLL は、来歴の blob がそろっていれば HEAD の木に重ねたコミットにする。
+# 引数のパスを目印 @@IROCA_DLL:<コミット>@@ に置き換える。相手は harness_build.py --source rev:<コミット> で作り直して
+# 目印を自分のパスへ戻す。作業ツリーや索引から作った DLL は、来歴の blob がそろっていれば HEAD の木に重ねたコミットにする。
 
 def _local_dll(s: str) -> Path | None:
     if not s.lower().endswith(".dll"):
@@ -497,7 +497,7 @@ def _dll_commit(dll: Path) -> str:
 
 
 def rewrite_dlls(argv: list[str], env: dict[str, str]) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """引数と環境変数の中の手元の DLL のパスを印に置き換える。戻り値の 3 つ目は {コミット: 手元の DLL の sha256}。"""
+    """引数と環境変数の中の手元の DLL のパスを目印に置き換える。戻り値の 3 つ目は {コミット: 手元の DLL の sha256}。"""
     commits: dict[str, str] = {}
 
     def sub(tok: str) -> str:
@@ -610,7 +610,7 @@ def _upload_dir_tar(t: Transport, which: str, src: Path) -> None:
 
 
 def _label(argv: list[str]) -> str:
-    """status に出す実行の名札（引数を短く）。"""
+    """status に出す実行のラベル（引数を短く）。"""
     s = " ".join(Path(a).name if i == 0 and not a.startswith("-") else a for i, a in enumerate(argv))
     return s if len(s) <= 120 else s[:117] + "..."
 
@@ -793,7 +793,7 @@ def _fetch_tar(t: Transport, run_id: str, tar_path: Path, dest: Path, stall_s: f
 
 
 def guard_wrap(argv: list[str]) -> list[str]:
-    """相手で実行する引数を、空きの見張り(cache_gc.py --run)で包む。手元にその入口が無ければ・止められていれば包まない。"""
+    """相手で実行する引数を、空き容量の監視(cache_gc.py --run)で包む。手元にその入口が無ければ・止められていれば包まない。"""
     if os.environ.get("IROCA_REMOTE_GUARD", "1") == "0" or not (DEV_SAFE.parent / GUARD_RUN[0]).is_file():
         return argv
     return [*GUARD_RUN, *argv]
@@ -856,7 +856,7 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
     }
     _upload(t, run_id, "request.json", json.dumps(request, ensure_ascii=False).encode("utf-8"))
     log(f"準備 {time.monotonic() - t0:.1f} 秒。{info.get('computer') or 'リモート'} で実行します")
-    # 成功したら「相手に届いた」印を進める（次回はここからの差分だけ送る）
+    # 成功したら「相手に届いた」目印を進める（次回はここからの差分だけ送る）
     for key, repo in (("main", REPO), ("dev_safe", DEV_SAFE)):
         git(repo, "update-ref", SENT_REF, repos[key]["commit"])
 
@@ -901,7 +901,7 @@ def _upload_live(t: Transport, run_id: str, tmpdir: Path) -> str | None:
         if time.monotonic() - t0 > 5:
             log(f"今の状態の一覧({n} 件)を作るのに {time.monotonic() - t0:.1f} 秒かかりました")
         return LIVE_NAME
-    except Exception as e:      # 送れなくてもテストは回す(相手は消さない側に倒れる)
+    except Exception as e:      # 送れなくてもテストは回す(そのとき相手はキャッシュの無効な分を消さない)
         log(f"今の状態の一覧を送れませんでした(相手のキャッシュの無効な分は消えません): {e!r}")
         return None
 
@@ -925,7 +925,7 @@ def remote_editor_allowed() -> bool:
 
 
 def needs_desktop(argv: list[str]) -> bool:
-    """サインインしたデスクトップが要る実行か（画面ありの Unity を起動する台本。editor_tests.GUI_SWITCHES と同じ）。"""
+    """サインインしたデスクトップが要る実行か（画面ありの Unity を起動するシナリオ。editor_tests.GUI_SWITCHES と同じ）。"""
     return needs_editor(argv) and any(a.lower() in ("-undoreload", "-sdkbuild", "-sdkupload") for a in argv[1:])
 
 
@@ -1121,7 +1121,7 @@ def cmd_run(ns) -> int:
         if ns.local:
             raise SystemExit("[remote-test] --code-from は手元では使えない（手元のホストは作業ツリーを見る）")
         code_from = resolve_code_from(argv, ns.code_from)
-        mode = "remote"     # 手元へ回ると、黙って作業ツリーのコードを測ってしまう
+        mode = "remote"     # 手元へ回ると、気づかないうちに作業ツリーのコードを測ってしまう
     t, info = pick_remote(mode, ns.host, needs_editor(argv), needs_desktop(argv), argv, ns.slot)
     if info is None:
         return run_local(argv)

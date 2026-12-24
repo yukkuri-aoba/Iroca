@@ -40,8 +40,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 並列のループ(Parallel.For など)へ渡す設定を作る。<b>作り口はここだけ</b>(ほかの所に <c>new ParallelOptions</c> を
-        /// 書かない。<c>scripts/source_checks/test_parallel_options_factory.py</c> が見張る)。並列度の決め方を変えるときに、
+        /// 並列のループ(Parallel.For など)へ渡す設定を作る。<b>作る所はここだけ</b>(ほかの所に <c>new ParallelOptions</c> を
+        /// 書かない。<c>scripts/source_checks/test_parallel_options_factory.py</c> が検査する)。並列度の決め方を変えるときに、
         /// 直す所が 1 つで済むようにするため。
         /// </summary>
         /// <param name="ct">取り消し。渡すと、ループが区切りごとに取り消しを見る。</param>

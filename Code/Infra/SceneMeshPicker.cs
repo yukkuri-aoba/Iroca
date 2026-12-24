@@ -176,7 +176,7 @@ namespace Iroca {
                     vertices = mesh.vertices;
                 }
             } catch (System.Exception) {
-                return null; // 読めないメッシュ(Read/Write 無効の扱いは Unity の版で違う)
+                return null; // 読めないメッシュ(Read/Write 無効の扱いは Unity のバージョンで違う)
             }
             if (vertices == null || vertices.Length == 0) {
                 return null;

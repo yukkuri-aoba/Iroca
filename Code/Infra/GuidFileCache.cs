@@ -76,9 +76,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// このアセットのファイルが退避されたままなら元へ戻す(読み込みの前に呼ぶ)。掃除(<see cref="CleanupOrphans"/>)は窓を開いたときだけ
-        /// 走るので、その後で GUID が引けるようになった(同じ GUID でパッケージを入れ直した)テクスチャを開くと、ファイルが無いものとして
-        /// 空で始まり、次の掃除で退避が消えていた。
+        /// このアセットのファイルが退避されたままなら元へ戻す(読み込みの前に呼ぶ)。掃除(<see cref="CleanupOrphans"/>)は
+        /// ウィンドウを開いたときだけ走るので、その後で GUID が引けるようになった(同じ GUID でパッケージを入れ直した)テクスチャを開くと、
+        /// ファイルが無いものとして空で始まり、次の掃除で退避が消えていた。
         /// </summary>
         public void RestoreOrphanFor(string assetPath) {
             string path = PathForAsset(assetPath);
@@ -119,7 +119,7 @@ namespace Iroca {
             if (File.Exists(path)) {
                 RetireToOrphan(path);
             }
-            // アセットの削除のたびに呼ばれる(IrocaAssetWatcher)。列挙の失敗(入出力のエラー・権限)で削除を巻き込まない。
+            // アセットの削除のたびに呼ばれる(IrocaAssetWatcher)。列挙の失敗(入出力のエラー・権限)で削除の処理まで失敗させない。
             string[] subAssets;
             try { subAssets = Directory.GetFiles(CacheDir, guid + "_*" + _extension); } catch (Exception ex) {
                 Debug.LogWarning($"[Iroca] {_label} cache scan failed: {ex.Message}");
@@ -218,11 +218,11 @@ namespace Iroca {
         }
 
         // GUID 未解決の現用ファイルを削除せず .orphan へ退避する。退避時刻を LastWriteTime に刻んで
-        // 猶予クロックの起点にする（元の最終編集時刻ではなく「退避した瞬間」から N 日数える）。
+        // 猶予期間の起点にする（元の最終編集時刻ではなく「退避した瞬間」から N 日数える）。
         //
         // 刻んでから移動する順序が重要。移動後に刻む順序だと SetLastWriteTimeUtc が失敗したとき
         // 「元の最終編集時刻のまま .orphan になったファイル」が残り、それが猶予日数より古ければ
-        // 次回の掃除で猶予を待たず即削除される（＝データを守るための退避が消す側に回る）。
+        // 次回の掃除で猶予を待たず即削除される（＝データを守るための退避が、かえって削除を招く）。
         // 先に刻めば、失敗した場合は退避自体が起きず現用のまま残る。
         private void RetireToOrphan(string file) {
             string orphanPath = file + OrphanSuffix;

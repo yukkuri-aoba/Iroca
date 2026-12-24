@@ -11,10 +11,10 @@ namespace Iroca {
     /// メインウィンドウ側に集約される（<see cref="MaskBrushWindow"/> と同じ方針）。
     ///
     /// 用途: ウィンドウ幅が狭く縦積みレイアウトになるとき、本体にプレビューを描くと設定列の
-    /// 下へ押し出されて実用にならない。そのときは本体にプレビューを描かず、この窓へ切り出す。
+    /// 下へ押し出されて実用にならない。そのときは本体にプレビューを描かず、このウィンドウへ切り出す。
     /// 同一 PreviewView を 2 つのウィンドウが同フレームでレイアウトすると、実測値
     /// （ビューポート幅・プレビュー枠より上の chrome 高）を互いに奪い合って枠サイズが
-    /// 発振するため、この窓が開いている間は本体側は幅に関わらずプレビューを描かない。
+    /// 発振するため、このウィンドウが開いている間は本体側は幅に関わらずプレビューを描かない。
     ///
     /// MenuItem は持たない（到達経路は本体の「プレビューを別ウィンドウで開く」ボタンのみ。
     /// ドメインリロード後にレイアウトへ残った場合は ResolveHost で再接続する）。
@@ -27,7 +27,7 @@ namespace Iroca {
 
         // 開閉判定のキャッシュ。IsOpen は本体の欄の描画から毎イベント呼ばれるため、
         // 探索(FindObjectsOfTypeAll=ロード済み全オブジェクト走査)を毎フレーム走らせない。
-        // 窓が生まれるとき(新規作成・レイアウト復元・ドメインリロード)は必ず OnEnable が
+        // ウィンドウが作られるとき(新規作成・レイアウト復元・ドメインリロード)は必ず OnEnable が
         // 通るのでここが張り直され、閉じたら OnDestroy で外れる。static はドメインリロードで
         // 消えるため、その直後の 1 回だけ保険の探索を行う(OnEnable より先に本体が
         // 描かれた場合に「開いていない」と誤判定しないように)。
@@ -68,7 +68,7 @@ namespace Iroca {
             var win = GetWindow<IrocaPreviewWindow>(
                 utility: false, title: Localization.PreviewWindowTitle, focus: true);
             win._host = host;
-            // 全体表示(100%)の画像が小さくなりすぎない下限。プレビューは窓の大きさに合わせて
+            // 全体表示(100%)の画像が小さくなりすぎない下限。プレビューはウィンドウの大きさに合わせて
             // 拡大縮小するので、これより小さくても崩れはしない(枠は MinViewportHeight で止まる)。
             win.minSize = new Vector2(320, 320);
             win.Show();
@@ -90,7 +90,7 @@ namespace Iroca {
 
         /// <summary>
         /// 本体側（PreviewView からの追い再描画要求を含む）から呼ぶ再描画フック。
-        /// プレビューの実測値収束・ジョブ完了の反映は、この窓が描画されないと進まない。
+        /// プレビューの実測値収束・ジョブ完了の反映は、このウィンドウが描画されないと進まない。
         /// </summary>
         internal static void RepaintIfOpen() {
             var win = FindInstance();
@@ -99,7 +99,7 @@ namespace Iroca {
             }
         }
 
-        /// <summary>開いていれば、この窓のプレビューの見出しへ写す(本体の殻が、自分の見出しへ写すときに一緒に呼ぶ)。</summary>
+        /// <summary>開いていれば、このウィンドウのプレビューの見出しへ写す(本体の殻が、自分の見出しへ写すときに一緒に呼ぶ)。</summary>
         internal static void RefreshHeaderIfOpen() {
             var win = FindInstance();
             if (win != null && win._header != null) {
@@ -126,8 +126,8 @@ namespace Iroca {
         // 最後に見出しへ写したときの、プレビューの描画の数。
         [System.NonSerialized] private int _headerStamp;
 
-        // プレビューを描いた後なら見出しへ写す(ズームの値・生成中などは描く中で決まる。本体の窓が裏のタブで殻を組んでいなくても
-        // 写るよう、この窓が自分で見る)。UI の版で変わる分(ジョブ・言語など)は、本体の殻が写すときに RefreshHeaderIfOpen で写す。
+        // プレビューを描いた後なら見出しへ写す(ズームの値・生成中などは描く中で決まる。本体のウィンドウが裏のタブで殻を組んでいなくても
+        // 写るよう、このウィンドウが自分で見る)。UI の版で変わる分(ジョブ・言語など)は、本体の殻が写すときに RefreshHeaderIfOpen で写す。
         private void TickHeader() {
             if (_header == null || _host == null) {
                 return;
@@ -146,11 +146,11 @@ namespace Iroca {
         /// </summary>
         private IrocaWindow ResolveHost() => IrocaWindow.HostWatch.Reconnect(ref _host);
 
-        // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ描き直す判断)。
+        // 本体の監視(見失ったときの探し直しと、本体の様子が変わったときだけ描き直す判断)。
         [System.NonSerialized] private IrocaWindow.HostWatch _watch;
 
         // プレビューの見出しの欄(UI Toolkit。本体の列と同じ PreviewHeader)と、その下の残りいっぱいの欄(IMGUIContainer。枠だけ)。
-        // 枠の大きさは欄の contentRect から決める(本体の殻と同じ。以前は窓の高さからタブバーの見積もりを引いていた)。
+        // 枠の大きさは欄の contentRect から決める(本体の殻と同じ。以前はウィンドウの高さからタブバーの見積もりを引いていた)。
         [System.NonSerialized] private PreviewHeader _header;
         [System.NonSerialized] private IMGUIContainer _gui;
 
@@ -161,7 +161,7 @@ namespace Iroca {
             rootVisualElement.Add(_header);
             _gui = new IMGUIContainer(DrawGUI) { name = "iroca-preview-window" };
             _gui.style.flexGrow = 1f;
-            // マウスが窓から出たら、スポイトの見本・ブラシのカーソルを消す(本体の殻のプレビューの欄と同じ)。
+            // マウスがウィンドウから出たら、スポイトの見本・ブラシのカーソルを消す(本体の殻のプレビューの欄と同じ)。
             _gui.RegisterCallback<MouseLeaveEvent>(_ => {
                 if (_host != null) {
                     _host.Preview?.OnPointerLeftPreviewElement();
@@ -185,7 +185,7 @@ namespace Iroca {
             if (IrocaWindow.MayChangeState(Event.current.type)) {
                 host.BumpUiState();
             }
-            // Play 中のリロード直後に待たせているプレビューは、この窓が操作されても始める。
+            // Play 中のリロード直後に待たせているプレビューは、このウィンドウが操作されても始める。
             host.TrackDeferredPreview(this);
 
             var preview = host.Preview;

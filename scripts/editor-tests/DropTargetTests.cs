@@ -5,7 +5,8 @@ using UnityEditor;
 using UnityEngine;
 
 namespace Iroca.EditorTests {
-    /// <summary>窓へのドラッグ＆ドロップ(IrocaWindow.DropTarget)の仕分け: プロジェクトのテクスチャと GameObject だけを拾う。</summary>
+    /// <summary>ウィンドウへのドラッグ＆ドロップ(IrocaWindow.DropTarget)の仕分け:
+    /// プロジェクトのテクスチャと GameObject だけを受け付ける。</summary>
     public class DropTargetTests {
         [Test]
         public void ClassifyDrop_PicksProjectTextureAndGameObject() {

@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// VRChat SDK のビルド・アップロードの台本(<c>Sdk/SdkBuildScenario.cs</c>)が使う合成アバター。
+    /// VRChat SDK のビルド・アップロードのシナリオ(<c>Sdk/SdkBuildScenario.cs</c>)が使う合成アバター。
     /// 第三者のアバターを使わないため、メッシュ 1 枚(板)・生成したテクスチャ・マテリアル・いろかのレシピだけをコードで組み立てる。
     /// SDK の型を使わない部分(いろかの内部の型が要る部分)だけをここへ置く。SDK の asmdef は Iroca の内部を見られないため。
     /// テクスチャは左半分が赤(色替え対象・緑へ)、右半分が青(対象外)。

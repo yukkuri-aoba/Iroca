@@ -33,9 +33,9 @@ namespace Iroca {
         public const string RestartRecommendedKey = IrocaPrefs.SentisRestartRecommended;
 
         // asmdef の versionDefine 範囲に収まる検証済みバージョンを固定導入する。
-        // 2022.3 は Sentis [2.0.0,2.2.0-0)、Unity 6 は Inference Engine [2.2.0,3.0.0-0)(上限の -0 は次の版の
+        // 2022.3 は Sentis [2.0.0,2.2.0-0)、Unity 6 は Inference Engine [2.2.0,3.0.0-0)(上限の -0 は次のバージョンの
         // ベータ版も外すため。docs/RELEASING.md の「範囲をそろえる」)。
-        // (配布モデルの ONNX もこの版でエクスポート・検証している。版を上げるときはここと
+        // (配布モデルの ONNX もこのバージョンでエクスポート・検証している。バージョンを上げるときはここと
         //  Iroca.SentisIntegration.asmdef の versionDefines、マニュアルの記載を揃える)
 #if UNITY_6000_0_OR_NEWER
         public const string SentisPackageVersion = "2.4.1";
@@ -49,13 +49,13 @@ namespace Iroca {
         public static bool InProgress => _request != null && !_request.IsCompleted;
 
         /// <summary>
-        /// 導入ボタンが「既存 Sentis の版の差し替え」になる場合、その導入済み版を返す
-        /// (未導入、または既に <see cref="SentisPackageVersion"/> と同じ版なら null)。
+        /// 導入ボタンが「既存 Sentis のバージョンの差し替え」になる場合、その導入済みのバージョンを返す
+        /// (未導入、または既に <see cref="SentisPackageVersion"/> と同じバージョンなら null)。
         ///
         /// 導入導線は「Sentis 統合アセンブリが不在」= IROCA_SENTIS_PRESENT 未定義で出るが、
-        /// これは未導入だけでなく asmdef の versionDefines 範囲(2.0 以上 3.0 未満。3.0 のベータ版も外れる)を外れた版
+        /// これは未導入だけでなく asmdef の versionDefines 範囲(2.0 以上 3.0 未満。3.0 のベータ版も外れる)を外れたバージョン
         /// (1.x や将来の 3.x)が既に入っている場合も含む。その状態で Add すると、他のツールの
-        /// ために手動導入された Sentis を黙って差し替えてしまう。押す前に伝えるための判定。
+        /// ために手動導入された Sentis を何も知らせずに差し替えてしまう。押す前に伝えるための判定。
         /// </summary>
         public static string VersionThatWouldBeReplaced() {
             // 導入の欄は OnGUI のイベントごと(マウスが動くたび)に呼ぶ。パッケージが変わるとドメインがリロードされるので、
@@ -91,7 +91,7 @@ namespace Iroca {
         /// Sentis を足すと、そのツールの AI モデルも、いろかの AI(モデルの変換に .onnx の取り込みを使う)も動かなくなる。
         /// .onnx を受け持つ取り込みを型から探すので、Unity 6 の実体のある com.unity.sentis も数え、中継だけの
         /// com.unity.sentis(取り込みを持たない)は数えない。差し替えになる同じ名前のパッケージ
-        /// (<see cref="SentisPackageId"/>)は数えない(版の差し替えの案内が別に出る)。
+        /// (<see cref="SentisPackageId"/>)は数えない(バージョンの差し替えの案内が別に出る)。
         /// パッケージが変わるとドメインがリロードされるので、結果はドメインごとに 1 回だけ調べる。
         /// </summary>
         public static IReadOnlyList<string> OnnxImporterConflicts() {
@@ -187,7 +187,7 @@ namespace Iroca {
         }
 
         // update から呼ばれる入口。例外を漏らすと同じフレームに並んだ他ツールの update が飛ばされ、
-        // しかも毎フレーム繰り返すので、ログに出して見張りをやめる。
+        // しかも毎フレーム繰り返すので、ログに出して監視をやめる。
         static void Tick() {
             try {
                 if (_request == null) {
@@ -203,7 +203,7 @@ namespace Iroca {
                 } else if (_request.Status == StatusCode.Success) {
                     // 導入自体はパッケージ追加→自動リコンパイルで完了するが、その導入時のドメイン
                     // リロードでは Burst のコールドスタート失敗(関数ポインタ初期化例外)を踏むことがあり、
-                    // その世代だけ Sentis の畳み込みが全滅して AI が動かない。確実に有効化するため
+                    // その世代だけ Sentis の畳み込みがすべて失敗して AI が動かない。確実に有効化するため
                     // 再起動を促すフラグを立てる(クリーンな Burst 初期化になる)。
                     SessionState.SetBool(RestartRecommendedKey, true);
                 }

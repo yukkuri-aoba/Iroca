@@ -8,8 +8,8 @@ using UnityEngine.TestTools;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// シーンの Renderer の変化の版(<see cref="SceneRendererChanges"/>)。通知を受け取り始めるのは最初に版を読んだときなので、
-    /// 読んだ後の変化が版に出ること(= 受け取り始めていること)を確かめる。
+    /// シーンの Renderer の変化のバージョン(<see cref="SceneRendererChanges"/>)。通知を受け取り始めるのは
+    /// 最初にバージョンを読んだときなので、読んだ後の変化がバージョンに出ること(= 受け取り始めていること)を確かめる。
     /// </summary>
     public class SceneRendererChangesTests {
         private GameObject _created;

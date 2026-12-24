@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Iroca {
     /// <summary>
     /// 利用者のゾーンの操作(スポイト・色の欄・塗り先・シード・詳細設定の押せる条件)のうち、画素とゾーンの値だけで済む規則。
-    /// 窓(EditingSession・プレビューの入力・ゾーンのカード)・自動化・ハーネスの --script が同じものを使う(写しを作らない)。
+    /// ウィンドウ(EditingSession・プレビューの入力・ゾーンのカード)・自動化・ハーネスの --script が同じものを使う(写しを作らない)。
     /// Undo・編集の知らせ・名前の文言は呼ぶ側が持つ。
     /// </summary>
     internal static class ZoneEdits {
@@ -23,12 +23,12 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// スポイトした画素の色(窓のプレビューのクリックと同じ: UV(下原点)→ 画素(<see cref="PreviewCoords.UvToPixel"/>)の
+        /// スポイトした画素の色(ウィンドウのプレビューのクリックと同じ: UV(下原点)→ 画素(<see cref="PreviewCoords.UvToPixel"/>)の
         /// 1 画素。α は不透明にする。サンプルカラーは照合の基準で α は使わない)。
         /// </summary>
         public static Color SampleColorAt(NativePixels px, float u, float v) => SampleColorAt(px, px.Width, px.Height, u, v);
 
-        /// <summary>寸法を別に渡す版(窓は原本の寸法で引く)。</summary>
+        /// <summary>寸法を別に渡す版(ウィンドウは原本の寸法で引く)。</summary>
         public static Color SampleColorAt(NativePixels px, int w, int h, float u, float v) {
             PreviewCoords.UvToPixel(u, v, w, h, out int x, out int y);
             Color32 c = px.Get(y * w + x);
@@ -70,7 +70,8 @@ namespace Iroca {
             if (zone == null) {
                 return;
             }
-            // 自動調整が入れた値のままなら、戻した後の値に印を付け直す(手で触ったのではないので、取り直しで調整し直せる)。
+            // 自動調整が入れた値のままなら、戻した後の値で自動調整の記録(autoTunedStamp)を付け直す
+            // (手で触ったのではないので、取り直しで調整し直せる)。
             bool stamped = ZoneAutoTuner.AutoTunedStampMatches(zone);
             zone.extraSamples?.Clear();
             ZoneAutoTuner.ResetIslandDerived(zone);   // 6 項目の一覧は Core に 1 つだけ置く
@@ -80,7 +81,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 塗り先の色を選ぶ(窓のカラーフィールドと同じ: 選んだ印を立てる。白を選んでも既定の白と区別する)。
+        /// 塗り先の色を選ぶ(ウィンドウのカラーフィールドと同じ: 選んだことを示すフラグを立てる。白を選んでも既定の白と区別する)。
         /// 模様保持(valueBlend)が自動調整の導いた値のまま(<see cref="ColorZone.ValueBlendIsDerived"/>)なら、今のサンプル色と
         /// 新しい塗り先から今の式(<see cref="ZoneAutoTuner.ValueBlendFor"/>)で導き直す。スポイトのクリックで自動調整したときの
         /// 塗り先は既定の白で、模様保持は自動調整が導く項目のうち塗り先を見る唯一のもの。導き直せば「クリック → 自動調整 → 塗り先」が
@@ -97,8 +98,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 塗り先の色の欄に色を書く(窓のカラーフィールド)。欄が返した色をそのまま書き、前の色から変わったときだけ選んだ印を立てる
-        /// (<see cref="SetTarget"/>。自動調整の導いた模様保持も導き直す)。変わったら true。Undo の記録は呼ぶ側(欄が書く前に記録する)。
+        /// 塗り先の色の欄に色を書く(ウィンドウのカラーフィールド)。欄が返した色をそのまま書き、前の色から変わったときだけ
+        /// 選んだことを示すフラグを立てる(<see cref="SetTarget"/>。自動調整の導いた模様保持も導き直す)。変わったら true。
+        /// Undo の記録は呼ぶ側(欄が書く前に記録する)。
         /// </summary>
         public static bool SetTargetFromField(ColorZone zone, Color color) {
             Color prev = zone.targetColor;
@@ -111,8 +113,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// サンプル色の欄に色を書く(窓のカラーフィールド。スポイトではない)。欄が返した色をそのまま書き、前の色から変わったときだけ:
-        /// 指定済みの印を立て(意図的な白を未指定の白と区別する)、スポイト位置を外し(欄の色はクリックした画素の色ではないので、
+        /// サンプル色の欄に色を書く(ウィンドウのカラーフィールド。スポイトではない)。欄が返した色をそのまま書き、前の色から変わったときだけ:
+        /// 指定済みのフラグを立て(意図的な白を未指定の白と区別する)、スポイト位置を外し(欄の色はクリックした画素の色ではないので、
         /// 自動調整が AI 提案の証拠を取る位置にならない。次のスポイトで付き直す)、前の島から導いた値を既定へ戻す
         /// (<see cref="ClearIslandDerived"/>)。変わったら true。Undo の記録と編集の知らせは呼ぶ側(欄が書く前に記録するので、
         /// 色と位置が対で戻る)。
@@ -133,15 +135,15 @@ namespace Iroca {
         public static readonly Vector2 NoFloodFillSeed = new Vector2(-1f, -1f);
 
         /// <summary>
-        /// シードを置ける・外せるゾーンか(窓のシードの入力と、詳細設定の「指定」「クリア」が出る条件: スポイトの選択で連続領域モード)。
+        /// シードを置ける・外せるゾーンか(ウィンドウのシードの入力と、詳細設定の「指定」「クリア」が出る条件: スポイトの選択で連続領域モード)。
         /// </summary>
         public static bool AcceptsFloodFillSeed(ColorZone zone)
             => zone != null && zone.mode == SelectionMode.ColorPick && zone.useFloodFill;
 
-        /// <summary>シードが置かれているか(窓の「クリア」が押せるか)。</summary>
+        /// <summary>シードが置かれているか(ウィンドウの「クリア」が押せるか)。</summary>
         public static bool HasFloodFillSeed(ColorZone zone) => zone.seedUV.x >= 0f;
 
-        /// <summary>シードを uv(下原点)に置くと値が変わるか(同じ位置なら窓は記録も知らせもしない)。</summary>
+        /// <summary>シードを uv(下原点)に置くと値が変わるか(同じ位置ならウィンドウは記録も知らせもしない)。</summary>
         public static bool FloodFillSeedChanges(ColorZone zone, Vector2 uv) => zone.seedUV != uv;
 
         /// <summary>シードを置く。Undo の記録と編集の知らせは呼ぶ側(<see cref="FloodFillSeedChanges"/> を見てから記録して呼ぶ)。</summary>
@@ -153,7 +155,7 @@ namespace Iroca {
         /// <summary>
         /// 穴埋めの余白(<see cref="ColorZone.holeFillMargin"/>)が効くか。穴埋めは、縁を混色の割合で塗るゾーン
         /// (境界クリーンアップ ON・エッジぼかし 0・色のあるサンプル。<see cref="PixelProcessor.IsMixtureBandZone"/>)では走らない。
-        /// 窓は効かないときスライダーを押せなくする。
+        /// ウィンドウは効かないときスライダーを押せなくする。
         /// </summary>
         public static bool HoleFillMarginApplies(ColorZone zone, bool useDecontamination, float edgeFeather)
             => zone != null && !PixelProcessor.IsMixtureBandZone(zone, useDecontamination, edgeFeather);

@@ -48,7 +48,7 @@ LONG_LIVED_EVENTS = {
     "IdleTrimmed",             # NativeMemoryLifecycle.IdleTrimmed(2026-11-10 に追加)
 }
 
-# 解除が不要と判断した購読。**理由を必ず書くこと**(黙って足すと本テストの意味が消える)。
+# 解除が不要と判断した購読。**理由を必ず書くこと**(理由を書かずに足すと本テストの意味が消える)。
 ALLOWED_WITHOUT_UNSUBSCRIBE = {
     # 購読者自身がドメイン寿命の singleton で、ハンドラの仕事が「ドメイン破棄の直前に
     # ネイティブ資源を解放する」こと。ドメインと同時に消えるので解除の意味がない。
@@ -62,7 +62,7 @@ ALLOWED_WITHOUT_UNSUBSCRIBE = {
     ("Code/Debug/PerfView.cs", "OnReport", "HandleLatency"),
 }
 
-# 行コメント / ブロックコメント / 文字列リテラルを落とす(コメント中の += を拾わない)。
+# 行コメント / ブロックコメント / 文字列リテラルを落とす(コメント中の += を検出しない)。
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"", re.DOTALL)
 # <なにか>.<イベント名> += <ハンドラ名>;  /  -= <ハンドラ名>;
 _SUB = re.compile(r"\.(\w+)\s*(\+=|-=)\s*([\w.]+)\s*;")

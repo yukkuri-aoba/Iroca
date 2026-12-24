@@ -19,7 +19,7 @@
     ホスト Unity プロジェクトのルート。既定は Documents\Avatar_Projects\Iroca_Dev。
 
 .PARAMETER UnityExe
-    Unity.exe のパス。既定は、ホストの ProjectSettings\ProjectVersion.txt に書いてある版が Unity Hub の既定の
+    Unity.exe のパス。既定は、ホストの ProjectSettings\ProjectVersion.txt に書いてあるバージョンが Unity Hub の既定の
     インストール先に入っていればそれ。無ければ UNITY_EDITOR_PATH（...\Editor\Data\Managed）から導出し、
     それも無ければ Unity Hub の既定インストール先の 2022.3.22f1。
 
@@ -28,8 +28,8 @@
     取り込み（Quest 向けの ASTC など）を確かめるとき用。ホストのビルド対象はそのまま残るので、終わったら
     StandaloneWindows64 で一度回して戻す（どちらも取り込み直しで時間がかかる）。
     -SdkBuild / -SdkUpload では、Quest 向けのアバターのビルドを Android で確かめるのに使う（-SdkBuild -BuildTarget Android）。
-    この 2 つは指定が無ければ StandaloneWindows64 で開く（前に Android で回したホストを、黙って Android のまま測らない）。
-    Android には、その版の Unity に Android Build Support のモジュールが要る（無ければ skip。終了コード 90）。
+    この 2 つは指定が無ければ StandaloneWindows64 で開く（前に Android で回したホストを、気づかないうちに Android のまま測らないようにする）。
+    Android には、そのバージョンの Unity に Android Build Support のモジュールが要る（無ければ skip。終了コード 90）。
 
 .PARAMETER PerfCases
     性能計測（PerfBenchTests、Category "Perf"）だけを回す。値は計測ケースの JSON
@@ -47,7 +47,7 @@
     -nographics を付けずに起動する（GPU を使う段も実機で通す。HiRes のシーンプレビューの段や AI 推論の GPU 経路）。
 
 .PARAMETER KernelBench
-    ループの書き方の速さ比べ（KernelBenchTests、Category "Kernel"）だけを回す。結果は出力フォルダの kernel.jsonl。
+    ループの書き方の速さの比較（KernelBenchTests、Category "Kernel"）だけを回す。結果は出力フォルダの kernel.jsonl。
 
 .PARAMETER UndoBench
     編集状態を Undo に記録する手間と自動保存の各段の時間（UndoBenchTests、Category "UndoBench"）だけを回す。
@@ -55,15 +55,15 @@
 
 .PARAMETER DetailBench
     拡大表示のパン・ズームの追従の時間（DetailBenchTests、Category "DetailBench"）だけを回す。結果は出力フォルダの
-    detail.jsonl。拡大表示の作りが違う版どうしを比べるときは、比べる版の作業ツリーごとに回す。
+    detail.jsonl。拡大表示の作りが違うバージョンどうしを比べるときは、比べるバージョンの作業ツリーごとに回す。
 
 .PARAMETER SamParity
     製品の AI 推論（Sentis）とハーネスの推論（onnxruntime）の突き合わせの、Unity 側の書き出し（SamParityDumpTests、
     Category "SamParity"）だけを回す。Sentis とモデルのあるホスト（Iroca_U2022）で -Graphics を付けて回す。
-    書き出しは -SamParityOut（既定は出力フォルダの sam_parity）。比べるのは dev_safe の台本（scripts/sam_parity.py）。
+    書き出しは -SamParityOut（既定は出力フォルダの sam_parity）。比べるのは dev_safe のスクリプト（scripts/sam_parity.py）。
 
 .PARAMETER SamParityCases
-    -SamParity の入力（テクスチャの raw とクリックの一覧の JSON。dev_safe の台本が作る）。無ければ合成の絵だけを回す。
+    -SamParity の入力（テクスチャの raw とクリックの一覧の JSON。dev_safe のスクリプトが作る）。無ければ合成の絵だけを回す。
 
 .PARAMETER SamParityOut
     -SamParity の書き出しの置き場（既定は出力フォルダの sam_parity）。
@@ -80,7 +80,7 @@
     結果は出力フォルダの undo-reload.txt。
 
 .PARAMETER SdkBuild
-    VRChat SDK のビルド経路の通し確認（Sdk\SdkBuildScenario、build モード）だけを回す。台本が合成アバター（いろかのレシピ付き）を
+    VRChat SDK のビルド経路の通し確認（Sdk\SdkBuildScenario、build モード）だけを回す。シナリオが合成アバター（いろかのレシピ付き）を
     組み立て、IVRCSdkAvatarBuilderApi.Build でバンドルを作り、読み戻して、色替え結果が入っていること・いろかのコンポーネントが
     残っていないこと・元のアセットが変わっていないことを確かめる。アップロードはしない。SDK のパネルが要るので UndoReload と同じく
     ランナーなし・画面あり（最小化）で起動する。結果は出力フォルダの sdk-build.txt。終了コード: 0 通った / 1 以上 失敗の数 /
@@ -88,13 +88,13 @@
 
 .PARAMETER SdkUpload
     上の続きで、Private としてアップロードし、サーバー側で private・更新済みなのを確かめる（upload モード）。SDK にログイン済みで
-    あることが要る（ログインは人が Unity の SDK パネルで済ませておく。資格情報はこのスクリプトも台本も扱わない）。
+    あることが要る（ログインは人が Unity の SDK パネルで済ませておく。資格情報はこのスクリプトもシナリオも扱わない）。
     SDK は権利の同意（content.copyright.owned）を Unity を起動するたびに人の OK で求める。同意は偽装しないので、
     -SdkUploadWaitConsent が無ければ同意の段で skip（終了コード 90）になる。blueprint ID は -SdkUploadState の JSON に覚えて
     使い回す（毎回新しいアバターを作ってアカウントに溜めない）。
 
 .PARAMETER SdkUploadWaitConsent
-    -SdkUpload で、SDK が出す権利の同意の確認を人が押すのを待つ（窓は最小化せずに出す）。押さなければ制限時間で失敗になる。
+    -SdkUpload で、SDK が出す権利の同意の確認を人が押すのを待つ（ウィンドウは最小化せずに出す）。押さなければ制限時間で失敗になる。
 
 .PARAMETER SdkUploadState
     -SdkUpload の blueprint ID を覚える JSON。既定は <リポジトリ>\dev_safe\Tests\sdk_upload\state.json（公開リポの外）。無ければ新規作成する。
@@ -112,7 +112,7 @@
 
 .PARAMETER SdkTimeoutMinutes
     -SdkBuild / -SdkUpload 全体の制限時間（分）。超えたら Unity を止めて失敗にする（モーダルのダイアログで固まると永久に待つため）。
-    台本の中にも、これより少し短い制限時間がある。既定 30。
+    シナリオの中にも、これより少し短い制限時間がある。既定 30。
 
 .PARAMETER AllowForeignCode
     ホストの Code が、このスクリプトのある作業ツリー以外を指していても止めない（交互 A/B で Code だけを
@@ -156,7 +156,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 if (-not $UnityExe) {
-    # ホストが作られた版の Unity が入っていれば、それで開く。別の版で開くと、パッケージの解決で止まって
+    # ホストが作られたバージョンの Unity が入っていれば、それで開く。別のバージョンで開くと、パッケージの解決で止まって
     # packages-lock.json だけが書き換わる（Unity 6 のホストを 2022.3 で開いた事故が 2026-11-11 にあった）。
     $versionFile = Join-Path $HostProject 'ProjectSettings\ProjectVersion.txt'
     if (Test-Path $versionFile) {
@@ -184,7 +184,7 @@ if (-not (Test-Path $testsLink)) {
 }
 
 # ホストの Code とテストは、このスクリプトのある作業ツリーへのジャンクションのはず。別の作業ツリー
-# （worktree や本体）を指したまま回すと、黙ってそちらのコードを測る。交互 A/B で Code だけを基準の木へ
+# （worktree や本体）を指したまま回すと、気づかないうちにそちらのコードを測る。交互 A/B で Code だけを基準の木へ
 # 向けるときは -AllowForeignCode を付ける（指している先は表示する）。
 function Get-LinkTarget([string]$path) {
     $item = Get-Item -LiteralPath $path -Force
@@ -250,7 +250,7 @@ if ($UndoReload) {
 }
 
 # VRChat SDK のビルド（と Private でのアップロード）の通し確認。SDK のパネルが要るので batchmode では動かない。
-# UndoReload と同じく画面あり（最小化）で起動し、台本（Sdk\SdkBuildScenario）が自分で Unity を終わらせる。
+# UndoReload と同じく画面あり（最小化）で起動し、シナリオ（Sdk\SdkBuildScenario）が自分で Unity を終わらせる。
 # モーダルのダイアログ・サーバー待ちで固まると永久に待つので、全体の制限時間を持ち、超えたら Unity を止める。
 if ($SdkBuild -or $SdkUpload) {
     if ($SdkBuild -and $SdkUpload) { throw "-SdkBuild と -SdkUpload は同時に指定できません（upload は build の検証も含みません。別々に回す）" }
@@ -276,7 +276,7 @@ if ($SdkBuild -or $SdkUpload) {
         $env:IROCA_SDK_BUILD_MATERIAL = $SdkAvatarMaterial
         $env:IROCA_SDK_BUILD_PICK_UV = $SdkAvatarPickUv
     }
-    # 台本の中の制限時間は、Unity の起動と取り込みの分を残して短くする。
+    # シナリオの中の制限時間は、Unity の起動と取り込みの分を残して短くする。
     $env:IROCA_SDK_BUILD_TIMEOUT_SEC = [string][Math]::Max(300, ($SdkTimeoutMinutes - 5) * 60)
     if ($SdkUpload) {
         $env:IROCA_SDK_UPLOAD_STATE = $SdkUploadState

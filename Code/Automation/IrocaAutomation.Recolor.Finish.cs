@@ -75,8 +75,8 @@ namespace Iroca {
                 if (tex == null) {
                     return FinishRecolor(r, $"the texture '{r.texture}' was deleted while this call was waiting, so nothing was registered.");
                 }
-                // 書き込み先と同じレシピ(どちらも無いときを含む)を表示している窓だけ、書いた後に読み直す。別のレシピを
-                // 表示している窓は、そちらへ保存するので古い内容で上書きする心配は無く、読み直すと窓の未保存の編集を捨てて
+                // 書き込み先と同じレシピ(どちらも無いときを含む)を表示しているウィンドウだけ、書いた後に読み直す。別のレシピを
+                // 表示しているウィンドウは、そちらへ保存するので古い内容で上書きする心配は無く、読み直すとウィンドウの未保存の編集を捨てて
                 // 書き込み先へ結び替えてしまう。
                 bool reloadWindow = EditingWindows.Current.IsShowing(tex, out var shownRecipe) && shownRecipe == job.recipe;
                 // 新しく作るレシピは Undo に積まない(作ったアセットのファイルは Undo で消せない。UI の登録と同じ)。
@@ -93,21 +93,21 @@ namespace Iroca {
                 int undoGroup = Undo.GetCurrentGroup();
                 Undo.SetCurrentGroupName(UndoName);
                 // 戻すのは .mat そのもの。登録先の外(開いているシーン)でも使われているマテリアルは、ほかのアバターまで
-                // 元の色に戻るので書き換えない(窓の登録と違い、確認画面が無い)。パス付きで知らせる。
+                // 元の色に戻るので書き換えない(ウィンドウの登録と違い、確認画面が無い)。パス付きで知らせる。
                 var plan = RegistrationService.Describe(job.target, tex, recipe);
                 int switched = RegistrationService.SwitchAndAttach(plan, recipe, keepShared: true, out _);
                 if (switched > 0) {
                     r.warnings.Add($"switched {switched} material(s) from the exported image back to the source texture. "
                         + "The material files themselves were changed, so other scenes or prefabs that use them also show the source texture.");
                 }
-                // 消えたレシピ(Missing)の欄は外さない(確認画面が無い。窓の登録は確認を取って外す)。ビルドはそこで止まる。
+                // 消えたレシピ(Missing)の欄は外さない(確認画面が無い。ウィンドウの登録は確認を取って外す)。ビルドはそこで止まる。
                 if (plan.lostSlots > 0) {
                     r.warnings.Add($"'{r.avatar}' has {plan.lostSlots} recipe entr{(plan.lostSlots == 1 ? "y" : "ies")} whose recipe asset "
                         + "no longer exists (Missing). They were left as they are, and uploading stops on them until the recipe "
                         + "assets are restored (for example with Git) or the entries are removed from the Iroca Recolor component "
                         + "(registering from the Iroca window removes them after asking).");
                 }
-                // 登録先の下に使う所が無ければ、登録しても色は変わらない(窓の確認画面と同じ知らせ)。
+                // 登録先の下に使う所が無ければ、登録しても色は変わらない(ウィンドウの確認画面と同じ知らせ)。
                 if (plan.usersInScope == 0) {
                     string where = plan.suggested != null
                         ? $" The texture is used under '{HierarchyPath(plan.suggested.transform)}'; pass that as 'avatar', or omit 'avatar'."
@@ -126,14 +126,16 @@ namespace Iroca {
                         + "the source texture (switch it in the Inspector, or give this avatar its own material).");
                 }
                 if (recipe == job.recipe) {
-                    // RecipeStore.Save は(窓の自動保存と二重にならないよう)Undo に積まないので、書く前の中身をここで
-                    // 記録する。窓を閉じていても Ctrl+Z でレシピの中身まで戻る(以前は窓で開いているときだけ戻った)。
+                    // RecipeStore.Save は(ウィンドウの自動保存と二重にならないよう)Undo に積まないので、書く前の中身をここで
+                    // 記録する。ウィンドウを閉じていても Ctrl+Z でレシピの中身まで戻る(以前はウィンドウで開いているときだけ戻った)。
                     Undo.RegisterCompleteObjectUndo(recipe, UndoName);
                     RecipeStore.Save(recipe, state);
                 }
-                // 今の版で色替えして登録したので、今の版の仕上がりで確かめたことにする(中身が同じでも。窓の登録と同じ)。
+                // 今のバージョンで色替えして登録したので、今のバージョンの仕上がりで確かめたことにする
+                // (中身が同じでも。ウィンドウの登録と同じ)。
                 RecipeStore.MarkOutputChecked(recipe);
-                // 窓の読み直し(読み直す前の窓を記録する)も同じグループに入れ、1 回の Ctrl+Z でレシピと窓がそろって戻るようにする。
+                // ウィンドウの読み直し(読み直す前のウィンドウを記録する)も同じグループに入れ、
+                // 1 回の Ctrl+Z でレシピとウィンドウがそろって戻るようにする。
                 if (reloadWindow) {
                     EditingWindows.Current.ReloadFromRecipe(recipe, UndoName);
                 }
@@ -145,16 +147,16 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 登録の依頼が自動調整を待つ間に、書き込み先のレシピか、書いた後に読み直す窓の中身が編集されていたら、その説明。
-        /// 無ければ null。以前は、待つ間に窓でした手直しが「依頼の時点の内容と AI の変更」で置き換わっていた
+        /// 登録の依頼が自動調整を待つ間に、書き込み先のレシピか、書いた後に読み直すウィンドウの中身が編集されていたら、その説明。
+        /// 無ければ null。以前は、待つ間にウィンドウでした手直しが「依頼の時点の内容と AI の変更」で置き換わっていた
         /// (Ctrl+Z で手直しは戻るが、そのときは AI の変更が消える)。編集されていたら上書きしないでやめ、AI に
         /// 呼び直してもらう(呼び直せば今の内容を土台にする)。
         /// </summary>
         private static string EditedWhileWaiting(RecolorJob job) {
             bool windowIsTarget = EditingWindows.Current.IsShowing(job.tex, out var shown) && shown == job.recipe;
             if (job.windowJsonAtRequest != null) {
-                // 依頼の時点では、書き込み先と同じレシピの窓の中身を土台にした。窓の自動保存がその内容をレシピへ書くことは
-                // あるので、レシピではなく窓の中身を比べる(閉じた・切り替えたときは、閉じる前の手直しを確かめられない)。
+                // 依頼の時点では、書き込み先と同じレシピのウィンドウの中身を土台にした。ウィンドウの自動保存がその内容をレシピへ書くことは
+                // あるので、レシピではなくウィンドウの中身を比べる(閉じた・切り替えたときは、閉じる前の手直しを確かめられない)。
                 if (!windowIsTarget) {
                     return "the Iroca window was closed or switched to another texture or recipe";
                 }
@@ -165,7 +167,8 @@ namespace Iroca {
                 return "the recipe was changed (for example, edited in the Iroca window)";
             }
             if (windowIsTarget) {
-                // 待つ間に窓で開かれた。窓の中身が土台(レシピ)と同じでなければ、読み直しで窓の手直しを置き換えてしまう。
+                // 待つ間にウィンドウで開かれた。ウィンドウの中身が土台(レシピ)と同じでなければ、
+                // 読み直しでウィンドウの手直しを置き換えてしまう。
                 string expected = job.recipe != null ? JsonUtility.ToJson(RecipeStore.Load(job.recipe)) : null;
                 if (expected == null || JsonUtility.ToJson(EditingWindows.Current.EditingStateOf(job.tex)) != expected) {
                     return "the texture was opened and edited in the Iroca window";
@@ -243,7 +246,7 @@ namespace Iroca {
         // png の仕上げの残り(メインスレッド): 結果を受け取り、書き込んで取り込む。
         private static string CompletePngExport(RecolorJob job) {
             // 元の解像度で読み直して色替えしたときは、その寸法の作業配列(8K で GB 単位)を OS へ返す
-            // (UI の書き出しと同じ。作業解像度のままなら、窓のプレビューと同じ寸法なので手放さない)。
+            // (UI の書き出しと同じ。作業解像度のままなら、ウィンドウのプレビューと同じ寸法なので手放さない)。
             if (!job.workIsFullResolution) {
                 PixelProcessor.ReleaseWorkBuffersInBackground();
             }
@@ -267,7 +270,7 @@ namespace Iroca {
                 if (outError != null) {
                     return FinishRecolor(r, outError);
                 }
-                // 取り込み設定は元から引き継ぐ(窓の書き出しの既定と同じ。既定の設定だと Max Size 2048 などで粗くなる)。
+                // 取り込み設定は元から引き継ぐ(ウィンドウの書き出しの既定と同じ。既定の設定だと Max Size 2048 などで粗くなる)。
                 ExportService.WriteAndImport(outAbs, export.png, PhysicalPath(r.texture), inheritImportSettings: true);
                 r.output = outAbs;
                 return FinishRecolor(r, null);

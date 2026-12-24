@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// 窓の上部・書き出し欄の帯(UI Toolkit)。標準の HelpBox の右に、ボタンを縦に並べる(IMGUI の <see cref="NoticeBox"/> の置き換え)。
+    /// ウィンドウの上部・書き出し欄の帯(UI Toolkit)。標準の HelpBox の右に、ボタンを縦に並べる(IMGUI の <see cref="NoticeBox"/> の置き換え)。
     /// 中身は <see cref="Set"/> で写す(前と同じなら触らない)。ボタンを押したら <see cref="Pressed"/> にその番号を渡す。
     /// 出す・出さないは <see cref="Show"/>(style.display)。高さは UI Toolkit が中身から測るので、見積もりは要らない。
     /// </summary>
@@ -78,7 +78,7 @@ namespace Iroca {
         public void Show(bool shown) => SetDisplay(this, shown);
 
         /// <summary>
-        /// ボタンを本文の下に横に並べるか(狭い窓。本文の右に置くと本文が何行にも折り返す)。
+        /// ボタンを本文の下に横に並べるか(狭いウィンドウ。本文の右に置くと本文が何行にも折り返す)。
         /// <paramref name="tooltip"/> は本文の枠のツールチップ(短い文にしたとき、全文をここに出す)。
         /// </summary>
         public void SetStacked(bool stacked, string tooltip = null) {

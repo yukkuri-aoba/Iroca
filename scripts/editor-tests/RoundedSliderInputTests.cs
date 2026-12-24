@@ -13,7 +13,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// 小数のスライダーの値の扱い(RoundedSliderInput。ゾーンカードと加工設定が同じ補助を使う): つまみのドラッグ・溝のクリック・
     /// 矢印キーで動かした値は小数 3 桁に丸めて書き、数値欄に打ち込んだ値は打ったまま書く。見せるのは 3 桁で、自動調整などが
-    /// 書いた桁の長い値は、利用者が触らない限り変えない。要素を通る道は、欄をテスト用の表示した窓のパネルへ移して確かめる
+    /// 書いた桁の長い値は、利用者が触らない限り変えない。要素を通る経路は、欄をテスト用の表示したウィンドウのパネルへ移して確かめる
     /// (パネルの無い要素は、値を変えてもコールバックを呼ばない)。ドラッグはスライダーの値を変えること、打ち込みは数値欄に
     /// フォーカスを置いて文字を変えることで代える(本物の入力は dev_safe の scripts/ui_input_check)。
     /// </summary>
@@ -41,7 +41,7 @@ namespace Iroca.EditorTests {
             _win = ScriptableObject.CreateInstance<IrocaWindow>();
             Assert.AreEqual(tex, AssetDatabase.GetAssetPath(_win.SourceTexture), "窓がテスト用のテクスチャを開いていない");
             typeof(IrocaWindow).GetMethod("CreateGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_win, null);
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
             // (パネルは作られ、イベントは届く)。この設定はテストごとに戻るので、閉じる TearDown でもう一度立てる。
             IgnoreNoGraphicsErrors();
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
@@ -80,7 +80,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 欄を表示した窓のパネルへ移し、名前でスライダーを引く。
+        // 欄を表示したウィンドウのパネルへ移し、名前でスライダーを探す。
         private Slider MountAndFind(string sectionName, string sliderName) {
             var section = _win.rootVisualElement.Q(sectionName);
             Assert.IsNotNull(section, $"欄 {sectionName} が組まれていない");

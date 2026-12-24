@@ -5,11 +5,11 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// 窓の上部の、AI の導入の案内(UI Toolkit。docs/ui-toolkit-migration.md の段 5b)。閉じられるお知らせの 1 つ(ほかのお知らせと
-    /// 一緒に、縦が足りなければ 1 行にまとめられる)。出すかは窓が <see cref="MaskSuggestSection.SetupBannerShown"/> で決める。
+    /// ウィンドウの上部の、AI の導入の案内(UI Toolkit。docs/ui-toolkit-migration.md の段 5b)。閉じられるお知らせの 1 つ(ほかのお知らせと
+    /// 一緒に、縦が足りなければ 1 行にまとめられる)。出すかはウィンドウが <see cref="MaskSuggestSection.SetupBannerShown"/> で決める。
     ///
     /// 帯(「閉じる」「今後表示しない」は帯の右)の下に、一度きりの有効化の操作を全幅で置く: Sentis が無ければ導入(導入中・失敗・
-    /// 版の差し替え・.onnx を取り込む別のパッケージの知らせとボタン)、モデルが無ければダウンロード(進み具合と中止、または失敗の
+    /// バージョンの差し替え・.onnx を取り込む別のパッケージの知らせとボタン)、モデルが無ければダウンロード(進み具合と中止、または失敗の
     /// 知らせとダウンロード・フォルダを開く)。状態は導入・ダウンロードの側にあり、ここは写すだけ(<see cref="Refresh"/>)。
     /// </summary>
     internal sealed class AiSetupView : VisualElement {
@@ -122,8 +122,8 @@ namespace Iroca {
             ShowBox(_installError, error != null,
                 error != null ? string.Format(Localization.AiSuggestInstallFailed, error) : null);
 
-            // この導線は「Sentis 統合アセンブリが不在」で出るため、対応範囲外の版が既に入っている場合も含む。押すと他ツールが
-            // 入れた Sentis を差し替えることになるので、黙って実行せず先に伝える。
+            // この導線は「Sentis 統合アセンブリが不在」で出るため、対応範囲外のバージョンが既に入っている場合も含む。押すと他ツールが
+            // 入れた Sentis を差し替えることになるので、知らせないまま実行せず、先に伝える。
             string replaced = idle ? MaskSuggestInstall.VersionThatWouldBeReplaced() : null;
             ShowBox(_versionReplace, replaced != null,
                 replaced != null

@@ -8,10 +8,10 @@ using UnityEngine.TestTools;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 背景の処理を Unity の Background Tasks の窓に出す項目(<see cref="BackgroundProgress"/>)が、終わり・取り消し・後始末の
-    /// どの道でも残らないこと(残ると Unity の右下で回り続ける)。
+    /// 背景の処理を Unity の Background Tasks のウィンドウに出す項目(<see cref="BackgroundProgress"/>)が、終わり・取り消し・後始末の
+    /// どの経路でも残らないこと(残ると Unity の右下で回り続ける)。
     /// Progress の項目は、Start・Report・Remove の結果がエディタの次の更新で一覧(EnumerateItems)に写るので、コマを挟んで見る。
-    /// 書き出しの道(終わり・再読み込みの前の取り消し・窓を閉じる)は WindowOutputParityTests が見る。
+    /// 書き出しの経路(終わり・再読み込みの前の取り消し・ウィンドウを閉じる)は WindowOutputParityTests が見る。
     /// </summary>
     public class BackgroundProgressTests {
         private const string Name = "Iroca test: background progress";

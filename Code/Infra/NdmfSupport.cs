@@ -6,20 +6,20 @@ using UnityEngine;
 namespace Iroca {
     /// <summary>NDMF が、このいろかの非破壊の色替えに使えるか。</summary>
     internal enum NdmfSupportState {
-        /// <summary>対応する版(asmdef の範囲 [1.8.0,2.0.0-0))が入っている。</summary>
+        /// <summary>対応するバージョン(asmdef の範囲 [1.8.0,2.0.0-0))が入っている。</summary>
         Supported,
         /// <summary>入っていない。</summary>
         Missing,
-        /// <summary>1.8.0 より前の版が入っている。</summary>
+        /// <summary>1.8.0 より前のバージョンが入っている。</summary>
         TooOld,
         /// <summary>2.0 以降(2.0 のベータ版を含む)が入っている。いろかがまだ対応していない。</summary>
         TooNew,
     }
 
     /// <summary>
-    /// NDMF が使えないときの扱い。版の判定は本体 asmdef の versionDefines(IROCA_NDMF_PRESENT・
+    /// NDMF が使えないときの扱い。バージョンの判定は本体 asmdef の versionDefines(IROCA_NDMF_PRESENT・
     /// IROCA_NDMF_TOO_NEW・IROCA_NDMF_INSTALLED)で決まる。範囲を変えるときは asmdef をそろえる。
-    /// 「前の版の仕上がりで確かめたレシピ」の確認は NDMF と関係が無いので、<see cref="OutdatedRecipeUpload"/> に置く。
+    /// 「前のバージョンの仕上がりで確かめたレシピ」の確認は NDMF と関係が無いので、<see cref="OutdatedRecipeUpload"/> に置く。
     /// </summary>
     internal static class NdmfSupport {
         public static NdmfSupportState State =>
@@ -64,7 +64,7 @@ namespace Iroca {
     /// 理由つきで止める(<see cref="NdmfSupport.ShouldBlockUpload"/>)。NDMF が使えるときは何もしない。
     /// <para>
     /// 「Iroca Recolor」は VRChat SDK があれば NDMF の有無に関係なく IEditorOnly なので、SDK はアップロードの
-    /// 確認でエラーにせず、ビルドで外す。ここで止めないと、色替えされないまま黙って上がる。
+    /// 確認でエラーにせず、ビルドで外す。ここで止めないと、何も知らせずに色替えされないまま上がる。
     /// </para>
     /// </summary>
     internal sealed class NdmfUploadGuard : VRC.SDKBase.Editor.BuildPipeline.IVRCSDKPreprocessAvatarCallback {

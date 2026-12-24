@@ -11,7 +11,7 @@ namespace Iroca {
     /// スポイト位置のあるゾーンは AI(MobileSAM)にその位置の提案を 1 件求めて証拠にし、位置の無いゾーン(色で指定)と、
     /// 提案が背景まで広がったときは証拠なしで導出する。結果は <see cref="ZoneAutoTuner.TuneResult.ApplyTo"/>
     /// でゾーンに当てる(UI・ハーネスと同じ写像)。
-    /// AI が無いときは、UI と同じく位置のあるゾーンを証拠なしの導出に落とさない(落とすとツヤを取りこぼす)。
+    /// AI が無いときは、UI と同じく位置のあるゾーンは証拠なしの導出に切り替えない(切り替えるとツヤを取りこぼす)。
     /// そのゾーンは新しいゾーンの初期値のまま残し、warnings で知らせる。
     ///
     /// AI の推論は EditorApplication.update で少しずつ進むので、この仕事もメインスレッドの <see cref="Advance"/>
@@ -25,7 +25,7 @@ namespace Iroca {
         private readonly Texture2D _texture;
         private readonly List<string> _zoneIds;
         private readonly List<string> _warnings;
-        // 作業解像度の原本(参照を 1 つ持つ。終わったら返す)と、AI の元のキー(窓のプレビューと同じ形)。
+        // 作業解像度の原本(参照を 1 つ持つ。終わったら返す)と、AI の元のキー(ウィンドウのプレビューと同じ形)。
         private NativePixels _pixels;
         private readonly string _key;
         // 除外マスク(状態のマスクを 1 回だけ展開する。終わったら返す)。漏れの確かめで外す範囲もここへ書いて、状態へ戻す。
@@ -182,7 +182,7 @@ namespace Iroca {
 
         // 漏れの確かめで外す範囲を、そのゾーンの「塗らない」へ書き、保存形式へ戻す(続くゾーンの自動調整と、最後の保存・比較が読む)。
         // 書き方はマスク操作の「ここは塗らない」と同じ(塗った範囲の記録が残り、「消す」で戻せる)。
-        // 線の段で含める範囲(外す部品の中の淡い線)があれば、続けて「ここも塗る」で書く(窓と同じ。外す範囲とは別の記録)。
+        // 線の段で含める範囲(外す部品の中の淡い線)があれば、続けて「ここも塗る」で書く(ウィンドウと同じ。外す範囲とは別の記録)。
         private void ApplyLeakExclusion(ColorZone zone, AutoTuneService.Run run) {
             if ((!run.HasLeakExclusion && !run.HasLeakInclusion) || _texture == null) {
                 return;
@@ -264,9 +264,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 調整を終えた・やめた後に呼ぶ。AI を使っていて、いろかの窓が 1 つも無ければ、推論のワーカー(GPU のメモリ)と
-        /// サービスが持つ元の画素の写しを手放す。窓は閉じるときに手放す(IrocaWindow.OnDestroy)が、窓を開かずに AI だけで
-        /// 使うと、次のスクリプトのリロードまで持ち続けていた。窓があれば、窓がまだ使うので手放さない。
+        /// 調整を終えた・やめた後に呼ぶ。AI を使っていて、いろかのウィンドウが 1 つも無ければ、推論のワーカー(GPU のメモリ)と
+        /// サービスが持つ元の画素のコピーを手放す。ウィンドウは閉じるときに手放す(IrocaWindow.OnDestroy)が、ウィンドウを開かずに
+        /// AI だけで使うと、次のスクリプトのリロードまで持ち続けていた。ウィンドウがあれば、まだ使うので手放さない。
         /// </summary>
         public void ReleaseAiIfNoWindow() {
             if (!_askedAi) {

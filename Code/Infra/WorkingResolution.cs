@@ -17,7 +17,7 @@ namespace Iroca {
     /// 色が少し違い得ることを、ウィンドウの案内(IrocaWindow.LargeSourceNoticeText)が知らせる。
     /// 2026-10-18〜25 は既定で取り込み後の寸法で処理し、「元の解像度で編集」で元の解像度に切り替えていた。
     /// プレビューの拡大表示は、処理した結果を取り込み後の寸法(<see cref="DisplaySize"/>)へ縮めて映す
-    /// (ゲームに出るのはその寸法。非破壊ビルドも同じ縮小を通る)。
+    /// (ゲームに出るのはその寸法。非破壊ビルドでも同じ縮小をする)。
     /// マスクの土台は元ファイルの寸法。処理側はマスクと画素の寸法が違っても対応する画素を引く
     /// (PixelProcessor.BuildMaskIndexMap)。縮小は面積平均。
     /// </summary>
@@ -89,7 +89,7 @@ namespace Iroca {
 
         /// <summary>
         /// デコード済みの元の解像度の画素(参照を受け取る)を、<paramref name="imported"/> の作業解像度にする。同じ寸法ならそのまま返し、
-        /// 違えば縮めた画素を返して受け取った参照を返す。縮小は <see cref="NativePixelsOf"/> と同じ。
+        /// 違えば、受け取った参照を Release して縮めた画素を返す。縮小は <see cref="NativePixelsOf"/> と同じ。
         /// </summary>
         public static NativePixels FitToWorkingSize(NativePixels source, Texture2D imported) =>
             imported == null ? source : FitToWorkingSize(source, imported.width, imported.height);
@@ -181,7 +181,7 @@ namespace Iroca {
             var active = RenderTexture.active;
             // 取り込み済みのテクスチャをそのまま Blit すると、GPU に最上位のミップが載っていないときに、下位のミップを引き伸ばした
             // 画素を「原本」として読む(Quality の Global Mipmap Limit が Half 以下・Mipmap Limit Group・ミップのストリーミング)。
-            // 同じ中身で上限もストリーミングも効かない写しを作り、それを Blit する(2026-11-13 の実測: 1 画素の市松の BC7 を
+            // 同じ中身で上限もストリーミングも適用されない写しを作り、それを Blit する(2026-11-13 の実測: 1 画素の市松の BC7 を
             // Half で読むと、全画素が最大 188 段ずれていた)。
             var full = CopyWithoutMipmapLimit(source, !srgb);
             try {
@@ -200,7 +200,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// source と同じ中身(圧縮されたままの生データ。全ミップ)で、ミップの上限もストリーミングも効かないテクスチャ
+        /// source と同じ中身(圧縮されたままの生データ。全ミップ)で、ミップの上限もストリーミングも適用されないテクスチャ
         /// (呼ぶ側が破棄する)。スクリプトで作ったテクスチャはストリーミングされず、上限は ignoreMipmapLimit で外す。
         /// 一時的に、圧縮した大きさ(4K BC7 で約 21MB)の CPU 側の写しと GPU への 1 回のアップロードが要る。
         /// 読めない(Read/Write が無効)・作れないときは null(呼ぶ側は source をそのまま使う)。
@@ -213,8 +213,8 @@ namespace Iroca {
             try {
                 copy = new Texture2D(source.width, source.height, source.format, source.mipmapCount, linear);
                 copy.LoadRawTextureData(source.GetRawTextureData<byte>());
-                // 上限を外す印は、生データを読み込んだ後・GPU へ上げる前に立てる。2022.3 では、Crunch の生データを読み込むと
-                // 印が既定(外さない)へ戻る(作るときに立てても戻る。2026-11-13 に DXT5Crunched で確認)。
+                // 上限を外すフラグは、生データを読み込んだ後・GPU へ上げる前に立てる。2022.3 では、Crunch の生データを読み込むと
+                // フラグが既定(外さない)へ戻る(作るときに立てても戻る。2026-11-13 に DXT5Crunched で確認)。
                 copy.ignoreMipmapLimit = true;
                 copy.Apply(updateMipmaps: false, makeNoLongerReadable: true);
                 return copy;

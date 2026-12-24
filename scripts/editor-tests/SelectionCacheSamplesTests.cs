@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 標本だけを控える選択キャッシュ(<see cref="SelectionCache.ForSamples"/>)が返す強さは、全画素を控えて同じ画素を読んだ値と
-    /// ビットまで同じこと。自動化の調査(iroca_inspect の points・coverage)が、ゾーンの数 × 全画素の控えを持たずに済むための作り。
+    /// 標本だけを保存する選択キャッシュ(<see cref="SelectionCache.ForSamples"/>)が返す強さは、全画素を保存して同じ画素を読んだ値と
+    /// ビットまで同じこと。自動化の調査(iroca_inspect の points・coverage)が、ゾーンの数 × 全画素のキャッシュを持たずに済むための作り。
     /// </summary>
     public class SelectionCacheSamplesTests {
         private const int W = 96, H = 64;
@@ -101,7 +101,7 @@ namespace Iroca.EditorTests {
                         nonZero++;
                     }
                 }
-                // 標本の控えは、全画素の読み方・通常の控えは標本の読み方に答えない。
+                // 標本のキャッシュは全画素の読み方に、通常のキャッシュは標本の読み方に答えない。
                 Assert.IsFalse(sampled.TryReadLatest(z.id, W, H, idx, new float[idx.Length]), "標本の控えが全画素の読み方に答えた");
                 Assert.IsFalse(full.TryReadSamples(z.id, W, H, new float[idx.Length]), "通常の控えが標本の読み方に答えた");
             }
@@ -113,7 +113,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0f, r[idx.Length - 4], "ゾーンの除外の画素が 0 でない");
             Assert.AreEqual(0f, r[idx.Length - 3], "共通の除外の画素が 0 でない");
 
-            // 2 回目: 通常の控えは選択を使い回し、標本の控えは毎回計算する。どちらも出力は同じ。
+            // 2 回目: 通常のキャッシュは選択を使い回し、標本のキャッシュは毎回計算する。どちらも出力は同じ。
             CollectionAssert.AreEqual(outFull, Run(full));
             CollectionAssert.AreEqual(outFull, Run(sampled));
         }

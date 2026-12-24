@@ -21,7 +21,7 @@ namespace Iroca {
                 return;
             }
             // 各出力画素は自分のフットプリントだけを読む(行並列で決定的)。
-            // コミット経路のメインスレッドで呼ばれるため、ここの短縮は UI の引っかかりに直接効く。
+            // コミット経路のメインスレッドで呼ばれるため、ここを短くすると UI の引っかかりがそのまま減る。
             Parallel.For(0, dh, MakeParallelOptions(), my => {
                 int sy0 = (int)((long)my * sh / dh);
                 int sy1 = (int)((long)(my + 1) * sh / dh);

@@ -131,7 +131,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void StaticApi_RefusesToReplaceAnExistingFileUnlessOverwrite() {
-            // 3 引数の版は既にあるファイルを置き換えない(以前は黙って置き換え、その画像を使うアバターの見た目まで変わった)。
+            // 3 引数の多重定義は既にあるファイルを置き換えない(以前は何も知らせずに置き換え、その画像を使うアバターの見た目まで変わった)。
             string src = _assets.WritePng("src", Enumerable.Repeat(Red, W * H).ToArray(), W, H);
             string output = _assets.Folder + "/out.png";
             var blue = RedToBlue(out _);
@@ -330,7 +330,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void SceneObject_SameNamedRootsOrChildren_AreNotGuessed() {
-            // 同じ名前のルート・途中の段の子が 2 つ以上あれば、黙って先頭を選ばず、#インスタンス ID とパスを並べて断る。
+            // 同じ名前のルート・途中の段の子が 2 つ以上あれば、何も知らせずに先頭を選ぶことはせず、#インスタンス ID とパスを並べて断る。
             // Recolor の avatar と Open も同じ探し方を使う。
             var a = new GameObject("IrocaDupRoot");
             var b = new GameObject("IrocaDupRoot");
@@ -438,7 +438,8 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Recolor_UnknownFields_MisspelledIsErrorAndOthersAreWarned() {
-            // JsonUtility は知らない欄を黙って捨てる。大文字小文字と '_' だけ違う欄は入れ子の中でも断り、ほかの知らない欄は warnings。
+            // JsonUtility は知らない欄を何も知らせずに捨てる。大文字小文字と '_' だけ違う欄は入れ子の中でも断り、
+            // ほかの知らない欄は warnings。
             string src = Halves();
             string json = IrocaAutomation.Recolor(Request(src, "preview", "[{\"from\":\"#C81E1E\",\"To\":\"#1A2B5C\"}]"));
             var failed = JsonUtility.FromJson<IrocaAutomation.RecolorTextureResult>(json);
@@ -449,7 +450,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(r.warnings.Any(w => w.Contains("'changes[0].note'")), string.Join("\n", r.warnings));
         }
 
-        // プリセットのスポイトの位置は、同じテクスチャで作ったプリセットのときだけ残す(窓の読み込みと同じ規則)。
+        // プリセットのスポイトの位置は、同じテクスチャで作ったプリセットのときだけ残す(ウィンドウの読み込みと同じ規則)。
         [Test]
         public void Recolor_Preset_KeepsSamplePositionOnlyOnTheSameTexture() {
             string src = Halves();
@@ -495,7 +496,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels), "静的 API");
         }
 
-        // 窓が無いと、次にプレビューの計算が走るとは限らない。色替えが終わったら作業配列と色の表を OS へ返す
+        // ウィンドウが無いと、次にプレビューの計算が走るとは限らない。色替えが終わったら作業配列と色の表を OS へ返す
         // (返さないと 8K で約 3GB が、次のスクリプトの読み込みまで残っていた)。
         [TestCase("preview", "[{\"name\":\"red\",\"at\":[0.25,0.5],\"to\":\"#1A2B5C\"}]")]
         [TestCase("png", "[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}]")]
@@ -530,7 +531,7 @@ namespace Iroca.EditorTests {
         }
 
         // 同じ名前で別の色を頼み直したら、前の場所の調整で導いた内部サンプルを残さない(残すと前の場所も塗る)。
-        // MCP の PNG も、窓の書き出しの既定と同じく取り込み設定を元から引き継ぐ(既定の Max Size 2048 では 4K が粗くなる)。
+        // MCP の PNG も、ウィンドウの書き出しの既定と同じく取り込み設定を元から引き継ぐ(既定の Max Size 2048 では 4K が粗くなる)。
         [Test]
         public void Recolor_Png_InheritsTheImportSettings() {
             string src = Halves();
@@ -570,7 +571,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public unsafe void ApplyChange_AnotherColor_ResetsEverythingDerivedFromThePreviousIsland() {
-            // 窓でサンプル色を取り直したときと同じに、前の島から導いた内部サンプルと 6 項目を既定へ戻す
+            // ウィンドウでサンプル色を取り直したときと同じに、前の島から導いた内部サンプルと 6 項目を既定へ戻す
             // (点検 自-3)。許容範囲などほかの調整値は残す。
             var state = IrocaSessionState.CreateDefault();
             state.zones.Clear();
@@ -737,7 +738,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // シーンの一覧のアバターの印は、登録の判定と同じ見方で付く。まとめ用の空のオブジェクトの下のアバターも一覧に出る。
+        // シーンの一覧のアバターの目印は、登録の判定と同じ見方で付く。まとめ用の空のオブジェクトの下のアバターも一覧に出る。
         [Test]
         public void Inspect_Scene_MarksAvatarsTheWayRegistrationSeesThem() {
             bool hasSdk = System.AppDomain.CurrentDomain.GetAssemblies()
@@ -851,7 +852,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Recolor_Avatar_UndoRestoresTheRecipeEvenWithoutTheWindow() {
-            // 窓を開いていなくても、登録済みのレシピの書き換えは Ctrl+Z(Undo)で戻る。
+            // ウィンドウを開いていなくても、登録済みのレシピの書き換えは Ctrl+Z(Undo)で戻る。
             string src = Halves();
             var tex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(src);
             bool hadRecipeFolder = UnityEditor.AssetDatabase.IsValidFolder(RecipeStore.DefaultFolder);
@@ -891,7 +892,7 @@ namespace Iroca.EditorTests {
 
         [UnityTest]
         public IEnumerator Recolor_Avatar_RecipeEditedWhileWaiting_IsNotOverwritten() {
-            // 自動調整を待つ間にレシピが編集された(窓の自動保存など)ら、仕上げで上書きせずにやめて、呼び直すよう伝える。
+            // 自動調整を待つ間にレシピが編集された(ウィンドウの自動保存など)ら、仕上げで上書きせずにやめて、呼び直すよう伝える。
             string src = Halves();
             var tex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(src);
             bool hadRecipeFolder = UnityEditor.AssetDatabase.IsValidFolder(RecipeStore.DefaultFolder);
@@ -1050,7 +1051,7 @@ namespace Iroca.EditorTests {
 
         [TestCase("preview", "[{\"at\":[0.25,0.5],\"to\":\"darkish blue\"}]", "'to' must be a color")]
         [TestCase("preview", "[{\"at\":[1.5,0.5],\"to\":\"#000000\"}]", "'at' must be [u, v]")]
-        // JsonUtility は素の NaN を NaN のまま読む(2022.3・6000.0)。以前は範囲の判定を通り、端の画素の色を拾った。
+        // JsonUtility は素の NaN を NaN のまま読む(2022.3・6000.0)。以前は範囲の判定を通り、端の画素の色を読み取った。
         [TestCase("preview", "[{\"at\":[NaN,0.5],\"to\":\"#000000\"}]", "'at' must be [u, v]")]
         [TestCase("preview", "[{\"at\":[0.5,Infinity],\"to\":\"#000000\"}]", "'at' must be [u, v]")]
         [TestCase("preview", "[{\"to\":\"#000000\"}]", "give 'at'")]
@@ -1319,8 +1320,9 @@ namespace Iroca.EditorTests {
             StringAssert.Contains("no recolor is in progress", r.error);
         }
 
-        // ─── 窓で開く(Open) ───
-        // 窓を実際に開くのは GUI のホストで確かめる(batchmode -nographics では窓を出さない)。ここでは何を開くかの解決だけ。
+        // ─── ウィンドウで開く(Open) ───
+        // ウィンドウを実際に開くのは GUI のホストで確かめる(batchmode -nographics ではウィンドウを出さない)。
+        // ここでは何を開くかの解決だけ。
 
         [Test]
         public void OpenTarget_TextureAndRecipeAndObject() {
@@ -1355,7 +1357,7 @@ namespace Iroca.EditorTests {
                 sampleColorSet = true,
                 targetColor = new Color(0.1f, 0.2f, 0.8f, 1f),
                 targetColorSet = true,
-                tolerance = ZonesJsonDefaults.Tolerance,   // ColorZone の既定は 0（何も拾わない）。UI の新規ゾーンと同じ値
+                tolerance = ZonesJsonDefaults.Tolerance,   // ColorZone の既定は 0（何も選ばない）。UI の新規ゾーンと同じ値
             };
             zone.EnsureId();
             var preset = new IrocaPresetData { name = "test" };

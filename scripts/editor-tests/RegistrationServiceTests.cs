@@ -118,7 +118,7 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
         }
 
-        // 断る理由のどれにも、窓が出す文がある(理由を足して文を足し忘れると、空の確認画面が出る)。
+        // 断る理由のどれにも、ウィンドウが出す文がある(理由を足して文を足し忘れると、空の確認画面が出る)。
         [Test]
         public void RegisterRefusalMessage_HasATextForEveryReason() {
             foreach (RegistrationService.Refusal r in System.Enum.GetValues(typeof(RegistrationService.Refusal))) {

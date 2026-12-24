@@ -28,13 +28,13 @@ namespace Iroca {
         private static string Keys(string text) => ShortcutText.For(text, ShortcutText.IsMac);
 
         private const string EnglishNoticeKey = IrocaPrefs.EnglishTranslationNoticeShown;
-        // 閉じたかの控え(描画のたびに EditorPrefs を読まない)。
+        // 閉じたかを覚えておく(描画のたびに EditorPrefs を読まない)。
         private static bool? s_englishNoticeClosed;
 
         /// <summary>
         /// 英語表示のとき（Auto 判定・手動選択どちらでも）、UI の英訳が AI 補助による機械翻訳であることを
         /// いろかのウィンドウ上部の帯で知らせるか。「閉じる」を押すまで出し、押したらこの PC ではもう出さない。
-        /// 以前はエディタ全体を止めるダイアログで、MCP から窓を開いた直後にも出て、OK を押すまで
+        /// 以前はエディタ全体を止めるダイアログで、MCP からウィンドウを開いた直後にも出て、OK を押すまで
         /// AI エージェントの次の操作が進まなかった。
         /// </summary>
         public static bool ShowEnglishTranslationNotice =>
@@ -137,7 +137,7 @@ namespace Iroca {
         public static string EnableReadWrite => IsJapanese
             ? "Read/Write を有効にする"
             : "Enable Read/Write";
-        // 元ファイルをほかのアプリがつかんでいるなどで開けないとき(ウィンドウの上の案内)。開けるようになると自分で読み直す。
+        // 元ファイルをほかのアプリがつかんでいるなどで開けないとき(ウィンドウの上の案内)。開けるようになると自動で読み直す。
         // 1 つ目は取り込み済みテクスチャ(Read/Write が有効)の画素で代えているとき、2 つ目は画素を取れていないとき。
         public static string SourceFileLockedUsingImported => IsJapanese
             ? "元ファイルを開けないため、取り込み済みテクスチャ（縮小・圧縮されたもの）の画素で表示しています。ほかのアプリがファイルを使っているか、同期サービスのオンライン専用ファイルかもしれません。開けるようになると、自動で読み直します。"
@@ -165,7 +165,7 @@ namespace Iroca {
         public static string LargeSourceExportNoticeFormat => IsJapanese
             ? "大きい画像です（{0}×{1}）。辺が 8192 を超えるので、編集・プレビュー・「アバターに非破壊で登録」はインポート設定の大きさ（{2}×{3}）で処理します。書き出し（「適用して保存」）は元の解像度で処理するため、書き出した画像とは色がわずかに違うことがあります。また書き出すときにメモリを {4:0} GB ほど使います（この PC は {5:0} GB）。足りないと Unity が重くなったり落ちたりするので、書き出す前にほかのアプリを閉じてください。"
             : "Large image ({0}×{1}). Because a side exceeds 8192, editing, the preview, and \"Register to Avatar (Non-Destructive)\" are processed at the import size ({2}×{3}). Exporting (\"Apply & Save\") is processed at the original resolution, so the exported image may differ slightly in color. Exporting also uses about {4:0} GB of memory (this PC has {5:0} GB). If memory runs short, Unity may slow down or crash, so close other apps before exporting.";
-        // PNG に gAMA があり、sRGB の印が無く、取り込みの「Ignore PNG file gamma」が切れているとき。{0} = gAMA の値(10 万分の 1 単位)。
+        // PNG に gAMA があり、sRGB チャンクが無く、取り込みの「Ignore PNG file gamma」が切れているとき。{0} = gAMA の値(10 万分の 1 単位)。
         public static string PngGammaNoticeFormat => IsJapanese
             ? "この PNG には gAMA（{0}）があり、sRGB の印がありません。Unity の取り込みはこのガンマで色を補正しますが、いろかはファイルの色のまま色替えするため、アバターで見える色と少し違うことがあります。そろえるときは、インポート設定の「Ignore PNG file gamma」を入れるか、PNG を sRGB で保存し直してください。"
             : "This PNG has a gAMA chunk ({0}) and no sRGB chunk. Unity's import corrects the colors with this gamma, but Iroca recolors the colors as stored in the file, so the colors on the avatar may differ slightly. To match them, turn on \"Ignore PNG file gamma\" in the import settings, or save the PNG again as sRGB.";
@@ -196,8 +196,8 @@ namespace Iroca {
             : "A list of colors to change and what to change them to. Where zones overlap, the upper one wins.";
         // 名前未設定ゾーンの表示名（マスク対象プルダウン・ドラッグゴースト等で使用）。
         public static string UnnamedZone => IsJapanese ? "ゾーン" : "Zone";
-        // 色を足す入口は「スポイトで…」のボタン（StartWithEyedropper / AddColorWithEyedropper）。
-        // こちらは色を決めていない空のゾーンを作る脇の入口なので、その旨が分かる名前にしている。
+        // 色を足すのに使うのは「スポイトで…」のボタン（StartWithEyedropper / AddColorWithEyedropper）。
+        // こちらは色を決めていない空のゾーンを作る補助のボタンなので、その旨が分かる名前にしている。
         public static string AddZone => IsJapanese ? "+ 空のゾーン" : "+ Empty Zone";
         public static string SampleColor => IsJapanese ? "サンプルカラー" : "Sample Color";
 
@@ -496,7 +496,7 @@ namespace Iroca {
         public static string NotifyMaskUndoTooOld => IsJapanese
             ? "マスクはこれより前へ戻せません（履歴が残っていません）"
             : "Masks cannot go back further (no history is left)";
-        // 戻せない版まで Undo したあと、マスクを直すか戻せる所まで Redo するまで、ウィンドウの上の帯に出す。
+        // マスクを戻せないところまで Undo したあと、マスクを直すか戻せる所まで Redo するまで、ウィンドウの上の帯に出す。
         public static string MaskUndoTooOldBanner => Keys(IsJapanese
             ? "マスクだけは、ここまで前へ戻せませんでした（古い履歴は手放しています）。ゾーンと設定は戻りましたが、マスクは戻す前のままです（なくなったゾーンのマスクは外しました）。Ctrl+Y でやり直せば、マスクも合っている状態に戻せます。"
             : "The masks could not go back this far (older history has been released). Zones and settings went back, but the masks stay as they were (masks of zones that no longer exist were removed). Press Ctrl+Y to redo back to where the masks match.");
@@ -641,7 +641,7 @@ namespace Iroca {
             : "No zones to apply. Add or enable a color zone first.";
         // 原本ファイル（PSD/TGA/EXR 等）を直接デコードできず、取り込み済みテクスチャの画素で
         // 書き出したときの注意。取り込み側は maxTextureSize の縮小・圧縮を受けているので、
-        // 出力が原本と同じ解像度・画質とは限らない。黙って書き出さないための表示。
+        // 出力が原本と同じ解像度・画質とは限らない。何も知らせずに書き出さないための表示。
         public static string ExportInterruptedByReload => IsJapanese
             ? "スクリプトの読み込みが始まったので書き出しを中止しました。ファイルは書かれていません。もう一度「適用して保存」を押してください。"
             : "The export was stopped because scripts started to reload. No file was written. Press Apply and Save again.";
@@ -725,8 +725,8 @@ namespace Iroca {
 
         // 実装は Unity 標準 Undo（Undo.PerformUndo）の薄いショートカットで、対象は「直前の操作」。
         // 直前がマスク編集とは限らない（スライダー変更やシーン編集かもしれない）ため、
-        // 「マスクを元に戻す」とは名乗らない。名乗ると、マスク以外が巻き戻ったとき破壊的な
-        // サプライズになる。
+        // 「マスクを元に戻す」という名前にはしない。その名前だと、マスク以外が巻き戻ったとき、
+        // 利用者が予期しない破壊的な結果になる。
         public static string UndoMask => Keys(IsJapanese ? "直前の操作を元に戻す（Ctrl+Z）" : "Undo Last Action (Ctrl+Z)");
 
         public static string MaskHintPaintOff => IsJapanese
@@ -792,11 +792,11 @@ namespace Iroca {
             ? "元の画像を読めませんでした（{0}）。ほかのソフトで開いていれば閉じ、同期サービスのオンライン専用ファイルならこの PC に保存してから、もう一度試してください。"
             : "The source image could not be read ({0}). If another app has it open, close it; if it is an online-only file of a sync service, keep it on this PC; then try again.";
         public static string EditSaveFailed => IsJapanese ? "編集内容の保存に失敗しました" : "Failed to save your edits";
-        // 窓の上の帯。保存の失敗は Console だけでは気づけない。
+        // ウィンドウの上の帯。保存の失敗は Console だけでは気づけない。
         public static string EditSaveFailedBanner => IsJapanese
             ? "編集内容をファイルに保存できていません。ディスクの空きと、プロジェクトの UserSettings フォルダの権限を確かめてください（直れば次の保存で書き込みます）。窓か Unity を閉じる・テクスチャを切り替えると、保存していない編集は消えます（その前に確かめます）。"
             : "Your edits could not be saved to a file. Check the free disk space and the permissions of the project's UserSettings folder (they are written at the next save once fixed). Edits that are not saved are lost when you close the window or Unity, or switch textures (you are asked first).";
-        // 保存に失敗したまま窓を閉じるときの、Unity 標準の確認(保存/破棄/キャンセル)の文。
+        // 保存に失敗したままウィンドウを閉じるときの、Unity 標準の確認(保存/破棄/キャンセル)の文。
         public static string EditSaveFailedCloseMessage => Keys(IsJapanese
             ? "いろか: 編集内容をファイルに保存できていません。「保存」でもう一度保存を試します（失敗したら閉じません）。「破棄」で閉じると、保存していない編集は消え、Ctrl+Z でも戻せません。"
             : "Iroca: Your edits could not be saved to a file. Choose Save to try again (the window stays open if it fails). If you discard, the unsaved edits are lost and cannot be undone.");
@@ -839,11 +839,11 @@ namespace Iroca {
         public static string RevealInProjectDisabledTooltip => IsJapanese
             ? "まだ保存していないので、表示するテクスチャがありません。「適用して保存」で保存すると使えます。"
             : "Nothing has been saved yet, so there is no texture to show. Save with \"Apply & Save\" to use this.";
-        // テクスチャを開く前の窓の見出し(その下に WorkflowHint の手順を出す)。
+        // テクスチャを開く前のウィンドウの見出し(その下に WorkflowHint の手順を出す)。
         public static string EmptyStateTitle => IsJapanese
             ? "いろかは、アバターのテクスチャの色を、塗った陰影を残したまま替えます。まず、色を替えたいテクスチャを選んでください。"
             : "Iroca changes the colors of an avatar texture while keeping its shading. Start by picking the texture to recolor.";
-        // 窓の見た目(USS)のファイルが見つからないとき(Console に 1 回だけ出す)。
+        // ウィンドウの見た目(USS)のファイルが見つからないとき(Console に 1 回だけ出す)。
         internal static string StyleSheetMissing(string file) => IsJapanese
             ? $"いろかの窓の見た目のファイル（{file}）が見つからないため、既定の見た目で表示しています。いろかの入れ方が崩れているかもしれません。VCC か ALCOM でいろかを入れ直してください。"
             : $"The Iroca window style file ({file}) was not found, so the window uses the default look. The Iroca installation may be broken. Reinstall Iroca with VCC or ALCOM.";
@@ -948,7 +948,7 @@ namespace Iroca {
             ? "このプロジェクトには Sentis {0} が導入済みですが、AI マスク提案は {1} でのみ動作確認しています。\n下のボタンを押すと {1} に差し替わります。他のツールが Sentis {0} を使っている場合は、そちらへの影響をご確認ください。"
             : "Sentis {0} is already installed in this project, but AI mask suggestion is verified only with {1}.\nThe button below will replace it with {1}. If another tool depends on Sentis {0}, please check the impact on it first.";
         public static string AiSuggestReplaceSentis => IsJapanese ? "AI 機能を有効化（Sentis を {0} に差し替え）" : "Enable AI Feature (Replace Sentis with {0})";
-        // .onnx を取り込む別のパッケージ（Barracuda など）が入っているとき。Unity は 1 つの拡張子を受け持つ取り込みが
+        // .onnx を取り込む別のパッケージ（Barracuda など）が入っているとき。Unity は 1 つの拡張子を受け持つインポーターが
         // 2 つあると両方とも使わなくなるので、Sentis を足すと両方の AI が動かなくなる（MaskSuggestInstall.OnnxImporterConflicts）。
         public static string AiSuggestOnnxConflict => IsJapanese
             ? "このプロジェクトには、.onnx ファイルを取り込む別のパッケージ（{0}）が入っています。Sentis を導入すると .onnx の取り込みがぶつかり、そのパッケージの AI モデルも、いろかの AI も使えなくなります。"
@@ -992,7 +992,7 @@ namespace Iroca {
         public static string AiSuggestDownloadTooltip => IsJapanese
             ? "MobileSAM の AI モデル 2 ファイル（合計約 44 MB、Apache-2.0 ライセンス）を\n{0}\nからダウンロードし、モデルフォルダへ自動配置します（sha256 検証つき。ライセンスの全文と NOTICE も一緒に置きます）"
             : "Download the two MobileSAM model files (about 44 MB total, Apache-2.0 license) from\n{0}\nand place them into the model folder automatically (with sha256 verification, together with the license text and NOTICE).";
-        // Unity の Background Tasks の窓とステータスバーに出す名前(BackgroundProgress)。
+        // Unity の Background Tasks のウィンドウとステータスバーに出す名前(BackgroundProgress)。
         public static string ProgressExportName => IsJapanese ? "いろか: テクスチャの書き出し" : "Iroca: Export Texture";
         public static string ProgressModelDownloadName => IsJapanese ? "いろか: AI モデルのダウンロード" : "Iroca: Download AI Models";
         public static string AiSuggestDownloading => IsJapanese ? "モデルをダウンロード中…" : "Downloading models...";
@@ -1012,7 +1012,7 @@ namespace Iroca {
         public static string AiSuggestEmptyProposal => IsJapanese
             ? "AI が領域を返しませんでした。別の場所を右クリックするか、右クリックの「小さめの部分で」「大きめの部分で」も試してください。\nどこを右クリックしても同じ場合は、内部コンパイル（Burst）の初期化に失敗している可能性があります。Unity を再起動すると直ります。"
             : "The AI returned no region. Try right-clicking elsewhere, or try \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.\nIf every click behaves this way, the internal compiler (Burst) may have failed to initialize — restarting Unity fixes it.";
-        // 右クリックの AI 提案の結果を窓の通知で知らせる(マスク編集の窓を閉じていても気づけるように)。英語の例外の文は入れない。
+        // 右クリックの AI 提案の結果をウィンドウの通知で知らせる(マスク編集ウィンドウを閉じていても気づけるように)。英語の例外の文は入れない。
         public static string NotifyAiSuggestFailed => IsJapanese
             ? "AI 提案に失敗しました（マスクは変わっていません）。右クリックからもう一度選ぶとやり直します。直らないときは Unity を再起動してください（詳しくはマスク編集の窓）"
             : "The AI suggestion failed (the mask is unchanged). Choose it again from the right-click menu to retry. If it keeps failing, restart Unity (details in the mask editing window).";
@@ -1286,11 +1286,11 @@ namespace Iroca {
         public static string AutoTuneEvidencePreparing => IsJapanese
             ? "AI の準備を待っています…"
             : "Waiting for the AI to get ready…";
-        // 自動調整は AI 提案を証拠にする。AI が無いときは従来導出へ落とさず中止して案内する。
+        // 自動調整は AI 提案を証拠にする。AI が無いときは従来の導出に切り替えず、中止して案内する。
         public static string AutoTuneNeedsAi => IsJapanese
             ? "自動調整には AI モデルが必要です。プレビューの右クリックの「AI を導入する…」から導入してください"
             : "Auto-tune requires the AI models. To set them up, right-click the preview and choose \"Set Up the AI…\"";
-        // 文面は「問題 → 原因 → 解決」で、頭に「エラー」を付けない(Editor Design System)。
+        // 文面は「問題 → 原因 → 解決」で、先頭に「エラー」を付けない(Editor Design System)。
         public static string AutoTuneAnalysisFailedFormat => IsJapanese
             ? "テクスチャの解析に失敗したため、自動調整を止めました（{0}）。もう一度押すか、許容範囲を手で合わせてください"
             : "Auto-tune stopped because analyzing the texture failed ({0}). Try again, or set Tolerance by hand";
@@ -1409,7 +1409,7 @@ namespace Iroca {
         // AI 準備バナー（メインウィンドウ上部）
         // 以前はウィンドウを開いた瞬間にモーダルで導入・ダウンロードを求めていた。
         // Editor 全体をブロックするうえ「あとで」を選ぶと案内ごと消え、自動調整だけが
-        // 黙って使えない状態になっていたため、常に見える非モーダルの帯へ移した。
+        // 何も知らせないまま使えない状態になっていたため、常に見える非モーダルの帯へ移した。
         // ─────────────────────────────────────────────────────────────
         public static string AiBannerSentis => IsJapanese
             ? "自動調整と AI マスク提案（実験的）を使うには Unity Sentis の導入が必要です（未導入でも色替えとマスクの手描きは使えます）。"
@@ -1608,7 +1608,7 @@ namespace Iroca {
             : "Clicking the preview with the Eyedropper records the position, and Auto-tune uses the AI mask suggestion there as a hint.\nChanging the color from the color field clears the position.";
 
         // ─────────────────────────────────────────────────────────────
-        // 詳細パラメータの小見出し（同じ「彩度」でも役割の違うものが平坦に並んでいた）
+        // 詳細パラメータの小見出し（同じ「彩度」でも役割の違うものが区別なく並んでいた）
         // ─────────────────────────────────────────────────────────────
         public static string ZoneGroupSelection => IsJapanese ? "選択の範囲" : "Selection Range";
         public static string ZoneGroupHighlight => IsJapanese ? "ハイライト（光沢・明部）" : "Highlights";
@@ -1730,7 +1730,7 @@ namespace Iroca {
             ? "シーンに、このテクスチャを書き出した画像を使っているマテリアルが {0} 個あります。非破壊で色替えするには、「アバターに非破壊で登録」で元のテクスチャに戻してください（登録のときにまとめて戻せます）。"
             : "{0} material(s) in the scene use an image exported from this texture. To recolor non-destructively, switch them back to the original texture with \"Register to Avatar (Non-Destructive)\" (it does this for you when registering).";
         public static string RegisterRecipeNew => IsJapanese ? "{0}（新しく作ります）" : "{0} (new)";
-        // 結び付いていない窓から、登録先などにある同じテクスチャのレシピを流用するとき、その中身が窓と違えば出す。{0} = レシピのパス。
+        // 結び付いていないウィンドウから、登録先などにある同じテクスチャのレシピを流用するとき、その中身がウィンドウと違えば出す。{0} = レシピのパス。
         public static string RegisterRecipeOverwriteFormat => Keys(IsJapanese
             ? "レシピ（{0}）の今の中身を、いろかウィンドウの今の内容で置き換えます（Ctrl+Z で戻せます）。"
             : "The current content of the recipe ({0}) is replaced with what is in the Iroca window now (Ctrl+Z restores it).");
@@ -1744,7 +1744,7 @@ namespace Iroca {
                 : char.ToUpperInvariant(cause[0]) + cause.Substring(1)
                   + ", so non-destructive recoloring is not available. Exporting images still works. " + NdmfFix(state);
         }
-        // 狭い窓で出す短い案内。全文はツールチップと「アバターに非破壊で登録」を押したときに出す。
+        // 狭いウィンドウで出す短い案内。全文はツールチップと「アバターに非破壊で登録」を押したときに出す。
         internal static string NdmfUnavailableShort => IsJapanese
             // 「NDMF」で始めない: Unity は空白で先に折り返すので、狭い幅で「NDMF」だけが 1 行目に残った。
             ? "非破壊の色替えは使えません（NDMF が使えないため）。画像の書き出しは使えます。"
@@ -1806,7 +1806,7 @@ namespace Iroca {
         public static string BindToRecipeTooltip => Keys(IsJapanese
             ? "このレシピに結び付けて、その内容（アバターの色）を読み込みます。今の編集は置き換わりますが、Ctrl+Z で戻せます。以後の編集はこのレシピに保存されます。"
             : "Links to this recipe and loads its content (the avatar's colors). This replaces the current edits; Ctrl+Z brings them back. Later edits are saved to this recipe.");
-        // 結び付いていたレシピが Project で消されたとき（窓の通知）。
+        // 結び付いていたレシピが Project で消されたとき（ウィンドウの通知）。
         public static string BoundRecipeDeletedNotice => IsJapanese
             ? "結び付いていたレシピが消えました。今の編集はレシピに入らず、アバターにも反映されません。"
             : "The linked recipe was deleted. Your edits are no longer saved to a recipe and do not reach the avatar.";
@@ -1814,7 +1814,7 @@ namespace Iroca {
         public static string RecipeReloadedFormat => Keys(IsJapanese
             ? "レシピ「{0}」がいろかの外で変わっていたので、読み直しました。Ctrl+Z で読み直す前の内容に戻せます（戻すと、レシピもその内容になります）。"
             : "The recipe \"{0}\" was changed outside Iroca, so it was reloaded. Press Ctrl+Z to go back to what you had before (the recipe then gets that content).");
-        // 保存先のレシピの中身を読めない（新しい版のいろかで作られた・壊れた）とき。窓の「保存先のレシピ」の下に出す。
+        // 保存先のレシピの中身を読めない（新しい版のいろかで作られた・壊れた）とき。ウィンドウの「保存先のレシピ」の下に出す。
         public static string BoundRecipeUnreadable => IsJapanese
             ? "このレシピは読めません（新しい版のいろかで作られたか、壊れています）。いろかでの編集はこのレシピに保存されず、登録もできません。いろかを最新の版に更新してください。"
             : "This recipe cannot be read (it was made with a newer version of Iroca, or it is broken). Edits in Iroca are not saved to it, and you cannot register with it. Update Iroca to the latest version.";
@@ -1855,7 +1855,7 @@ namespace Iroca {
         public static string OutputCheckedButtonTooltip => Keys(IsJapanese
             ? "このレシピの今の版の仕上がりを確かめたことにします（シーンのプレビューや再生で色を見てから押します）。この案内とアップロードのときの確認が出なくなります。Ctrl+Z で戻せます。"
             : "Marks this recipe's result in this version as checked (press it after looking at the colors in the scene preview or in Play mode). This notice and the confirmation at upload no longer appear. Ctrl+Z restores it.");
-        // いろかの窓で開いたとき。{0} は RecipeOutdatedFormat と同じ。
+        // いろかのウィンドウで開いたとき。{0} は RecipeOutdatedFormat と同じ。
         public static string RecipeOutdatedNoticeFormat => IsJapanese
             ? "このレシピは、いろかの {0} の版で作られました。今の版では仕上がりが変わることがあります"
             : "This recipe was made with a version of Iroca {0}. The result can look different in this version";
@@ -1969,7 +1969,7 @@ namespace Iroca {
             : "The check only reads the same public listing that VCC / ALCOM reads. Apart from the connection details that reach GitHub with any request (your IP address and the Unity version), nothing is sent. Updating is done in VCC / ALCOM.\nListing: " + UpdateCheck.ListingUrl;
 
         // ─────────────────────────────────────────────────────────────
-        // Undo の名前（Unity の Edit メニューの「元に戻す」「やり直し」に出る）。どれも頭に製品名を付け、ほかの
+        // Undo の名前（Unity の Edit メニューの「元に戻す」「やり直し」に出る）。どれも先頭に製品名を付け、ほかの
         // ツールの操作と見分けられるようにする。名前は表示だけで、Undo のまとまり（CollapseUndoOperations）は
         // グループの番号で決まるので、言語を切り替えても動きは変わらない。
         // ─────────────────────────────────────────────────────────────

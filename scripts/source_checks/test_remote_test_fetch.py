@@ -28,7 +28,7 @@ _CHILD = (
 
 
 class _FakeTransport:
-    """popen_agent が呼ばれるたびに、台本の次の振る舞い（書くバイト数・止まるか・終了コード）で fetch.tar を返す。"""
+    """popen_agent が呼ばれるたびに、`script` の次の振る舞い（書くバイト数・止まるか・終了コード）で fetch.tar を返す。"""
 
     def __init__(self, tar: Path, script: list[tuple[int, str, int]]):
         self.tar = tar

@@ -9,7 +9,7 @@ namespace Iroca {
     /// <see cref="PixelProcessor.ProcessPixelsArray"/> の入口はこの型だけを受け取る。以前は
     /// プレビュー 2 段・詳細プレビュー・単体/一括エクスポート・Automation・ハーネスの各呼び出し元が
     /// セッションから 8 個の値を位置引数で並べ直しており、1 つ取り違えても（どれも float/int なので）
-    /// コンパイルが通り、テストが測る経路と製品の経路が黙って食い違い得た。
+    /// コンパイルが通り、テストが測る経路と製品の経路が気づかないうちに食い違い得た。
     /// 全フィールドを取るコンストラクタしか無いので、設定を 1 つ足すと全呼び出し元がコンパイル
     /// エラーになり、書き漏れが起きない。
     ///
@@ -35,7 +35,7 @@ namespace Iroca {
         public readonly int holeFillPasses;
         public readonly int holeFillMinNeighbors;
         public readonly float relaxedSatMin;
-        // 読むだけで効かない: 緩和マッチが使わなくなり、処理はどこも読まない。セッション・レシピ・プリセット・zones JSON の
+        // 読み込むだけで結果に影響しない: 緩和マッチが使わなくなり、処理はどこも読まない。セッション・レシピ・プリセット・zones JSON の
         // 欄との往復(古いデータの値を落とさない)のためだけに持ち回る。選択キャッシュの鍵にも入れない。
         public readonly float relaxedSatRamp;
         public readonly bool useDecontamination;

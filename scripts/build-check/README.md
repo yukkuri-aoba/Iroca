@@ -53,14 +53,14 @@ dotnet build scripts/build-check/IrocaEditorTests.csproj -p:UnityPackagesPath="<
 ```
 
 - 参照はテストの asmdef と同じ: 本体（`IrocaEditor.csproj`）・`UnityEngine.TestRunner`・`UnityEditor.TestRunner`・
-  Unity の NUnit。アセンブリの名前も `Iroca.EditorTests` にして、本体の `InternalsVisibleTo` が効くようにしてある。
+  Unity の NUnit。アセンブリの名前も `Iroca.EditorTests` にして、本体の `InternalsVisibleTo` が有効になるようにしてある。
 - `UnityEngine.TestRunner` と `UnityEditor.TestRunner` は、Unity と同じく Unity Test Framework のパッケージのソースから
   作る（`unity-test-framework/` の 2 本）。代わりの型は作らない（Unity に無い API を使ったテストがここだけ通るのを防ぐ）。
 - パッケージ（`com.unity.test-framework`・`com.unity.ext.nunit`）の置き場は `UnityTestFramework.props` で決まる:
   `-p:UnityPackagesPath=` → 環境変数 `IROCA_UNITY_PACKAGES` → テストを回すホストの `Library/PackageCache`
   （`-p:EditorTestsHostProject=` か `IROCA_TESTS_HOST`。既定はほかの check と同じ `..\Avatar_Projects\Iroca_Dev`）。
 - ホストを持たない環境（クラウド・CI）は `bash scripts/build-check/fetch-unity-test-framework.sh <置き場>` で、Unity の
-  パッケージの配布元から Unity 2022.3.22f1 の既定の版（test-framework 1.1.33・ext.nunit 1.0.6）を sha256 を確かめて取る。
+  パッケージの配布元から Unity 2022.3.22f1 の既定のバージョン（test-framework 1.1.33・ext.nunit 1.0.6）を sha256 を確かめて取る。
   Unity Companion License の物なのでリポジトリには入れない。
 - NDMF を使うテスト（`#if IROCA_NDMF_PRESENT`）は、NDMF が無いので外れる。
 - 手元の交互 A/B（`Run-EditorTests.ps1 -AllowForeignCode` で Code だけを基準の木へ向ける）は、テストのアセンブリ全体が
@@ -140,7 +140,7 @@ dotnet build scripts/build-check/IrocaPipelineCheck.csproj -p:PipelineHostProjec
 
 ## 想定運用
 
-- ローカル: コミット前の素振り (`dotnet build scripts/build-check/`)
+- ローカル: コミット前の確認 (`dotnet build scripts/build-check/`)
 - CI: GitHub Actions の job として「Unity Editor を起動せずに通る最低限の型チェック」
   を回す（Unity Hub を CI に入れるより安価）
 - 変更直後: Code/ を書き換えたらすぐ呼んで構文エラーを即検知

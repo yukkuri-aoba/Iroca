@@ -8,7 +8,7 @@ namespace Iroca {
     /// 持ち続ける相手(GenericMenu・ShowNotification・titleContent・配列)には new GUIContent を渡す。少し後で書き換わる。
     /// </summary>
     internal static class TempContent {
-        // 1 つのコントロールが読むまでに別の Of が挟まっても壊れない数(ローカル変数に受けて数行後に使う所がある)。
+        // 1 つのコントロールが読むまでに別の Of が挟まっても上書きされない数(ローカル変数に受けて数行後に使う所がある)。
         private const int RingSize = 16;
 
         private static readonly GUIContent[] s_ring = CreateRing();

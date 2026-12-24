@@ -17,7 +17,7 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 namespace Iroca.EditorTests {
     /// <summary>
     /// AI 提案を使った後に残るプロセスのメモリ(Private)の内訳を調べる診断(aiSuggest のケースを使う)。
-    /// 区切りごとに、Unity と Mono の数え方に加えて、プロセスのアドレス空間を VirtualQuery でなめて、
+    /// 区切りごとに、Unity と Mono の数え方に加えて、プロセスのアドレス空間を VirtualQuery で走査して、
     /// 確保の単位(AllocationBase)ごとのコミット量を取る。始めと比べて増えた確保を種類(NT ヒープ・セグメントヒープ・
     /// スレッドのスタック・それ以外)つきで書き出す。
     /// 実行: 環境変数 IROCA_AI_BREAKDOWN_REPORT を立てて

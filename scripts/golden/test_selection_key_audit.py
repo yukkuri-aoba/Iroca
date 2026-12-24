@@ -14,7 +14,7 @@ PixelProcessor の選択キャッシュは「選択に影響する ColorZone フ
   - SELECTION_IRRELEVANT の記載が実在フィールドと食い違えば fail（台帳の陳腐化防止）。
   - キー側に「無関係」フィールドが入っているのは安全側（ミスヒットが増えるだけ）なので
     許容する（BuildSelectionKey の設計コメントと同じ方針）。
-  - そのものは鍵に入れず、鍵に入れた派生の値（bool など）を通して選択に効くフィールドは
+  - そのものは鍵に入れず、鍵に入れた派生の値（bool など）を通して選択に影響するフィールドは
     SELECTION_VIA_DERIVED に分け、派生の値ごとの `SELKEY-DERIVED <名前> 1`（その値が変わる 2 つの
     ゾーンで鍵が違う）を要求する。1 つずつ動かす監査だけだと、派生の値を鍵から消しても気づけない
     （2026-11-10 まで塗り先の色と模様保持を「選択に無関係」と誤って分類していた。点検 B-7③）。
@@ -45,13 +45,13 @@ SELECTION_IRRELEVANT = {
     "autoRecolorAnchor",   # 再着色アンカー正規化のみ(マッチはスポイト色のまま)
     "sampleColorSet",  # 自動調整の可否判定のみ(マッチ経路では未参照)
     "targetColorSet",  # UI の手順案内のみ(選択・再着色では未参照)
-    "derivedValueBlend",  # 自動調整が導いた模様保持の控え。塗り先を変えたときの導き直し(ZoneEdits.SetTarget)だけが読む
-    "autoTunedStamp",  # 自動調整が入れた値の印。手で触ったかの判定(AutoTuneService.UntouchedByUser)だけが読む
+    "derivedValueBlend",  # 自動調整が導いた模様保持を覚えておく値。塗り先を変えたときの導き直し(ZoneEdits.SetTarget)だけが読む
+    "autoTunedStamp",  # 自動調整が入れた値の目印。手で触ったかの判定(AutoTuneService.UntouchedByUser)だけが読む
     "layerIndex",      # 非推奨(優先度はリスト並び順へ移行済み)
     "detailFoldout",   # UI 折りたたみ状態(NonSerialized)
 }
 
-# そのものは鍵に入れないが、鍵に入れた派生の値を通して選択に効くフィールド → その派生の値の名前。
+# そのものは鍵に入れないが、鍵に入れた派生の値を通して選択に影響するフィールド → その派生の値の名前。
 # 派生の値はハーネスの --selkey-audit が `SELKEY-DERIVED <名前> <0|1>` で出す。
 SELECTION_VIA_DERIVED = {
     # 白へ抜ける途中のほぼ白を 2 回目に戻すか(PixelProcessor.NearWhiteRecolorIsGentle)。
@@ -141,7 +141,7 @@ def test_derived_selection_inputs_change_the_key(audit_output):
         "  (派生の値の式を変えた)ので、ゾーンを選び直す。")
 
 
-# 派生の値が選択に効かないゾーン(白へ抜ける途中のほぼ白を戻す段が走らない。PixelProcessor.EnclosedNearWhiteMayRun)。
+# 派生の値が選択に影響しないゾーン(白へ抜ける途中のほぼ白を戻す段が走らない。PixelProcessor.EnclosedNearWhiteMayRun)。
 # そこでは派生の値が変わっても鍵は変わらない(塗り先の色を動かすたびに選択を計算し直さない)。
 NEAR_WHITE_INERT = {"rectMode", "highlightRecoveryOff", "hueNotTrusted"}
 
@@ -150,7 +150,7 @@ def test_derived_value_is_left_out_where_it_does_not_apply(audit_output):
     """白へ抜ける途中のほぼ白を戻す段が走らないゾーンでは、塗り先の色・模様保持を動かしても鍵が変わらない。
 
     鍵が変わらないのに選択が変わる誤り(古い選択の使い回し)は、選択を使い回したバッチと単発実行の突き合わせ
-    (dev_safe の test_harness_batch_parity)が見る。ここは、効かないゾーンで鍵から外れていること(速さの約束)を見る。
+    (dev_safe の test_harness_batch_parity)が見る。ここは、影響しないゾーンで鍵から外れていること(速さの約束)を見る。
     """
     inert = {}
     for ln in audit_output:

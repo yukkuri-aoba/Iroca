@@ -2,8 +2,8 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 namespace Iroca {
     /// <summary>
-    /// AI に見せる道具（iroca_inspect・iroca_recolor・iroca_open）の説明文。MCP for Unity の連携（Code/McpIntegration）と
-    /// 公式の Unity CLI の連携（Code/PipelineIntegration）が、同じ文をここから引く（AI とマニュアルで書き方を 1 つにするため）。
+    /// AI に見せるツール（iroca_inspect・iroca_recolor・iroca_open）の説明文。MCP for Unity の連携（Code/McpIntegration）と
+    /// 公式の Unity CLI の連携（Code/PipelineIntegration）が、同じ文をここから参照する（AI とマニュアルで書き方を 1 つにするため）。
     /// 属性の引数に使うので const。AI が読むので英語。
     /// </summary>
     internal static class AutomationToolText {

@@ -24,8 +24,8 @@ namespace Iroca {
         private static bool s_warned;
 
         /// <summary>
-        /// 窓の USS とフォントを <paramref name="root"/> に付ける(付いていれば何もしない)。見つからなければ 1 回だけ Console に出す。
-        /// いろかの窓・マスク編集の窓・インスペクター(段 3)が同じ 1 枚を使う。
+        /// ウィンドウの USS とフォントを <paramref name="root"/> に付ける(付いていれば何もしない)。見つからなければ 1 回だけ Console に出す。
+        /// いろかのウィンドウ・マスク編集のウィンドウ・インスペクター(段 3)が同じ 1 枚を使う。
         /// </summary>
         public static void AddWindowSheet(VisualElement root) {
             // フォントは USS が見つからなくても付ける(OS で替わるので C# で決める)。

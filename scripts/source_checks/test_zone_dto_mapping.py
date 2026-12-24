@@ -6,9 +6,9 @@
   scripts/headless-run/Harness.cs       BuildZone(ZoneCfg)  … テストが測るハーネスの入口
   Code/Debug/ReproDump.cs               ToDto(ColorZone)    … 現場の再現データ書き出し
 
-JsonUtility は未知のフィールドを黙って捨てる。ZoneDto にフィールドを足して BuildZone へ
-写し忘れると、zones JSON に書いた設定が MCP / batchmode でだけ黙って効かない。製品と
-ハーネスの BuildZone は「同一の写像」とコメントでしか担保されておらず、片側だけ直すと
+JsonUtility は未知のフィールドを何も知らせずに捨てる。ZoneDto にフィールドを足して BuildZone へ
+写し忘れると、zones JSON に書いた設定が MCP / batchmode でだけ何も知らせずに反映されない。製品と
+ハーネスの BuildZone が「同一の写像」であることはコメントに書いてあるだけなので、片側だけ直すと
 テストが製品でない設定を測る（過去の useFloodFill の乖離と同じ型）。ここで次を機械検査する:
 
   1. 製品の BuildZone が読む z.X の集合が ZoneDto のフィールド集合と一致する

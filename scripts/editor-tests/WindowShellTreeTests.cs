@@ -10,8 +10,8 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 窓の殻(UI Toolkit)の木を組み、窓の状態が要素へ写ること(docs/ui-toolkit-migration.md の段 2)。
-    /// 窓は表示せず、CreateGUI を直に呼んで木だけを作る(UI Test Framework は使わない)。見るのは、要素が組まれていることと、
+    /// ウィンドウの殻(UI Toolkit)のツリーを組み、ウィンドウの状態が要素へ写ること(docs/ui-toolkit-migration.md の段 2)。
+    /// ウィンドウは表示せず、CreateGUI を直に呼んでツリーだけを作る(UI Test Framework は使わない)。見るのは、要素が組まれていることと、
     /// 状態(開いているテクスチャ・書き出しの設定・テクスチャの有無で変わる表示)が写ることだけで、見た目は撮影の比較で見る。
     /// </summary>
     public class WindowShellTreeTests {

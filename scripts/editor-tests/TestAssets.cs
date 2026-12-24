@@ -124,14 +124,14 @@ namespace Iroca.EditorTests {
 
         /// <summary>
         /// PNG ファイルの最初の IDAT の deflate の中身だけを壊す(最初のブロックの種類を予約値の 11 にする)。チャンクの CRC は
-        /// 付け直すので、見出しと寸法は読めて、展開で初めて失敗する。取り込みはし直さない(取り込み済みのテクスチャは前のまま)。
+        /// 付け直すので、ヘッダーと寸法は読めて、展開で初めて失敗する。取り込みはし直さない(取り込み済みのテクスチャは前のまま)。
         /// </summary>
         public static void BreakPngDeflate(string path) {
             byte[] bytes = File.ReadAllBytes(path);
             for (int at = 8; at + 12 <= bytes.Length;) {
                 int length = bytes[at] << 24 | bytes[at + 1] << 16 | bytes[at + 2] << 8 | bytes[at + 3];
                 if (bytes[at + 4] == 'I' && bytes[at + 5] == 'D' && bytes[at + 6] == 'A' && bytes[at + 7] == 'T') {
-                    bytes[at + 8 + 2] |= 0x06;   // zlib の見出し 2 バイトの次 = 最初のブロックの見出し(BTYPE は 2〜3 ビット目)
+                    bytes[at + 8 + 2] |= 0x06;   // zlib のヘッダー 2 バイトの次 = 最初のブロックのヘッダー(BTYPE は 2〜3 ビット目)
                     uint crc = Crc32(bytes, at + 4, 4 + length);
                     int c = at + 8 + length;
                     bytes[c] = (byte)(crc >> 24);

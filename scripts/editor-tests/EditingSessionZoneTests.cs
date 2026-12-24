@@ -212,7 +212,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0.3f, Zones[0].valueBlend);
         }
 
-        // 穴埋めの余白は、縁を混色の割合で塗るゾーン(既定の色のあるゾーン)では効かないので、窓はスライダーを押せなくして
+        // 穴埋めの余白は、縁を混色の割合で塗るゾーン(既定の色のあるゾーン)では使われないので、ウィンドウはスライダーを押せなくして
         // 理由をツールチップに出す(点検 2026-11-09 選-4)。判定は Core の PixelProcessor.IsMixtureBandZone と同じ。
         [Test]
         public void HoleFillMargin_IsDisabledWithTheReason_ForMixtureBandZones() {

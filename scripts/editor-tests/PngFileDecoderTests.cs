@@ -12,8 +12,8 @@ using Object = UnityEngine.Object;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// PNG を Mono のヒープの外へ読む口(<see cref="PngFileDecoder"/>)が LoadImage と同じ画素になること。扱わない形式と壊れたファイルは
-    /// null を返して LoadImage に任せること。元ファイルの読み口(<see cref="TextureIO.DecodeSourceFile"/>)の結果が前の経路と同じこと。
+    /// PNG を Mono のヒープの外へ読むクラス(<see cref="PngFileDecoder"/>)が LoadImage と同じ画素になること。扱わない形式と壊れたファイルは
+    /// null を返して LoadImage に任せること。元ファイルを読むメソッド(<see cref="TextureIO.DecodeSourceFile"/>)の結果が前の経路と同じこと。
     /// 圧縮テクスチャを GPU で展開した値が GetPixels32 に近いこと。
     /// </summary>
     public class PngFileDecoderTests {
@@ -117,7 +117,7 @@ namespace Iroca.EditorTests {
             WriteBigEndian(s, Crc(name, data));
         }
 
-        // claimedWidth・claimedHeight: 見出し(IHDR)に書く寸法(既定は W と行の数。画素のデータはいつも rows)。
+        // claimedWidth・claimedHeight: ヘッダー(IHDR)に書く寸法(既定は W と行の数。画素のデータはいつも rows)。
         private string WritePng(string name, int depth, int colorType, byte[][] rows, int bpp, byte[] plte = null, byte[] trns = null,
             int interlace = 0, bool splitIdat = false, uint claimedWidth = W, uint claimedHeight = 0, uint? gama = null, bool srgb = false) {
             string path = Path.Combine(_dir, name + ".png");
@@ -423,7 +423,7 @@ namespace Iroca.EditorTests {
             Assert.IsNull(PngFileDecoder.TryDecode(trns), "tRNS");
         }
 
-        // 見出しの寸法が、データの量からあり得ないほど大きい(deflate は約 1032 倍より縮まない)。画素を確保する前に null を返す
+        // ヘッダーの寸法が、データの量からあり得ないほど大きい(deflate は約 1032 倍より縮まない)。画素を確保する前に null を返す
         // (16384×16384 の RGBA を名乗ると 1GB を確保していた)。
         [Test]
         public void HugeClaimedSize_WithLittleData_IsRejectedBeforeAllocating() {
@@ -513,7 +513,7 @@ namespace Iroca.EditorTests {
 
         // Quality の Global Mipmap Limit が Half のときも、最上位のミップ(= GetPixels32 と同じ画素)を読む。以前は取り込み済みの
         // テクスチャをそのまま GPU で展開していて、GPU に載っているのが半分の解像度のミップだけになり、それを引き伸ばした
-        // 画素を原本として読んでいた(窓・書き出し・非破壊ビルドの全部)。GPU が要るので、-Graphics を付けて回したときだけ効く。
+        // 画素を原本として読んでいた(ウィンドウ・書き出し・非破壊ビルドの全部)。GPU が要るので、-Graphics を付けて回したときにだけ確かめられる。
         [TestCase(TextureImporterFormat.DXT1, 1)]
         [TestCase(TextureImporterFormat.DXT5, 1)]
         [TestCase(TextureImporterFormat.DXT1Crunched, 1)]

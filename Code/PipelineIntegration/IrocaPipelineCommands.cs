@@ -5,7 +5,7 @@
 // （Unity 6.0 以降）が入っているときだけコンパイルされる（asmdef の versionDefines + defineConstraints による
 // IROCA_PIPELINE_PRESENT ゲート）。配布パッケージ本体は com.unity.pipeline への依存ゼロを保つ。
 //
-// 駆動経路: `unity mcp` では 1 コマンドが 1 つの道具になり、名前は <group>_<name>（iroca_inspect・iroca_recolor・iroca_open）。
+// 駆動経路: `unity mcp` では 1 コマンドが 1 つのツールになり、名前は <group>_<name>（iroca_inspect・iroca_recolor・iroca_open）。
 // MCP for Unity の連携（Code/McpIntegration）と同じ名前・同じ引数・同じ説明文（AutomationToolText）にして、AI とマニュアルで
 // 書き方を 1 つにする。`unity command iroca recolor --texture ... --changes '[...]'` でも呼べる。
 // 各コマンドは IrocaAutomation の公開静的 API を薄く包むだけで、判断は持たない。
@@ -99,7 +99,7 @@ namespace Iroca.PipelineIntegration {
             return WriteAutomationResult(cmd, json, "recolor failed");
         }
 
-        /// <summary>いろかの窓で開く（<see cref="IrocaAutomation.Open"/>）。人が手直しする入口。</summary>
+        /// <summary>いろかのウィンドウで開く（<see cref="IrocaAutomation.Open"/>）。人が手直しする入口。</summary>
         [CliCommand(Group, "open", AutomationToolText.OpenDescription, Effect = CommandEffect.Idempotent)]
         internal static ExitCode Open(
             CommandContext cmd,

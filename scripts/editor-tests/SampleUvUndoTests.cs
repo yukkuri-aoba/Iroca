@@ -8,8 +8,8 @@ using UnityEngine;
 namespace Iroca.EditorTests {
     /// <summary>
     /// スポイト位置（ColorZone.sampleUV）が Undo/Redo で sampleColor と対で戻るか。
-    /// 位置は自動調整が AI 提案の証拠を取るアンカーで、消えると次の自動調整が黙って
-    /// 「スポイト位置なし」の導出へ落ちる。以前は Undo の外に置いて色の食い違いで
+    /// 位置は自動調整が AI 提案の証拠を取るアンカーで、消えると次の自動調整が何も知らせずに
+    /// 「スポイト位置なし」の導出に切り替わる。以前は Undo の外に置いて色の食い違いで
     /// 無効化していたため、Ctrl+Y で色だけ戻って位置が失われていた。
     /// Undo の書き戻しは Unity のシリアライザが行うので、実機でしか検査できない。
     /// </summary>
@@ -75,7 +75,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void SameColorRepick_MovesPositionUndoably() {
             Pick(Red, Uv1);
-            Pick(Red, Uv2); // 同じ色を別の島で拾い直す
+            Pick(Red, Uv2); // 同じ色を別の島でスポイトし直す
             Assert.AreEqual(Uv2, Zone.sampleUV);
             Undo.PerformUndo();
             Assert.AreEqual(Uv1, Zone.sampleUV, "位置だけの変更も 1 ステップで戻る");
@@ -114,7 +114,7 @@ namespace Iroca.EditorTests {
 
         // サンプル色を取り直したら、前の部位の島から導いた値(内部サンプル・包絡ゲート・彩度天井・穴埋めの余白・
         // 照合の上限距離)を既定へ戻す(点検 自-3)。許容範囲は残す。Undo 1 回で色と一緒に戻る。同じ色を別の場所で
-        // 拾い直しただけなら残す。
+        // スポイトし直しただけなら残す。
         [Test]
         public void ColorRepick_ClearsTheValuesDerivedFromThePreviousIsland_AndUndoBringsThemBack() {
             Pick(Red, Uv1);

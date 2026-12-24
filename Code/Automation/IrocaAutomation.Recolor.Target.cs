@@ -24,7 +24,7 @@ namespace Iroca {
         /// <summary>
         /// apply='avatar'(アバターへの登録)ができない理由。できるなら null。
         /// Play 中に付けたコンポーネントは Play を止めると消え、書き出し画像から元へ戻したマテリアル(アセット)だけが
-        /// 残る。NDMF が使えないと、登録しても色替えされず、アップロードはいろかの安全装置が止める(窓の登録は
+        /// 残る。NDMF が使えないと、登録しても色替えされず、アップロードはいろかの安全装置が止める(ウィンドウの登録は
         /// 警告を出すが、AI への結果には出せない)。どちらも登録しないで断り、できることを案内する。
         /// </summary>
         internal static string AvatarApplyBlocked(bool playing, NdmfSupportState ndmf) {
@@ -45,9 +45,9 @@ namespace Iroca {
 
         /// <summary>
         /// 作業解像度の原本を読む(<see cref="ExportPipeline.ReadSource"/>。参照 1 で返すので呼んだ側が Release する)。
-        /// いろかの窓が同じ元ファイルを読んだ画素を持っていて、読んだ後にファイルが変わっていなければ、デコードし直さずに
+        /// いろかのウィンドウが同じ元ファイルを読んだ画素を持っていて、読んだ後にファイルが変わっていなければ、デコードし直さずに
         /// それを共有する(同じデコーダ・同じ作業解像度なので同じ画素。呼ぶたびにメインスレッドで 4K を読み直していた)。
-        /// 共有した画素は窓のプレビューも読んでいるので書き換えない(色替えは写してから。<see cref="Compare"/>)。
+        /// 共有した画素はウィンドウのプレビューも読んでいるので書き換えない(色替えはコピーしてから。<see cref="Compare"/>)。
         /// ファイルを開けなければ Locked で、<paramref name="openError"/> に OS の理由(<see cref="UnreadablePixels"/> で文にする)。
         /// </summary>
         private static ExportPipeline.SourceKind ReadWorkingPixels(string abs, Texture2D tex, out NativePixels pixels,

@@ -160,7 +160,7 @@ def test_detector():
 
 
 def test_every_layer_is_in_the_table():
-    """フォルダを足したら許可表にも足す（載っていない層は自分しか使えない扱いで、黙って広がらないように）。"""
+    """フォルダを足したら許可表にも足す（載っていない層は自分しか使えない扱いで、気づかないうちに広がらないように）。"""
     layers = {layer_of(rel) for rel in _sources()}
     missing = sorted(layers - set(ALLOWED))
     assert not missing, f"ALLOWED に載っていない層があります: {missing}"
@@ -179,7 +179,7 @@ def _assembly_of_folder(folder: Path) -> str:
 
 
 def test_every_source_is_in_the_assembly_of_its_layer():
-    """層とアセンブリの対応が表のとおりであること（asmref を忘れると、本体の asmdef に吸われて境目が消える）。"""
+    """層とアセンブリの対応が表のとおりであること（asmref を忘れると、本体の asmdef に含まれて境目が消える）。"""
     wrong = []
     for path in CODE_DIR.rglob("*.cs"):
         rel = path.relative_to(REPO_ROOT).as_posix()

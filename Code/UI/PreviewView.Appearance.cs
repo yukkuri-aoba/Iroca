@@ -27,7 +27,7 @@ namespace Iroca {
         /// </summary>
         private void TickAppearance() {
             if (Event.current.type == EventType.Layout) {
-                // 本体が裏のタブでも(別窓のプレビューだけが描かれる)、今のテクスチャのマテリアルを使う。
+                // 本体が裏のタブでも(別ウィンドウのプレビューだけが描かれる)、今のテクスチャのマテリアルを使う。
                 _host?.RefreshMaterialColors();
             }
             var report = AppearanceReport;

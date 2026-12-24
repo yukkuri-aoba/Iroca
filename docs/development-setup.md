@@ -19,7 +19,7 @@
 
 ## 1. 前提ソフト
 
-| 要素 | 版 | 備考 |
+| 要素 | バージョン | 備考 |
 |---|---|---|
 | Unity | **2022.3.22f1** | ハーネスは `UnityEngine.CoreModule.dll` だけあれば動く（未インストール時の代替は testing-architecture.md 参照） |
 | .NET SDK | 8.0+ | ハーネス・build-check のビルド |
@@ -52,7 +52,7 @@ git switch develop
 
 ## 3. clone 直後に 1 回だけ実行する 5 つ
 
-**どれも飛ばすと「壊れる」のではなく「静かに検査されなくなる」。** 順に実行する。
+**どれも飛ばすと「壊れる」のではなく「気づかないうちに検査されなくなる」。** 順に実行する。
 
 ```powershell
 # (1) pre-commit フック（視覚レビューの出荷ゲート）を有効化。dev_safe（別のリポジトリ）にもある（2026-11-10〜）
@@ -92,7 +92,7 @@ skip したのは `test_autotune_evidence`（ワンショット）・`test_assis
 （追加操作後）・`test_oneshot_vs_preset`（プリセット比較）、つまり**主経路の品質ゲート全部**。
 `freeze_sam_fixtures.py` 実行後は同じ 2 ファイルが `57 passed, 12 xfailed`（skip 0）になる。
 **「緑に見えるのにゲートが走っていない」状態を避けるため、(5) は必須**。
-2026-11-21 から、ワンショット・追加操作後（窓で行き着く状態の入口 `dev_safe/scripts/oneshot.py`）はハーネスがその場で
+2026-11-21 から、ワンショット・追加操作後（ウィンドウで行き着く状態の入口 `dev_safe/scripts/oneshot.py`）はハーネスがその場で
 埋め込みを作るので、埋め込みが無くても skip しない（上の数字はそれより前の測り方のもの）。凍結した埋め込みを読む
 テスト（細い描き込みの提案など）と `holdout_eval.py` のために、(5) は今も要る。
 
@@ -140,22 +140,22 @@ Unity 6 の確認用に、VRChat SDK も NDMF も入れない検証ホストを 
 （リポジトリは無く、手元で作る）: `Iroca_U6`（6000.0.67f1・`com.unity.ai.inference` 2.4.1・test-framework 1.4.6）と
 `Iroca_U2022`（2022.3.22f1・`com.unity.sentis` 2.1.3・test-framework 1.1.33）。どちらも
 `Link-HostPackage.ps1 -WithEditorTests` で繋ぎ、`Run-EditorTests.ps1 -HostProject <ホスト>` で EditMode テストを回す
-（Unity は、ホストの `ProjectSettings/ProjectVersion.txt` の版が Unity Hub の既定の場所に入っていればそれで開く。
-別の版で開くときだけ `-UnityExe <Unity.exe>`）。6.5 以降で必要になる修正の一覧と、最新の Unity の DLL でコンパイルを確かめる手順は
+（Unity は、ホストの `ProjectSettings/ProjectVersion.txt` のバージョンが Unity Hub の既定の場所に入っていればそれで開く。
+別のバージョンで開くときだけ `-UnityExe <Unity.exe>`）。6.5 以降で必要になる修正の一覧と、最新の Unity の DLL でコンパイルを確かめる手順は
 `docs/unity-version-migration.md`。
 `Iroca_U2022` は本物の AI 推論（Sentis）のテストのホストも兼ね、テスト用 PC にも同じ名前で置いてある（2026-11-22〜）。
 `python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U2022 -Graphics` で回る。2026-12-23 から、エディタが要る実行は開発機で回る（Unity の規約で同時に使えるのは 1 台）。
 `Iroca_U6` もテスト用 PC に同じ名前で置いてある（2026-11-27〜。Unity 6000.0.67f1 も入れた）。
-`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload` で、Unity 6 の台本が回る。
-作り直すときは、開発機のこのホストから Library と UserSettings を除いて写し、相手で `Link-HostPackage.ps1 -WithEditorTests` で繋ぐ
+`python tools/remote_test.py -- tools/editor_tests.py --host Iroca_U6 -UndoReload` で、Unity 6 のスクリプトが回る。
+作り直すときは、開発機のこのホストから Library と UserSettings を除いて写し、テスト用 PC で `Link-HostPackage.ps1 -WithEditorTests` で繋ぐ
 （`docs/testing-architecture.md` の「EditMode もテスト用 PC で回せる」）。
 
 UI を作り込むなど、コードを直しては Unity で見るのを繰り返すときは、軽いホスト `Iroca_Lite` を使う
-（2026-11-12〜。リポジトリは無く、手元で作る）。待ち時間の大半は、コンパイルの後のドメインリロードで、他のパッケージの
+（2026-11-12〜。リポジトリは無く、手元で作る）。待ち時間の大半はコンパイルの後のドメインリロードで、その時間は他のパッケージの
 `InitializeOnLoad` にかかっている。Iroca_Dev ではリロードが約 5 秒かかり、そのうち約 3 秒はこの処理だった。
 Iroca_Lite ではリロードが 1.4〜1.8 秒になる（8 回の中央値は約 1.5 秒。MCP for Unity を入れない場合は約 1.0 秒。
 2022.3.22f1・GUI での実測。MCP を足した直後の起動では、はじめの数回が 2.5 秒ほどかかった）。いろかを外しても約 1.5 秒で、
-いろか自身の分は約 50 ms とばらつきの範囲だった。
+いろか自身の分は約 50 ms で、ばらつきの範囲だった。
 作り方: `Iroca_U2022` の `manifest.json` から test-framework を抜き、MCP for Unity を Iroca_Dev と同じコミットで足す
 （いろか・`com.unity.sentis` 2.1.3・MCP だけにする）。ProjectSettings を写して色空間を Linear にし、
 `Link-HostPackage.ps1`（テストは繋がない）で繋ぐ。VRChat SDK・NDMF・lilToon が要る確認は Iroca_Dev で行う。
@@ -163,7 +163,7 @@ Iroca_Dev と同時に開くと、MCP のサーバーに Unity が 2 台つな�
 勝手には切り替えない。まだ選んでいないセッションのツールだけがエラーになるので、`set_active_instance` で選ぶ。
 MCP が繋がらなくなったとき（`ECONNREFUSED`・Unity が見えない）は `python tools/unity_mcp_check.py`（落ちていれば `--start`）で点検する。手順は `docs/unity-mcp-recovery.md`。
 AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
-Unity 6 で窓の見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
+Unity 6 でウィンドウの見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
 （2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
 NDMF が有るときの表示（「④ アバターに反映」）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
 `Iroca_LiteVRC_U2022` を使う（SDK 3.11.0-beta.1 の Unity 6 は、初めて開くと「Input Settings Updated」のダイアログで止まる）。
@@ -207,13 +207,13 @@ Unity 本体が要るもの（EditMode テストの実行・`RuntimeParityTests`
     グラデの継ぎ目と品質ゲートは通った。GitHub の dev_safe に、0.3.0 の作業でした基準の作り直しが入っていない
     ためと見ている（作業は dev-0.3.0 の worktree の dev_safe 複製で行われた）。
   - `freeze_sam_fixtures.py` は、追跡している凍結ロジット（`*_logits.bin` / `*_scores.bin`）も作り直す。Linux の
-    onnxruntime では最下位ビットが Windows と違うので、`setup.sh` は作り直した後に追跡している版へ戻す。
+    onnxruntime では最下位ビットが Windows と違うので、`setup.sh` は作り直した後に追跡しているバージョンへ戻す。
 
 ## どのリポジトリにも入らないもの
 
 | もの | 復元方法 |
 |---|---|
-| Unity 本体・VRChat SDK・lilToon 等の再配布物 | Unity Hub / VPM（版は `ProjectVersion.txt` と `vpm-manifest.json` で固定） |
+| Unity 本体・VRChat SDK・lilToon 等の再配布物 | Unity Hub / VPM（バージョンは `ProjectVersion.txt` と `vpm-manifest.json` で固定） |
 | `mobile_sam_*.onnx` | `scripts/Fetch-Models.ps1`（Iroca-Models から sha256 検証つき） |
 | SAM エンコーダ埋め込み・ハーネス実行キャッシュ | 上記 (5) と初回テスト実行で再生成 |
 | `mobile_sam.pt`（モデル再エクスポート元） | 上流 MobileSAM から取得（`dev_safe/ml/README.md`） |

@@ -150,7 +150,7 @@ namespace Iroca.EditorTests {
             Assert.AreSame(innerRecipe, r4.recipe);
         }
 
-        // 登録前に窓が保留している「影の色を合わせる」マテリアルは、持ち主のいないライブの差し替えに付く(シーンのプレビューで
+        // 登録前にウィンドウが保留している「影の色を合わせる」マテリアルは、持ち主のいないライブの差し替えに付く(シーンのプレビューで
         // 影の色が合う)。登録済みのテクスチャでは使わない(設定はコンポーネントのもの)。
         [Test]
         public void Targeting_PendingShadowMatch_AppliesToTheLiveReplacementBeforeRegistration() {
@@ -364,7 +364,7 @@ namespace Iroca.EditorTests {
         }
 
         private static void AssertPixelsIfGpu(Texture rt, Texture2D source, bool expectRed) {
-            // batchmode の -nographics では RenderTexture の読み戻しが効かないので、寸法だけ確かめる。
+            // batchmode の -nographics では RenderTexture を読み戻せないので、寸法だけ確かめる。
             Assert.AreEqual((source.width, source.height), (rt.width, rt.height));
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
                 return;

@@ -72,7 +72,7 @@ namespace Iroca.EditorTests {
             var excludeBase = Mask(N, IsBase);
 
             var noExclusion = Tune(N / 2, null, 0);
-            var sameSize = Tune(N, excludeBase, N);              // 証拠と除外が同じ寸法(前から効いていた道)
+            var sameSize = Tune(N, excludeBase, N);              // 証拠と除外が同じ寸法(以前から除外が反映されていた経路)
             var otherSize = Tune(N / 2, excludeBase, N);         // 証拠が半分の寸法(以前は除外が無視された)
 
             Assert.IsNotNull(sameSize.evidenceDiag, "証拠つきの導出を通っていない(テストの場面が証拠として使えない)");

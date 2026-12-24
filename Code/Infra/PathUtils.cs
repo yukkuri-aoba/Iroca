@@ -65,7 +65,7 @@ namespace Iroca {
         internal static bool IsInvalidNameChar(char c) => c < 32 || InvalidNameChars.IndexOf(c) >= 0;
 
         // Windows の予約デバイス名(拡張子有無・大小無視で衝突する)。これらの名前のファイルは
-        // そのままでは作成に失敗するため、前置 '_' で退避する。
+        // そのままでは作成に失敗するため、前に '_' を付けて回避する。
         internal static readonly string[] ReservedNames = {
             "CON", "PRN", "AUX", "NUL",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -82,7 +82,7 @@ namespace Iroca {
                 name = fallback;
             }
             name = ReplaceInvalidNameChars(name);
-            // Windows は末尾の '.' / ' ' を無言で除去するため、そのままだと保存名と参照名がずれる。
+            // Windows は末尾の '.' / ' ' を何も知らせずに除去するため、そのままだと保存名と参照名がずれる。
             name = name.TrimEnd('.', ' ');
             if (name.Length == 0) {
                 name = fallback;
@@ -110,7 +110,7 @@ namespace Iroca {
         /// <summary>
         /// いろかの書き出し名の接尾辞（&lt;元の名前&gt;_recolored.png）。書き出し（ExportPipeline / ExportView）と、
         /// 書き出し物から元へ辿る探索（MeshUvLocator）が共有する。片側だけ変えると非破壊登録やメッシュ探索が
-        /// 黙って外れるため 1 か所に置く。表示文言（Localization・NdmfMessages）にも同じ綴りがある。
+        /// 気づかないうちに外れるため 1 か所に置く。表示文言（Localization・NdmfMessages）にも同じ綴りがある。
         /// </summary>
         internal const string RecoloredSuffix = "_recolored";
 

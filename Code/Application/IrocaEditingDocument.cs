@@ -8,7 +8,7 @@ namespace Iroca {
     /// 巻き戻るのは編集内容だけになる(ウィンドウを記録していたときは、ズーム・前後比較・開閉・書き出しの設定まで一緒に戻った)。
     /// <para>
     /// HideAndDontSave なので、シーンの切り替えとドメインリロードを生き残り、シーンにもアセットにも保存されない。エディタを
-    /// 終了すると消える(ウィンドウが保存の控えとディスクから作り直す)。Unity は ScriptableObject をファイル名と同名のクラスで
+    /// 終了すると消える(ウィンドウが、保存しておいたコピーとディスクから作り直す)。Unity は ScriptableObject をファイル名と同名のクラスで
     /// 引くので、単独のファイルに置く。
     /// </para>
     /// </summary>
@@ -19,7 +19,7 @@ namespace Iroca {
         // マスクの版の番号(中身は MaskHistory)。Undo に載るのはこの番号だけで、session.maskState はいつも空。
         [SerializeField] internal long maskRevision;
 
-        // Unity が中身を書き戻した(Undo/Redo・ドメインリロード)印。
+        // Unity が中身を書き戻した(Undo/Redo・ドメインリロード)ことを示すフラグ。
         // Undo.undoRedoPerformed はエディタ全体の Undo で呼ばれるので、シーンや別ウィンドウの
         // Ctrl+Z でも、これが立っていなければ編集内容は変わっていない。Undo の書き戻しは
         // シリアライザ経由で OnAfterDeserialize を通る(UndoRestoreSignalTests が実機で確かめている)。
@@ -34,7 +34,7 @@ namespace Iroca {
             return doc;
         }
 
-        /// <summary>前に呼んでから Unity が中身を書き戻していれば true(印は消える)。</summary>
+        /// <summary>前に呼んでから Unity が中身を書き戻していれば true(フラグは消える)。</summary>
         internal bool ConsumeRestored() {
             bool restored = _restoredByUnity;
             _restoredByUnity = false;
@@ -43,7 +43,7 @@ namespace Iroca {
 
         void ISerializationCallbackReceiver.OnBeforeSerialize() { }
 
-        // 読み込みスレッドから呼ばれることがあるので、印を立てる以外のことはしない。
+        // 読み込みスレッドから呼ばれることがあるので、フラグを立てる以外のことはしない。
         void ISerializationCallbackReceiver.OnAfterDeserialize() => _restoredByUnity = true;
     }
 }

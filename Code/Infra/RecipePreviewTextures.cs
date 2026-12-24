@@ -35,7 +35,7 @@ namespace Iroca {
 
         private static readonly Task<Texture2D> Nothing = Task.FromResult<Texture2D>(null);
 
-        // 鍵 = RecipeTextureBuilder.CacheKey(レシピの中身・元テクスチャの取り込み結果・コードの版を含む)。
+        // 鍵 = RecipeTextureBuilder.CacheKey(レシピの中身・元テクスチャの取り込み結果・コードのバージョンを含む)。
         // レシピを編集すると鍵が変わるので、古い借り手が返すまで古いテクスチャも残る。
         private static readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>();
 

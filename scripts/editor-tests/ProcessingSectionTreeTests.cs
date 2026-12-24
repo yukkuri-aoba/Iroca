@@ -12,8 +12,8 @@ using UnityEngine.UIElements;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 加工設定の欄(ProcessingSection)とプレビューを本体に描かない間の案内の欄(PreviewDetachedView。docs/ui-toolkit-migration.md の
-    /// 段 5a)の木を組み、文書の値が要素へ写ることと、書き込みの入口が Undo 1 手で書くこと。要素を通る道(値を変える → コールバック →
-    /// 入口)は、欄をテスト用の表示した窓のパネルへ移して確かめる(パネルの無い要素は、値を変えてもコールバックを呼ばない)。
+    /// 段 5a)のツリーを組み、文書の値が要素へ写ることと、書き込みの入口が Undo 1 手で書くこと。要素を通る経路(値を変える → コールバック →
+    /// 入口)は、欄をテスト用の表示したウィンドウのパネルへ移して確かめる(パネルの無い要素は、値を変えてもコールバックを呼ばない)。
     /// </summary>
     public class ProcessingSectionTreeTests {
         private const int W = 4, H = 4;
@@ -132,7 +132,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, Q<Slider>(Section, "iroca-processing-edge-feather").value, 1e-3f, "Undo がスライダーに写っていない");
         }
 
-        // 要素を通る道: 表示した窓のパネルで値を変えると、コールバックが窓の入口を呼んで文書に書き、1 回の Undo で戻る。
+        // 要素を通る経路: 表示したウィンドウのパネルで値を変えると、コールバックがウィンドウの入口を呼んで文書に書き、1 回の Undo で戻る。
         // 写す(SetValueWithoutNotify)だけでは書かない。
         [Test]
         public void ChangingTheElement_WritesThroughTheWindowEntry() {
@@ -142,7 +142,7 @@ namespace Iroca.EditorTests {
             _win.RefreshSections();
             var section = Section;
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
             // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない
             // (この設定はテストごとに戻る。閉じる時は TearDown でもう一度立てる)。
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
@@ -171,7 +171,7 @@ namespace Iroca.EditorTests {
             Undo.PerformUndo();
             Assert.AreEqual(3, _win.Session.antiAliasCleanup, "スライダーが 1 回の Undo で戻らない");
 
-            // 見出しの折りたたみを押す(値を変える)と、窓の開閉の状態に写る(保存する内容ではないので Undo には載せない)。
+            // 見出しの折りたたみを押す(値を変える)と、ウィンドウの開閉の状態に写る(保存する内容ではないので Undo には載せない)。
             Q<Foldout>(section, "iroca-processing-foldout").value = false;
             Assert.IsFalse(_win.ProcessingFoldout, "折りたたみの操作が窓の状態に写らない");
         }
@@ -213,7 +213,7 @@ namespace Iroca.EditorTests {
         }
 
         // 横並びでプレビューを別ウィンドウへ切り出している間は、プレビューの列の頭に案内を出す。利用者が別ウィンドウを閉じたら、
-        // 閉じた窓が UI の版を進め、次の殻の見回り(定期の写し直しを待たない)で案内が隠れ、本体がプレビューを描く側へ戻る。
+        // 閉じたウィンドウが UI の版を進め、次の殻の状態確認(定期の写し直しを待たない)で案内が隠れ、本体がプレビューを描く側へ戻る。
         [Test]
         public void ClosingThePreviewWindow_HidesTheColumnGuideOnTheNextPoll() {
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;

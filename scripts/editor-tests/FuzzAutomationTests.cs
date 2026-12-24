@@ -275,7 +275,8 @@ namespace Iroca.EditorTests {
                 Object.DestroyImmediate(avatar);
                 CleanUp(beforeRoot, beforeAssets, beforeProject);
             }
-            // 作業配列・色の表は、窓が無ければ色替えのたびに返す(AutomationTests.*_ReturnsTheWorkArraysAndColorTable)。ときどき確かめる
+            // 作業配列・色の表は、ウィンドウが無ければ色替えのたびに返す(AutomationTests.*_ReturnsTheWorkArraysAndColorTable)。
+            // ときどき確かめる
             if (seed % 250 == 249) {
                 CheckMemoryReturned(seed);
             }
@@ -634,7 +635,7 @@ namespace Iroca.EditorTests {
             info.Api = "Open";
             string target = Pick(r, "", " ", "NoSuchObject_x", "#99999999", "#abc", "FuzzAvatar", "FuzzAvatar/Body", "FuzzAvatar/Nope",
                 _f + "/missing.png", _f + "/missing.asset", "Assets/../x", new string('q', r.Next(100, 30000)), "\0", _f + "/note.txt", _note);
-            // 開けるものを渡すと窓が開く(普段の使い方の確かめは別のテスト)。ここは失敗の経路だけ
+            // 開けるものを渡すとウィンドウが開く(普段の使い方を確かめるのは別のテスト)。ここは失敗の経路だけ
             if (ExistsAsAsset(target)) {
                 target = "NoSuchObject_x";
             }
@@ -642,7 +643,7 @@ namespace Iroca.EditorTests {
             Respond(info, IrocaAutomation.Open(target));
         }
 
-        // 窓が開く(= Open が成功する)ものか。ここは失敗の経路だけを流したいので、アセットとして読めるものは渡さない。
+        // ウィンドウが開く(= Open が成功する)ものか。ここは失敗の経路だけを流したいので、アセットとして読めるものは渡さない。
         private static bool ExistsAsAsset(string target) {
             if (string.IsNullOrEmpty(target) || target.Length > 400 || target.IndexOf((char)0) >= 0) {
                 return false;
@@ -708,7 +709,7 @@ namespace Iroca.EditorTests {
                     _rec.Observe("mcp: request is not parseable by Newtonsoft (not sent)");
                     return;
                 }
-                // 開けるものが当たると窓が開く(ここは失敗の経路だけ)。target が木の中で別の値に変わっていたら確かめて避ける
+                // 開けるものが当たるとウィンドウが開く(ここは失敗の経路だけ)。target が木の中で別の値に変わっていたら確かめて避ける
                 if (req.Contains("Assets/") && ExistsAsAsset(Convert.ToString(tree.TryGetValue("target", out object t0) ? t0 : null, CultureInfo.InvariantCulture) ?? "")) {
                     _rec.Observe("mcp: open request names an existing asset (not sent)");
                     return;
@@ -721,7 +722,7 @@ namespace Iroca.EditorTests {
             return FuzzJson.Parse(json) is Dictionary<string, object> d && d.TryGetValue("_mcp_status", out object s) ? s as string : null;
         }
 
-        // 検査のために、依頼の texture・output・apply・overwrite を(読めれば)控える。
+        // 検査のために、依頼の texture・output・apply・overwrite を(読めれば)記録する。
         private void NoteRequest(CaseInfo info, string req) {
             try {
                 var req2 = JsonUtility.FromJson<IrocaAutomation.RecolorRequest>(req);
@@ -732,7 +733,7 @@ namespace Iroca.EditorTests {
                     info.Overwrite = req2.overwrite;
                 }
             } catch (Exception) {
-                // 読めない依頼は、製品が断るかを見る(控えは空のまま)
+                // 読めない依頼は、製品が断るかを見る(記録は空のまま)
             }
         }
 

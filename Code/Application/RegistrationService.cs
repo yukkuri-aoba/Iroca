@@ -26,7 +26,7 @@ namespace Iroca {
             Undecided,
             /// <summary>使うレシピの中身を読めない(新しい版のいろかで作られた・壊れた)。上書きすると戻せない。</summary>
             RecipeUnreadable,
-            /// <summary>結び付いているレシピが外(git など)で書き換わっている。窓の古い内容で上書きせず、読み直してからにする。</summary>
+            /// <summary>結び付いているレシピが外(git など)で書き換わっている。ウィンドウの古い内容で上書きせず、読み直してからにする。</summary>
             RecipeChangedOutside,
         }
 
@@ -168,7 +168,7 @@ namespace Iroca {
             /// <summary>使うレシピを、登録先のほかに使っている所(登録した後の編集がそちらの色にも効く)。</summary>
             public List<IrocaRecolor> otherUsers;
             /// <summary>
-            /// 登録先の「Iroca Recolor」にある、消えたレシピ(Missing)の欄の数。ビルドはこの欄で止まる。窓の登録は確認を取って
+            /// 登録先の「Iroca Recolor」にある、消えたレシピ(Missing)の欄の数。ビルドはこの欄で止まる。ウィンドウの登録は確認を取って
             /// 外し、自動化は外さずに警告する。
             /// </summary>
             public int lostSlots;

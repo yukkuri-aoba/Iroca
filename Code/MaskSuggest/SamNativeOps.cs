@@ -44,7 +44,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 推論の読み出し(<see cref="NativeArray{T}"/>。CPU では Temp、GPU では読み出しの持ち物で、次のフレームまで
+        /// 推論の読み出し(<see cref="NativeArray{T}"/>。CPU では Temp、GPU では読み出し側が所有していて、次のフレームまで
         /// しか使えない)を、持ち続けられるヒープの外の並びへ写す(参照 1 で返す。空なら null)。
         /// </summary>
         public static NativeBuffer CopyFloats(NativeArray<float> src) {

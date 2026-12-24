@@ -1,10 +1,10 @@
 """パッケージに同梱したモデルのライセンス表示が、ダウンロードするものと同じ中身であることを検査する。
 
-AI マスク提案のモデル(MobileSAM、Apache License 2.0)のライセンスの全文と NOTICE は 2 つの道で利用者に届く:
+AI マスク提案のモデル(MobileSAM、Apache License 2.0)のライセンスの全文と NOTICE は 2 つの経路で利用者に届く:
 
   1. モデルをダウンロードするとき、モデルと同じフォルダへ一緒に取る
      (Code/MaskSuggest/MaskSuggestModelDownload.cs の NoticeFiles。コミットを固定した URL と sha256・バイト数)
-  2. モデルがあるのに置き場に無いとき(前の版で入れたモデル・手で置いたモデル)、パッケージに同梱した写し
+  2. モデルがあるのに置き場に無いとき(前のバージョンで入れたモデル・手で置いたモデル)、パッケージに同梱した写し
      (Code/MaskSuggest/Licenses/)を置く(PlaceBundledNoticesIfMissing。通信しない)
 
 2 の写しが 1 と違う中身だと、同じ名前で違う文書が出回る。ここでは同梱の写しの sha256 とバイト数を、NoticeFiles の値と

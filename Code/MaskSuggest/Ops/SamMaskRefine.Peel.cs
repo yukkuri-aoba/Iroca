@@ -19,10 +19,10 @@ namespace Iroca {
         ///      色が変わる)で止まる。
         ///      外周から辿れなくても、最も近い地の画素と同じ色(PeelLocalSameSq 以下)の画素は地とする(描き込みに
         ///      囲まれた地の袋)。
-        ///   2. 成分から地を外す。地の上の描き込みと言えない成分(PeelMinDetailFrac の門)は触らない。
+        ///   2. 成分から地を外す。地の上の描き込みと言えない成分(PeelMinDetailFrac のゲート)は触らない。
         ///   3. 外した成分の近く(GrowReachCells × d 以内)で地に届かない画素(描き込み)のうち、成分から
         ///      GrowGap px 以内の隙間で連なるものを足す。SAM が構造の端で切った続き(ファスナーの末端の歯)と、
-        ///      帯の再分類が近くの別の明るい線を外側の色と取り違えて落とした画素を拾う。
+        ///      帯の再分類が近くの別の明るい線を外側の色と取り違えて外した画素を足し直す。
         /// 細さはスナップ後の形で見る(SAM の形が幅広の塊だと、元マスクの奥は「確信の内側」として再分類され
         /// ずに残るため)。連結成分は行の連(ラン)の union-find で求める(大きな提案でも画素ごとの探索をしない)。
         /// 細い成分が無ければ、外接矩形の距離変換 1 回だけで戻る。
@@ -72,7 +72,7 @@ namespace Iroca {
             // 外接矩形の大きさの作業配列(提案が大きいと画像全体に近い)はプールから借りる。
             using var scratch = new WorkScratch();
 
-            // 細い成分があった(か、2 つの矩形が同じで先の確かめを飛ばした)ので、広い矩形で数え直す
+            // 細い成分があった(か、2 つの矩形が同じで先の確認を飛ばした)ので、広い矩形で数え直す
             // (以降の処理は広い矩形の添字で動く)。
             var thin = ThinComponents(scratch, mask, w, ox, oy, bw, bh, d, po, token,
                                       out var runsOut, out int* runComp, out int[] area, out bool* local, out bool anyThin);
@@ -133,7 +133,7 @@ namespace Iroca {
                 }
             });
             // 細い成分の画素は、以前(片側の版)は距離 0 だった。1 本の版ではそこに「細くない画素までの距離」が入るので、
-            // 読む 2 か所(near と地の起点)では local(細い成分の印。この 2 か所の間は変えない)で 0 に置き換える。
+            // 読む 2 か所(near と地の起点)では local(細い成分のフラグ。この 2 か所の間は変えない)で 0 に置き換える。
             var distThin = DistanceToOpposite(scratch, local, bw, bh, token);
             bool* near = scratch.Bool(bw * bh, clear: false);   // 下で全画素に書く
             Parallel.For(0, bh, po, ly => {
@@ -147,7 +147,7 @@ namespace Iroca {
 
             // はっきり違う(描き込み): 細い成分の画素のうち、最大半径(MaxWindowRadius セル)の窓のすべての地色
             // (確信外側のセルモード)との距離² が PeelDistinctSq を超えるもの。窓を広く取るのは、地色が 2 種類ある所
-            // — 余白の白と隣の部位の紺 — で、近くに白しか無い画素を「はっきり違う」と数えないため。
+            // (余白の白と隣の部位の紺)で、近くに白しか無い画素を「はっきり違う」と数えないため。
             bool* distinctPx = scratch.Bool(bw * bh, clear: true);
             Parallel.For(0, bh, po, ly => {
                 for (int lx = 0; lx < bw; lx++) {
@@ -258,7 +258,7 @@ namespace Iroca {
                 }
             });
 
-            // 成分ごとの門(PeelMinDetailFrac の説明参照): 地の上の描き込みが成分の一定割合を占め、
+            // 成分ごとのゲート(PeelMinDetailFrac の説明参照): 地の上の描き込みが成分の一定割合を占め、
             // 地を外した後の残りの半分以上がそれであること。
             var peeled = new int[nComp];
             var distinct = new int[nComp];
@@ -288,7 +288,7 @@ namespace Iroca {
                 return;
             }
             // 提案のいちばん大きな成分が地の上の描き込みなら、提案全体が描き込みの提案。ほかの細い成分(SAM が
-            // 離れた所に飛ばした小さな塊)は門を通さずに地を外す: 飛び地は落ち影だけの欠片や、提案の外にある
+            // 離れた所に飛ばした小さな塊)はゲートを通さずに地を外す: 飛び地は落ち影だけの欠片や、提案の外にある
             // 同じ描き込み(もう 1 本のファスナー)の一部で、後者は地色のモードに数えられて「はっきり違う」画素が
             // 0 になる(実測: 右のファスナーの提案が左の上端に飛ばした 412px の塊)。部位の提案(いちばん大きな
             // 成分が太い)には効かない。
@@ -310,7 +310,7 @@ namespace Iroca {
                 if (ground[li]) { mask[(li / bw + oy) * w + li % bw + ox] = false; continue; }
                 queue[tail++] = li;
             }
-            bool* added = local;   // 細い成分の印はもう使わないので、足した画素の印に使い回す
+            bool* added = local;   // 細い成分のフラグはもう使わないので、足した画素のフラグに使い回す
             new System.Span<bool>(added, bw * bh).Clear();
             while (head < tail) {
                 int q = queue[head++];

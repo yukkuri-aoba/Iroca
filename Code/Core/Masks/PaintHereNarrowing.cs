@@ -7,9 +7,9 @@ using UnityEngine;
 namespace Iroca {
     /// <summary>
     /// 右クリックの「ここも塗る」(粒度 自動)で、AI の範囲を「含める」へ足す前に、範囲を押した所の色に近い画素へ絞るかを決めて絞る。
-    /// 窓(MaskSuggestController)・自動化(AutomationMaskEdits)・ハーネスの --script が、範囲をマスクの寸法へ写す前にここを通る
-    /// (宛先のゾーンの選択の強さの読み方だけが違う。窓はプレビューの選択の控えに今のマスクを重ねて読み(<see cref="WithMaskContract"/>)、
-    /// ほかは今のマスクでゾーンの選択を回す(<see cref="NarrowBySelection"/>)。どちらもマスクの契約を掛けた後の強さで数える)。
+    /// ウィンドウ(MaskSuggestController)・自動化(AutomationMaskEdits)・ハーネスの --script が、範囲をマスクの寸法へ写す前に
+    /// ここを通る(宛先のゾーンの選択の強さの読み方だけが違う。ウィンドウはプレビューが保存した選択に今のマスクを重ねて読み
+    /// (<see cref="WithMaskContract"/>)、ほかは今のマスクでゾーンの選択を回す(<see cref="NarrowBySelection"/>)。どちらもマスクの契約を掛けた後の強さで数える)。
     /// <para>
     /// 絞るのは次のどちらか。どちらでもなければ範囲をそのまま足す(色の照合が取りこぼしたその部品を指している: 星柄の布の明るい雲・
     /// 宝石の明暗・瞳。色の距離では「別の物」と「同じ物の明暗」を分けられない。dev_safe の 2026-11-22 の診断)。
@@ -24,14 +24,14 @@ namespace Iroca {
     /// 雲の芯が塗りむらになる。</item>
     /// </list>
     /// <para>
-    /// 利用者が大きさを選んだ「小さめ・大きめの部分で」は絞らない(色の違う所まで足したいときの道。影で暗い歯と白い歯のように、
+    /// 利用者が大きさを選んだ「小さめ・大きめの部分で」は絞らない(色の違う所まで足したいときの方法。影で暗い歯と白い歯のように、
     /// 同じ部品の明暗が色で分かれる細部を足す使い方も残る)。近さは押した所(5×5 の中央値)からの OkLab の楕円
     /// (明るさの差は広く <see cref="PaintHereNearLightness"/>・色味の差は狭く <see cref="PaintHereNearColor"/>)。「塗れている」は
     /// 選択の強さが半分以上(<see cref="MaskRegionEdit.PixelPainted"/>・<see cref="MaskRegionEdit.ZonePaintsAt"/>)。
     /// </para>
     /// <para>
     /// メモリ: 絞った範囲は範囲と同じ寸法の <see cref="NativeBools"/>(ヒープの外)。強さは区切って読む(管理配列は
-    /// <see cref="ReadChunk"/> 個まで)。ゾーンの選択を回すときの強さは w*h の float をヒープの外に借りて、返す前に放す。
+    /// <see cref="ReadChunk"/> 個まで)。ゾーンの選択を回すときの強さは w*h の float をヒープの外に借りて、返す前に解放する。
     /// </para>
     /// </summary>
     internal static unsafe class PaintHereNarrowing {
@@ -69,7 +69,7 @@ namespace Iroca {
             Minority,
         }
 
-        /// <summary><see cref="Narrow"/> の決めたこと(窓の知らせと、ハーネスの SCRIPT の行の診断)。</summary>
+        /// <summary><see cref="Narrow"/> の決めたこと(ウィンドウの知らせと、ハーネスの SCRIPT の行の診断)。</summary>
         internal struct Outcome {
             /// <summary>絞った理由(<see cref="Reason.None"/> = 絞らない)。</summary>
             public Reason reason;
@@ -91,7 +91,7 @@ namespace Iroca {
             public float NearFraction => unpainted > 0 ? unpaintedNear / (float)unpainted : 1f;
 
             /// <summary>
-            /// 絞った結果、色の近い所はもう全部塗れていて、足す所が無い(窓は「色の違う所は足していない」と知らせる)。
+            /// 絞った結果、色の近い所はもう全部塗れていて、足す所が無い(ウィンドウは「色の違う所は足していない」と知らせる)。
             /// </summary>
             public bool NothingLeftToAdd => Narrowed && dropped > 0 && measured && unpaintedNear == 0;
         }
@@ -148,9 +148,9 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// <see cref="Narrow"/> の、宛先のゾーンの選択の強さを、今のマスク(masks)でゾーンの選択を製品の道
-        /// (<see cref="PixelProcessor.SimulateSelection"/>)に通して求める版(自動化とハーネス。窓はプレビューの選択の控えから読む)。
-        /// 強さは w*h の float をヒープの外に借り、返す前に放す。ゾーンが無い・マスクの寸法が px と違うときは絞らない。
+        /// <see cref="Narrow"/> の、宛先のゾーンの選択の強さを、今のマスク(masks)でゾーンの選択を製品の経路
+        /// (<see cref="PixelProcessor.SimulateSelection"/>)に通して求める版(自動化とハーネス。ウィンドウはプレビューが保存した選択から読む)。
+        /// 強さは w*h の float をヒープの外に借り、返す前に解放する。ゾーンが無い・マスクの寸法が px と違うときは絞らない。
         /// 作業配列をプールから借りるので、製品では計算の間(NativeMemoryLifecycle.WorkStarted 〜 WorkEnded)に呼ぶ。
         /// </summary>
         public static NativeBools NarrowBySelection(NativeBools region, NativePixels px, float u, float v, MaskRegionOp op,
@@ -175,10 +175,10 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 選択の控え(<see cref="SelectionCache.TryReadLatest"/>。保存した選択の強さに除外を掛けて返すが、含めるは足さない)を読む
+        /// 保存してある選択(<see cref="SelectionCache.TryReadLatest"/>。保存した選択の強さに除外を掛けて返すが、含めるは足さない)を読む
         /// read に、masks の宛先ゾーン zoneId のマスクの契約を重ね、<see cref="NarrowBySelection"/>(<see cref="PixelProcessor.SimulateSelection"/>
-        /// の最後の強さ)と同じ「塗れている／いない」にする(窓の読み方。自動化・ハーネスと数え方をそろえる)。規則は製品の
-        /// マスクの契約と同じ: 除外(共通 ∪ ゾーン)の画素は 0、含める画素(除外でない)は 1。それ以外は控えの値のまま。
+        /// の最後の強さ)と同じ「塗れている／いない」にする(ウィンドウの読み方。自動化・ハーネスと数え方をそろえる)。規則は製品の
+        /// マスクの契約と同じ: 除外(共通 ∪ ゾーン)の画素は 0、含める画素(除外でない)は 1。それ以外は保存してある値のまま。
         /// 画素の添字は選択の寸法 w×h(下原点)で、マスクの画素との対応は PixelProcessor.BuildMaskIndexMap と同じ式
         /// (マスクの解像度が違ってもよい)。masks が null・ゾーンのマスクが 1 つも無いなら read をそのまま返す。
         /// masks は返した reader を使い終わるまで呼び出し側が持つ(参照を足さない)。

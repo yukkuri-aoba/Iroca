@@ -18,7 +18,7 @@ namespace Iroca {
         public bool floodWarning;
         // ズーム計画(hasCrop=true のときのみ有効。下原点矩形)。
         // hasCrop=true の mask は粗マスクのまま(精密化はズーム不発時のみ行う)。
-        // ズーム失敗で第 1 段へ退避するときは、配信前に精密化する(SamProposalSteps.RefineStage1)。
+        // ズーム失敗で第 1 段へ戻すときは、配信前に精密化する(SamProposalSteps.RefineStage1)。
         public bool hasCrop;
         public int cropX0, cropY0, cropSide;
         // 切り出した画素(ヒープの外。この結果が参照を 1 つ持つ。読む段は自分の参照を足す)。
@@ -27,7 +27,7 @@ namespace Iroca {
         public double postMs;
         public double refineMs; // 精密化 4 段(走ったときのみ非 0)
         // 部分をマスクに当てる用途(MaskSuggestUse.Region)なら、精密化の後に色の違う離れた塊を外す。
-        // クリックは全体の画素座標(下原点)。ズームの第 2 段・第 1 段への退避もこれを見る。
+        // クリックは全体の画素座標(下原点)。ズームの第 2 段と、第 1 段へ戻すときもこれを見る。
         public bool dropForeign;
         // 部分をマスクに当てる用途で粒度が自動なら、候補を色で選ぶ(SamMaskPostprocess.SelectAndUpscaleByColor)。
         // ズームの第 2 段もこれを見る。
@@ -46,7 +46,7 @@ namespace Iroca {
     /// <summary>
     /// AI 提案の後処理の段(デコーダの出力 → 提案の範囲)。推論のサービス(Sentis)は背景のジョブからこれを呼ぶだけにし、
     /// 同じ段をハーネスからも呼べるように Ops に置く。どの段も時計・スレッド・推論を知らない(背景のスレッドで呼んでよい)。
-    /// 段の順と条件は出力のビット一致に効くので、変えるときは呼ぶ側と合わせて測る。
+    /// 段の順と条件は出力のビット一致に影響するので、変えるときは呼ぶ側と合わせて測る。
     ///   第 1 段(<see cref="Stage1"/>): 粗マスク → ズームの判定 →(ズームしなければ)精密化。
     ///   ズームの後処理(<see cref="ZoomPost"/>): 切り出しの提案 → 全体へ貼り戻す。
     ///   第 1 段へ戻す(<see cref="RefineStage1"/>): ズームが失敗したとき、第 1 段の粗マスクを精密化する。

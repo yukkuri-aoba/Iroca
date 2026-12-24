@@ -15,7 +15,7 @@ namespace Iroca {
     /// 標準出力は 1 行 `SAMPROPOSE {json}`(zoomPlanned・zoomed・fallbackRefined・cropError・crop・flood・channel・score・areaFrac
     /// と、推論の来歴)。
     ///   --sam-models: モデルの置き場(既定は製品と同じ %LOCALAPPDATA%\Iroca\Models)。
-    ///   --sam-cache: 埋め込みの控えの置き場(既定は控えない)。
+    ///   --sam-cache: 埋め込みのキャッシュの置き場(既定はキャッシュしない)。
     ///   --sam-threads: onnxruntime の 1 演算の中のスレッド数(既定 0 = onnxruntime の既定)。
     ///   --sam-embedding: 全体の埋め込み(float32 の並び 1*256*64*64 個)を渡す(エンコードしない。推論の実行系の切り分け用)。
     ///   --emit-dir: 段ごとの中間を書く(全体の logits・scores・埋め込み、第 1 段の範囲、切り出しの画素・logits・埋め込み、

@@ -19,7 +19,7 @@ namespace Iroca.EditorTests {
     /// 拡大表示の作り直しを頼んでから画面用のテクスチャへ上げ終わるまでの時間を、体感速度の計測
     /// (<see cref="PreviewLatencyCycle"/> の拡大表示の段)で測る。コマの間隔は 60fps 相当に合わせる
     /// (タイルの先読みはコマの合間に進む)。
-    /// 同じテストを、拡大表示の作りが違う版にも当てて比べるので、版によって違う口は名前で探す
+    /// 同じテストを、拡大表示の作りが違うバージョンにも当てて比べるので、バージョンによって違うメソッドは名前で探す
     /// (タイル: <c>ScheduleRange</c>、それより前: <c>ScheduleCrop</c>)。
     /// 普段は IROCA_DETAIL_BENCH_REPORT が無いので Ignore。実行は <c>Run-EditorTests.ps1 -DetailBench</c>。
     /// </summary>
@@ -137,7 +137,7 @@ namespace Iroca.EditorTests {
             int x1 = Mathf.Clamp(Mathf.CeilToInt(cx + viewSrc / 2) + margin, 0, detW);
             int y0 = Mathf.Clamp(Mathf.FloorToInt(cy - viewSrc / 2) - margin, 0, detH);
             int y1 = Mathf.Clamp(Mathf.CeilToInt(cy + viewSrc / 2) + margin, 0, detH);
-            // 空の範囲は前の作りのジョブが例外で黙って止まる(届くのを待ち続ける)ので、先に止める。
+            // 空の範囲は前の作りのジョブが例外で何も知らせずに止まる(届くのを待ち続ける)ので、先に止める。
             Assert.IsTrue(x0 < x1 && y0 < y1, $"見えている範囲が空になった: [{x0},{x1})×[{y0},{y1})");
             var cycle = new PreviewLatencyCycle { ViewChange = true, Input = PreviewLatencyCycle.Now, SourceW = detW, SourceH = detH };
             long prep = PreviewLatencyCycle.Now;

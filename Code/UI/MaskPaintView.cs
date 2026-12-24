@@ -18,7 +18,7 @@ namespace Iroca {
         public bool brushEraseMode; // false = ペイント、true = 消去(いずれも編集中レイヤーに対して)
         // 編集対象レイヤー。false = 除外マスク、true = 含めるマスク。
         // 含めるはゾーン単位のみ(共通マスクには存在しない)。共通ターゲット選択時は
-        // 窓が状態を写す前(EnsureLayerConsistency)に false へ戻す。
+        // ウィンドウが状態を写す前(EnsureLayerConsistency)に false へ戻す。
         public bool editIncludeLayer;
         public bool maskFoldout = true;
 
@@ -61,7 +61,7 @@ namespace Iroca {
         [System.NonSerialized] private bool _strokeHadDirectOverlayWrite;
 
         [System.NonSerialized] public bool isPainting;
-        // 前のスタンプの位置(UV)。ストロークの始めは NoLastPaintUV。塗るときの位置は画像の外(負の値)にもなるので、値の範囲で印にしない。
+        // 前のスタンプの位置(UV)。ストロークの始めは NoLastPaintUV。塗るときの位置は画像の外(負の値)にもなるので、値の範囲は始めかどうかの目印にしない。
         internal static readonly Vector2 NoLastPaintUV = new Vector2(float.NaN, float.NaN);
         [System.NonSerialized] public Vector2 lastPaintUV = NoLastPaintUV;
         // ペイント中の RebuildMaskOverlay 間引き用タイムスタンプ（PreviewView から参照）。
@@ -70,7 +70,7 @@ namespace Iroca {
         // ストローク中フラグ（同一ストロークで二重 Undo 登録しないため）
         [System.NonSerialized] public bool _maskStrokeStarted;
 
-        // 現在のテクスチャの MaskCache ファイルが「存在するのに読めなかった」か(印と規則の持ち主は EditingSession)。
+        // 現在のテクスチャの MaskCache ファイルが「存在するのに読めなかった」か(フラグと規則の持ち主は EditingSession)。
         internal bool MaskLoadFailed => _host != null && _host.Editing.MaskLoadFailed;
 
         // いま直しているゾーンの id(描く前に覚える)。編集対象は番号で持ち、Undo では巻き戻らないので、Undo/Redo で
@@ -137,7 +137,7 @@ namespace Iroca {
             if (!maskPaintActive) {
                 ActivateBrush(erase: false);
             }
-            // 塗る先のプレビューが画面に無ければ先に出す(狭い窓。パレットを後に開いて前に置く)。
+            // 塗る先のプレビューが画面に無ければ先に出す(狭いウィンドウ。パレットを後に開いて前に置く)。
             _host.EnsureClickablePreview();
             MaskBrushWindow.Open(_host);
             _host.RequestRepaint();
@@ -210,7 +210,7 @@ namespace Iroca {
 
         // ───── マスク編集ウィンドウ(MaskBrushWindow。UI Toolkit の MaskBrushPalette)からの書き込みの入口 ─────
         // **マスク編集の操作と状態はここに全部ある**のが設計上の約束で、メインウィンドウ側には入口と読み取り専用サマリしか置かない。
-        // 窓は状態を読んで要素へ写し(MaskBrushPalette.Refresh)、要素の変更のコールバックからここを呼ぶ。どれも IMGUI の描画の
+        // ウィンドウは状態を読んで要素へ写し(MaskBrushPalette.Refresh)、要素の変更のコールバックからここを呼ぶ。どれも IMGUI の描画の
         // 外から呼ばれるので、Event.current などの描画中だけの状態に頼らない。
 
         /// <summary>編集対象が全ゾーン共通のマスクか(範囲外の番号も共通として扱う)。</summary>
@@ -226,7 +226,7 @@ namespace Iroca {
 
         /// <summary>
         /// 含めるはゾーン単位のみなので、共通マスクが対象のときは除外へ戻す(<see cref="EnforceLayerConsistency"/>)。
-        /// 窓が状態を写す前に呼ぶ。
+        /// ウィンドウが状態を写す前に呼ぶ。
         /// </summary>
         internal void EnsureLayerConsistency() => EnforceLayerConsistency();
 
@@ -296,7 +296,7 @@ namespace Iroca {
             ClearActiveMask();
             _host.Editing.CommitMaskEdit();
             _host.Editing.NotifyChanged(EditChange.Masks);
-            // この窓(MaskBrushWindow)での操作も本体の窓を描き直す。本体にプレビューがあると、カーソルを乗せるまで
+            // このウィンドウ(MaskBrushWindow)での操作でも本体のウィンドウを描き直す。本体にプレビューがあると、カーソルを乗せるまで
             // 消したマスクが見えたままだった(2026-11-16)。
             _host.RequestRepaint();
         }
@@ -331,7 +331,7 @@ namespace Iroca {
         /// <summary>
         /// いまの元テクスチャでの、マスクの土台の寸法(<see cref="EnsureMasks"/> が合わせる先)。マスクをまだ 1 つも持たなくても
         /// 決まる。テクスチャが無ければ 0。<see cref="EnsureMasks"/> と違い、マスクには触らない(寸法を変えない・「変わった」の
-        /// 印を立てない)ので、先読み(UV のチャート地図を背景で作る寸法)に使える。
+        /// フラグを立てない)ので、先読み(UV のチャート地図を背景で作る寸法)に使える。
         /// </summary>
         internal void CanvasSize(out int w, out int h) {
             w = 0;
@@ -342,8 +342,8 @@ namespace Iroca {
             }
         }
 
-        // マスクの土台の寸法の覚え(EnsureMasks はブラシの 1 スタンプごとにも呼ばれるので、取り込み設定を
-        // 引くのはテクスチャか中身(再インポート)か取り込み後の寸法が変わったときだけにする)。
+        // 覚えておくマスクの土台の寸法(EnsureMasks はブラシの 1 スタンプごとにも呼ばれるので、取り込み設定を
+        // 読むのはテクスチャか中身(再インポート)か取り込み後の寸法が変わったときだけにする)。
         [System.NonSerialized] private Texture2D _canvasFor;
         [System.NonSerialized] private Hash128 _canvasHash;
         [System.NonSerialized] private int _canvasImportW, _canvasImportH, _canvasW, _canvasH;
@@ -778,7 +778,7 @@ namespace Iroca {
             float cx = uvPos.x * maskWidth, cy = uvPos.y * maskHeight;
             bool value = !brushEraseMode;
             // 後から塗ったほうが勝つ: ゾーンの「含める」を塗ったら、ブラシの下の同じゾーンの「除外」を消す(逆も同じ)。
-            // 合成は「除外が勝つ」ので、消さないと含めるを塗っても効かず、重ね表示も 2 色が混ざる(2026-10-06)。
+            // 合成は「除外が勝つ」ので、消さないと含めるを塗っても反映されず、重ね表示も 2 色が混ざる(2026-10-06)。
             var opposite = value ? OppositeZoneLayer() : null;
             MaskRegionEdit.StampDisk(target.Bits, BitsOf(opposite), maskWidth, maskHeight, cx, cy, radiusPx, value,
                                      out int x0, out _, out int x1, out _);
@@ -942,7 +942,7 @@ namespace Iroca {
             _meshParts?.ReleaseMap();
         }
 
-        // 重ね表示の一時の状態(全体用と拡大表示用のジョブ・届いた結果・テクスチャ・当てた範囲の覚え)と、塗りかけの状態を捨てる。
+        // 重ね表示の一時の状態(全体用と拡大表示用のジョブ・届いた結果・テクスチャ・当てた範囲の記録)と、塗りかけの状態を捨てる。
         // マスクそのものと UV のチャート地図には触らない。
         private void ReleaseOverlayState() {
             _overlayJob.Cancel();

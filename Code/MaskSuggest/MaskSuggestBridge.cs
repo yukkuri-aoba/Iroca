@@ -228,7 +228,7 @@ namespace Iroca {
             => System.IO.File.Exists(b) && new System.IO.FileInfo(a).Length == new System.IO.FileInfo(b).Length;
 
         // 旧フォルダのモデル(onnx 2 本)と、そこで作った変換キャッシュ(<モデル名>.*.sentis とその書きかけ)を消し、空になれば
-        // フォルダも消す。ほかのファイルには触らない。変換キャッシュは版によって旧フォルダの直下か、その下の cache に
+        // フォルダも消す。ほかのファイルには触らない。変換キャッシュはバージョンによって旧フォルダの直下か、その下の cache に
         // ある(今の置き場は <モデルの置き場>/cache)ので、両方を見る。
         internal static void DeleteLegacyModels(string legacy) {
             long freed = 0;

@@ -14,7 +14,7 @@ namespace Iroca {
     /// <item>持ち主がいる: いろかウィンドウが T を編集していて、結び付いたレシピが持ち主のレシピなら、編集中の内容
     ///   (ライブ)を映す。そうでなければ持ち主のレシピの出来上がりを映す。</item>
     /// <item>持ち主がいない: ウィンドウが T を編集していて、シーンに T のレシピを持つコンポーネントが 1 つも
-    ///   無ければライブを映す(登録前に試せるように)。影の色は、窓が登録前に保留している設定
+    ///   無ければライブを映す(登録前に試せるように)。影の色は、ウィンドウが登録前に保留している設定
     ///   (<see cref="LivePreview.Target.pendingShadowMatch"/>)で合わせる。T が登録済みなら、範囲外はビルドでも色替えされないので映さない。</item>
     /// </list>
     /// </para>
@@ -25,7 +25,7 @@ namespace Iroca {
             public readonly GameObject owner;
             public readonly IrocaRecipe recipe;
             public readonly Texture2D source;
-            /// <summary>影の色を合わせるマテリアル(<see cref="IrocaRecolor.shadowMatchMaterials"/> の写し。無ければ null)。</summary>
+            /// <summary>影の色を合わせるマテリアル(<see cref="IrocaRecolor.shadowMatchMaterials"/> のコピー。無ければ null)。</summary>
             public readonly Material[] shadowMatch;
 
             public Registered(GameObject owner, IrocaRecipe recipe, Texture2D source, Material[] shadowMatch = null) {
@@ -80,7 +80,7 @@ namespace Iroca {
             private readonly HashSet<Texture> _registeredSources = new HashSet<Texture>();
             private readonly Texture2D _liveSource;
             private readonly IrocaRecipe _liveRecipe;
-            // 登録前に窓が保留している「影の色を合わせる」マテリアル(持ち主のいないライブの差し替えにだけ使う)。
+            // 登録前にウィンドウが保留している「影の色を合わせる」マテリアル(持ち主のいないライブの差し替えにだけ使う)。
             private readonly Material[] _livePendingShadowMatch;
 
             public Plan(IEnumerable<Registered> components, LivePreview.Target live) {
@@ -183,7 +183,7 @@ namespace Iroca {
                 }
 
                 if (texture == _liveSource && !_registeredSources.Contains(texture)) {
-                    // 登録前は、窓が保留している影の色の設定をライブにだけ当てる(登録するとコンポーネントの設定になる)。
+                    // 登録前は、ウィンドウが保留している影の色の設定をライブにだけ当てる(登録するとコンポーネントの設定になる)。
                     replacement = new Replacement(_liveSource, null, _livePendingShadowMatch);
                     return true;
                 }
@@ -194,7 +194,7 @@ namespace Iroca {
         /// <summary>
         /// ある Renderer の位置での差し替え先の一覧(元テクスチャ → <see cref="Replacement"/>)。シーンのプレビューは
         /// これを NDMF の対象グループに持たせ、中身が変わったときだけノードを作り直させる(ノード自身はシーン全体の
-        /// 部品を見張らない)。中身で比べる(元テクスチャ・レシピが同じなら等しい)。
+        /// 部品を監視しない)。中身で比べる(元テクスチャ・レシピが同じなら等しい)。
         /// </summary>
         internal sealed class Routes : System.IEquatable<Routes> {
             private readonly Texture[] _textures;

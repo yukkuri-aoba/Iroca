@@ -16,7 +16,7 @@ namespace Iroca.EditorTests {
     /// 内容を読む(Unity はレイアウトを正常終了のときにしか書かないので、レイアウトには最後に正常終了した
     /// ときの内容が入っている)。ドメインリロードではメモリ上の内容をそのまま使う。</item>
     /// </list>
-    /// Unity の再起動はテストの中ではできないので、「起動後の最初の有効化か」の印(SessionState)を消してから
+    /// Unity の再起動はテストの中ではできないので、「起動後の最初の有効化か」のフラグ(SessionState)を消してから
     /// OnEnable を呼び直して、レイアウトからの復元を再現する。
     /// </summary>
     public class WindowRestoreTests {
@@ -105,7 +105,7 @@ namespace Iroca.EditorTests {
             _win = ScriptableObject.CreateInstance<IrocaWindow>();
             Assert.AreEqual("自動保存した内容", ZoneName(), "新しく開いたウィンドウが保存内容を読んでいない");
 
-            // 落ちた後の起動: レイアウトから最後に正常終了したときの古い内容が戻り、起動後の印は無い。
+            // 落ちた後の起動: レイアウトから最後に正常終了したときの古い内容が戻り、起動後のフラグは無い。
             SetZoneName("最後に正常終了したときの内容");
             SessionState.EraseBool(EnabledKey());
             CallOnEnable();
@@ -138,7 +138,7 @@ namespace Iroca.EditorTests {
             _win = ScriptableObject.CreateInstance<IrocaWindow>();
             SetZoneName("メモリ上の内容");
 
-            // ドメインリロード: 起動後の印は残っている。
+            // ドメインリロード: 起動後のフラグは残っている。
             CallOnEnable();
 
             Assert.AreEqual("メモリ上の内容", ZoneName(), "ドメインリロードでディスクから読み直した");

@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// 理由の画像(--explain)。開発者だけが使う調べの口で、製品の出力は変えない。
+// 理由の画像(--explain)。開発者だけが使う調査用の機能で、製品の出力は変えない。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -47,7 +47,7 @@ namespace Iroca {
         private sealed class ExplainCapture : IDebugCapture {
             /// <summary>
             /// 変わったとみなす強さの差。1/255 は、塗り先との差が最大(255 段)の色でも出力の 8bit を 1 段動かすのに要る
-            /// 強さの差で、これより小さい変化は出力の丸めの中に入る。段どうしの比べは float のままで量子化しないので、
+            /// 強さの差で、これより小さい変化は出力の丸めの中に入る。段どうしは float のまま量子化せずに比べるので、
             /// float の誤差(1e-7 程度)には十分大きい。「選ばれた」もこの幅を超えたものにする。
             /// </summary>
             internal const float ChangeEps = 1f / 255f;
@@ -64,7 +64,7 @@ namespace Iroca {
                 public bool Overflow;
                 public Dictionary<string, long> Branches;
                 public long AaPixels = -1;
-                // 画素ごとの照合の理由(MatchReason。量子化のならしの印つき)。照合が走らなかったら null。
+                // 画素ごとの照合の理由(MatchReason。量子化のならしのフラグつき)。照合が走らなかったら null。
                 public byte[] MatchReasons;
                 // 新しい選択の領域ごとの追跡(選択を計算したときだけ)。
                 public MaterialTrace Material;
@@ -348,7 +348,7 @@ namespace Iroca {
                 using var pngFirst = new PngRgbWriter(Path.Combine(dir, prefix + "_reason_first_overlay.png"), w, h);
                 using var pngStrength = new PngRgbWriter(Path.Combine(dir, prefix + "_strength.png"), w, h);
                 using var pngOrigin = new PngRgbWriter(Path.Combine(dir, prefix + "_mask_origin.png"), w, h);
-                // 自動調整の判断の絵が待っていれば、理由の画像(重ねた版)を全部控えて土台にする(Harness.AutoTuneTrace.cs)。
+                // 自動調整の判断の絵が待っていれば、理由の画像(重ねた版)を全部コピーして土台にする(Harness.AutoTuneTrace.cs)。
                 Color32[] leakBase = HasPendingLeakRender(t.Id) ? new Color32[len] : null;
                 for (int row = 0; row < h; row++) {
                     int y = s_explainTopOrigin ? row : h - 1 - row;
@@ -407,7 +407,7 @@ namespace Iroca {
                             firstSel[first]++;
                         }
                         lastRows[x] = c;
-                        // 重ねた版: 印のある画素は段の色 65% + 元の明るさ 35%、印の無い画素は元の明るさを 60% に落とす。
+                        // 重ねた版: marked の画素は段の色 65% + 元の明るさ 35%、そうでない画素は元の明るさを 60% に落とす。
                         lastOverRows[x] = marked ? Mix(c, gray, 0.65f) : Shade(gray, 0.6f);
                         if (s > ExplainCapture.ChangeEps && first > 0) {
                             firstRows[x] = Mix(StageColor(t.Stages[first - 1]), gray, 0.65f);

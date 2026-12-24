@@ -24,7 +24,7 @@ namespace Iroca {
         // 繰り返しのトークンにする最短の長さ。繰り返しは 2 語(ヘッダ・値)で、行の途中の連なりを繰り返しにすると、後ろに続く
         // そのままの画素にヘッダが 1 語要るので、合わせて 3 語。そのまま並べれば長さぶんの語なので、4 以上で得をし、3 では
         // 同じ(損はしない)。4 にしておくと、1 行の語数はどんな値の並びでも「画素数 + 1」を超えない(全部ばらばらで ヘッダ 1 語 +
-        // 値)。出力には効かない入れ物の定数(どの値でも戻す値は同じ)。
+        // 値)。出力に影響しない、格納形式の定数(どの値でも戻す値は同じ)。
         internal const int MinRepeat = 4;
 
         private const uint RepeatFlag = 0x80000000u;
@@ -94,7 +94,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// src(w×h 個)を畳んだときの行ごとの語数を数える(行の帯で並列)。書くのは <see cref="Write"/>(同じ src で呼ぶ)。
+        /// src(w×h 個)を圧縮したときの行ごとの語数を数える(行の帯で並列)。書くのは <see cref="Write"/>(同じ src で呼ぶ)。
         /// </summary>
         public static Layout Measure(float* src, int w, int h) {
             if (src == null) {
@@ -124,7 +124,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// src を畳んで書く(行の帯で並列)。layout は同じ src を <see cref="Measure"/> したもので、大きさは
+        /// src を圧縮して書く(行の帯で並列)。layout は同じ src を <see cref="Measure"/> したもので、大きさは
         /// <see cref="CapacityWords"/> 以下であること。ほかの持ち主がいないときだけ呼ぶ(読み手と同時に書かない)。
         /// </summary>
         public void Write(float* src, Layout layout) {
@@ -256,7 +256,7 @@ namespace Iroca {
             }
         }
 
-        // 1 行(w 個)を畳む。dst が null なら数えるだけ。返すのはこの行の語数。値はビット(uint)で比べる。
+        // 1 行(w 個)を圧縮する。dst が null なら数えるだけ。返すのはこの行の語数。値はビット(uint)で比べる。
         private static int EncodeRow(uint* s, int w, uint* dst) {
             int words = 0, x = 0, rawStart = 0;
             while (x < w) {

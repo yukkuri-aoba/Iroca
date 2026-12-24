@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// 段ごとの強さの書き出し(IROCA_STAGE_DUMP=<フォルダ>)。開発者だけが使う調べの口で、製品の出力は変えない。
+// 段ごとの強さの書き出し(IROCA_STAGE_DUMP=<フォルダ>)。開発者だけが使う調査用の機能で、製品の出力は変えない。
 using System;
 using System.IO;
 

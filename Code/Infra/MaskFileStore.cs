@@ -36,7 +36,7 @@ namespace Iroca {
         /// <paramref name="lastLoadFailed"/> が true（このセッションで既存ファイルを
         /// 読み込めていない）のときは破壊的動作を抑止する: 空保存でも既存ファイルを
         /// 削除せず、上書き時は先に <c>.bak</c> へ退避する。ウイルススキャナ等による
-        /// 一時的な読込失敗が「空保存 → 無傷ファイルの恒久削除」に化けるのを防ぐ。
+        /// 一時的な読込失敗のせいで、空保存が無傷のファイルを恒久的に削除するのを防ぐ。
         /// </para>
         /// </summary>
         public static bool SaveMask(string texturePath, MaskState state, bool lastLoadFailed = false) {
@@ -60,7 +60,7 @@ namespace Iroca {
             try {
                 Directory.CreateDirectory(CacheDir);
                 if (lastLoadFailed && File.Exists(path)) {
-                    // 読めなかった既存データを潰す前に退避する（失敗しても保存は続行）。
+                    // 読めなかった既存データを上書きする前に退避する（失敗しても保存は続行）。
                     try {
                         File.Copy(path, path + ".bak", overwrite: true);
                         Debug.LogWarning($"[Iroca] 読み込めなかった既存マスクを退避しました: {path}.bak");

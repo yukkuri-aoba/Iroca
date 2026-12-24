@@ -35,11 +35,11 @@ $IndexPath   = Join-Path $Root "docs\index.json"
 Push-Location $Root
 try {
     # --- Deterministic JSON writer -------------------------------------------
-    # ConvertTo-Json の整形は PowerShell の版で変わる（5.1 = 4 スペース + コロン後 2 スペース +
+    # ConvertTo-Json の整形は PowerShell のバージョンで変わる（5.1 = 4 スペース + コロン後 2 スペース +
     # 空 {} / [] を複数行へ展開、7 = 2 スペース）。package.json は zip に入るので、これは
-    # 「どのホストで実行したか」が配布物の SHA256 に漏れることを意味する（実際に repo 内の
+    # 「どのホストで実行したか」で配布物の SHA256 が変わることを意味する（実際に repo 内の
     # package.json は 5.1 形式、docs/index.json は 7 形式で保存されていた）。
-    # 版に依存しない整形（2 スペース・LF・末尾改行）で固定する。
+    # バージョンに依存しない整形（2 スペース・LF・末尾改行）で固定する。
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
     function Format-JsonString([string]$Text) {
@@ -80,7 +80,7 @@ try {
             return "[`n" + ($lines -join ",`n") + "`n$pad]"
         }
         # それ以外は JSON オブジェクトとして扱う（ConvertFrom-Json の PSCustomObject）。
-        # プロパティ順は入力の出現順のまま＝並びも版に依存させない。
+        # プロパティ順は入力の出現順のまま＝並びもバージョンに依存させない。
         $props = @($Value.PSObject.Properties)
         if ($props.Count -eq 0) { return '{}' }
         $lines = @($props | ForEach-Object {
@@ -145,7 +145,7 @@ try {
     $headCommit = (& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw "git rev-parse に失敗しました" }
     # zip のタイムスタンプを実行時刻にすると、同じ内容でも実行のたびに SHA256 が変わる。
-    # HEAD のコミット日時（UTC 固定）を全エントリに焼くことで、同一 commit → 同一 zip にする。
+    # HEAD のコミット日時（UTC 固定）を全エントリに書き込むことで、同一 commit → 同一 zip にする。
     $entryTime = [System.DateTimeOffset]::Parse(
         (& git log -1 --format=%cI HEAD).Trim()).ToUniversalTime()
 
@@ -156,7 +156,7 @@ try {
     # AssemblyInfo.cs の「Code/Debug が無ければ Debug ターゲットは単に存在しない」という非同梱運用想定と一致させる。
     # MCP 連携(Code/McpIntegration/)は 0.3.0 から利用者向けの機能として入れる(マニュアル「AI エージェントから
     # 使う（MCP）」)。MCP for Unity 10 が入っているときだけコンパイルされ(asmdef の versionDefines)、
-    # MCP for Unity の型はツールの印だけを使う(0.2.1 では開発用として外していた)。
+    # MCP for Unity の型はツールの属性だけを使う(0.2.1 では開発用として外していた)。
     # 公式の Unity CLI の連携(Code/PipelineIntegration/)も 0.4.0 から同じく入れる。com.unity.pipeline 1.x が入っているとき
     # だけコンパイルされる(com.unity.pipeline は Unity 6 以降にしか入らないので、2022.3 では連携はコンパイルされない)。
     $packedFiles += Get-TrackedFiles @("Code") |
@@ -220,7 +220,7 @@ try {
 
     function Add-ZipEntry([string]$AbsPath, [string]$EntryName) {
         $entry = $zip.CreateEntry($EntryName, [System.IO.Compression.CompressionLevel]::Optimal)
-        $entry.LastWriteTime = $entryTime   # 実行時刻を焼かない（同一 commit → 同一 SHA256）
+        $entry.LastWriteTime = $entryTime   # 実行時刻を書き込まない（同一 commit → 同一 SHA256）
         $bytes = ConvertTo-LfBytes ([System.IO.File]::ReadAllBytes($AbsPath))
         $entryStream = $entry.Open()
         $entryStream.Write($bytes, 0, $bytes.Length)

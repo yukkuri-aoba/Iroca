@@ -256,9 +256,9 @@ namespace Iroca {
         /// <paramref name="target"/> の <see cref="IrocaRecolor"/> に <paramref name="recipe"/> を足す(Undo 可。
         /// 1 回の Undo で戻る)。コンポーネントは 1 つにまとめる: 無ければ付け、旧版で複数付いていれば
         /// 先頭へまとめる。同じ元テクスチャの別のレシピがあればその場所で置き換える(同じテクスチャを
-        /// 1 つのコンポーネントで 2 回色替えしても、先のものしか効かないため)。
+        /// 1 つのコンポーネントで 2 回色替えしても、先のものしか使われないため)。
         /// <paramref name="replaceLost"/> なら、消えたレシピ(Missing)の欄を外す(足すレシピは最初の消えた欄の位置へ入れる。
-        /// 置き換えも登録済みも無いとき)。消えた欄はビルドを止める守りなので、確認を取った窓の登録だけが外す
+        /// 置き換えも登録済みも無いとき)。消えた欄はビルドを止める守りなので、確認を取ったウィンドウの登録だけが外す
         /// (エラーの案内どおり登録し直しても、欄が残ってビルドが止まり続けないように)。
         /// </summary>
         public static IrocaRecolor Attach(GameObject target, IrocaRecipe recipe, bool replaceLost = false) {
@@ -294,10 +294,10 @@ namespace Iroca {
         /// <summary>
         /// <paramref name="target"/> に付いている <see cref="IrocaRecolor"/> を先頭の 1 つへまとめる(Undo 可)。
         /// レシピは付いていた順に並べ、同じ元テクスチャのレシピは先のものだけ残す(ビルドでも先のものしか
-        /// 効かないので、結果は変わらない)。空の欄は落とすが、消えたレシピ(Missing)の欄は残す(色替えしたかった印で、
+        /// 使われないので、結果は変わらない)。空の欄は除くが、消えたレシピ(Missing)の欄は残す(色替えしたかったことを示し、
         /// ビルドを止める守りになっているため)。2 つ目以降の「影の色を合わせる」設定は、そのコンポーネントから残った
-        /// レシピの元テクスチャをメインに使うマテリアルの分だけ引き継ぐ(先のレシピに負けて効いていなかった設定は、
-        /// 新たに効かせない)。1 つも無ければ null。
+        /// レシピの元テクスチャをメインに使うマテリアルの分だけ引き継ぐ(先のレシピに負けて使われていなかった設定は、
+        /// 新たに有効にはしない)。1 つも無ければ null。
         /// </summary>
         public static IrocaRecolor MergeComponents(GameObject target) {
             var components = target.GetComponents<IrocaRecolor>();
@@ -365,7 +365,7 @@ namespace Iroca {
 
         /// <summary>
         /// <paramref name="component"/> の範囲で使っている <paramref name="materials"/> を、影の色を合わせるマテリアルに足す
-        /// (Undo 可。呼び出し側の Undo グループに入る)。範囲で使っていないものは足さない(ビルドで効かない)。足した数を返す。
+        /// (Undo 可。呼び出し側の Undo グループに入る)。範囲で使っていないものは足さない(ビルドで反映されない)。足した数を返す。
         /// </summary>
         internal static int AddShadowMatch(IrocaRecolor component, IEnumerable<Material> materials) {
             var inScope = ShadowScopeMaterials(new[] { component });
@@ -389,7 +389,7 @@ namespace Iroca {
 
         /// <summary>
         /// <paramref name="components"/> の範囲(付いている物とその子)の Renderer が使うマテリアル。影の色を合わせる設定を
-        /// 足せる(ビルドで効く)のはこの中だけなので、窓の「影の色を合わせる」の候補もここに揃える。
+        /// 足せる(ビルドで反映される)のはこの中だけなので、ウィンドウの「影の色を合わせる」の候補もここに揃える。
         /// </summary>
         internal static HashSet<Material> ShadowScopeMaterials(IEnumerable<IrocaRecolor> components) {
             var inScope = new HashSet<Material>();
@@ -478,7 +478,7 @@ namespace Iroca {
 
         // ───────────── 書き出し済みの画像から非破壊へ移る ─────────────
         // 「適用して保存」で書き出した画像(元の名前_recolored*.png)をマテリアルに差していると、非破壊の色替えは
-        // 元のテクスチャを探すので効かない。登録のときに、範囲内のマテリアルを元のテクスチャへ戻す。
+        // 元のテクスチャを探すので反映されない。登録のときに、範囲内のマテリアルを元のテクスチャへ戻す。
 
         /// <summary><paramref name="source"/> をいろかで書き出した画像(同じフォルダの「名前_recolored*」)。</summary>
         internal static HashSet<Texture> ExportsOf(Texture2D source) {

@@ -88,7 +88,7 @@ namespace Iroca.EditorTests {
         [TestCase(97, 61, 3)]
         [TestCase(256, 256, 4)]
         public void BuildBaked_MatchesBuildThenAssignPaddingBaked(int w, int h, int seed) {
-            // 作る間も 2 バイトで持つ道(BuildBaked)は、4 バイトで描いて焼き込む道と全画素で同じ(Mono でも。全件の突き合わせは unit-run)。
+            // 作る間も 2 バイトで持つ経路(BuildBaked)は、4 バイトで描いて焼き込む経路と全画素で同じ(Mono でも。全件の突き合わせは unit-run)。
             var sources = RandomSources(seed);
             using var full = UvChartMap.Build(w, h, sources);
             full.AssignPadding();
@@ -105,7 +105,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Baked_PacksOwnersIntoTwoBytesPerPixel() {
-            // 焼き込んだ地図は窓が開いている間ずっと持つ。島の数が 65535 未満なら 1 画素 2 バイト(以前は 4 バイト)。
+            // 焼き込んだ地図はウィンドウが開いている間ずっと持つ。島の数が 65535 未満なら 1 画素 2 バイト(以前は 4 バイト)。
             const int W = 128, H = 64;
             long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Other);
             using var map = UvChartMap.Build(W, H, RandomSources(6));
@@ -117,7 +117,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Baked_WithTooManyChartsKeepsFourBytesAndMatches() {
-            // 島が 65535 以上あると 2 バイトに収まらないので、4 バイトのまま持つ。引いた結果は、詰め直さない道(AssignPadding)と同じ。
+            // 島が 65535 以上あると 2 バイトに収まらないので、4 バイトのまま持つ。引いた結果は、詰め直さない経路(AssignPadding)と同じ。
             const int W = 600, H = 600, Side = 260;   // 260² = 67,600 個の離れた三角形 = 67,600 個の島
             var uv = new Vector2[Side * Side * 3];
             var tris = new int[Side * Side * 3];

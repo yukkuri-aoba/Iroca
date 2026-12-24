@@ -5,11 +5,11 @@ using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
-    // ZoneAutoTuner: 閉ループ検証(実マッチャーで導出パラメータの有害設定を検出し安全側へ倒す)。
+    // ZoneAutoTuner: 閉ループ検証(実マッチャーで導出パラメータの有害設定を検出し安全側へ直す)。
     internal static unsafe partial class ZoneAutoTuner {
         // ─────────────────── 閉ループ検証（実マッチャーによる選択シミュレーション） ───────────────────
         // 導出パラメータを ColorZone.GetMatchScoresPrecomputedHSV（出荷されるマッチャーそのもの）に
-        // 通して選択を模擬し、統計で有害な設定を検出して安全側へ倒す。距離分布ベースの導出
+        // 通して選択を模擬し、統計で有害な設定を検出して安全側へ直す。距離分布ベースの導出
         // (TryDerive*) は本番マッチの免除経路(ハイライト距離免除・ハイライト復元)を再現しておらず、
         // 「導出 tolerance では拾わないはずの領域」が本番で選択される乖離があるため、最終判定は実マッチャーで
         // 検証する(導出側が持つ簡略モデルではなく、出荷される実装そのものを唯一の正とするための措置)。
@@ -17,7 +17,7 @@ namespace Iroca {
         // highlightRecovery 成長テスト:
         // 自動 ON 判定(MergeAnalyzed のハイライト候補数)は「パーツ境界の AA 画素(背景との混色)」を
         // スペキュラと区別できないため、白背景テクスチャではほぼ常に ON になる。ON が有害なのは
-        // ハイライト系経路が「サンプルより明るい同色相の別素材(肌など)」を丸ごと拾うときで、
+        // ハイライト系経路が「サンプルより明るい同色相の別素材(肌など)」を丸ごと選ぶときで、
         // その害は選択画素の増加率として直接測れる:
         //   growth = (ハイライト系経路のみで加わり得る画素数) / (通常マッチの画素数)
         // 増加側の経路は 2 つあり、両方を数える:
@@ -26,12 +26,12 @@ namespace Iroca {
         //      コア連結 BFS で strength=1 を伝播する。肌のような「明るい同色相の隣接素材」は
         //      軸残差が小さく候補化し、境界 AA を橋にして全面が塗られる(実測でこちらが主経路)。
         // 本物のスペキュラはパーツ面積の数%(実測例: 手描きの光沢で +1.0%、合成スペキュラで +2〜3%)、
-        // 別素材の巻き込みは数十%以上(実測例: 服の隣の肌を丸ごと拾って +80%)なので明確に分離できる。
+        // 別素材の巻き込みは数十%以上(実測例: 服の隣の肌を丸ごと選んで +80%)なので明確に分離できる。
         // 面積比というテクスチャ統計のみで決まり、特定色・キャラへの依存は無い。
         //
         // 証拠(AI 提案のセグメント = クリックしたパーツ)があるときは、セグメントの内側で増える画素を数えない。
         // 守りたいのは「別素材への巻き込み」で、それはセグメントの外で起きる。内側の増加はそのパーツ自身の
-        // ツヤ・白へ抜けるグラデーションで、ハイライト回復が拾うべきもの。全画面で数えると、毛先が白へ抜ける
+        // ツヤ・白へ抜けるグラデーションで、ハイライト回復で選ぶべきもの。全画面で数えると、毛先が白へ抜ける
         // 髪(パーツの 4 割がツヤ)のような大きなツヤを巻き込みと区別できず、ハイライト回復を切って
         // 白へ抜ける途中に硬い継ぎ目を作っていた(2026-10-08 合成シーン tips_white)。
         private const float HighlightGrowthMaxFrac = 0.15f;
@@ -77,7 +77,7 @@ namespace Iroca {
             public Color32 c;
             public Color col;     // c を 0〜1 にした色(α は 1)。照合へ渡す
             public float h, s, v;
-            public int id;        // 色の番号(HsvGrid.colorId。表が無ければ -1)。色ごとの控えの添字
+            public int id;        // 色の番号(HsvGrid.colorId。表が無ければ -1)。色ごとの記録の添字
         }
 
         /// <summary>数えた数(何を数えるかは呼ぶ側が決める。使わない欄は 0 のまま)。</summary>
@@ -89,11 +89,11 @@ namespace Iroca {
 
         /// <summary>
         /// HSV 格子を行ごとに並列に回り、母集団のセル(不透明・除外マスクの外)ごとに <paramref name="visit"/> を呼んで、
-        /// 行ごとの数えを足して返す。<paramref name="visit"/> は別々の行から同時に呼ばれるので、書いてよいのは渡された
-        /// 数えと、自分のセルの印だけ。
+        /// 行ごとの数を足して返す。<paramref name="visit"/> は別々の行から同時に呼ばれるので、書いてよいのは渡された
+        /// 数と、自分のセルのフラグだけ。
         /// </summary>
-        /// <param name="only">null でなければ、印の付いたセルだけを見る(格子の大きさ)。</param>
-        /// <param name="except">null でなければ、印の付いたセルを飛ばす(格子の大きさ)。</param>
+        /// <param name="only">null でなければ、フラグの立ったセルだけを見る(格子の大きさ)。</param>
+        /// <param name="except">null でなければ、フラグの立ったセルを飛ばす(格子の大きさ)。</param>
         private static Tally CountOnGrid(Color32* pixels, int w, int h, bool* excluded, int maskW, int maskH,
             HsvGrid hsv, bool* only, bool* except, SimVisitor visit) {
             int stride = hsv.stride, gw = hsv.gw;
@@ -150,10 +150,10 @@ namespace Iroca {
             return strength > 0f;
         }
 
-        /// <summary>色ごとの控え(HsvGrid.RentColorMemo。1 色 1 バイト)の値。0 埋めで借りるので、まだ照合していない色は Unknown。</summary>
+        /// <summary>色ごとの記録(HsvGrid.RentColorMemo。1 色 1 バイト)の値。0 埋めで借りるので、まだ照合していない色は Unknown。</summary>
         private enum SelMemo : byte { Unknown = 0, Selected, NotSelected }
 
-        /// <summary>ハイライト成長テストの色ごとの控えの値(<see cref="VerifyHighlightRecoveryGrowth"/>)。</summary>
+        /// <summary>ハイライト成長テストの色ごとの記録の値(<see cref="VerifyHighlightRecoveryGrowth"/>)。</summary>
         private enum HlMemo : byte { Unknown = 0, Selected, Candidate, None }
 
         /// <summary>
@@ -172,7 +172,7 @@ namespace Iroca {
             return st == SelMemo.Selected;
         }
 
-        /// <summary>証拠の画素 1 つを、色ごとの控えを使って照合に通す(上の SelectsMemo の証拠の点の版)。</summary>
+        /// <summary>証拠の画素 1 つを、色ごとの記録を使って照合に通す(上の SelectsMemo の証拠の点の版)。</summary>
         private static bool SelectsMemo(ColorZone.Matcher matcher, byte* memo, HsvGrid hsv, Color32* pixels, int w, int h,
             GridPt p) {
             if (memo == null) {
@@ -220,9 +220,9 @@ namespace Iroca {
             float bandSatFloor = bSS * PixelProcessor.HlBandMinSatFrac;
 
             var evl = GridMaskLookup.Build(evidence, evW, evH, w, h, hsv.stride, hsv.gw, hsv.gh);   // 証拠が無ければ null
-            // 色ごとの控え(HlMemo): 選ばれる / 選ばれないがハイライト系の経路で加わり得る / どちらでもない。
+            // 色ごとの記録(HlMemo): 選ばれる / 選ばれないがハイライト系の経路で加わり得る / どちらでもない。
             // 照合と帯拡張の候補判定(IsHighlightBandCandidate。色・HSV・サンプルだけを読む)は、どちらも色だけで決まる。
-            // 証拠の内側か(位置で決まる)は控えに入れず、セルごとに引く。前は証拠の内側の選ばれないセルでは候補を判定せずに
+            // 証拠の内側か(位置で決まる)は記録に入れず、セルごとに引く。前は証拠の内側の選ばれないセルでは候補を判定せずに
             // 抜けていたが、判定は値を返すだけなので、先に判定しておいても数は同じ。
             byte* memo = hsv.RentColorMemo(matcher.ColorOnly);
             // a = 基礎選択、b = ハイライト系の経路だけで加わり得る数
@@ -272,7 +272,7 @@ namespace Iroca {
 
         // 明部距離免除(bright forgiveness)の過剰検出:
         // 本番マッチは「サンプルより明るく同色相」の画素の距離を最大 70% 免除する
-        // (ColorZone.CalculateHybridDistance)。本物のハイライト芯を救う仕組みだが、
+        // (ColorZone.CalculateHybridDistance)。本物のハイライト芯を選択に含める仕組みだが、
         // 「サンプルより明るい同色相の別素材」(服の隣の肌が典型)も同じ色信号を持つため、
         // 距離分布から導出した tolerance では拾わないはずの領域が本番で丸ごと選択される。
         // トーン免除は zone パラメータではないので直接は切れない。そこで
@@ -306,11 +306,11 @@ namespace Iroca {
                 bool* record = known == null && baseSel.sel == null && tol == derived
                     ? hsv.scratch.Bool(hsv.gw * hsv.gh, clear: true) : null;
                 var caches = SampleWindows(sim);
-                // 色ごとの控え(免除あり・なしの照合ごとに 1 つ。免除ありは、基礎選択が分かっていれば照合しない)。
+                // 色ごとの記録(免除あり・なしの照合ごとに 1 つ。免除ありは、基礎選択が分かっていれば照合しない)。
                 byte* memoWith = known == null ? hsv.RentColorMemo(withForgive.ColorOnly) : null;
                 byte* memoWithout = hsv.RentColorMemo(withoutForgive.ColorOnly);
                 // a = 免除ありで選択、b = 免除なしでも選択、c = そのうち証拠(near 窓の中)。
-                // 基礎選択が分かっていれば、その印の付いたセルだけを見る(印の無いセルは未選択: 不透明でない・除外も含む)。
+                // 基礎選択が分かっていれば、そのフラグの立ったセルだけを見る(フラグの無いセルは未選択: 不透明でない・除外も含む)。
                 Tally n = CountOnGrid(pixels, w, h, excluded, maskW, maskH, hsv, known, null, (in SimCell p, ref Tally row) => {
                     if (known == null && !SelectsMemo(withForgive, memoWith, p, w, h)) {
                         return;
@@ -372,7 +372,7 @@ namespace Iroca {
         // 明部同色相テール(塗りツヤ/スペキュラ)の取りこぼし救済:
         // スタイライズド塗りのツヤは「色相を僅かにずらし軽く脱彩した明部」(実測例: hd≈0.06,
         // |dS|≈0.22, |dV|≈0.35)として near 窓のすぐ外に分布するため、距離分布 P95 に一切現れず、
-        // 導出 tolerance は原理的に届かない(明部距離免除を効かせても僅かに tolerance 超過で全滅する)。
+        // 導出 tolerance は原理的に届かない(明部距離免除を適用しても僅かに tolerance を超え、どれも選ばれない)。
         // そこで実マッチャーで tolerance を段階拡張し、「追加で選択される画素」が
         //   (1) 基礎選択に対して小面積(本物のツヤはパーツ面積の数%。明るい同色相の別素材=肌などは
         //       数十%に達するため面積比で分離できる)
@@ -384,7 +384,7 @@ namespace Iroca {
         //       シェーディングが V 連続というトーン抽出と同じ仮定で、ツヤは連結域の明端に接するが
         //       別素材は谷の向こうに孤立する。副作用として V が段状に量子化されたベタ塗りパーツの
         //       明段は拡張対象から外れるが、これは色統計上「別パーツの明段」と同型で原理的に区別
-        //       できないため、安全側(拡張しない)に倒す)
+        //       できないため、安全側(拡張しない)にする)
         // の両方を満たす最大ステップだけを受け入れる。シグネチャ不合格のステップは採用しない(打ち切りは
         // しない: 累積判定なので、より広いステップで追加集合全体が合格すればそれを採る)。面積超過は
         // 単調増加なので、そこで打ち切る。判定はすべてテクスチャ統計(面積比・サンプル相対の色信号)のみで、

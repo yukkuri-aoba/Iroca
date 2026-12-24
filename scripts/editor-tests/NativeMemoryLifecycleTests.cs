@@ -49,7 +49,7 @@ namespace Iroca.EditorTests {
 
         // 多くの計算がほぼ同時に終わっても、最後に予約した番号が今の番号と食い違わない(食い違うと、次の計算が終わるまで
         // 空きを返さない)。以前は番号を進めるのと予約に書くのがロックの外で分かれていて、先に番号を取ったスレッドが
-        // 後から古い番号を書けた。窓は狭いので、スレッドを並べて何周も回し、周ごとに予約を確かめる。
+        // 後から古い番号を書けた。この食い違いが起きる時間は短いので、スレッドを並べて何周も回し、周ごとに予約を確かめる。
         [Test]
         public void IdleTrim_StaysArmedWhenManyWorksEndTogether() {
             const int rounds = 300, threadCount = 8, perThread = 100;
@@ -79,7 +79,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(WaitUntil(() => WorkPools.Float.FreeBytes == 0, 5000), "多くの計算の後で空きが返らない");
         }
 
-        // 手を止めて空きを返す時期に、プレビューの出力の控え(PreviewOutputBuffers に置いた 1 本。4K で 64MB)も手放す
+        // 手を止めて空きを返す時期に、プレビューの予備の出力(PreviewOutputBuffers に置いた 1 本。4K で 64MB)も手放す
         // (性能の候補 U19。以前は閉じるかテクスチャを替えるまで持ち続けた)。閉じた後は購読を外すので、もう呼ばれない。
         [Test]
         public void IdleTrim_ReleasesTheRetainedPreviewOutput() {
@@ -95,7 +95,7 @@ namespace Iroca.EditorTests {
             } finally {
                 buffers.Close();
             }
-            // 閉じた後の縮小では、閉じた控え場所は呼ばれない(呼ばれても空。購読が外れていることは source_checks が見る)。
+            // 閉じた後の縮小では、閉じた置き場は呼ばれない(呼ばれても空。購読が外れていることは source_checks が見る)。
             RunWorkThatLeavesAFreeBlock();
             Assert.IsTrue(WaitUntil(() => WorkPools.Float.FreeBytes == 0, 5000), "閉じた後の縮小が止まった");
         }

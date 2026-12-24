@@ -18,7 +18,7 @@ namespace Iroca {
         internal const string DefaultFolder = "Assets/Iroca/Recipes";
 
         /// <summary>
-        /// レシピの中身を読む。空・壊れている・未対応の版なら null。
+        /// レシピの中身を読む。空・壊れている・未対応のバージョンなら null。
         /// 戻り値は毎回新しいオブジェクト(呼び出し側が自由に変更してよい)。
         /// </summary>
         public static IrocaSessionState Load(IrocaRecipe recipe) {
@@ -43,7 +43,7 @@ namespace Iroca {
             }
         }
 
-        // 中身があり、この版で読める形式か(新しい版の形式なら警告を出す)。
+        // 中身があり、このバージョンで読める形式か(新しいバージョンの形式なら警告を出す)。
         private static bool HasReadableFormat(IrocaRecipe recipe) {
             if (recipe == null || string.IsNullOrEmpty(recipe.sessionJson)) {
                 return false;
@@ -62,7 +62,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// レシピのゾーンだけを読む。読めなければ null(判定は <see cref="Load"/> と同じ)。インスペクタと書き出し欄の要約用:
+        /// レシピのゾーンだけを読む。読めなければ null(判定は <see cref="Load"/> と同じ)。インスペクタと書き出し欄の要約に使う。
         /// 全部を読むと、マスクの文字列(4K で数 MB)まで作って持つことになる。
         /// </summary>
         public static List<ColorZone> LoadZones(IrocaRecipe recipe) {
@@ -88,18 +88,18 @@ namespace Iroca {
         public static bool Save(IrocaRecipe recipe, IrocaSessionState state) => Save(recipe, state, keepUnreadable: false);
 
         /// <summary>
-        /// <see cref="Save(IrocaRecipe, IrocaSessionState)"/> と同じだが、今の中身が読めないレシピ(新しい版で
+        /// <see cref="Save(IrocaRecipe, IrocaSessionState)"/> と同じだが、今の中身が読めないレシピ(新しいバージョンで
         /// 作られた等)は上書きしない(自動保存用)。読めるかは書き換えるときだけ確かめる。以前は自動保存のたびに
         /// マスク込みの全体を読み直していた。
         /// </summary>
         /// <param name="keepAsIs">
-        /// 書こうとする JSON を受け取り、true なら書かない(レシピの今の中身と同じ意味のまま。開いただけの古い形のレシピを新しい形で
-        /// 書き直さない。<see cref="SessionPersistence"/>)。null なら見ない。
+        /// 書こうとする JSON を受け取り、true なら書かない(その JSON がレシピの今の中身と同じ意味のままのとき。開いただけの
+        /// 古い形のレシピを新しい形で書き直さない。<see cref="SessionPersistence"/>)。null なら見ない。
         /// </param>
         /// <param name="contentKnownReadable">
-        /// 今の中身(文字列)は読めると、呼び出し側が分かっている(窓が自分で読んだ・書いた中身のまま)。true なら、読めるかを
+        /// 今の中身(文字列)は読めると、呼び出し側が分かっている(ウィンドウが自分で読んだ・書いた中身のまま)。true なら、読めるかを
         /// 確かめるために中身を読み直さない(変更のある自動保存のたびに、マスク込みの古い中身を全部解析していた)。
-        /// 形式の版は、どちらでも確かめる。
+        /// 形式のバージョンはどちらでも確かめる。
         /// </param>
         public static bool SaveUnlessUnreadable(IrocaRecipe recipe, IrocaSessionState state, Func<string, bool> keepAsIs = null,
                                                 bool contentKnownReadable = false)
@@ -127,7 +127,8 @@ namespace Iroca {
             // アセットの記録が積まれると、ウィンドウの Undo と二重になる)。
             recipe.sessionJson = json;
             recipe.formatVersion = IrocaRecipe.CurrentFormatVersion;
-            // 中身を変えたのは今の版の仕上がり(窓のプレビュー)を見てのことなので、今の版で確かめたことにする。
+            // 中身を変えたのは今のバージョンの仕上がり(ウィンドウのプレビュー)を見てのことなので、
+            // 今のバージョンで確かめたことにする。
             recipe.outputVersion = RecipeOutputVersion.Current;
             EditorUtility.SetDirty(recipe);
             AssetDatabase.SaveAssetIfDirty(recipe);
@@ -135,8 +136,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 今の版の仕上がりで確かめたことにする(<see cref="RecipeOutputVersion"/>。登録・インスペクタの「確かめた」・
-        /// 確かめてのアップロード)。<paramref name="undoName"/> を渡すと Undo に積む。変えたら true。
+        /// 今のバージョンの仕上がりで確かめたことにする(<see cref="RecipeOutputVersion"/>。登録・インスペクタの「確かめた」・
+        /// 確かめてからのアップロード)。<paramref name="undoName"/> を渡すと Undo に積む。変えたら true。
         /// </summary>
         public static bool MarkOutputChecked(IrocaRecipe recipe, string undoName = null) {
             if (recipe == null || recipe.outputVersion == RecipeOutputVersion.Current) {

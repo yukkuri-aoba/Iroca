@@ -23,7 +23,7 @@ namespace Iroca {
     /// 編集を <see cref="Changed"/> で知らせる。
     /// ウィンドウは読み込み・リセット・レシピの読み直しで編集状態をまるごと差し替え、Unity は Undo とドメインリロードで
     /// 書き戻すので、編集状態は覚えずに毎回文書の中身から読む。メインスレッド専用。
-    /// 保存と復元(ファイル・レシピ・読めなかった印)は EditingSession.Persistence.cs。
+    /// 保存と復元(ファイル・レシピ・読めなかったフラグ)は EditingSession.Persistence.cs。
     /// </summary>
     internal sealed partial class EditingSession {
         internal EditingSession(IrocaEditingDocument document) => Document = document;
@@ -254,7 +254,7 @@ namespace Iroca {
 
         /// <summary>
         /// スポイトで取った色と位置の新しいゾーン(リストには足さない。名前は今のリストで振る)。スポイトのクリックで
-        /// 自動調整までかけるとき、窓は結果が届くまで足さずに持ち、届いたら <see cref="AddPreparedZone"/> で足す。
+        /// 自動調整までかけるとき、ウィンドウは結果が届くまで足さずに持ち、届いたら <see cref="AddPreparedZone"/> で足す。
         /// </summary>
         internal ColorZone NewZoneFromSample(Color picked, Vector2 uv) {
             var zone = NewZone(State.zones);
@@ -381,8 +381,8 @@ namespace Iroca {
                 Masks.DecodeFrom(PresetApplier.MaskStateOf(preset));
                 CommitMaskEdit();
             } else if (RetainMasksOfCurrentZones()) {
-                // 消えたゾーンのマスクは画面から消す手段が無く、保存・その後に作るプリセットへ運ばれ、同じ id のゾーンが戻ると黙って
-                // 効き直す。同じ記録の中で版にするので、Undo 1 回で戻る。
+                // 消えたゾーンのマスクは画面から消す手段が無く、保存・その後に作るプリセットへ運ばれ、同じ id のゾーンが戻ると何も知らせずに
+                // また反映される。同じ記録の中で版にするので、Undo 1 回で戻る。
                 CommitMaskEdit();
             }
             NotifyChanged(EditChange.Replaced);

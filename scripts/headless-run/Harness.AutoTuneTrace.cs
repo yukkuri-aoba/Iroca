@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// 自動調整の判断の記録(autotuneTrace)を JSON と絵にする。開発者だけが使う調べの口で、製品の出力は変えない。
+// 自動調整の判断の記録(autotuneTrace)を JSON と絵にする。開発者だけが使う調査用の機能で、製品の出力は変えない。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -231,7 +231,7 @@ namespace Iroca {
             public Dictionary<int, ulong[]> Line = new Dictionary<int, ulong[]>();
         }
 
-        /// <summary>自動調整の前に呼ぶ: 提案を控える受け口を作る(--explain のときだけ。無ければ null)。</summary>
+        /// <summary>自動調整の前に呼ぶ: 提案を記録する入れ物を作る(--explain のときだけ。無ければ null)。</summary>
         private static PendingLeakRender BeginAutoTuneCapture(string zoneId, int w, int h) {
             if (!ExplainOn) {
                 return null;
@@ -281,7 +281,7 @@ namespace Iroca {
 
         private static string LeakImageName(int index) => index == 0 ? "autotune_leaks.png" : $"autotune_leaks_{index}.png";
 
-        /// <summary>そのゾーンの絵が待っているか(WriteExplain が理由の画像を控えるかを決める)。</summary>
+        /// <summary>そのゾーンの絵が待っているか(WriteExplain が理由の画像を残しておくかを決める)。</summary>
         private static bool HasPendingLeakRender(string zoneId) =>
             s_pendingLeakRenders != null && s_pendingLeakRenders.Exists(p => p.ZoneId == zoneId);
 
@@ -356,7 +356,7 @@ namespace Iroca {
                 int y = s_explainTopOrigin ? row : h - 1 - row;
                 for (int x = 0; x < w; x++) {
                     if (baseRows != null) {
-                        // 理由の画像は色が多いので、印が埋もれないよう暗くする。
+                        // 理由の画像は色が多いので、重ねる輪郭や点が埋もれないよう暗くする。
                         img[row * w + x] = Shade(baseRows[row * w + x], 0.55f);
                     } else {
                         Color32 o = original[y * w + x];

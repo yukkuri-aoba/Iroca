@@ -39,7 +39,7 @@ namespace Iroca.SentisIntegration {
         bool _modelsLoaded;
         // GPU での失敗の数(スクリプトを読み直すまで)。GPU 固有の失敗(ドライバ・シェーダ)は、その場で CPU に切り替えてやり直す
         // (ワーカーを作れない・エンコードの失敗・クリックのデコードの失敗)。1 回目の失敗の後は、ワーカーを手放した後
-        // (いろかの窓を閉じて開き直したとき)にもう一度だけ GPU を試し、MaxGpuFailures 回失敗したら以後は CPU だけを使う。
+        // (いろかのウィンドウを閉じて開き直したとき)にもう一度だけ GPU を試し、MaxGpuFailures 回失敗したら以後は CPU だけを使う。
         // 以前は 1 回失敗するとスクリプトの読み直しまでずっと CPU で、一時的な失敗でも遅いままだった。
         int _gpuFailures;
         const int MaxGpuFailures = 2;
@@ -72,13 +72,13 @@ namespace Iroca.SentisIntegration {
             return CreateWorkers(out error);
         }
         // デコーダの初回実行は推論カーネル(Burst / コンピュートシェーダ)のコンパイルを伴い、
-        // Unity 起動後の 1 回だけ数秒〜数十秒かかる。クリック後に踏むと「押しても返ってこない」
-        // 時間になるので、埋め込み計算の直後に 1 回だけ捨て推論して温めておく。
+        // Unity 起動後の 1 回だけ数秒〜数十秒かかる。クリックの後でこれが起きると「押しても返ってこない」
+        // 時間になるので、埋め込み計算の直後に 1 回だけ捨て推論して暖機しておく。
         bool _decoderWarmed;
         // このドメインで GPU の推論カーネルを準備したか(StartKernelPrewarm)。コンパイルの結果は Unity が持つので、
-        // ワーカーを作り直しても(窓を閉じて開き直しても)やり直さない。ドメインの再読み込みの後は 1 回だけ回る(速い)。
+        // ワーカーを作り直しても(ウィンドウを閉じて開き直しても)やり直さない。ドメインの再読み込みの後は 1 回だけ回る(速い)。
         bool _gpuKernelsPrepared;
-        // カーネルの準備に時間がかかったとき、進みの棒のうち準備に充てる割合(残りがエンコーダ)。プロジェクトで初めての
+        // カーネルの準備に時間がかかったとき、進捗バーのうち準備に充てる割合(残りがエンコーダ)。プロジェクトで初めての
         // ときは準備が 8〜15 秒・エンコーダが 1 秒弱なので、準備を大きく取る(見た目の配分だけで、処理は変わらない)。
         const float PrewarmProgressShare = 0.9f;
 
@@ -89,7 +89,7 @@ namespace Iroca.SentisIntegration {
         public event Action StateChanged;
 
         string _sourceKey;
-        // 呼び出し側が渡した鍵(向きの印を付ける前)。同じテクスチャの SetSource を見分ける。
+        // 呼び出し側が渡した鍵(向きの目印を付ける前)。同じテクスチャの SetSource を見分ける。
         string _rawSourceKey;
         // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)。0 以外ならソース画素・埋め込みはその向きの画像で、
         // クリックの UV を同じ向きへ写し、できた提案を元の向きへ戻す。鍵にも向きを付けるので、別の向きの埋め込みは使い回さない。
@@ -118,7 +118,7 @@ namespace Iroca.SentisIntegration {
         MaskSuggestProposal _proposal;
         // 推論中に来たクリックは FIFO で貯めて順に処理する。1 クリック = 1 Undo ストローク
         // の追加操作なので、全クリックを順に反映するのがコミット規約と整合する
-        // (以前は最新 1 件だけ残して他を黙って捨てていた)。
+        // (以前は最新 1 件だけ残して他を何も知らせずに捨てていた)。
         readonly Queue<PendingClick> _clickQueue = new Queue<PendingClick>();
         bool _clickInFlight;    // デコード開始〜提案確定/破棄まで true(暖機は含まない)
         bool _discardInFlight;  // Undo 割り込み: 進行中クリックは完走させ提案だけ捨てる
@@ -157,8 +157,8 @@ namespace Iroca.SentisIntegration {
         readonly EmbeddingTensorSlot _cropEmbTensor = new EmbeddingTensorSlot();
 
         /// <summary>
-        /// 埋め込みの控え(鍵 → 埋め込み。使った順に並べ、容量を超えたら古いものから手放す)。全体用と切り出し用に 1 つずつ持つ。
-        /// 控えが自分の参照を足して持ち、押し出したもの・消すものの参照は返す。メインスレッドだけで使う。
+        /// 埋め込みのキャッシュ(鍵 → 埋め込み。使った順に並べ、容量を超えたら古いものから手放す)。全体用と切り出し用に 1 つずつ持つ。
+        /// キャッシュが自分の参照を足して持ち、押し出したもの・消すものの参照は返す。メインスレッドだけで使う。
         /// </summary>
         sealed class EmbeddingLru {
             readonly Dictionary<string, NativeBuffer> _items = new Dictionary<string, NativeBuffer>();
@@ -316,7 +316,7 @@ namespace Iroca.SentisIntegration {
                 }
                 return false;
             }
-            // モデルのライセンス表示が置き場に無ければ、同梱の写しを置く(前の版で入れたモデル・手で置いたモデル)。
+            // モデルのライセンス表示が置き場に無ければ、同梱の写しを置く(前のバージョンで入れたモデル・手で置いたモデル)。
             MaskSuggestModelDownload.PlaceBundledNoticesIfMissing();
             // 初回は ONNX→.sentis 変換込みで数秒かかる(2 回目以降はキャッシュで高速)。
             // ここは同期処理でエディタが止まるため、無反応に見えないよう進捗バーを出す。
@@ -363,8 +363,8 @@ namespace Iroca.SentisIntegration {
             bool present = MaskSuggestBridge.ModelFilesPresent;
             if (present) {
                 MaskSuggestModelDownload.PlaceBundledNoticesIfMissing();
-                // 読み込み(TryEnsureModels。同期)で一番重い中身の印(SHA-256)を、使う前に背景で計算しておく。
-                // ドメインごとに、窓が最初に描かれたときとダウンロードが済んだときに来る。
+                // 読み込み(TryEnsureModels。同期)で一番重い中身の目印(SHA-256)を、使う前に背景で計算しておく。
+                // ドメインごとに、ウィンドウが最初に描かれたときとダウンロードが済んだときに来る。
                 SentisModelRepository.PrefetchContentTags();
             }
             var next = present ? MaskSuggestPhase.NotLoaded : MaskSuggestPhase.NoModel;
@@ -457,7 +457,7 @@ namespace Iroca.SentisIntegration {
         /// ズームのエンコードが、同じ手順を別々に持っていた。
         /// </summary>
         /// <param name="whilePhase">入力ができた時点でこの状態でなければ、エンコードを始めない(取り消された・元が替わった)。</param>
-        /// <param name="onProgress">進みの知らせ(要らなければ null)。</param>
+        /// <param name="onProgress">進捗の知らせ(要らなければ null)。</param>
         /// <param name="onEmbedding">できた埋め込み(参照を引き取る)・エンコーダを進めた時間(ms)・読み出しを始めた時刻。</param>
         /// <param name="onPrepError">入力の並びを作れなかった。</param>
         /// <param name="onEncodeError">エンコーダか読み出しが失敗した(入力のテンソルは捨ててある)。</param>
@@ -539,7 +539,7 @@ namespace Iroca.SentisIntegration {
         /// GPU の推論カーネルを 1 つずつコンパイルさせてから(<see cref="SentisKernelPrewarm"/>)、エンコーダを投げる。
         /// このドメインで GPU のエンコードを初めて始めるときだけ通る。コンパイル済みなら更新 1 回で終わるが、プロジェクトで
         /// 初めて GPU の推論を使うときは数秒〜十数秒かかる(以前はその全部がエンコーダの最初の 1 段の中で、エディタの更新
-        /// 1 回を止めていた)。その間は、進みの棒をシェーダの数で進める(エンコーダの分は残りの幅で)。
+        /// 1 回を止めていた)。その間は、進捗バーをシェーダの数で進める(エンコーダの分は残りの幅で)。
         /// 失敗しても止めずにエンコーダへ進む(推論で同じ失敗が出れば、普段どおり CPU への切り替えなどで扱う)。
         /// 取り消し(CancelOps)は pump を止めるので、どちらの通知も来ず、入力のテンソルは CancelOps が捨てる。
         /// </summary>
@@ -549,7 +549,7 @@ namespace Iroca.SentisIntegration {
             var prewarm = new SentisKernelPrewarm(onProgress == null ? null : f => onProgress(f * PrewarmProgressShare));
             void Continue() {
                 _gpuKernelsPrepared = true;
-                // 更新 1 回で済んだ(コンパイル済みだった)ときは、進みの棒を分けない。
+                // 更新 1 回で済んだ(コンパイル済みだった)ときは、進捗バーを分けない。
                 bool slow = _pump.Ticks > 1;
                 MaskSuggestPerf.Log(
                     $"GPU カーネルの準備: {MaskSuggestPerf.MsSince(t0):F0}ms ({prewarm.Kernels} kernels / {_pump.Ticks} ticks)");
@@ -657,7 +657,7 @@ namespace Iroca.SentisIntegration {
         ///
         /// 同期実行すると初回は固まって見えるので、Decoding を表示してから次の tick で走らせる。
         /// Decoding 中のクリックは保留される規約なので、暖機中に押されても取りこぼさない
-        /// (完了時に <see cref="RunDecoderWarmup"/> が拾う)。
+        /// (完了時に <see cref="RunDecoderWarmup"/> が処理を始める)。
         /// </summary>
         /// <returns>暖機を開始したか(false = 済み・不要で、呼び出し側が Idle へ戻す)。</returns>
         bool TryStartDecoderWarmup() {
@@ -715,7 +715,7 @@ namespace Iroca.SentisIntegration {
         }
 
         /// <summary>
-        /// EditorApplication の update・delayCall から直接呼ばれる入口で出た例外の始末。Unity はそこで
+        /// EditorApplication の update・delayCall から直接呼ばれる入口で出た例外の後始末。Unity はそこで
         /// 購読者を順に呼ぶだけで例外を止めないので、漏らすと同じフレームに並んだ他ツールの処理が飛ばされる。
         /// ログに出して、処理中のまま止まらないよう Error に落とす(右クリックから選び直せば再試行になる)。
         /// </summary>
@@ -770,7 +770,7 @@ namespace Iroca.SentisIntegration {
                 return;
             }
             _clickQueue.Clear();
-            // 進行中の 1 件は途中で殺さず完走させ、提案だけ捨てる(GPU/ジョブの中断より単純で安全)。
+            // 進行中の 1 件は途中で中断せず完走させ、提案だけ捨てる(GPU/ジョブの中断より単純で安全)。
             if (_clickInFlight) {
                 _discardInFlight = true;
             }
@@ -1024,7 +1024,7 @@ namespace Iroca.SentisIntegration {
 
         // 小パーツはクリック周辺クロップを再エンコード・再デコードして実効解像度を上げる
         // (計測: dev_safe/ml/zoom_infer_spike2.py。バンダナ三角 IoU 0.04-0.10 → 0.94-0.97)。
-        // 失敗時は第 1 段の提案へグレースフルに退避し、エラー状態にはしない。
+        // 失敗時は第 1 段の提案へグレースフルに戻し、エラー状態にはしない。
 
         void StartZoomStage(SamProposalFlow flow) {
             _clickZoomRan = true;
@@ -1034,8 +1034,8 @@ namespace Iroca.SentisIntegration {
                 RunZoomDecode(cached, flow);
                 return;
             }
-            // 進みは受け取らない: 進みの棒が出るのは全体のエンコードの間だけで、ここ(クリックの処理中)は出ない。
-            // 知らせると、見た目が何も変わらないのに、開いている窓を描き直すだけになる。
+            // 進捗は受け取らない: 進捗バーが出るのは全体のエンコードの間だけで、ここ(クリックの処理中)は出ない。
+            // 知らせると、見た目が何も変わらないのに、開いているウィンドウを描き直すだけになる。
             // 失敗したら第 1 段の提案を返す(エラーにしない)。
             StartEncodeJob(flow.CropPixels, MaskSuggestPhase.Decoding,
                 onProgress: null,

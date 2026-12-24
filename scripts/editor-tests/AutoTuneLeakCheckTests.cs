@@ -273,7 +273,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Timeout_SkipsOnlyTheCheck() {
-            // 期限は提案を頼んだときに決まる。証拠はすぐ返すので、証拠待ちの期限は効かない。
+            // 期限は提案を頼んだときに決まる。証拠はすぐ返すので、証拠待ちで期限切れにはならない。
             AutoTuneService.EvidenceWaitSecondsForTests = 0.05;
             var zone = Zone();
             var run = Start(zone);

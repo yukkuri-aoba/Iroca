@@ -7,7 +7,7 @@ namespace Iroca {
         /// <summary>
         /// ブラシ 1 区間(配列の [start, end))を塗る / 消す。塗るときは反対側の層(opposite: 同じゾーンの
         /// 含めるを塗るなら除外、除外を塗るなら含める)を同じ区間で消す。右クリックと同じ「後から塗ったほうが
-        /// 勝つ」で、消さないと合成の「除外が勝つ」により含めるを塗っても効かない。消すときは塗っている層だけを消す。
+        /// 勝つ」で、消さないと合成の「除外が勝つ」により含めるを塗っても反映されない。消すときは塗っている層だけを消す。
         /// opposite は null 可(反対側の層が無い・共通マスクを塗っている)。
         /// </summary>
         public static void BrushSpan(ulong* target, ulong* opposite, int start, int end, bool paint) {
@@ -17,7 +17,7 @@ namespace Iroca {
             }
         }
 
-        // 画素 [start, end) のビットをまとめて立てる / 下ろす(語の途中は覆いで、まるごとの語は代入で)。
+        // 画素 [start, end) のビットをまとめて立てる / 下ろす(語の途中はビットマスクで、まるごとの語は代入で)。
         private static void SetRange(ulong* bits, int start, int end, bool value) {
             if (end <= start) {
                 return;

@@ -76,7 +76,7 @@ def report(top: int = 40) -> None:
     t_min = None
     logs = sorted(OUT.glob("*.jsonl"))
     if any(p.stem != "main" for p in logs):
-        # xdist の親もワーカーの報告を受けて同じ印を書くので、二重に数えない
+        # xdist の親もワーカーの報告を受けて同じ記録を書くので、二重に数えない
         logs = [p for p in logs if p.stem != "main"]
     for log in logs:
         starts = {}

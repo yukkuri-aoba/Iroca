@@ -16,24 +16,24 @@ using UnityEngine.TestTools;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 製品の AI 推論(Sentis)と、テストのハーネスの AI 推論(onnxruntime)の突き合わせの、Unity 側の書き出し
-    /// (dev_safe の比べる台本が、同じ入力をハーネスで回して比べる。ここは比べない)。カテゴリ SamParity。
+    /// (dev_safe の比べるスクリプトが、同じ入力をハーネスで回して比べる。ここは比べない)。カテゴリ SamParity。
     /// 環境変数 IROCA_SAM_PARITY_OUT(書き出す置き場)が無ければ Ignore(普段の EditMode では回らない。
     /// <c>scripts/Run-EditorTests.ps1 -SamParity</c> で回す)。本物の推論が要るので、Sentis とモデルのあるホスト
     /// (Iroca_U2022)で -Graphics を付けて回す。GPU と CPU のバックエンドを 1 本ずつ(GPU を使えない環境では GPU の方は Ignore)。
     /// <para>
     /// 入力: IROCA_SAM_PARITY_CASES(任意)の JSON = テクスチャ(下原点の RGBA の raw と、元の PNG)とクリックの一覧。
-    /// 公開リポのテストなので被写体の素材は持たない(JSON は dev_safe の台本が作る)。合成の絵(円・小さい円・形)は常に回し、
+    /// 公開リポのテストなので被写体の素材は持たない(JSON は dev_safe のスクリプトが作る)。合成の絵(円・小さい円・形)は常に回し、
     /// その raw も書き出す(ハーネスが同じ画素で回せるように)。
     /// </para>
     /// <para>
     /// 書き出すもの(バックエンドごとのフォルダ。行は results.jsonl):
     /// (1) 全体の埋め込み(サービスが計算したもの)と、エンコーダの入力(製品の前処理。テクスチャごとに 1 つ)、
     /// (2) その埋め込みでクリックの点をデコードした logits とスコア(サービスのデコーダを直に呼ぶ。後処理なし)、
-    /// (3) クリック 1 件の最終の提案(範囲・背景まで広がった印・ズームの有無・切り出しの矩形・切り出しの埋め込みと logits)、
-    /// (4) 自動調整(AutoTuneService + 本物の推論。窓の 1 クリック目と同じく、スポイト → 塗り先 → 自動調整 → 外す範囲を
+    /// (3) クリック 1 件の最終の提案(範囲・背景まで広がったかのフラグ・ズームの有無・切り出しの矩形・切り出しの埋め込みと logits)、
+    /// (4) 自動調整(AutoTuneService + 本物の推論。ウィンドウの 1 クリック目と同じく、スポイト → 塗り先 → 自動調整 → 外す範囲を
     ///     「ここは塗らない」へ → 塗る。ハーネスの --script の eyedropper・target・autotune と同じ部品)の調整後のゾーンの値・
     ///     漏れの確かめ・外した範囲・塗った出力。
-    /// サービスの内部(埋め込み・デコーダ・ズームの印・切り出しの控え・GPU の失敗の数)は AI 統合アセンブリの中なので名前で読む
+    /// サービスの内部(埋め込み・デコーダ・ズームのフラグ・切り出しのキャッシュ・GPU の失敗の数)は AI 統合アセンブリの中なので名前で読む
     /// (名前を変えたら、このテストも直す)。
     /// </para>
     /// </summary>
@@ -46,7 +46,7 @@ namespace Iroca.EditorTests {
         const BindingFlags Statics = BindingFlags.NonPublic | BindingFlags.Static;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        // ───────── 入力の JSON(dev_safe の台本が書く。JsonUtility で読む) ─────────
+        // ───────── 入力の JSON(dev_safe のスクリプトが書く。JsonUtility で読む) ─────────
         [Serializable]
         class CasesDto {
             public TextureDto[] textures;
@@ -120,7 +120,7 @@ namespace Iroca.EditorTests {
                     Assert.Ignore("この環境は GPU で推論していない(GPU のワーカーを作れず CPU に切り替えた)");
                 }
                 Assert.AreEqual(cpu, svc.UsesCpuBackend, "バックエンドを切り替えられていない");
-                // 自動調整の証拠を控えさせる(調整に渡った証拠の範囲を書き出す。処理には効かない)。
+                // 自動調整の証拠を記録させる(調整に渡った証拠の範囲を書き出す。処理には影響しない)。
                 AutoTuneService.KeepEvidenceForRepro = true;
                 foreach (var tex in cases.textures) {
                     yield return RunTexture(svc, backend, dir, results, runId, tex, cases.clicks, warnings);
@@ -259,7 +259,7 @@ namespace Iroca.EditorTests {
             line["fallback"] = fallback;
             line["zoomed"] = zoomPlanned && !fallback;
             if (zoomPlanned) {
-                // 切り出しの埋め込みの控え(鍵 = 元の鍵|x0,y0,side。このクリックの分が使った順の最後)。
+                // 切り出しの埋め込みのキャッシュ(鍵 = 元の鍵|x0,y0,side。このクリックの分が使った順の最後)。
                 var lru = Field(svc, "_cropEmbeddingCache").GetValue(svc);
                 var order = (List<string>)lru.GetType().GetField("_order", Instance).GetValue(lru);
                 var items = (Dictionary<string, NativeBuffer>)lru.GetType().GetField("_items", Instance).GetValue(lru);
@@ -295,7 +295,7 @@ namespace Iroca.EditorTests {
                 ["kind"] = "autotune", ["backend"] = backend, ["click"] = c.id, ["index"] = index, ["texture"] = tex.id,
                 ["u"] = c.u, ["v"] = c.v,
             };
-            // 窓の 1 クリック目と同じ部品(ハーネスの --script の eyedropper → target → autotune と同じ)。
+            // ウィンドウの 1 クリック目と同じ部品(ハーネスの --script の eyedropper → target → autotune と同じ)。
             var zone = ZoneEdits.NewZone("Zone 1");
             var uv = new Vector2(c.u, c.v);
             ZoneEdits.SetNewSample(zone, ZoneEdits.SampleColorAt(px, c.u, c.v), uv);
@@ -358,7 +358,7 @@ namespace Iroca.EditorTests {
             Append(results, line);
         }
 
-        // 外す範囲を、窓と同じ手順で「ここは塗らない」へ書く(AutoTuneService.Run.LeakRegionFor → MaskWorkspace.ApplyRegion。
+        // 外す範囲を、ウィンドウと同じ手順で「ここは塗らない」へ書く(AutoTuneService.Run.LeakRegionFor → MaskWorkspace.ApplyRegion。
         // ハーネスの EditSession.ApplyLeakRegion と同じ)。
         static unsafe void ApplyLeak(AutoTuneService.Run run, MaskWorkspace masks, ColorZone zone, Dictionary<string, object> leak) {
             var region = run.LeakRegionFor(masks, null);
@@ -373,7 +373,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 塗る(窓の出力と同じ: 今のマスクのスナップショットで全ゾーン。原本の写しへ)。
+        // 塗る(ウィンドウの出力と同じ: 今のマスクのスナップショットで全ゾーン。原本の写しへ)。
         static unsafe Color32[] Paint(NativePixels px, MaskWorkspace masks, List<ColorZone> zones, RecolorSettings settings) {
             int w = px.Width, h = px.Height;
             var outPx = new Color32[w * h];
@@ -389,7 +389,7 @@ namespace Iroca.EditorTests {
             return outPx;
         }
 
-        // 調整後のゾーン(ハーネスの ZoneDocument と同じ名前。比べる台本が項目ごとに比べる)。
+        // 調整後のゾーン(ハーネスの ZoneDocument と同じ名前。比べるスクリプトが項目ごとに比べる)。
         static Dictionary<string, object> ZoneDocument(ColorZone z) {
             var samples = new List<object>();
             foreach (var s in z.extraSamples) {
@@ -502,7 +502,7 @@ namespace Iroca.EditorTests {
                 AddSynthetic(outRoot, textures, clicks);
             }
             var all = new CasesDto { textures = textures.ToArray(), clicks = clicks.ToArray(), synthetic = synthetic };
-            // 回した一覧(合成の分を含む)。比べる台本はこれを読む。
+            // 回した一覧(合成の分を含む)。比べるスクリプトはこれを読む。
             File.WriteAllText(Path.Combine(outRoot, "cases_used.json"), JsonUtility.ToJson(all, true));
             return all;
         }

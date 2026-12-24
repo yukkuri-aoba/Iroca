@@ -7,20 +7,22 @@ using UnityEngine;
 
 namespace Iroca {
     /// <summary>
-    /// 色替えで、どのゾーンがテクスチャのどこを塗るかを、粗い格子で控えたもの。影の色を合わせるときに、マテリアルごとに
+    /// 色替えで、どのゾーンがテクスチャのどこを塗るかを、粗い格子で記録したもの。影の色を合わせるときに、マテリアルごとに
     /// どのゾーンの色に合わせるかを決める(<see cref="Choose"/>。<see cref="MaterialShadowColors"/>)。
     /// 1 枚のテクスチャ(アトラス)をパーツごとのマテリアルで共有していると、マテリアルごとに映る部分が違い、塗ったゾーンも違う。
     /// <para>
     /// 格子の各点の取り分は、合成と同じく上のゾーンから順に取り合った強さ(自動化の調査の割合と同じ考え方。
     /// IrocaAutomation.FillCoverage・MaskRegionEdit.PaintingZoneAt)。含めるマスクは全強度、除外は 0。透明な点は数えない。
-    /// 選択の強さは、色替えの計算が控えたもの(<see cref="SelectionCache"/>)を読む。非破壊ビルドは標本だけを控える作り
+    /// 選択の強さは、色替えの計算が記録したもの(<see cref="SelectionCache"/>)を読む。非破壊ビルドは標本の分だけを記録する作り
     /// (<see cref="SelectionCache.ForSamples"/>)で同じ計算の中で取り(<see cref="RecipeZoneShares"/>)、編集中は
-    /// プレビューの確定段の控えから取る(PreviewPipeline)。
+    /// プレビューの確定段の記録から取る(PreviewPipeline)。
     /// </para>
     /// 作った後は書き換えない(複数のスレッドから読んでよい)。
     /// </summary>
     internal sealed class ZoneShareGrid {
-        /// <summary>格子の点の数の目安(自動化の調査の粗い格子と同じ数。4K でも 1 ゾーン 64KB で済み、細い部品も数点は乗る)。</summary>
+        /// <summary>
+        /// 格子の点の数の目安(自動化の調査の粗い格子と同じ数。4K でも 1 ゾーン 64KB で済み、細い部品にも数点は当たる)。
+        /// </summary>
         internal const int TargetCells = 65536;
 
         /// <summary>色替えの作業解像度(格子の点を画素へ写すのに使う)。</summary>
@@ -100,11 +102,11 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 色替えの計算が控えた選択(<paramref name="selection"/>)から作る。<paramref name="samples"/> は w×h の画像の格子の点の画素
-        /// (<see cref="Samples"/>)。<paramref name="sampled"/> なら selection は samples だけを控える作り
-        /// (<see cref="SelectionCache.ForSamples"/>)で、そうでなければ全画素を控える作り。<paramref name="zones"/> は計算に渡した
+        /// 色替えの計算が記録した選択(<paramref name="selection"/>)から作る。<paramref name="samples"/> は w×h の画像の格子の点の画素
+        /// (<see cref="Samples"/>)。<paramref name="sampled"/> なら selection は samples だけを記録する作り
+        /// (<see cref="SelectionCache.ForSamples"/>)で、そうでなければ全画素を記録する作り。<paramref name="zones"/> は計算に渡した
         /// ゾーン(並び順)、<paramref name="masks"/> は計算に渡したマスク(含めるマスクを読む。null 可)、<paramref name="counted"/> は
-        /// 数える点(<see cref="Opaque"/>)。選択を控えていないゾーンは、どこも塗らないものとして扱う。
+        /// 数える点(<see cref="Opaque"/>)。選択を記録していないゾーンは、どこも塗らないものとして扱う。
         /// 計算が終わった後に、計算と同じスレッドか、計算を待った後に呼ぶ。
         /// </summary>
         internal static ZoneShareGrid Capture(SelectionCache selection, bool sampled, int[] samples, int w, int h,
@@ -143,7 +145,7 @@ namespace Iroca {
             return new ZoneShareGrid(w, h, gridW, gridH, ids, shares, counted);
         }
 
-        // 含めるマスク(除外されていない所)の点を全強度にする(合成と同じく、除外が勝つ。控えの強さは除外を掛けたもの)。
+        // 含めるマスク(除外されていない所)の点を全強度にする(合成と同じく、除外が勝つ。記録した強さは除外を掛けたもの)。
         // マスクの座標の対応は PixelProcessor.BuildMaskIndexMap・SelectionCache と同じ。
         private static unsafe void ApplyInclude(float[] s, int[] samples, int w, int h, MaskSnapshot masks, string zoneId) {
             if (masks == null || masks.zoneIncludes == null || !masks.zoneIncludes.TryGetValue(zoneId, out var include)

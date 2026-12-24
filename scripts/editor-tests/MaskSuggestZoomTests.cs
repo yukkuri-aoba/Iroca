@@ -61,7 +61,7 @@ namespace Iroca.EditorTests {
                                     System.Action beforeClick = null) {
             Assert.IsTrue(svc.TryEnsureModels(), $"モデルのロード失敗: {svc.ErrorMessage}");
             var src = NativePixels.CopyOf(SmallDiscImage(), Size, Size);
-            // 鍵は毎回変える(切り出しの埋め込みの控えに当てず、切り出しのエンコードを通す)。
+            // 鍵は毎回変える(切り出しの埋め込みのキャッシュに当てず、切り出しのエンコードを通す)。
             svc.SetSource("iroca-test-zoom-" + label + "-" + System.Guid.NewGuid().ToString("N"), src);
             src.Release();
             yield return WaitFor(svc, () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error, "画像のエンコードと暖機");
@@ -119,7 +119,7 @@ namespace Iroca.EditorTests {
             } finally { LogAssert.ignoreFailingMessages = false; }
         }
 
-        // 切り出しのエンコード・デコードの失敗はテスト専用の印で 1 回ずつ起こす(AI 統合アセンブリの内部なので名前で呼ぶ)。
+        // 切り出しのエンコード・デコードの失敗はテスト専用のフラグで 1 回ずつ起こす(AI 統合アセンブリの内部なので名前で呼ぶ)。
         [UnityTest, Timeout(1800000)]
         public IEnumerator ZoomFailure_FallsBackToTheRefinedStage1Proposal() {
             var svc = ServiceOrIgnore();

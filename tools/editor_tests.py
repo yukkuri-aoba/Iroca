@@ -16,7 +16,7 @@
 `--save <本体からの相対パス>` は、結果のフォルダ（results.xml・unity.log・parity.tsv など）をそこへ写す。
 リモートでは `--fetch` で持ち帰るために使う。終了コードは Run-EditorTests.ps1 のまま（失敗の数）。
 
-画面の要る台本（`-UndoReload`・`-SdkBuild`・`-SdkUpload`）は、ssh の先のようにデスクトップの無いセッション
+画面の要るシナリオ（`-UndoReload`・`-SdkBuild`・`-SdkUpload`）は、ssh の先のようにデスクトップの無いセッション
 （session 0）から呼ばれたら、同じユーザーがサインインしているデスクトップでタスク スケジューラーから動かし、
 出力を写して待つ（2026-11-20〜）。サインインしたデスクトップが無ければ失敗する（remote_test.py は先に確かめて手元へ回す）。
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "Run-EditorTests.ps1"
 HOST_NAME = "Iroca_U2022_ifx"
-# 画面ありの Unity を起動する台本（Run-EditorTests.ps1 で batchmode を使わない分岐）
+# 画面ありの Unity を起動するシナリオ（Run-EditorTests.ps1 で batchmode を使わない分岐）
 GUI_SWITCHES = ("-undoreload", "-sdkbuild", "-sdkupload")
 # デスクトップで動かすときの全体の制限時間（-SdkBuild は Run-EditorTests.ps1 の -SdkTimeoutMinutes に足す余裕）
 GUI_TIMEOUT_MIN = 40
@@ -111,7 +111,7 @@ def run_on_desktop(call: str, sessions: list[int], host_path: Path) -> int:
 
     ssh の先（session 0）から画面ありの Unity を起動しても、ウィンドウを持てずに動かない。ログオンの種類を
     Interactive にしたタスクは、そのユーザーがサインインしているセッションで動く（パスワードを預けずに済む）。
-    出力はファイルに書かせて、こちらで少しずつ読んで出す。終わりの印は終了コードのファイル。
+    出力はファイルに書かせて、こちらで少しずつ読んで出す。終わりの目印は終了コードのファイル。
     """
     stamp = time.strftime("%Y%m%d-%H%M%S-") + str(os.getpid())
     work = Path(os.environ.get("TEMP", str(REPO))) / "iroca-desktop-run" / stamp
@@ -184,7 +184,7 @@ def run_on_desktop(call: str, sessions: list[int], host_path: Path) -> int:
                 st = _ps(f"$t = Get-ScheduledTask {q_task}; $i = $t | Get-ScheduledTaskInfo; "
                          "\"$($t.State) $($i.LastTaskResult)\"")
                 state = st.stdout.decode("mbcs", "replace").split()
-                # 走っていないのに終わりの印が無い（起動できなかった・途中で落ちた）。印の書き込みを少し待ってから見る
+                # 走っていないのに終わりの目印が無い（起動できなかった・途中で落ちた）。目印の書き込みを少し待ってから見る
                 if state and state[0] != "Running" and not rc_file.is_file():
                     time.sleep(3)
                     if not rc_file.is_file():
@@ -194,7 +194,7 @@ def run_on_desktop(call: str, sessions: list[int], host_path: Path) -> int:
             time.sleep(1)
     finally:
         if rc is None:
-            # 止めたときは、台本が起動した Unity（このホストを開いたもの）も止める
+            # 止めたときは、スクリプトが起動した Unity（このホストを開いたもの）も止める
             _ps(f"Stop-ScheduledTask {q_task} -ErrorAction SilentlyContinue; "
                 "Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" | "
                 f"Where-Object {{ $_.CommandLine -like {_ps_quote('*' + str(host_path) + '*')} }} | "

@@ -18,14 +18,14 @@ SUBJECTS: tuple[str, ...] = tuple(_SUBJECT_DOC.get("subjects", ()))
 # SUBJECTS（回帰の床・審査ページ・視覚レビュー）とは交わらせない。交わると改善サイクル中に
 # 個別の数字や画を見てしまい、ホールドアウトにならない。
 # 見てよいのは採否判断のときだけで、dev_safe/scripts/holdout_eval.py が集計値だけを出し、
-# 見た回数を dev_safe/Tests/Baselines/holdout_log.jsonl に残す（見るほど効かなくなるため）。
+# 見た回数を dev_safe/Tests/Baselines/holdout_log.jsonl に残す（見るほどホールドアウトとして役に立たなくなるため）。
 HOLDOUT_SUBJECTS: tuple[str, ...] = tuple(_SUBJECT_DOC.get("holdout_subjects", ()))
 CLICKS = ("p25", "p50", "p95")
 # 除外マスク付きの視覚レビューケース(subject_id -> 使うケース数。自動調整の後の状態に除外を与える)。選び方は visual_review.py。
 MASKED_REVIEW_CASES: dict[str, int] = dict(_SUBJECT_DOC.get("masked_review_cases", {}))
 WORKFLOWS = {
-    # 窓でクリックした直後(新しいゾーンの最初のプレビュー。自動調整なし。dev_safe/scripts/oneshot.py の状態 click)。
-    # 2026-11-23(本体 b0d5cfec)からクリックは既定で自動調整までかけるので、窓でこの状態のまま塗られるのは
+    # ウィンドウでクリックした直後(新しいゾーンの最初のプレビュー。自動調整なし。dev_safe/scripts/oneshot.py の状態 click)。
+    # 2026-11-23(本体 b0d5cfec)からクリックは既定で自動調整までかけるので、ウィンドウでこの状態のまま塗られるのは
     # AI が使えないとき・クリックで自動調整する設定がオフのときだけ。label はパネルの絵に出るので変えていない
     "click": {"label": "クリック直後(自動調整なし)", "mask_role": "none", "mask_source": "none",
               "settings_source": "window_new_zone", "additional_action": "none"},
@@ -33,7 +33,7 @@ WORKFLOWS = {
                 "mask_source": "sam", "settings_source": "autotune",
                 "additional_action": "none"},
     # 状態 (d): 自動調整の後に、塗り残しの所(正解の中でまだ塗れていない所のいちばん内側)を右クリック「ここも塗る」。
-    # 塗り残しが無ければ右クリックしない。含めるかは製品の右クリックの手が決める
+    # 塗り残しが無ければ右クリックしない。含めるかは製品の右クリックの処理が決める
     # (dev_safe/scripts/measure_evidence_autotune.run_assisted。2026-11-21 まで Python が拒否の規則を写していた。
     # 2026-11-22 まで右クリックは自動調整のクリックと同じ点 = もう塗れている所だった)
     "assisted_include": {"label": "AI提案を含める適用後", "mask_role": "evidence_and_include",

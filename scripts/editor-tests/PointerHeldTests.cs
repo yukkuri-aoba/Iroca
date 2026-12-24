@@ -13,7 +13,7 @@ namespace Iroca.EditorTests {
     /// 操作要素は IMGUI の hotControl を立てず、パネルのポインタを捕捉する。hotControl だけを見ていたので、ゾーンカードと加工設定の
     /// スライダーを UI Toolkit にした後、ドラッグ中のプレビューが概要段で追従せず、離すまで変わらなかった(2026-12-11)。
     /// スライダーのつまみ(dragger)は押すとポインタを捕捉し、離すと放す。ここでは捕捉と解放を直に起こす(画面の無い batchmode では
-    /// 要素の位置が決まらず、座標で押せない)。本物のドラッグの道は入力の台本(slider_drag_preview)で見る。
+    /// 要素の位置が決まらず、座標で押せない)。本物のドラッグの経路は入力のシナリオ(slider_drag_preview)で見る。
     /// </summary>
     public class PointerHeldTests {
         private EditorWindow _panelHost;
@@ -24,7 +24,7 @@ namespace Iroca.EditorTests {
         public void SetUp() {
             GUIUtility.hotControl = 0;
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す。
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す。
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
                 LogAssert.ignoreFailingMessages = true;
             }
@@ -71,7 +71,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(IrocaWindow.IsPointerHeld(panel), "外れた要素の捕捉を押したままと見た");
         }
 
-        // パネルが無い(窓が閉じた・木がまだ無い)ときは偽。IMGUI の hotControl が立っていれば真(プレビューの枠・色の窓のドラッグ)。
+        // パネルが無い(ウィンドウが閉じた・ツリーがまだ無い)ときは偽。IMGUI の hotControl が立っていれば真(プレビューの枠・色のウィンドウのドラッグ)。
         [Test]
         public void NoPanel_FollowsOnlyTheImguiHotControl() {
             Assert.IsFalse(IrocaWindow.IsPointerHeld(null));

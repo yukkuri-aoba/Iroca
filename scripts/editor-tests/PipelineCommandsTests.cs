@@ -18,7 +18,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// 公式の Unity CLI の連携（Code/PipelineIntegration）のコマンドを、`unity command`・`unity mcp` と同じ入口
     /// （起動中のエディタの Pipeline サーバーの POST /api/exec・GET /api/commands）で呼び、応答を確かめる。
-    /// 観点は MCP for Unity 版（McpToolsTests）と同じ: 一覧と schema・調べる・色替えの preview と待ち・引数の誤り・窓で開く。
+    /// 観点は MCP for Unity 版（McpToolsTests）と同じ: 一覧と schema・調べる・色替えの preview と待ち・引数の誤り・ウィンドウで開く。
     /// com.unity.pipeline が入っていない（Unity 2022.3 を含む）ホストでは連携のアセンブリ自体が無いので飛ばす。
     /// 連携のアセンブリと pipeline はコンパイル時に参照しない（無いホストでもこのテストがコンパイルできるように）。
     /// pipeline のテスト用の道具（CommandRun・PipelineTestServer）は配布されるパッケージに入っていないので、

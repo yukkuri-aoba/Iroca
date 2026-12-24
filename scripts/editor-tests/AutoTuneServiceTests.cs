@@ -135,7 +135,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0.5f, fake.v, 1e-6f);
 
             var evidence = LeftHalf();
-            // 証拠の控えは、再現データを書き出せる環境(Code/Debug がある)でだけ取る。ここでは控える側を確かめる。
+            // 証拠の記録は、再現データを書き出せる環境(Code/Debug がある)でだけ取る。ここでは記録する側を確かめる。
             bool keepBefore = AutoTuneService.KeepEvidenceForRepro;
             AutoTuneService.KeepEvidenceForRepro = true;
             try {
@@ -177,7 +177,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void EvidenceIsNotKept_WhenNothingCanDumpIt() {
-            // 配布物(Code/Debug が無い)では、証拠の控えを読む者がいない。詰め直す時間と、ゾーンごとに持ち続けるメモリを使わない。
+            // 配布物(Code/Debug が無い)では、証拠の記録を読む者がいない。詰め直す時間と、ゾーンごとに持ち続けるメモリを使わない。
             var zone = RedZone(clicked: true);
             bool keepBefore = AutoTuneService.KeepEvidenceForRepro;
             AutoTuneService.KeepEvidenceForRepro = false;
@@ -280,7 +280,7 @@ namespace Iroca.EditorTests {
         }
 
         // 自動調整 → Undo で適用前の値へ戻したゾーンは、入力(Undo では消えない)があっても手調整ではない。前回の適用値の
-        // ままでなければ、初期値の判定へ落ちる(以前は前回の適用値と比べるだけで、Undo の後の自動調整で上書きの確認が出た。
+        // ままでなければ、初期値の判定に進む(以前は前回の適用値と比べるだけで、Undo の後の自動調整で上書きの確認が出た。
         // 点検 2026-11-09 自-1)。確認に並べる項目も、新しいゾーンの初期の許容範囲を既定へ均してから作る。
         [Test]
         public void UntouchedByUser_AfterUndoingTheAutoTune() {
@@ -333,8 +333,8 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, input), "手で入れた値");
         }
 
-        // 窓が覚える入力は再読み込み・窓の開き直しで消える。そのときは、ゾーンと一緒に保存した自動調整の値の印で
-        // 「手で触っていない」かを見る(以前は既定と違う値を手調整と見て、スポイトの取り直しが黙って調整を飛ばした)。
+        // ウィンドウが覚える入力は再読み込み・ウィンドウの開き直しで消える。そのときは、ゾーンと一緒に保存した自動調整の値の目印で
+        // 「手で触っていない」かを見る(以前は既定と違う値を手調整と見て、スポイトの取り直しが何も知らせずに調整を飛ばした)。
         [Test]
         public void UntouchedByUser_WithoutTheInput_UsesTheStampSavedWithTheZone() {
             var zone = RedZone(clicked: false);
@@ -372,7 +372,7 @@ namespace Iroca.EditorTests {
             zone.ResetTuningToDefault();
             Assert.IsEmpty(zone.autoTunedStamp, "既定へ戻した値は自動調整が入れたものではない");
 
-            // 古い版の保存(印の欄が無い)は、印なしとして読む。
+            // 古いバージョンの保存(目印の欄が無い)は、目印なしとして読む。
             var legacy = JsonUtility.FromJson<IrocaSessionState>("{\"zones\":[{\"name\":\"z\"}]}");
             Assert.IsEmpty(legacy.zones[0].autoTunedStamp);
         }

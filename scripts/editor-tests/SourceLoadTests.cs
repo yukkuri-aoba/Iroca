@@ -122,7 +122,7 @@ namespace Iroca.EditorTests {
             } finally { sources.Clear(); }
         }
 
-        // 待つ口(自動調整など)は、読んでいる途中のものを受け取る(読み直さない)。
+        // 待って読む呼び出し(自動調整など)は、読んでいる途中のものを受け取る(読み直さない)。
         [Test]
         public void BlockingLoad_WhileLoading_TakesTheSameRead() {
             var tex = Png("big", BigSide, 7, out var expected);
@@ -180,7 +180,7 @@ namespace Iroca.EditorTests {
             } finally { sources.Clear(); }
         }
 
-        // ファイルを開けないときは、読み直しを繰り返さず 1 回で取り込み済みテクスチャへ落ちる(Read/Write が無ければ読めないと覚える)。
+        // ファイルを開けないときは、読み直しを繰り返さず 1 回で取り込み済みテクスチャに切り替える(Read/Write が無ければ読めないと覚える)。
         [Test]
         public void LockedFile_DoesNotRetryForever() {
             var tex = Png("locked", SmallSide, 9, out _);
@@ -222,7 +222,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(PngFileDecoder.CanDecode(empty));
         }
 
-        // 別スレッドの寸法の決め方が、テクスチャを渡す口と同じ(0 は元の解像度)。
+        // 別スレッドの寸法の決め方が、テクスチャを渡す多重定義と同じ(0 は元の解像度)。
         [Test]
         public void FitToWorkingSize_ByValue_MatchesTheRule() {
             var src = NativePixels.Allocate(9000, 2);
@@ -345,7 +345,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 窓: 元ファイルを開けない間は「開けずにいる」と答え(案内が出る)、「再読み込み」は、開けるようになっていれば間隔を待たずに
+        // ウィンドウ: 元ファイルを開けない間は「開けずにいる」と答え(案内が出る)、「再読み込み」は、開けるようになっていれば間隔を待たずに
         // 読み直す。Read/Write の無いテクスチャでは画素を取れないが、それも Read/Write のせいではなく開けないせい。
         [TestCase(true, TestName = "Window_LockedSourceFile_IsReported_AndReloadsOnRequest(ReadWriteOn)")]
         [TestCase(false, TestName = "Window_LockedSourceFile_IsReported_AndReloadsOnRequest(ReadWriteOff)")]
@@ -354,7 +354,7 @@ namespace Iroca.EditorTests {
             string path = _assets.WritePng("lockedwin", expected, SmallSide, SmallSide, readable: readable);
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             double retry = SourcePixelCache.LockedFileRetrySeconds;
-            SourcePixelCache.LockedFileRetrySeconds = 3600;   // 自動の確かめに頼らない(「再読み込み」が待たずに確かめること)
+            SourcePixelCache.LockedFileRetrySeconds = 3600;   // 自動の確認に頼らない(「再読み込み」が待たずに確かめること)
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             IrocaWindow win = null;
             try {

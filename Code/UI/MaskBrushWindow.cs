@@ -16,7 +16,7 @@ namespace Iroca {
     /// 左カラムに残っていると視線と操作がウィンドウ間を往復することになる
     /// （2026-08-22 のユーザー指摘で集約）。
     ///
-    /// 中身は UI Toolkit の <see cref="MaskBrushPalette"/>(docs/ui-toolkit-migration.md の段 3)で、この窓は薄い殻。
+    /// 中身は UI Toolkit の <see cref="MaskBrushPalette"/>(docs/ui-toolkit-migration.md の段 3)で、このウィンドウは薄い殻。
     /// 状態は従来どおり IrocaWindow 側の MaskPaintView に集約される。塗る/クリックの作業自体はプレビュー上で行う。
     /// MenuItem は持たない（到達経路はメインの「マスクを編集...」ボタンのみ。
     /// ドメインリロード後にレイアウトへ残った場合は ResolveHost で再接続する）。
@@ -37,7 +37,7 @@ namespace Iroca {
             bool wasOpen = HasOpenInstances<MaskBrushWindow>();
             var win = GetWindow<MaskBrushWindow>(utility: false, title: Localization.MaskEditWindowTitle, focus: true);
             win._host = host;
-            // 中身はスクロールできるので、下限は操作の頭が見える大きさでよい。
+            // 中身はスクロールできるので、下限は操作の先頭が見える大きさでよい。
             win.minSize = new Vector2(280, 320);
             win.Show();
             win.RefreshPalette();
@@ -75,7 +75,7 @@ namespace Iroca {
             IrocaWindow.HostWatch.Reconnect(ref _host);
         }
 
-        // 本体の見張り(見失ったときの探し直しと、本体の様子が変わったときだけ写し直す判断)。
+        // 本体の監視(見失ったときの探し直しと、本体の様子が変わったときだけ写し直す判断)。
         [System.NonSerialized] private IrocaWindow.HostWatch _watch;
         // 中身(UI Toolkit)。木は CreateGUI で作り直されるので、状態は持たせない。
         [System.NonSerialized] private MaskBrushPalette _palette;

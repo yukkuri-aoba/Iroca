@@ -56,7 +56,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // テクスチャ欄の「×」(テクスチャ無しへの切り替え)でも、窓の待ちを取り消して、サービスに古い原本を手放させる。
+        // テクスチャ欄の「×」(テクスチャ無しへの切り替え)でも、ウィンドウの待ちを取り消して、サービスに古い原本を手放させる。
         [Test]
         public void ClosingTheTexture_CancelsTheWindowsPendingRequests() {
             string prefKey = IrocaWindow.LastTextureGuidPrefKey;
@@ -80,7 +80,7 @@ namespace Iroca.EditorTests {
         }
 
         // 状態も待ちの数も変わらない知らせ(埋め込みの計算の進み)では、本体とプレビューは描き直さない(見た目が変わらない)が、
-        // 本体の状態の版は進める: 進みの棒を描くマスク編集の窓は、版が進んだのを見て自分を描き直す。
+        // 本体の状態のバージョンは進める: 進捗バーを描くマスク編集のウィンドウは、バージョンが進んだのを見て自分を描き直す。
         [Test]
         public void ProgressOnlyNotice_StillReachesTheBrushWindow() {
             string prefKey = IrocaWindow.LastTextureGuidPrefKey;
@@ -105,8 +105,8 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 右クリックの提案がエラーで届かなかったら、マスク編集の窓を開いていなくても失敗の印が立つ(窓の通知で知らせる)。
-        // Esc の取り消しは失敗ではない。
+        // 右クリックの提案がエラーで届かなかったら、マスク編集のウィンドウを開いていなくても失敗のフラグが立つ
+        // (ウィンドウの通知で知らせる)。Esc の取り消しは失敗ではない。
         [Test]
         public void RightClickProposalFailed_IsMarked_ButCancelIsNot() {
             string prefKey = IrocaWindow.LastTextureGuidPrefKey;
@@ -159,7 +159,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void Cancel_FlushesWhenAlone_AndKeepsOthersWhenMixed() {
             bool aDone = false;
-            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための目印。範囲は持たない。
             MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => { aDone = true; a = p; });
             Assert.IsTrue(AiSuggestBroker.Cancel(_a));
@@ -188,7 +188,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void SwitchingTheSourceTellsTheOthersTheirsWillNotCome() {
             bool aDone = false;
-            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための目印。範囲は持たない。
             MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k1", null, 0f, 0f, MaskSuggestGranularity.Auto, p => { aDone = true; a = p; });
             MaskSuggestProposal gotB = null;
@@ -270,7 +270,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void ReplacedService_FailsWhatWasWaitingOnTheOldOne() {
-            // コールバックが呼ばれたか(null に書き換わるか)を見るための印。範囲は持たない。
+            // コールバックが呼ばれたか(null に書き換わるか)を見るための目印。範囲は持たない。
             MaskSuggestProposal a = new MaskSuggestProposal();
             AiSuggestBroker.Enqueue(_a, "k", null, 0f, 0f, MaskSuggestGranularity.Auto, p => a = p);
             var old = _svc;

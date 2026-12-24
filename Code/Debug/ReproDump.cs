@@ -13,7 +13,7 @@ namespace Iroca.DebugTools {
     /// この asmdef ごと削除すればメニュー項目も機能も消える): 現在のセッション（テクスチャ・ゾーン・マスク・設定）を、
     /// headless ハーネス / dev_safe の回帰テストがそのまま読める 1 フォルダに書き出す。
     /// 実際に使っていて「ここが変」と思った瞬間の入力一式は後から復元できないため、
-    /// その場でのワンアクション保存が回帰ケース化の取り込み口になる。
+    /// その場でのワンアクション保存で、回帰ケースへ取り込めるようにする。
     ///
     /// 書き出しにはテクスチャ原本(texture.png)がフル解像度で含まれる。有償アバターのテクスチャは
     /// 再配布できないため、エンドユーザーに不具合報告として送らせる導線には使わない
@@ -160,7 +160,7 @@ namespace Iroca.DebugTools {
             return dir;
         }
 
-        // 本体アセンブリの版を書く(この Debug 衛星は配布パッケージの一部ではない)。
+        // 本体アセンブリのバージョンを書く(この Debug 衛星は配布パッケージの一部ではない)。
         private static string PackageVersion() => IrocaAutomation.ExtractVersion();
 
         private static IrocaAutomation.ZoneDto ToDto(ColorZone z) {

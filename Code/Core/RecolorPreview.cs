@@ -16,7 +16,7 @@ namespace Iroca {
     /// 再着色アルゴリズム本体（<see cref="PixelProcessor"/>）には一切関与しない診断用の後段生成。
     /// UnityEditor 非依存(Color32 と System のみ)なので headless ハーネスでも実行・検証できる。
     /// 画素はポインタ版で読む(自動化 API はヒープの外の画素を写さずに渡す。0.4.0 の計画の A6)。画素数の大きさの
-    /// 作業(変化の印・連結成分のスタック)もヒープの外に置く。配列版はポインタ版へ転送する。
+    /// 作業(変化のフラグ・連結成分のスタック)もヒープの外に置く。配列版はポインタ版へ転送する。
     /// </summary>
     internal static unsafe class RecolorPreview {
         /// <summary>比較パネル各タイルの最大辺(px)。これを超える入力はアスペクト比維持で縮小する。</summary>
@@ -66,7 +66,7 @@ namespace Iroca {
             var changed = NativeBitMask.Allocate(w, h);
             try {
                 ulong* bits = changed.Bits;
-                // 変化の印・数・外接矩形を、64 画素の語の区間ごとに並列に求めてから合わせる(区間の境目が語の境目なので、
+                // 変化のフラグ・数・外接矩形を、64 画素の語の区間ごとに並列に求めてから合わせる(区間の境目が語の境目なので、
                 // 2 本のスレッドが同じ語を書かない。数は整数の和、矩形は最小・最大なので、結果は 1 本で回したのと同じ)。
                 int len = w * h;
                 int words = (len + 63) >> 6;
@@ -137,7 +137,7 @@ namespace Iroca {
 
         // 4-連結成分の最大サイズと個数を求める。走査中に changed を消費(visited 兼用)するので破壊的。
         // スタックは changed 画素数で上限が付く(各画素は高々 1 回 push される)。
-        // 始点は画素の番号の小さい順に探すが、印の無い語(64 画素)はまとめて飛ばす(変化が少なくても全画素を
+        // 始点は画素の番号の小さい順に探すが、フラグの無い語(64 画素)はまとめて飛ばす(変化が少なくても全画素を
         // 1 つずつ見ていた)。探す順は同じなので、数と大きさは変わらない。
         private static void LargestComponent(ulong* changed, int w, int h, int changedCount,
             out int largest, out int componentCount) {
@@ -148,7 +148,7 @@ namespace Iroca {
             int words = (n + 63) >> 6;
             for (int start = 0; start < n; start++) {
                 if ((start & 63) == 0) {
-                    // 語の頭で、その語に印が 1 つも無ければ次の語の頭へ(ループの start++ で 64 進む)
+                    // 語の頭で、その語にフラグが 1 つも無ければ次の語の頭へ(ループの start++ で 64 進む)
                     int wi = start >> 6;
                     while (wi < words && changed[wi] == 0UL) {
                         wi++;
@@ -198,7 +198,7 @@ namespace Iroca {
             }
         }
 
-        // 印が立っていれば下ろして true(訪れた印を兼ねる)。
+        // フラグが立っていれば下ろして true(訪れた目印を兼ねる)。
         private static bool Take(ulong* bits, int i) {
             ulong bit = 1UL << (i & 63);
             if ((bits[i >> 6] & bit) == 0UL) {

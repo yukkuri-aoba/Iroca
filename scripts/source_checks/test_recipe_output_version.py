@@ -1,11 +1,11 @@
-"""仕上がりの版（`Code/Infra/RecipeOutputVersion.cs` の `Current`）の上げ忘れを防ぐ（点検 D-1 段階 1）。
+"""仕上がりのバージョン（`Code/Infra/RecipeOutputVersion.cs` の `Current`）の上げ忘れを防ぐ（点検 D-1 段階 1）。
 
-いろかの計算が変わると、同じレシピでも仕上がりが変わる（登録済みのアバターの色が次の再生・アップロードから黙って
-変わる）。レシピは「どの版の仕上がりで確かめたか」を持ち、`Current` より古ければ知らせる。`Current` を上げ忘れると
-知らせられないので、golden（C# の出力ハッシュ）に「どの版の仕上がりか」を `outputVersion` として持たせ、次を見る:
+いろかの計算が変わると、同じレシピでも仕上がりが変わる（登録済みのアバターの色が次の再生・アップロードから何も知らせずに
+変わる）。レシピは「どのバージョンの仕上がりで確かめたか」を持ち、`Current` より古ければ知らせる。`Current` を上げ忘れると
+知らせられないので、golden（C# の出力ハッシュ）に「どのバージョンの仕上がりか」を `outputVersion` として持たせ、次を見る:
 
   - golden_hashes.json の outputVersion が C# の Current と同じ（片方だけ上げたら落ちる）。
-  - 版ごとの最初のリリースの表（FirstRelease）が 0〜Current の全部の版を持つ（Current だけ上げて表に足し忘れると
+  - バージョンごとの最初のリリースの表（FirstRelease）が 0〜Current の全部のバージョンを持つ（Current だけ上げて表に足し忘れると
     「0.4.0 から」のような表示が範囲の外を引く）。
   - golden を作り直す（golden_lib.py --force）ときに outputVersion を保つ（ハッシュが変わっても勝手に上げない・消さない）。
 
@@ -71,5 +71,5 @@ def test_regenerate_keeps_output_version(tmp_path):
     prev.write_text(json.dumps({"_meta": {}, "cases": {}}), encoding="utf-8")
     assert G.golden_doc(cases, prev)[G.OUTPUT_VERSION_KEY] == _current()
     assert G.golden_doc(cases, tmp_path / "none.json")[G.OUTPUT_VERSION_KEY] == _current()
-    # 作り直し（regenerate）が書く中身は golden_doc から作る（手書きの辞書へ戻すと outputVersion が落ちる）
+    # 作り直し（regenerate）が書く中身は golden_doc から作る（手書きの辞書へ戻すと outputVersion が抜ける）
     assert "golden_doc(" in inspect.getsource(G.regenerate), "regenerate が golden_doc を通していない"

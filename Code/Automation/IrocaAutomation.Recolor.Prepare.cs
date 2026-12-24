@@ -22,7 +22,7 @@ namespace Iroca {
             if (req == null) {
                 return "request JSON is empty.";
             }
-            // JsonUtility は知らない欄を黙って捨てる(autotune と書くと自動調整ありのまま通る)。
+            // JsonUtility は知らない欄を何も知らせずに捨てる(autotune と書くと自動調整ありのまま通る)。
             string fieldError = AutomationRequestFields.Check(requestJson, typeof(RecolorRequest), r.warnings);
             if (fieldError != null) {
                 return fieldError;
@@ -66,7 +66,7 @@ namespace Iroca {
             // ── 登録先と土台 ──
             // 使うレシピ(UI の登録と同じ順。登録先が無い書き出し・比較画像では、このテクスチャのレシピがちょうど 1 つならそれ)。
             // 登録では、ほかのアバターが使っているレシピを流用しない。流用して書き換えると、そのアバターの色も
-            // 一緒に変わる(別のシーンにいると気付きにくく、窓を閉じていれば Ctrl+Z でも戻らなかった)。
+            // 一緒に変わる(別のシーンにいると気付きにくく、ウィンドウを閉じていれば Ctrl+Z でも戻らなかった)。
             IrocaRecipe notShared;
             List<IrocaRecolor> notSharedUsers;
             bool recipeUnreadable;
@@ -82,7 +82,7 @@ namespace Iroca {
                         return findError;
                     }
                 }
-                // 登録できるか・登録先・使うレシピは、窓の登録と同じ順・同じ判断(RegistrationService.Prepare)。再生中は上で
+                // 登録できるか・登録先・使うレシピは、ウィンドウの登録と同じ順・同じ判断(RegistrationService.Prepare)。再生中は上で
                 // 断ってあり(NDMF の有無と一緒に文にする)、ゾーンはこの依頼が足す。
                 var prep = RegistrationService.Prepare(tex, asked, null, hasEnabledZones: true, playing: false,
                     shareWithOtherAvatars: false);
@@ -119,14 +119,14 @@ namespace Iroca {
                 return $"the existing recipe cannot be read (made by a newer Iroca?): {AssetDatabase.GetAssetPath(job.recipe)}";
             }
 
-            // 窓の編集内容を土台にするのは、登録では窓が書き込み先と同じレシピを表示しているとき(どちらも無いときを
-            // 含む)だけ。同じテクスチャのレシピを複製して色違いにしていると、窓で別のアバターのレシピを開いたまま
+            // ウィンドウの編集内容を土台にするのは、登録ではウィンドウが書き込み先と同じレシピを表示しているとき(どちらも無いときを
+            // 含む)だけ。同じテクスチャのレシピを複製して色違いにしていると、ウィンドウで別のアバターのレシピを開いたまま
             // 頼まれることがあり、書き込み先のレシピがその中身で丸ごと置き換わっていた。
             bool showing = EditingWindows.Current.IsShowing(tex, out var shown);
             bool useWindow = showing && (r.apply != ApplyAvatar || shown == job.recipe);
             var windowState = useWindow ? EditingWindows.Current.EditingStateOf(tex) : null;
             if (r.apply == ApplyAvatar) {
-                // 自動調整を待つ間に窓やレシピが編集されたかを、仕上げで見分けるための依頼の時点の中身。
+                // 自動調整を待つ間にウィンドウやレシピが編集されたかを、仕上げで見分けるための依頼の時点の中身。
                 job.windowJsonAtRequest = windowState != null ? JsonUtility.ToJson(windowState) : null;
                 job.recipeJsonAtRequest = job.recipe != null ? job.recipe.sessionJson : null;
             }
@@ -153,7 +153,7 @@ namespace Iroca {
             job.state = state;
 
             // ── 原本の画素 ──
-            // ここより前の断りは画素を使わない。以前は依頼の頭でデコードしていたので、断る依頼でも、窓が同じテクスチャを
+            // ここより前の断りは画素を使わない。以前は依頼の冒頭でデコードしていたので、断る依頼でも、ウィンドウが同じテクスチャを
             // 開いていなければ元の画像を丸ごと読んでいた(8K で数百 ms と 256MB)。下のゾーンの変更は、at の画素を読む。
             var kind = ReadWorkingPixels(abs, tex, out job.work, out string openError);
             if (!ExportPipeline.HasPixels(kind)) {
@@ -330,7 +330,7 @@ namespace Iroca {
             }
             zone.enabled = true;
             // 基準色が変わると、前の場所の調整で導いた値(内部サンプルと、包絡ゲート・彩度天井・穴埋めの余白)は使えない
-            // (窓でサンプル色を取り直したときと同じ関数。残すと前の場所の範囲で新しい場所を切る・前の場所も塗る)。
+            // (ウィンドウでサンプル色を取り直したときと同じ関数。残すと前の場所の範囲で新しい場所を切る・前の場所も塗る)。
             // 同じ場所を指したまま色だけ頼み直すなら残す(自動調整が基準色を変えていると、同じ場所でも色の比較は違う)。
             bool samePlace = uv.x >= 0f && zone.sampleUV == uv;
             if (!samePlace && zone.sampleColor != from) {
@@ -344,7 +344,7 @@ namespace Iroca {
             return null;
         }
 
-        // 消したゾーンのマスク(除外・含める)を落とす(残っていても使われないが、レシピに死んだ項目を残さない)。
+        // 消したゾーンのマスク(除外・含める)を取り除く(残っていても使われないが、レシピに使われない項目を残さない)。
         private static void DropOrphanMasks(IrocaSessionState state) {
             var ids = new HashSet<string>(state.zones.Where(z => z != null && !string.IsNullOrEmpty(z.id)).Select(z => z.id));
             // どの欄を外すかの規則は Core に 1 つだけ(塗った範囲の記録も一緒に外れる)。

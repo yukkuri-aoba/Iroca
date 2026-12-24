@@ -10,30 +10,30 @@ using Debug = UnityEngine.Debug;
 
 namespace Iroca {
     /// <summary>
-    /// PreviewJob<T> から投入されたメインスレッド復帰アクションを EditorApplication.update で捌くポンプ。
+    /// PreviewJob<T> から投入されたメインスレッド復帰アクションを EditorApplication.update で処理する仕組み。
     /// バックグラウンドスレッドが直接 Texture2D / EditorWindow に触らず、ここに Action をキュー
     /// した上で次の Editor tick でドレインする。
     /// </summary>
     internal static class PreviewJobMainThread {
         private static readonly ConcurrentQueue<Action> Queue = new ConcurrentQueue<Action>();
 
-        // 1 回の tick で捌く時間の目安。超えたら残りは次の tick へ回す。
+        // 1 回の tick で処理する時間の目安。超えたら残りは次の tick へ回す。
         private const long TickBudgetMs = 20;
         private static readonly long TickBudgetTicks = TickBudgetMs * Stopwatch.Frequency / 1000;
 
         [InitializeOnLoadMethod]
         private static void Install() {
             // ドメインリロード直後に呼ばれる。通常 Unity はリロードで静的 Queue をリセットするため
-            // 空のはずだが、万一前セッションのアクション（破棄済み EditorWindow を掴んだクロージャ）が
+            // 空のはずだが、万一前セッションのアクション（破棄済み EditorWindow を参照するクロージャ）が
             // 残っていた場合に備え、防御的に空にしてから再購読する。Drain 自体も世代ガード＋
-            // try/catch で死参照を弾くため二重の安全策。
+            // try/catch で破棄済みの参照を弾くため二重の安全策。
             while (Queue.TryDequeue(out _)) { }
             EditorApplication.update -= Drain;
             EditorApplication.update += Drain;
         }
 
         // テスト(EditMode の同期テストでは EditorApplication.update が回らない)からも呼ぶ。
-        // 回し始めた時点で積まれていた分だけを、目安の時間まで捌く。残りと、捌いている間に積まれた分は
+        // 回し始めた時点で積まれていた分だけを、目安の時間まで処理する。残りと、処理している間に積まれた分は
         // 次の tick へ回すので、重いメインスレッドの仕事(シーンのプレビュー用のテクスチャ作りなど)を
         // 分けて積めば、1 フレームにまとめて止めずに少しずつ進む。
         // エディタの毎フレームの更新で呼ばれるので、積まれていなければ何も確保せずに戻る。
@@ -114,7 +114,7 @@ namespace Iroca {
                     haveResult = true;
                     token.ThrowIfCancellationRequested();
                     var r = result;
-                    haveResult = false;   // ここから先は Post した側が始末する
+                    haveResult = false;   // ここから先の後始末は Post した側がする
                     PreviewJobMainThread.Post(() => {
                         if (TryComplete(myGen)) {
                             apply(r);

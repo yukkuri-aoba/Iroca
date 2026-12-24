@@ -23,13 +23,13 @@ namespace Iroca {
 
         [System.NonSerialized] private IrocaWindow _host;
 
-        // プリセットの一覧の控え(欄へ写すたびにフォルダを列挙しない)。読み直すのは、保存・削除・取り込みの直後と、
+        // プリセットの一覧のキャッシュ(欄へ写すたびにフォルダを列挙しない)。読み直すのは、保存・削除・取り込みの直後と、
         // テクスチャが替わったとき、前に読んでから ListRefreshSeconds 経ったとき(ほかの道具が置いたプリセットは、その分だけ
         // 遅れて見える)。
         //
         // 一覧は保存先ごとに分けて両方出す(2026-11-12)。以前は保存先の切り替えが「一覧に出すもの」も兼ねていて、
         // 反対側に保存したプリセットが見えず、2 つが何の違いなのかも分かりにくかった。
-        // 並びは、このテクスチャで作ったものが先(_projectForTexture などがその印。読み直すときに一緒に決める)。
+        // 並びは、このテクスチャで作ったものが先(_projectForTexture などがそのフラグ。読み直すときに一緒に決める)。
         [System.NonSerialized] private string[] _projectFiles;
         [System.NonSerialized] private string[] _userFiles;
         [System.NonSerialized] private bool[] _projectForTexture;
@@ -38,7 +38,7 @@ namespace Iroca {
         [System.NonSerialized] private double _listedAt;
         private const double ListRefreshSeconds = 2.0;
 
-        // ファイルごとの「作ったテクスチャ」(頭だけ読む。更新日時が変わったら読み直す)。
+        // ファイルごとの「作ったテクスチャ」(先頭だけ読む。更新日時が変わったら読み直す)。
         private struct SourceGuidEntry {
             internal System.DateTime writtenAt;
             internal string guid;
@@ -48,7 +48,7 @@ namespace Iroca {
         private string ActivePresetFolder
             => presetStorageProject ? PresetStore.ProjectPresetFolder : PresetStore.UserPresetFolder;
 
-        // 一覧の控えを捨てる(次に写すときに読み直す)。欄へ写し直す合図も出す。internal は撮影の台本が呼ぶため。
+        // 一覧のキャッシュを捨てる(次に写すときに読み直す)。欄へ写し直す通知も出す。internal は撮影の台本が呼ぶため。
         internal void InvalidatePresetList() {
             _projectFiles = null;
             _userFiles = null;
@@ -56,7 +56,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 一覧を読み直す: まだ読んでいない・控えを捨てた・テクスチャが替わった・前に読んでから ListRefreshSeconds 経ったとき。
+        /// 一覧を読み直す: まだ読んでいない・キャッシュを捨てた・テクスチャが替わった・前に読んでから ListRefreshSeconds 経ったとき。
         /// </summary>
         private void RefreshPresetLists() {
             double now = EditorApplication.timeSinceStartup;
@@ -190,9 +190,9 @@ namespace Iroca {
         }
 
         // ───────────── 欄の入口(PresetsSection の要素のコールバックから) ─────────────
-        // どれも窓の表示の設定で、文書(Undo の対象)ではない。変えたら UI の版を進める(欄が写し直す)。
+        // どれもウィンドウの表示の設定で、文書(Undo の対象)ではない。変えたら UI の版を進める(欄が写し直す)。
 
-        /// <summary>欄の見出しで開く／畳む。自動で開いている間に畳んだら、この窓ではもう自動で開かない。</summary>
+        /// <summary>欄の見出しで開く／畳む。自動で開いている間に畳んだら、このウィンドウではもう自動で開かない。</summary>
         internal void SetFoldout(bool open) {
             bool shownOpen = ShownOpen;
             if (open == shownOpen) {
@@ -327,7 +327,7 @@ namespace Iroca {
         // テストが確認の画面を出さずに答える(0 = マスクは読まない、1 = やめる、2 = マスクも読む。画面の戻り値と同じ)。
         internal static System.Func<int> ForeignMaskChoiceForTests;
 
-        // internal は OldFormatLoadTests が古い版のプリセットを読み込むため。
+        // internal は OldFormatLoadTests が古いバージョンのプリセットを読み込むため。
         internal void LoadPreset(string filePath) {
             var data = PresetStore.Load(filePath);
             if (data == null) {

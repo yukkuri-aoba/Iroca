@@ -32,7 +32,7 @@ namespace Iroca {
             None,
             /// <summary>レシピに元テクスチャが設定されていない。</summary>
             NoSourceTexture,
-            /// <summary>レシピの中身が空・壊れている・この版より新しい。</summary>
+            /// <summary>レシピの中身が空・壊れている・このバージョンより新しい。</summary>
             UnreadableRecipe,
             /// <summary>レシピに有効なゾーンが無い(色替えするものが無い)。</summary>
             NoEnabledZones,
@@ -44,7 +44,7 @@ namespace Iroca {
 
         // キャッシュの中身の作り方を変えたら上げる(古いキャッシュを読まないため)。
         // 2: ミップ・圧縮・アルファを取り込みと同じ処理(TextureGenerator)で作るようにした(2026-11-11。中身が変わる)。
-        // 3: 見出しに持ち主(コードの同一性・レシピ・元テクスチャ・中身・ビルド対象)を書き、無効になったものをすぐ消す
+        // 3: ヘッダーに持ち主(コードの同一性・レシピ・元テクスチャ・中身・ビルド対象)を書き、無効になったものをすぐ消す
         //    ようにした(2026-12-06。それまでは合計が上限を超えるまで残していた)。
         private const int CacheFormatVersion = 3;
         // 合計の上限(最後の歯止め)。無効になったものは上限に関係なくすぐ消す(DeleteSuperseded・SweepCache)ので、
@@ -182,7 +182,8 @@ namespace Iroca {
         /// <see cref="BuildAsync(IrocaRecipe, Action{Texture2D})"/> の取り消せる版。<paramref name="cancellationToken"/> が
         /// 取り消されたら、計算の途中でも止まるのを待たずに(次の tick で)<paramref name="done"/> を null で呼ぶ
         /// (待っていたシーンのプレビューが、元のテクスチャのまま次の表示へ進めるように)。計算は作業配列をプールへ返して
-        /// 止まり、途中の結果はテクスチャにもキャッシュにもしない。計算の数の勘定(作業配列の解放の判断)は崩さない。
+        /// 止まり、途中の結果はテクスチャにもキャッシュにもしない。取り消しても、実行中の計算の数
+        /// (作業配列の解放の判断に使う)はずれない。
         /// </summary>
         internal static void BuildAsync(IrocaRecipe recipe, CancellationToken cancellationToken, Action<Texture2D> done) {
             bool called = false;
@@ -247,7 +248,7 @@ namespace Iroca {
             public Action<Texture2D> done;
             // 画素が原本ファイルを読んだものか(取り込み済みテクスチャの画素なら false。ApplyAlphaSource)。メインスレッドで書く。
             public bool fromFile;
-            // 計算が控えた、どのゾーンがどこを塗るか(計算のスレッドで書き、計算の後にメインスレッドで読む)。
+            // 計算のときに記録した、どのゾーンがどこを塗るか(計算のスレッドで書き、計算の後にメインスレッドで読む)。
             public ZoneShareGrid shares;
         }
 
@@ -273,7 +274,7 @@ namespace Iroca {
                             // 開けなければ、同期のビルドと同じ理由を記録して止める(TryReadPixels)。
                         }
                         if (pixels == null) {
-                            // 見出しは読めたが、画素の途中で壊れている。窓・同期のビルドと同じ画素にするため、メインスレッドで
+                            // ヘッダーは読めたが、画素の途中で壊れている。ウィンドウ・同期のビルドと同じ画素にするため、メインスレッドで
                             // 読み直す(FinishAsync。LoadImage と取り込み済みテクスチャ)。
                             return null;
                         }
@@ -311,7 +312,7 @@ namespace Iroca {
             }
         }
 
-        // メインスレッドの次の tick で work を回す。例外で抜けたら記録して done(null)(done は 1 回目だけ効く)。
+        // メインスレッドの次の tick で work を回す。例外で抜けたら記録して done(null)(done は 1 回目の呼び出しだけが有効)。
         private static void PostOrFail(Action<Texture2D> done, Action work) {
             PreviewJobMainThread.Post(() => {
                 try {
@@ -341,7 +342,7 @@ namespace Iroca {
                 return;
             }
             if (t.Status == TaskStatus.RanToCompletion && pixels == null) {
-                // 計算のスレッドで PNG の画素を読めなかった(見出しは読めたが途中で壊れている・開けなかった)。同期のビルドと同じく
+                // 計算のスレッドで PNG の画素を読めなかった(ヘッダーは読めたが途中で壊れている・開けなかった)。同期のビルドと同じく
                 // メインスレッドで読み直し(LoadImage・取り込み済みテクスチャ)、同じ計算の列へもう一度積む。読めなければ作らない。
                 if (like == null || !TryReadPixels(like, out var reread, out b.fromFile, out _)) {
                     done(null);
@@ -420,7 +421,7 @@ namespace Iroca {
         // 非破壊ビルド・シーンのプレビューはいろかのウィンドウを閉じた後にも走るので、管理配列で持つとその分
         // (4K で 64MB)Mono のヒープが広がったまま残る。
         // fromFile は、画素が原本ファイルを読んだものか(取り込み済みテクスチャの画素なら false)。
-        // shares は、同じ計算が控えた、どのゾーンがどこを塗るか(影の色をマテリアルごとに合わせるのに使う)。
+        // shares は、同じ計算で記録した、どのゾーンがどこを塗るか(影の色をマテリアルごとに合わせるのに使う)。
         private static bool TryRecolorNative(IrocaRecipe recipe, out NativePixels pixels, out bool fromFile,
             out ZoneShareGrid shares, out Failure failure) {
             pixels = null;
@@ -444,7 +445,7 @@ namespace Iroca {
 
         /// <summary>
         /// 画素をその場で色替えする(バックグラウンドスレッドから呼んでよい)。<see cref="SessionRecolor.Apply(Color32*, int, int, IrocaSessionState, CancellationToken)"/>
-        /// と同じ計算で、選択を格子の点だけ控えて(<see cref="SelectionCache.ForSamples"/>。控えても計算は同じで、出力は変わらない)、
+        /// と同じ計算で、選択を格子の点だけ記録して(<see cref="SelectionCache.ForSamples"/>。記録しても計算は同じで、出力は変わらない)、
         /// どのゾーンがどこを塗るかを返す(有効なゾーンが無ければ null で、画素は変えない)。
         /// </summary>
         private static unsafe ZoneShareGrid Recolor(NativePixels pixels, IrocaSessionState state,
@@ -554,7 +555,7 @@ namespace Iroca {
         /// 遠くで見たときの見え方が Unity で普通に使ったときと違っていた。同じ画素なら取り込み済みのテクスチャと生データが
         /// 同じになることを確かめた(2022.3・6000.0、BC7・DXT5・Crunch・8K・縮小、Android の ASTC・ETC。dev_safe の
         /// Tests/Baselines/texgen-2026-11-11)。呼んでいる間だけ作業領域が増える(この呼び出しだけなら 4K で +0.36GB・8K で +1.7GB、
-        /// ビルド全体の山では 4K で +0.13GB・8K で +0.8GB。終われば返り、後に残る量は増えない)。メインスレッドで呼ぶ。
+        /// ビルド全体のピークでは 4K で +0.13GB・8K で +0.8GB。終われば返り、後に残る量は増えない)。メインスレッドで呼ぶ。
         /// 読み書きできるまま返す(キャッシュへ書くため。読めなくするのは <see cref="FinishLike"/>)。
         /// 出来上がりが取り込み済みの <paramref name="like"/> と違う寸法・形式・ミップ数になったら null を返す(呼ぶ側が以前の作りで
         /// 作る。<see cref="SameShape"/>)。
@@ -598,7 +599,7 @@ namespace Iroca {
             if (tex == null) {
                 throw new InvalidOperationException($"TextureGenerator がテクスチャを返しませんでした: {like.name}");
             }
-            // 取り込み済みと違う寸法・形式のものを、ビルドやプレビューへ入れない(キャッシュにも残る)。ここで渡す設定は取り込み設定と
+            // 取り込み済みと違う寸法・形式のものを、ビルドやプレビューへ入れない(入れるとキャッシュにも残る)。ここで渡す設定は取り込み設定と
             // ビルド対象のプラットフォーム設定だけで、取り込みの結果を変えるほかの仕組み(Build Settings の Asset Import Overrides の
             // 最大寸法・圧縮の上書きなど)は見ていない。違ったら捨てて、取り込み済みの寸法・形式に必ずそろえる以前の作りへ戻す。
             if (!SameShape(tex, like)) {
@@ -886,13 +887,14 @@ namespace Iroca {
 
         // ───────────── キャッシュ(Library/Iroca/RecipeTextureCache) ─────────────
         // 鍵 = 入力の鍵(元テクスチャの取り込み結果(ファイル内容と取り込み設定) + レシピの中身 + 出来上がりの形式)
-        //      + いろかのコードの同一性(Core と Services の MVID・Unity の版)。どれかが変われば別の鍵になる。
+        //      + いろかのコードの同一性(Core と Services の MVID・Unity のバージョン)。どれかが変われば別の鍵になる。
 
         /// <summary>
         /// いろかのコードの同一性(キャッシュの鍵のうち、入力でない部分)。出来上がりは色替えの計算(Core)だけでなく、原本の
         /// 読み込み・縮小・Alpha Source・形式の詰め替え(Services の RecipeTextureBuilder・ExportPipeline・TextureIO・
         /// PngFileDecoder・WorkingResolution)でも変わりうるので、両方のアセンブリの MVID を入れる(再コンパイルのたびに変わる)。
-        /// 圧縮(CompressTexture)の結果は Unity の版で変わりうるのに Library/Iroca は版を上げても消えないので、Unity の版も入れる。
+        /// 圧縮(CompressTexture)の結果は Unity のバージョンで変わりうるのに Library/Iroca はバージョンを上げても消えないので、
+        /// Unity のバージョンも入れる。
         /// </summary>
         internal static readonly string CodeIdentity =
             typeof(SessionRecolor).Assembly.ManifestModule.ModuleVersionId + "|"
@@ -920,9 +922,9 @@ namespace Iroca {
 
         /// <summary>
         /// 入力の鍵: 元テクスチャの取り込み結果(ファイル内容と取り込み設定のハッシュ)・寸法・形式・ミップ・作業解像度の規則と、
-        /// 中身の鍵(レシピの formatVersion・元テクスチャの GUID・レシピの中身(sessionJson))の SHA256。いろかのコードは入れない(コードの同一性とは分けて持つ。
-        /// 「前の版の仕上がりのままか」の判定は、いまは <see cref="RecipeOutputVersion"/> が版の番号で行い、この鍵は使っていない。
-        /// この鍵だけを読むのはテスト)。
+        /// 中身の鍵(レシピの formatVersion・元テクスチャの GUID・レシピの中身(sessionJson))の SHA256。いろかのコードは入れない
+        /// (コードの同一性とは分けて持つ。「前のバージョンの仕上がりのままか」の判定は、いまは <see cref="RecipeOutputVersion"/> が
+        /// バージョンの番号で行い、この鍵は使っていない。この鍵だけを読むのはテスト)。
         /// </summary>
         internal static string InputsKey(IrocaRecipe recipe, Texture2D like) => InputsMemo(recipe, like).inputsKey;
 
@@ -981,7 +983,7 @@ namespace Iroca {
             return fresh;
         }
 
-        // InputsMemo の覚え(sessionJson の文字列の参照 → そのとき使ったほかの入力と入力の鍵、最後に求めた鍵とそのコードの同一性)。
+        // InputsMemo が覚える内容(sessionJson の文字列の参照 → そのとき使ったほかの入力と入力の鍵、最後に求めた鍵とそのコードの同一性)。
         // メインスレッドからしか触らないが、ConditionalWeakTable はスレッド安全なのでどこから触っても壊れない。
         private sealed class KeyMemo {
             public Hash128 depHash;
@@ -1085,7 +1087,7 @@ namespace Iroca {
                 if (like.isReadable) {
                     tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
                 }
-                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);   // 使ったものを残す(古い順に消す)
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);   // 使った時刻を更新して残りやすくする(古い順に消すため)
                 FinishLike(tex, like);
                 return tex;
             } catch (Exception ex) {
@@ -1135,7 +1137,7 @@ namespace Iroca {
             ScheduleSweep();
         }
 
-        // リロード・終了の前に呼ばれる。ここで投げると他ツールの後始末が呼ばれないので止める。
+        // リロード・終了の前に呼ばれる。ここから例外を投げると他ツールの後始末が呼ばれないので、ここで捕まえる。
         private static void DrainStores() {
             try { WaitForCacheWrites(StoreDrainMilliseconds); } catch (Exception e) { Debug.LogException(e); }
         }
@@ -1275,11 +1277,11 @@ namespace Iroca {
         }
 
         // ───────────── 無効になったキャッシュを消す ─────────────
-        // 鍵はハッシュなので、ファイル名からは何の出来上がりか分からない。見出しに持ち主(CacheOwner)を書いておき、
+        // 鍵はハッシュなので、ファイル名からは何の出来上がりか分からない。ヘッダーに持ち主(CacheOwner)を書いておき、
         // もう読まれないもの(鍵が二度と求められないもの)を見分けてすぐ消す。合計の上限(CacheMaxBytes)まで待たない
         // (利用者のディスクを、使わないもので 2GB まで埋めていた)。
 
-        /// <summary>キャッシュの 1 件の持ち主(見出しに書く)。無効になった出来上がりを見分けるのに使う。</summary>
+        /// <summary>キャッシュの 1 件の持ち主(ヘッダーに書く)。無効になった出来上がりを見分けるのに使う。</summary>
         internal struct CacheOwner {
             /// <summary>作ったいろかのコード(<see cref="CodeIdentity"/>)。</summary>
             public string code;
@@ -1306,7 +1308,7 @@ namespace Iroca {
             };
         }
 
-        // 見出しの文字列は長さを先に書く。読むときは長さを確かめてから確保する(壊れたファイルの長さを信じて大きく確保しない)。
+        // ヘッダーの文字列は長さを先に書く。読むときは長さを確かめてから確保する(壊れたファイルの長さを信じて大きく確保しない)。
         private const int MaxOwnerStringBytes = 1024;
 
         private static void WriteOwner(BinaryWriter bw, CacheOwner o) {
@@ -1317,7 +1319,7 @@ namespace Iroca {
             bw.Write(o.buildTarget);
         }
 
-        /// <summary>テスト用: 見出し(形式と持ち主)だけのキャッシュのファイルを書く(消すかどうかの判定は見出ししか読まない)。</summary>
+        /// <summary>テスト用: ヘッダー(形式と持ち主)だけのキャッシュのファイルを書く(消すかどうかの判定はヘッダーしか読まない)。</summary>
         internal static void WriteOwnerOnlyForTest(string path, CacheOwner owner) {
             using (var fs = File.Create(path))
             using (var bw = new BinaryWriter(fs, Encoding.UTF8)) {
@@ -1366,7 +1368,7 @@ namespace Iroca {
             Busy,
         }
 
-        // 見出しを読んで持ち主を返す。
+        // ヘッダーを読んで持ち主を返す。
         private static EntryState ReadEntryOwner(string path, out CacheOwner owner) {
             owner = default;
             try {
@@ -1389,7 +1391,7 @@ namespace Iroca {
             }
         }
 
-        // 出来上がりと、同じ鍵の影の色の控え(RecipeZoneShares)を消す。出来上がりを消せたら true。
+        // 出来上がりと、同じ鍵の影の色の記録(RecipeZoneShares)を消す。出来上がりを消せたら true。
         private static bool DeleteEntry(string texPath, string sharesDir) {
             try {
                 File.Delete(texPath);
@@ -1399,7 +1401,7 @@ namespace Iroca {
             if (!string.IsNullOrEmpty(sharesDir)) {
                 try {
                     File.Delete(Path.Combine(sharesDir, Path.GetFileNameWithoutExtension(texPath) + ".shares"));
-                } catch (Exception) { /* 控えは数で上限がある。次回 */ }
+                } catch (Exception) { /* 記録は数に上限がある。次回 */ }
             }
             return true;
         }
@@ -1407,7 +1409,7 @@ namespace Iroca {
         /// <summary>
         /// 書いたもの(<paramref name="written"/>)のほかで、もう読まれない出来上がりを消す(背景の書き込みのスレッド)。
         /// <list type="bullet">
-        /// <item>形式が古い・壊れている・別のいろかのコード(更新の前・Unity の版を上げる前)で作ったもの。鍵にコードを含むので二度と読まれない。</item>
+        /// <item>形式が古い・壊れている・別のいろかのコード(更新の前・Unity のバージョンを上げる前)で作ったもの。鍵にコードを含むので二度と読まれない。</item>
         /// <item>同じレシピの、中身が違うもの(レシピを編集した・元テクスチャを替えた)。</item>
         /// <item>同じレシピ・同じ中身・同じビルド対象で鍵が違うもの(元テクスチャを描き直した・取り込み設定を変えた)。
         ///   1 つのレシピの出来上がりは、ビルド対象ごとに今の 1 つしか読まれない。</item>
@@ -1437,8 +1439,8 @@ namespace Iroca {
         /// <summary>
         /// キャッシュ全体を点検して、もう読まれないものを消す(メインスレッド。読み込み直しの後と、アセットを消した後)。
         /// 形式が古い・壊れている・別のコードで作ったものに加えて、レシピか元テクスチャがプロジェクトから消えたもの。
-        /// 影の色の控え(ZoneShareCache)は、対になる出来上がりが無いものを消す(控えは出来上がりと同じ計算で作るので、
-        /// 出来上がりが消えたら、次に作るときにまた控える)。書いている途中の鍵には触らない。消した数を返す(テスト用)。
+        /// 影の色の記録(ZoneShareCache)は、対になる出来上がりが無いものを消す(記録は出来上がりと同じ計算で作るので、
+        /// 出来上がりが消えたら、次に作るときにまた記録する)。書いている途中の鍵には触らない。消した数を返す(テスト用)。
         /// </summary>
         internal static int SweepCache() {
             string dir = CacheDir, sharesDir = RecipeZoneShares.CacheDir;

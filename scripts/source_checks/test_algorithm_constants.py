@@ -33,9 +33,9 @@ LEDGER = REPO_ROOT / "docs" / "algorithm-constants.md"
 # 入れると読みにくく、並行して編集するとぶつかる）。
 UNNAMED_VALUES = Path(__file__).resolve().parent / "unnamed_float_literals.json"
 
-# 台帳の対象。出力（選択・再着色・自動調整・AI 提案のマスク）に効くファイルだけ。
-# 0.4.0 の作り替えでファイルをサブフォルダへ移したり名前を変えたりしても台帳から黙って外れないよう、
-# 下のフォルダの中（サブフォルダを含む）を既定で対象にし、出力に効かないファイルだけを理由つきで外す（2026-10-27）。
+# 台帳の対象。出力（選択・再着色・自動調整・AI 提案のマスク）に影響するファイルだけ。
+# 0.4.0 の作り替えでファイルをサブフォルダへ移したり名前を変えたりしても台帳から気づかないうちに外れないよう、
+# 下のフォルダの中（サブフォルダを含む）を既定で対象にし、出力に影響しないファイルだけを理由つきで外す（2026-10-27）。
 # 外したファイルを移したり消したりしたら、ここも直す（ここに書いたファイルが無いと落ちる）。
 SCOPE_ROOTS = ["Code/Core", "Code/MaskSuggest/Ops"]
 SCOPE_EXCLUDE = {
@@ -114,7 +114,7 @@ def scope_files() -> list[Path]:
 
 
 def test_scope_exclusions_exist():
-    """外したファイルが今もある（移した・消したのに外す一覧が古いままだと、移した先が黙って対象に入るか、
+    """外したファイルが今もある（移した・消したのに外す一覧が古いままだと、移した先が気づかないうちに対象に入るか、
     一覧が嘘になる）。"""
     missing = sorted(f for f in SCOPE_EXCLUDE if not (REPO_ROOT / f).is_file())
     assert not missing, f"SCOPE_EXCLUDE に書いたファイルがありません（移したなら一覧を直す）: {missing}"
@@ -260,7 +260,7 @@ def test_ledger_values_match_source(ledger, constants):
         if ex and Counter(r["value"] for r in ex) != Counter(vals):
             wrong.append(f"{f}: {n}  台帳 {sorted(r['value'] for r in ex)}  ソース {sorted(vals)}")
     # まとめ行（計測の段の番号など）は値の代わりに「N 個」と書き、当たる定数の数を突き合わせる。
-    # 同じ接頭辞の定数を後から足したときに、黙ってまとめ行に吸い込まれないようにするため。
+    # 同じ接頭辞の定数を後から足したときに、気づかないうちにまとめ行に含まれないようにするため。
     for f, sec in rows.items():
         for r in sec:
             if "*" not in r["name"]:

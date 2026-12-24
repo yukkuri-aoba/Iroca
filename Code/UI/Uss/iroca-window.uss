@@ -1,5 +1,5 @@
 /*
- * いろかの窓・マスク編集の窓・インスペクターの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
+ * いろかのウィンドウ・マスク編集ウィンドウ・インスペクターの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
  * - クラス名は BEM(block__element--modifier)で、接頭辞 iroca-。name は検索用で、見た目はクラスに付ける。
  * - セレクタは短く、子孫より子(>)。型名・要素名をセレクタに入れない。子の多い要素に :hover を付けない。
  * - 色と寸法は Unity の組み込みの変数(--unity-colors-* / --unity-metrics-*)を使う(ライト・ダークで切り替わる)。
@@ -8,7 +8,7 @@
  * - 実行時に計算する値(設定列の幅など)は C# のインラインの style に残す。
  */
 
-/* ───── 窓の殻(IrocaWindow.Shell) ───── */
+/* ───── ウィンドウの殻(IrocaWindow.Shell) ───── */
 
 .iroca-window {
     flex-direction: column;
@@ -21,7 +21,7 @@
     flex-shrink: 0;
 }
 
-/* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低い窓でも少しは残す)。 */
+/* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低いウィンドウでも少しは残す)。 */
 .iroca-window__body {
     flex-direction: row;
     flex-grow: 1;
@@ -34,7 +34,7 @@
     flex-shrink: 0;
 }
 
-/* 縦並び(狭い窓)では設定列が窓いっぱい。 */
+/* 縦並び(狭いウィンドウ)では設定列がウィンドウいっぱい。 */
 .iroca-window__settings--stacked {
     flex-grow: 1;
 }
@@ -113,7 +113,7 @@
     flex-shrink: 0;
 }
 
-/* 何も開いていない窓(空の状態)。何をする窓かと、最初の操作を先に見せる。 */
+/* 何も開いていないウィンドウ(空の状態)。何をするウィンドウかと、最初の操作を先に見せる。 */
 .iroca-empty {
     margin: 6px 3px 2px 3px;
     padding: 8px 10px;
@@ -160,7 +160,7 @@
     flex-grow: 1;
 }
 
-/* 狭い窓: ボタンを本文の下に横に並べる。 */
+/* 狭いウィンドウ: ボタンを本文の下に横に並べる。 */
 .iroca-notice--stacked {
     flex-direction: column;
 }
@@ -230,7 +230,7 @@
     margin-left: 150px;
 }
 
-/* ───── マスク編集の窓(MaskBrushWindow・MaskBrushPalette) ───── */
+/* ───── マスク編集ウィンドウ(MaskBrushWindow・MaskBrushPalette) ───── */
 
 /* 武装中・選んでいる側の色(赤=除外 / 緑=含める / 青=消す)。ブラシのカーソル・重ね表示と同じ意味。半透明にして、
  * ダーク・ライトのどちらの地の上でも同じ向きの色に見えるようにする。 */
@@ -849,7 +849,7 @@
     flex-shrink: 0;
 }
 
-/* ───── AI の知らせと導入の案内(AiAlertsView・AiSetupView。窓の上部) ───── */
+/* ───── AI の知らせと導入の案内(AiAlertsView・AiSetupView。ウィンドウの上部) ───── */
 
 .iroca-ai-alerts__notice {
     margin-top: 4px;
@@ -1001,12 +1001,12 @@
 
 /* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
    2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
-   覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる(窓を
-   またいで残る。Unity は 2023.3 で直し、2022.3 へは戻さない)。太字の要素だけ主のフォントを Inter の SemiBold にすると、
-   覚える先が分かれる。2022.3 の字形は今までの正しい太字と同じ。Unity 6 では見出しが少し太く・広くなり、2022.3 と同じ
-   見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
+   覚える。そのため日本語の字は、先に太字で出すと後の普通の文でも太く、先に普通で出すと後の太字の見出しでも細くなる
+   (ウィンドウをまたいで残る。Unity は 2023.3 で直し、2022.3 へは戻さない)。太字の要素だけ主のフォントを Inter の
+   SemiBold にすると、覚える先が分かれる。2022.3 の字形は今までの正しい太字と同じ。Unity 6 では見出しが少し太く・広くなり、
+   2022.3 と同じ見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
    太字の規則を足すときは、ここにも足し、クラスは C# で AddBoldClass で付ける(IrocaFonts.cs。Windows では日本語の字を
-   Meiryo UI に替えた主のフォントを、普通と太字で分けてインラインで付ける。ここの規則が効くのは Mac・Linux)。 */
+   Meiryo UI に替えた主のフォントを、普通と太字で分けてインラインで付ける。ここの規則が使われるのは Mac・Linux)。 */
 .iroca-texture-row__heading,
 .iroca-empty__title,
 .iroca-export__heading,

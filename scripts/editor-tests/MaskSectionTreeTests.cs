@@ -11,9 +11,9 @@ using UnityEngine.UIElements;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// マスクの欄(MaskSection・MeshPartSection)と、窓の上部の AI の知らせと導入の案内(AiAlertsView・AiSetupView。
-    /// docs/ui-toolkit-migration.md の段 5b)の木を組み、窓の状態が要素へ写ることと、押せない要素が理由をツールチップに出すこと。
-    /// 要素を通る道(値を変える・ボタンを押す → コールバック → 入口)は、欄をテスト用の表示した窓のパネルへ移して確かめる
+    /// マスクの欄(MaskSection・MeshPartSection)と、ウィンドウの上部の AI の知らせと導入の案内(AiAlertsView・AiSetupView。
+    /// docs/ui-toolkit-migration.md の段 5b)の木を組み、ウィンドウの状態が要素へ写ることと、押せない要素が理由をツールチップに出すこと。
+    /// 要素を通る経路(値を変える・ボタンを押す → コールバック → 入口)は、欄をテスト用の表示したウィンドウのパネルへ移して確かめる
     /// (パネルの無い要素は、値を変えてもコールバックを呼ばない)。
     /// </summary>
     public class MaskSectionTreeTests {
@@ -94,10 +94,10 @@ namespace Iroca.EditorTests {
 
         private MaskSection Section => Q<MaskSection>(_win.rootVisualElement, "iroca-mask");
 
-        // 表示した窓のパネルへ要素を移す(コールバックが呼ばれるように)。
+        // 表示したウィンドウのパネルへ要素を移す(コールバックが呼ばれるように)。
         private void Mount(VisualElement e) {
             _panelHost = ScriptableObject.CreateInstance<EditorWindow>();
-            // 画面なしの batchmode(-nographics)では、窓を出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
+            // 画面なしの batchmode(-nographics)では、ウィンドウを出す・閉じるたびに Unity が描く先が無いことを Console にエラーで出す
             // (出る回数と文言は時機で変わる。パネルは作られ、イベントは届く)。このテストの間はエラーの記録で落とさない。
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) {
                 LogAssert.ignoreFailingMessages = true;
@@ -107,7 +107,7 @@ namespace Iroca.EditorTests {
             Assert.IsNotNull(e.panel, "テストの前提: 要素がパネルに付いている");
         }
 
-        // ボタンを押す(キーボードの決定と同じ道。Button は押されたときと同じ処理を呼ぶ)。
+        // ボタンを押す(キーボードの決定と同じ経路。Button は押されたときと同じ処理を呼ぶ)。
         private static void Press(Button b) {
             using (var e = new NavigationSubmitEvent()) {
                 e.target = b;
@@ -166,7 +166,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(DisplayStyle.None, developer.style.display.value, "開発者向けの設定を隠しても UV の詳しい表示が残る");
         }
 
-        // 要素を通る道: 見出しを押すと窓の開閉の状態に写る(保存する内容ではないので Undo には載せない)。
+        // 要素を通る経路: 見出しを押すとウィンドウの開閉の状態に写る(保存する内容ではないので Undo には載せない)。
         [Test]
         public void FoldingTheElement_WritesTheMaskViewState() {
             _win._maskView.maskFoldout = true;

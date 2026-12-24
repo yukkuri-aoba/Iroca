@@ -206,7 +206,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(r.found[0].matchedTexture);
         }
 
-        // 手で指定しても、このテクスチャを使うサブメッシュがあればそれだけを拾い、全部を使ったとは言わない。
+        // 手で指定しても、このテクスチャを使うサブメッシュがあればそれだけを選び、全部を使ったとは言わない。
         // 1 つも無くて全部を使ったときだけ NoneMatchedTexture が立つ(表示と通知がそう知らせる)。
         [Test]
         public void ManualObject_ReportsWhenAllSubmeshesAreUsed() {

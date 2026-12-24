@@ -14,7 +14,7 @@ namespace Iroca {
     /// メニューで使う)の粒度と推論の状態 → 取り消し/クリア」の順。ユーザーが決める順序どおりに並べてある。
     ///
     /// 要素は作るときに一度だけ組み、状態は <see cref="Refresh"/> で写す(SetValueWithoutNotify。前と同じなら触らない)。
-    /// 状態は本体の窓(<see cref="IrocaWindow"/>)の <see cref="MaskPaintView"/> にあり、ここには持たない。値を書くのは要素の
+    /// 状態は本体のウィンドウ(<see cref="IrocaWindow"/>)の <see cref="MaskPaintView"/> にあり、ここには持たない。値を書くのは要素の
     /// 変更のコールバックから、MaskPaintView の書き込みの入口へ(IMGUI の描画の外から呼ばれるので、どれも Event.current に頼らない)。
     /// </summary>
     internal sealed class MaskBrushPalette : VisualElement {
@@ -55,7 +55,7 @@ namespace Iroca {
         private readonly Button _undo, _clear;
         private readonly HelpBox _hint;
 
-        // 編集対象の選択肢(-1 = 共通、0 以上 = ゾーンの番号)と、その表示名。名前は書式の関数が引く。
+        // 編集対象の選択肢(-1 = 共通、0 以上 = ゾーンの番号)と、その表示名。名前は表示の書式を決める関数がここから読む。
         private readonly List<int> _targetChoices = new List<int> { -1 };
         private readonly List<string> _targetNames = new List<string>();
         private string _targetSignature;
@@ -79,11 +79,11 @@ namespace Iroca {
             _noTexture = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-no-texture" };
             Add(_noTexture);
 
-            // 書き出し・手動の自動調整の間は操作を止める(本体・別窓のプレビューと同じ条件)。止めている理由を上に出す。
+            // 書き出し・手動の自動調整の間は操作を止める(本体・別ウィンドウのプレビューと同じ条件)。止めている理由を上に出す。
             _jobNotice = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-job" };
             Add(_jobNotice);
 
-            // 窓を小さくしても下端の操作(取り消し・クリア)に届くよう、中身はスクロールできるようにする。
+            // ウィンドウを小さくしても下端の操作(取り消し・クリア)に届くよう、中身はスクロールできるようにする。
             _scroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-brush-scroll" };
             _scroll.AddToClassList(UssClass + "__scroll");
             _scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
@@ -213,7 +213,7 @@ namespace Iroca {
             _content.Add(_hint);
         }
 
-        /// <summary>「いろかを開く」を押した(窓は次の見張りで、間隔を待たずに本体を探す)。</summary>
+        /// <summary>「いろかを開く」を押した(ウィンドウは次の監視で、間隔を待たずに本体を探す)。</summary>
         public event System.Action OpenHostPressed;
 
         private IrocaWindow Host {
@@ -223,7 +223,7 @@ namespace Iroca {
             }
         }
 
-        // 要素のコールバックから書き込みの入口を呼び、すぐ写す(本体の UI の版でも次の見張りで写るが、それを待つと押した直後の
+        // 要素のコールバックから書き込みの入口を呼び、すぐ写す(本体の UI の版でも次の監視で写るが、それを待つと押した直後の
         // 1 回だけ前の見た目が残る。無効にした要素は押せないので、続けて押す操作が前の状態で止められることもある)。
         private void Act(System.Action<MaskPaintView> write) {
             var mv = Host?._maskView;
@@ -267,7 +267,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 状態を要素へ写す(窓の見張りが本体の様子の変化を見つけたとき・一定の間隔・ここでの操作の後。前と同じなら触らない)。
+        /// 状態を要素へ写す(ウィンドウの監視が本体の様子の変化を見つけたとき・一定の間隔・ここでの操作の後。前と同じなら触らない)。
         /// </summary>
         public void Refresh() {
             var host = Host;
@@ -291,8 +291,8 @@ namespace Iroca {
                 NoticeView.SetDisplay(_jobNotice, false);
                 return;
             }
-            // エクスポート中・手動の自動調整中は本体・別窓のプレビューと同じく操作を止める(IrocaPreviewWindow と同条件)。
-            // ここを開けておくと、ジョブの適用待ちの最中に「元に戻す」= Undo.PerformUndo だけが通り、apply と競合する。
+            // エクスポート中・手動の自動調整中は本体・別ウィンドウのプレビューと同じく操作を止める(IrocaPreviewWindow と同条件)。
+            // ここで操作を止めないと、ジョブの適用待ちの最中に「元に戻す」= Undo.PerformUndo だけが通り、apply と競合する。
             bool blocking = host.IsJobBlockingUI;
             NoticeView.SetDisplay(_jobNotice, blocking);
             if (blocking) {

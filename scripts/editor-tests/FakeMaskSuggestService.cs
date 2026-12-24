@@ -38,7 +38,7 @@ namespace Iroca.EditorTests {
             if (cacheKey == sourceKey) {
                 return;
             }
-            // 本物と同じく、元を切り替えると待ち行列を黙って捨てる。
+            // 本物と同じく、元を切り替えると待ち行列を何も知らせずに捨てる。
             queue.Clear();
             ready = null;
             sourceKey = cacheKey;

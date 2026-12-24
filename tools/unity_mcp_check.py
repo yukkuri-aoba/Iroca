@@ -25,8 +25,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# サーバーの版。Iroca_Try050 の Packages/manifest.json が指す com.coplaydev.unity-mcp の
-# 版（health が返す 10.1.2）に合わせる。Unity 側のパッケージを上げたら、ここも合わせる。
+# サーバーのバージョン。Iroca_Try050 の Packages/manifest.json が指す com.coplaydev.unity-mcp の
+# バージョン（health が返す 10.1.2）に合わせる。Unity 側のパッケージを上げたら、ここも合わせる。
 SERVER_VERSION = "10.1.2"
 DEFAULT_PORT = 8080
 

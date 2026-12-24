@@ -16,9 +16,9 @@ namespace Iroca.EditorTests {
     /// (<see cref="MaterialSelectionFlag"/>)。
     /// <list type="bullet">
     /// <item>操作中と確定の一致(ProxyFromFull): 元の解像度の地図が無い最初の 1 回は作らず、地図ができたら作る。地図があっても、そのゾーンを
-    /// 元の解像度で一度も選んでいない最初の 1 回は縮小の道と同じ出力(粗くても先に出す)。一度選んだ後の操作中の変化画素は、
-    /// 確定の出力を同じ縮小の鎖で縮めたものの変化画素と重なり、縮小した画像で選ぶ道より遠くならない。</item>
-    /// <item>窓の確定段の出力は、新しい選択でも SessionRecolor.Apply に同じ(ドラッグの追従と 2 回目以降の選択キャッシュを挟んで)。</item>
+    /// 元の解像度で一度も選んでいない最初の 1 回は縮小の経路と同じ出力(粗くても先に出す)。一度選んだ後の操作中の変化画素は、
+    /// 確定の出力を同じ縮小の鎖で縮めたものの変化画素と重なり、縮小した画像で選ぶ経路より遠くならない。</item>
+    /// <item>ウィンドウの確定段の出力は、新しい選択でも SessionRecolor.Apply に同じ(ドラッグの追従と 2 回目以降の選択キャッシュを挟んで)。</item>
     /// <item>ドラッグ中のテクスチャの切り替え・ゾーンの削除で例外が出ず、借りた作業配列が全部返る(貸し出し中が元に戻る)。</item>
     /// </list>
     /// </summary>
@@ -97,11 +97,11 @@ namespace Iroca.EditorTests {
                         cache.AcquireScene(W, H, () => new PixelProcessor.MaterialScene(scenePx, W, H)).Dispose();
                         var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache);
                         Assert.IsNotNull(from, "元の解像度の地図があれば元の解像度で選ぶ");
-                        // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の道で先に出す(同じ出力)。
+                        // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の経路で先に出す(同じ出力)。
                         var firstTime = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
                         PixelProcessor.ProcessPixelsArray(firstTime, pw, ph, null, zones, in settings, default, sourcePixels: rawSmall, proxyFrom: from);
                         Assert.AreEqual(0, CountUnequal(plain, firstTime), "元の解像度で一度も選んでいないゾーンは、縮小の道と同じ出力");
-                        // 元の解像度で一度選ぶと(確定の処理が控える)、次からは元の解像度で選んで縮める。
+                        // 元の解像度で一度選ぶと(確定の処理が記録する)、次からは元の解像度で選んで縮める。
                         var fullSel = new float[W * H];
                         fixed (float* fs = fullSel) {
                             PixelProcessor.SimulateSelection(fp, W, H, zone, in st, null, null, fs, default, cache);
@@ -145,7 +145,7 @@ namespace Iroca.EditorTests {
                 var cache = new SelectionCache();
                 try {
                     fixed (Color32* fp = image) {
-                        // 確定の処理が、元の解像度の地図とゾーンの選択を控える。
+                        // 確定の処理が、元の解像度の地図とゾーンの選択を記録する。
                         PixelProcessor.ProcessPixelsArray(fullOut, W, H, null, zones, in settings, default, selectionCache: cache, sourcePixels: image);
                         var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in settings, null, cache);
                         Assert.IsNotNull(from, "テストの前提: 元の解像度の選択で操作中を回す");
@@ -170,7 +170,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // ───────────── 窓: 確定の出力・ドラッグの追従 ─────────────
+        // ───────────── ウィンドウ: 確定の出力・ドラッグの追従 ─────────────
 
         [Test]
         public void WindowFullStage_EqualsSessionRecolorApply_WithMaterialSelection() {
@@ -183,7 +183,7 @@ namespace Iroca.EditorTests {
                 var expected = src.ToArray();
                 Assert.IsTrue(SessionRecolor.Apply(expected, w, h, state), "有効なゾーンが無い");
 
-                Run(preview, dragOnly: false);   // 最初の 1 回(縮小の道 → 確定。確定が元の解像度の地図を作る)
+                Run(preview, dragOnly: false);   // 最初の 1 回(縮小の経路 → 確定。確定が元の解像度の地図を作る)
                 AssertSamePixels(expected, preview.FullOutput.ToArray(), "確定段(1 回目)");
                 Assert.IsTrue(preview.Pipeline.Selection.HasScene(W, H), "確定の後は元の解像度の地図が選択キャッシュにある");
 
@@ -193,7 +193,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // ───────────── 窓: 途中の切り替えで例外が出ず、借りたものが返る ─────────────
+        // ───────────── ウィンドウ: 途中の切り替えで例外が出ず、借りたものが返る ─────────────
 
         [Test]
         public void SwitchingTextureOrDeletingZoneDuringDrag_ThrowsNothing_AndReturnsEveryBuffer() {
@@ -265,7 +265,7 @@ namespace Iroca.EditorTests {
             WorkPools.Rgba32.RentedCount, WorkPools.Int.RentedCount,
         };
 
-        // 作り直して、概要段・確定段が終わるまでメインスレッドへの戻りを捌く。
+        // 作り直して、概要段・確定段が終わるまでメインスレッドへの戻りを処理する。
         private static void Run(PreviewView preview, bool dragOnly) {
             preview.GeneratePreviewAsync(dragOnly);
             var watch = Stopwatch.StartNew();

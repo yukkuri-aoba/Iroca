@@ -67,7 +67,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(AutoTuneService.ValuesIntact(later, expected), "順番で導出値が違う");
             Assert.IsTrue(later.ValueBlendIsDerived, "導き直した値も、自動調整の値として続けて導き直す");
 
-            // 色の欄から選んでも同じ(窓・--script の set)。
+            // 色の欄から選んでも同じ(ウィンドウ・--script の set)。
             ZoneEdits.SetTargetFromField(later, Color.white);
             Assert.AreEqual(ZoneAutoTuner.ValueBlendFor(later.sampleColor, Color.white), later.valueBlend);
         }
@@ -150,7 +150,7 @@ namespace Iroca.EditorTests {
     /// スポイトのクリックで自動調整まで済ませてから塗る(2026-11-23。IrocaWindow.AutoTune の AddZoneByEyedropper・
     /// ApplyEyedropperSample)。待つ間は塗らず(ゾーンを足さない・色を替えない)、届いたら「元に戻す」1 回分で書く。
     /// 設定がオフ・AI が無い・失敗・期限切れなら、自動調整しないときと同じに塗る。取り消し・Undo・テクスチャの切り替え・
-    /// 窓を閉じたら何も残さない。既にあるゾーンの取り直しは、手で調整していなければ調整し直す。
+    /// ウィンドウを閉じたら何も残さない。既にあるゾーンの取り直しは、手で調整していなければ調整し直す。
     /// AI は偽物(<see cref="FakeMaskSuggestService"/>)なので Sentis の無いホストでも走る。絵は漏れの確かめの合成の絵(LeakScene)。
     /// </summary>
     public class PickAutoTuneWindowTests {
@@ -250,7 +250,7 @@ namespace Iroca.EditorTests {
             return n;
         }
 
-        // 偽物の AI に答えて終わるまで進め(1 つ目の要求 = 証拠に部品 A、後の要求 = 漏れの確かめに部品 B)、窓に当てさせる。
+        // 偽物の AI に答えて終わるまで進め(1 つ目の要求 = 証拠に部品 A、後の要求 = 漏れの確かめに部品 B)、ウィンドウに当てさせる。
         private AutoTuneService.Run DriveAndApply() {
             var run = _win.RunningAutoTune;
             Assert.IsNotNull(run, "自動調整が走っていない");
@@ -332,7 +332,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(EditingSession.NewZoneInitialTolerance, Zones[0].tolerance, 1e-6f);
         }
 
-        // AI が無いときは、クリックのたびに塗り、知らせは Unity のセッションで 1 回だけ(印が立つ)。
+        // AI が無いときは、クリックのたびに塗り、知らせは Unity のセッションで 1 回だけ(フラグが立つ)。
         [Test]
         public void PickWithoutAi_Twice_PaintsBothTimes_AndMarksTheNotice() {
             MaskSuggestBridge.Service = null;
@@ -370,7 +370,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0, Zones.Count, "1 回の Undo で戻らない");
         }
 
-        // 中止(窓の無効化・Undo・テクスチャの切り替えが呼ぶもの)では塗らない。
+        // 中止(ウィンドウの無効化・Undo・テクスチャの切り替えが呼ぶもの)では塗らない。
         [Test]
         public void PickCancelled_LeavesNoZone() {
             _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
@@ -501,8 +501,8 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before.tolerance, zone.tolerance, 1e-6f, "1 回の Undo で値が戻らない");
         }
 
-        // 窓が覚える自動調整の入力は、再読み込み・窓の開き直しで消える。その後も、自動調整の値のままのゾーンは取り直しで
-        // 調整し直す(ゾーンと一緒に保存した印で見る。以前は既定と違う値を手調整と見て、黙って色だけ替えていた)。
+        // ウィンドウが覚える自動調整の入力は、再読み込み・ウィンドウの開き直しで消える。その後も、自動調整の値のままのゾーンは取り直しで
+        // 調整し直す(ゾーンと一緒に保存したフラグで見る。以前は既定と違う値を手調整と見て、何も知らせずに色だけ替えていた)。
         [Test]
         public void Repick_AfterTheWindowForgotTheAutoTune_TunesAgain() {
             _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
@@ -542,7 +542,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0, _svc.requests, "手で調整したゾーンで AI に求めた");
         }
 
-        // 自動調整したゾーンに塗り先の色を選ぶと、模様保持を導き直す(窓の色の欄と同じ ZoneEdits)。
+        // 自動調整したゾーンに塗り先の色を選ぶと、模様保持を導き直す(ウィンドウの色の欄と同じ ZoneEdits)。
         [Test]
         public void TargetPickedAfterThePick_RederivesTheValueBlend() {
             _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);

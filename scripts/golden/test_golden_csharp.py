@@ -1,6 +1,6 @@
 """C# 自己ゴールデン回帰テスト。
 
-製品の唯一の正である C# 実装（PixelProcessor）の出力が、合成入力に対して黙って変化していないかを
+製品の唯一の正である C# 実装（PixelProcessor）の出力が、合成入力に対して気づかないうちに変化していないかを
 検出する。Python 参照実装（dev_safe, 使い捨て）には依存しない。必要なのは dotnet + Unity
 CoreModule DLL のみで、無ければ skip する。
 
@@ -9,7 +9,7 @@ CoreModule DLL のみで、無ければ skip する。
 
 ゴールデンは toolchain（Unity 2022.3.22f1 / dotnet ランタイム）に紐づくため、別環境ではハッシュが
 変わりうる。主用途はローカル/開発者環境でのリグレッション検出（C# が改善サイクルの reset 等で
-段を黙って失うのを防ぐ）。別 toolchain（CI の Linux）では IROCA_GOLDEN_TOLERANT=1 を立て、
+段を気づかないうちに失うのを防ぐ）。別 toolchain（CI の Linux）では IROCA_GOLDEN_TOLERANT=1 を立て、
 ハッシュが合わないケースを expected/*.png との画素比較（丸め誤差の許容つき）で判定する。
 """
 from __future__ import annotations

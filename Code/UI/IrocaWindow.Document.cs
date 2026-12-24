@@ -46,7 +46,7 @@ namespace Iroca {
         // 登録と自動化が新しく作った結び付き。編集内容ではないので、それより前の記録まで Undo で戻っても外さない(外れると、以後の
         // 編集はレシピに入らない)。「いろかで開く」の結び替えは読み込みと一緒に戻すので、ここには入れない(外さないと、開く前の内容で
         // レシピを上書きする)。開いた後の登録・自動化の読み直しも、既に結び付いていたレシピなら入れない(同じ理由)。
-        // ドメインリロードの後の Undo でも見るので直列化する(文書でなく窓にあるので Undo では戻らない)。
+        // ドメインリロードの後の Undo でも見るので直列化する(文書でなくウィンドウにあるので Undo では戻らない)。
         [SerializeField] private IrocaRecipe _recipeKeptOverUndo;
 
         private void BindRecipe(IrocaRecipe recipe) {
@@ -86,7 +86,7 @@ namespace Iroca {
 
         private string MaskHistorySpillPath => Path.Combine(MaskHistorySpillDirectory, GetInstanceID() + ".bin");
 
-        // エディタを起動してから最初に有効になった窓が、前の起動の残りを掃除する。退避のファイルの名前は窓の instanceID で、
+        // エディタを起動してから最初に有効になったウィンドウが、前の起動の残りを掃除する。退避のファイルの名前はウィンドウの instanceID で、
         // 起動のたびに変わる。再読み込みの途中でエディタが落ちると、次の起動では自分のファイルとして見つけられず、
         // 誰も消さなかった(1 つ最大 256MB)。
         private static void SweepStaleSpillsOnce() {

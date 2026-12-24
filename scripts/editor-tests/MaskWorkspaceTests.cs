@@ -57,7 +57,7 @@ namespace Iroca.EditorTests {
             ws.EncodeTo(a);
             var b = new MaskState();
             MaskStateCodec.Encode(b, W, H, common, zones, includes);
-            // 版は編集中の文書の保存だけが刻む(レシピの中身を保存ごとにそろえるため)。
+            // バージョンは編集中の文書の保存だけが刻む(レシピの中身を保存ごとにそろえるため)。
             b.schemaVersion = MaskState.CurrentSchemaVersion;
             Assert.AreEqual(Json(b), Json(a), "同じ文字列・同じ項目の並び(全部 0 の層は書かない)");
             ws.Clear();
@@ -189,8 +189,8 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void ToSnapshot_OfTheWindow_AndOfTheSavedForm_PassTheSameMasks() {
-            // 窓は編集中のマスクから(ToSnapshot)、非破壊ビルドは保存形式から(MaskStateCodec.ToSnapshot)スナップショットを作る。
-            // 違いは 1 つだけ: 窓は全部 0 の除外の層も載せ、保存形式は全部 0 の層を書かないので載らない。全部 0 の層は何も
+            // ウィンドウは編集中のマスクから(ToSnapshot)、非破壊ビルドは保存形式から(MaskStateCodec.ToSnapshot)スナップショットを作る。
+            // 違いは 1 つだけ: ウィンドウは全部 0 の除外の層も載せ、保存形式は全部 0 の層を書かないので載らない。全部 0 の層は何も
             // 除外しないので、色替えの結果は同じ(下で画素を比べる)。
             var ws = Fill(out _, out var zones, out _);
             var window = ws.ToSnapshot();
@@ -245,9 +245,9 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void MaskState_DropZonesExcept_CoversEveryListKeyedByZone() {
-            // MaskState の「zoneId を持つ項目のリスト」を反射で全部拾い、消したゾーンの項目がどの欄にも残らないことを見る。
+            // MaskState の「zoneId を持つ項目のリスト」を反射で全部列挙し、消したゾーンの項目がどの欄にも残らないことを見る。
             // 欄を足して DropZonesExcept に足し忘れると、ここで落ちる(消したゾーンのマスクや記録がレシピに残り、同じ id の
-            // ゾーンが戻ると黙って効き直す)。
+            // ゾーンが戻ると気づかないうちに再び反映される)。
             var ms = new MaskState();
             int lists = 0;
             foreach (var field in typeof(MaskState).GetFields()) {
@@ -507,7 +507,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(1, loaded.Patches.Count, "壊れた・層の無い・寸法の違う記録は捨てる");
             CollectionAssert.AreEqual(new[] { 0, 1, 20 }, On(loaded.Layer(false, "z")));
 
-            ms.patches = null;                                           // 記録を持たない版の保存
+            ms.patches = null;                                           // 記録を持たないバージョンの保存
             Assert.IsTrue(loaded.DecodeFrom(ms));
             Assert.AreEqual(0, loaded.Patches.Count);
             Assert.AreEqual(2, Clear(loaded, "z", 0), "記録が無ければ、つながったかたまり");
@@ -603,7 +603,7 @@ namespace Iroca.EditorTests {
             Apply(ws, "z", MaskRegionOp.DontPaintHere, 30, 31);           // 記録 B(離れた所)
             var before = ws.Patches[1];
 
-            // ブラシで消したのと同じ(層を直接書く)。版の確定で呼ばれる TrimPatches が記録を層に合わせる。
+            // ブラシで消したのと同じ(層を直接書く)。バージョンの確定で呼ばれる TrimPatches が記録を層に合わせる。
             var layer = ws.WritableLayer(false, "z");
             layer.Set(1, false);
             ws.TrimPatches();
@@ -640,7 +640,7 @@ namespace Iroca.EditorTests {
             ws.EncodeTo(ms);
             Assert.AreEqual(RleText(PW, PH, true, 1, (uint)(PW * PH - 1)), ms.patches[0].maskBase64);
 
-            // 削る前の版が書いた記録(層に無い画素を含む)は、読むときに層へ合わせる。
+            // 削る前のバージョンが書いた記録(層に無い画素を含む)は、読むときに層へ合わせる。
             ms.patches[0].maskBase64 = RleText(PW, PH, true, 2, 18, 1, 11);
             var loaded = new MaskWorkspace();
             Assert.IsTrue(loaded.DecodeFrom(ms));
@@ -934,10 +934,11 @@ namespace Iroca.EditorTests {
     }
 
     /// <summary>
-    /// 「ここも塗る」の絞り込みで、窓の読み方(プレビューの選択の控え + 今のマスク。PaintHereNarrowing.WithMaskContract)と、
+    /// 「ここも塗る」の絞り込みで、ウィンドウの読み方(プレビューの選択キャッシュ + 今のマスク。PaintHereNarrowing.WithMaskContract)と、
     /// 自動化・ハーネスの読み方(今のマスクでゾーンの選択を回す。PaintHereNarrowing.NarrowBySelection)が、同じ入力で同じ決め方
     /// (理由・押した所が塗れているか・塗れていない画素数・近い色の画素数・外した画素数・絞った範囲)になること。
-    /// 控えは含めるマスクを足さずに保存しているので、重ねないと、先に「ここも塗る」で含めた所を窓だけが「塗れていない」と数えた。
+    /// 選択キャッシュは含めるマスクを足さずに保存しているので、重ねないと、先に「ここも塗る」で含めた所を
+    /// ウィンドウだけが「塗れていない」と数えた。
     /// 場面: 左半分が赤(ゾーンが色で選ぶ)、右半分が青(選ばない)、青の中に白い四角。範囲は画像の全部(AI が面ごと取った)。
     /// </summary>
     public unsafe class PaintHereWindowParityTests {
@@ -985,7 +986,8 @@ namespace Iroca.EditorTests {
             return m;
         }
 
-        // 窓の読み方と自動化・ハーネスの読み方で絞り、決め方が同じことを確かめる。窓の絞った範囲(持ち主は呼び出し側)を返す。
+        // ウィンドウの読み方と自動化・ハーネスの読み方で絞り、決め方が同じことを確かめる。
+        // ウィンドウの絞った範囲(持ち主は呼び出し側)を返す。
         private static NativeBools AssertSameDecision(string label, UnityEngine.Color32[] src, ColorZone zone, MaskSnapshot masks,
             int cx, int cy, out PaintHereNarrowing.Outcome window) {
             var settings = RecolorSettings.Default;
@@ -993,7 +995,7 @@ namespace Iroca.EditorTests {
             var region = WholeRegion();
             using var cache = new SelectionCache();
             try {
-                // プレビューと同じく、今のマスクで塗って選択の控えを作る。
+                // プレビューと同じく、今のマスクで塗って選択キャッシュを作る。
                 var outPx = (UnityEngine.Color32[])src.Clone();
                 PixelProcessor.ProcessPixelsArray(outPx, W, H, masks, new List<ColorZone> { zone }, settings, default, null,
                     cache, src);
@@ -1115,7 +1117,7 @@ namespace Iroca.EditorTests {
                 } finally {
                     first.Release();
                 }
-                // 2 回目: 同じ所。含めた白は塗れている(窓も、控えに含めるを重ねて同じに数える)。
+                // 2 回目: 同じ所。含めた白は塗れている(ウィンドウも、選択キャッシュに含めるを重ねて同じに数える)。
                 snap = ws.ToSnapshot();
                 try {
                     AssertSameDecision("2 回目", src, zone, snap, 43, 23, out var o2).Release();

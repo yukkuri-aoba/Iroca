@@ -9,13 +9,13 @@ using UnityEngine;
 namespace Iroca.EditorTests {
     /// <summary>
     /// スクリプトの再読み込み・Play をまたいだときの編集と Undo の確認。
-    /// 再読み込みで Undo の記録が残るかは Unity の版で違う(2026-10-30 に実験で確かめた)。2022.3 はスクリプトのオブジェクト
+    /// 再読み込みで Undo の記録が残るかは Unity のバージョンで違う(2026-10-30 に実験で確かめた)。2022.3 はスクリプトのオブジェクト
     /// (ウィンドウ・ScriptableObject)を対象にした記録を捨て、シーンの物の記録だけを残す。Unity 6 は残す。
-    /// ここで見るのは、編集内容(マスク・ゾーン)が失われないこと、記録が残る版では前の編集をマスクごと戻せること(ヒープの外の
-    /// 履歴はファイルへ退避して読み戻す)、捨てる版では空振りの Ctrl+Z で何も変わらないこと、再読み込みの後の編集は取り消せること。
-    /// 版の振る舞いが想定と違ったら、ここが落ちて分かる。
+    /// ここで見るのは、編集内容(マスク・ゾーン)が失われないこと、記録が残るバージョンでは前の編集をマスクごと戻せること(ヒープの外の
+    /// 履歴はファイルへ退避して読み戻す)、捨てるバージョンでは空振りの Ctrl+Z で何も変わらないこと、再読み込みの後の編集は取り消せること。
+    /// バージョンごとの振る舞いが想定と違ったら、ここが落ちて分かる。
     /// テストランナーの中と batchmode では 2022.3 だと履歴が全部空になるので、[UnityTest] では見られない。そこでランナーを使わずに、
-    /// 再読み込みのたびに続きから進む台本にした。環境変数 IROCA_UNDO_RELOAD_REPORT があるときだけ動く
+    /// 再読み込みのたびに続きから進むシナリオにした。環境変数 IROCA_UNDO_RELOAD_REPORT があるときだけ動く
     /// (<c>Run-EditorTests.ps1 -UndoReload</c>)。結果は 1 行ずつ報告のファイルへ書き、失敗の数を終了コードにする。
     /// </summary>
     [InitializeOnLoad]
@@ -23,7 +23,7 @@ namespace Iroca.EditorTests {
         private const string Key = "Iroca.Tests.UndoReload.";
         private const int W = 4, H = 4;
 
-        // この版の Unity は、再読み込みをまたいで文書の Undo の記録を残すか。
+        // このバージョンの Unity は、再読み込みをまたいで文書の Undo の記録を残すか。
 #if UNITY_6000_0_OR_NEWER
         private const bool KeepsUndoAcrossReload = true;
 #else
@@ -36,7 +36,7 @@ namespace Iroca.EditorTests {
             if (string.IsNullOrEmpty(Report)) {
                 return;
             }
-            // 窓の OnEnable とエディタの更新が済んでから進める。Play の前後は、切り替えが終わるまで待つ。
+            // ウィンドウの OnEnable とエディタの更新が済んでから進める。Play の前後は、切り替えが終わるまで待つ。
             EditorApplication.update -= WaitAndRun;
             EditorApplication.update += WaitAndRun;
         }
@@ -191,7 +191,7 @@ namespace Iroca.EditorTests {
             EditorApplication.update += WaitAndRun;
         }
 
-        // Undo の履歴の名前(Unity の internal の口。結果の読み解き用)。
+        // Undo の履歴の名前(Unity の internal の API。結果の読み解き用)。
         private static List<string> UndoRecords() {
             var undo = new List<string>();
             var m = typeof(Undo).GetMethod("GetRecords",
@@ -209,7 +209,7 @@ namespace Iroca.EditorTests {
             CheckZones("再読み込みの後", 1);
             Check(!File.Exists(SpillPath()), "退避のファイルは読んだら消す");
 
-#pragma warning disable CS0162 // 版で片方だけ通る
+#pragma warning disable CS0162 // バージョンで片方だけ通る
             if (KeepsUndoAcrossReload) {
                 Check(UndoRecords().Count == 3, "再読み込みの前の編集の Undo が残っている");
                 Undo.PerformUndo();

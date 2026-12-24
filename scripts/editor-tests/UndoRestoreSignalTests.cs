@@ -8,7 +8,7 @@ namespace Iroca.EditorTests {
     /// <summary>
     /// IrocaWindow が「関係ない Undo では作り直さない」判定に使う前提を実機で確かめる。
     /// Undo.undoRedoPerformed はエディタ全体の Undo で呼ばれるので、ウィンドウは
-    /// 文書の OnAfterDeserialize(Unity が状態を書き戻した印)が来たときだけマスクの再展開と
+    /// 文書の OnAfterDeserialize(Unity が状態を書き戻した目印)が来たときだけマスクの再展開と
     /// プレビューの再生成を行う。前提は次の 2 つ:
     ///   ・文書(HideAndDontSave)の Undo/Redo では、undoRedoPerformed より前に OnAfterDeserialize が呼ばれる
     ///   ・別のオブジェクトの Undo/Redo では、文書の OnAfterDeserialize は呼ばれない

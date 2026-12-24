@@ -13,7 +13,7 @@ namespace Iroca {
         /// </summary>
         public bool SaveToSession() => SaveMasks(_host.Editing.ToSaveState().maskState);
 
-        // ここから下の読み書きの中身(どのファイルから読むか・読めなかった印・レシピへの逃げ道)は EditingSession が持つ
+        // ここから下の読み書きの中身(どのファイルから読むか・読めなかったフラグ・読めないときにレシピから読む処理)は EditingSession が持つ
         // (EditingSession.Persistence.cs)。ここは、マスクの画面の後始末(AI 提案の取り消し・重ね表示の作り直し)を足すだけ。
 
         /// <summary>保存形式にしたマスクを MaskCache ファイルへ書く(<see cref="SaveToSession"/> と同じ)。</summary>
@@ -64,7 +64,7 @@ namespace Iroca {
         /// <summary>
         /// テクスチャの切り替え・リセットのときに、マスクと重ね表示(全体用・拡大表示用)を捨てる。
         /// <para>
-        /// 以前は全体用の重ね表示だけを捨てていた。拡大表示用のジョブ・届いた結果・当てた範囲の覚えが残るので、前のテクスチャの
+        /// 以前は全体用の重ね表示だけを捨てていた。拡大表示用のジョブ・届いた結果・当てた範囲の記録が残るので、前のテクスチャの
         /// 拡大用の重ね表示が後から届くと、同じ寸法・同じ範囲のときに新しいテクスチャの上へ数フレーム出ていた。
         /// </para>
         /// </summary>

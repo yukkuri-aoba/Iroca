@@ -1,4 +1,4 @@
-"""キー操作（Ctrl+Z など）を書いた UI の文言が、OS に合わせる口（Localization.Keys）を通っていることを機械検査する。
+"""キー操作（Ctrl+Z など）を書いた UI の文言が、OS に合わせる関数（Localization.Keys）を通っていることを機械検査する。
 
 通し忘れると、Mac で「Ctrl+Z」と案内してしまう（Mac の Unity では Cmd+Z）。Mac で動かさないと気付けない。
 C# のソースを読むだけなのでハーネス不要・常時実行。

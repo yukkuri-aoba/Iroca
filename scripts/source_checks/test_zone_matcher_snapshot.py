@@ -2,10 +2,10 @@
 
 以前は、照合が導く値(サンプルごとの定数・強度のレンジ)を `ColorZone` 自身が `[NonSerialized]` のキャッシュとして持ち、
 使う前に `UpdateCacheIfNeeded()` を呼ぶ決まりだった。無効化の条件に載せ忘れた欄があると、**値は変えたのに派生値だけ古い**
-状態で照合が走る(実際 `chromaThreshold` が抜けていた。レビュー 2026-08-06 の §4 高)。この検査は、その載せ忘れを見張っていた
+状態で照合が走る(実際 `chromaThreshold` が抜けていた。レビュー 2026-08-06 の §4 高)。この検査は、その載せ忘れを監視していた
 (旧 `test_zone_cache_invalidation.py`)。
 
-2026-11-13 に照合を `Matcher` へ移してキャッシュそのものを無くしたので、見張るのは次の 3 つに変わった:
+2026-11-13 に照合を `Matcher` へ移してキャッシュそのものを無くしたので、監視するのは次の 3 つに変わった:
 
   1. `ColorZone` に `[NonSerialized]` の欄が無い(導いた値をゾーンに持たせない。ゾーンは設定だけ。UI の開閉だけは下の一覧で認める)。
   2. `Matcher` のインスタンスの欄は全部 `readonly`(作った後に書き換えない。並列のループからそのまま呼べる)。
@@ -74,7 +74,7 @@ ALLOWED_NONSERIALIZED = {
 
 
 def test_zone_holds_no_nonserialized_state():
-    """ゾーンに `[NonSerialized]` の欄(保存されない、導いた値や一時の旗)が無いこと。"""
+    """ゾーンに `[NonSerialized]` の欄(保存されない、導いた値や一時のフラグ)が無いこと。"""
     hits = []
     for path in (ZONE_CS, MATCH_CS):
         src = _strip(path.read_text(encoding="utf-8-sig"))

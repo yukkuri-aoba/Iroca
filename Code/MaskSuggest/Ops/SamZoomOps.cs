@@ -67,7 +67,7 @@ namespace Iroca {
             using var scratch = new WorkScratch();
             bool* visited = scratch.Bool(ww * wh, clear: true);
             // スタックも作業配列から借りる(以前は Stack<int>。大きい成分で数百万個まで伸び、Mono のヒープに残っていた)。
-            // 積むのは窓の中の画素を 1 回ずつ(積むときに印を付ける)なので、長さは窓の画素数で足りる。取り出す順は同じ。
+            // 積むのは窓の中の画素を 1 回ずつ(積むときに訪問済みフラグを立てる)なので、長さは窓の画素数で足りる。取り出す順は同じ。
             int* stack = scratch.Int(ww * wh, clear: false);   // 積んだ所だけ読む
             int top = 0;
             visited[(sy - wy0) * ww + (sx - wx0)] = true;

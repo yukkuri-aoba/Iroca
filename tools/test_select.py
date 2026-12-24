@@ -3,7 +3,7 @@
     python tools/test_select.py                  # 作業ツリー＋index と HEAD の差（本体と dev_safe の両方）
     python tools/test_select.py --index          # ステージしたものだけ（コミット前の確認）
     python tools/test_select.py --rev A..B       # 本体のコミット範囲（dev_safe は --dev-rev A..B）
-    python tools/test_select.py --files Code/UI/X.cs dev_safe/scripts/y.py   # 一覧を直に渡す（確かめ用）
+    python tools/test_select.py --files Code/UI/X.cs dev_safe/scripts/y.py   # 一覧を直に渡す（確認用）
     python tools/test_select.py --run            # 出した順に実行する（最初の失敗で止める）
 
 範囲の判定は自前の一覧を持たない。ハーネスがコンパイルする製品ソース・測定器は tools/review_state.py

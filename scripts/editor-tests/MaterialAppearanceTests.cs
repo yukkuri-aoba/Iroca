@@ -214,7 +214,7 @@ namespace Iroca.EditorTests {
         }
 
         // 拡大表示の切り出しは、重ね描きの層の位置まで含めてテクスチャ全体を描いたものの同じ範囲と一致する。
-        // lighting が 0 だと 2nd を照明の後に重ねる(焼き込みを 2 回に分ける道を通る)。
+        // lighting が 0 だと 2nd を照明の後に重ねる(焼き込みを 2 回に分ける経路を通る)。
         [Test]
         public void LilToonBaker_RegionWithLayer_MatchesWholeRender([Values(false, true)] bool decal,
                                                                     [Values(1f, 0f)] float lighting) {

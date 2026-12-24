@@ -10,12 +10,12 @@ using UnityEngine.Experimental.Rendering;
 
 namespace Iroca {
     /// <summary>
-    /// Unity との境目で、画素をヒープの外(<see cref="NativePixels"/>)のまま読み書きする口(0.4.0 の計画の 2-4)。
+    /// Unity との境目で、画素をヒープの外(<see cref="NativePixels"/>)のまま読み書きする処理(0.4.0 の計画の 2-4)。
     /// Unity 2022.3 の <c>GetPixels32</c>・<c>EncodeToPNG</c>・<c>ImageConversion.EncodeArrayToPNG</c> は管理配列しか
     /// 返さない・受け取らないので、8K の書き出しでは原本・出力・PNG だけで 500MB を超える管理配列が Mono のヒープに載り、
     /// 広がったヒープはエディタを閉じるまで縮まなかった。ここは <c>GetPixelData</c>(テクスチャの中身をそのまま見る)と
     /// <c>ImageConversion.EncodeNativeArrayToPNG</c>(ヒープの外の画素を受け取り、ヒープの外に PNG を返す)を使い、
-    /// ファイルへは小さな置き場を通して流す。
+    /// ファイルへは小さなバッファを通して流す。
     /// 残る管理配列は、<c>LoadImage</c> に渡す圧縮されたファイルの中身(2022.3 では管理配列しか受け取らない。
     /// 計画の 3.4.3 で T3 の例外)だけ。元ファイルをデコードできないもの(PSD など)は、取り込み済みテクスチャを
     /// 呼び出し側が読む(圧縮された中身を GPU の形式で持っているので <c>GetPixels32</c> で戻す。ここでは扱わない)。
@@ -64,7 +64,7 @@ namespace Iroca {
 
         /// <summary>
         /// 元ファイルをデコードして、<paramref name="workingFor"/> の作業解像度(null なら元の解像度)の画素を返す(メインスレッド専用。
-        /// 参照 1 で返すので、呼ぶ側が Release する)。製品が呼ぶのは原本を読む口(<see cref="ExportPipeline.ReadSource"/>)だけで、
+        /// 参照 1 で返すので、呼ぶ側が Release する)。製品が呼ぶのは原本を読むメソッド(<see cref="ExportPipeline.ReadSource"/>)だけで、
         /// 読めなかったとき・開けなかったときの扱いはそちらが決める(ここは、開けなければ IOException などをそのまま投げる)。
         /// PNG・JPG でなければ、ファイルの中身を読まずに null(PSD・TGA・EXR は数百 MB あることがあり、LoadImage は読めないのに、
         /// 全部を管理配列へ読んでいた)。PNG はヒープの外へ直接デコードする(<see cref="PngFileDecoder"/>)。JPG と、PNG のうち
@@ -97,12 +97,12 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// PNG を別スレッドで読む口(どのスレッドからでもよい。参照 1 で返す)。寸法は取り込み後の寸法から
+        /// PNG を別スレッドで読むメソッド(どのスレッドからでもよい。参照 1 で返す)。寸法は取り込み後の寸法から
         /// <see cref="WorkingResolution"/> の規則で決める(0 を渡すと元の解像度)。
-        /// PNG でない・扱わない形式・壊れたファイルは null で、そのときはメインスレッドで原本を読む口
+        /// PNG でない・扱わない形式・壊れたファイルは null で、そのときはメインスレッドで原本を読むメソッド
         /// (<see cref="ExportPipeline.ReadSource"/>)で読む(LoadImage と GPU の展開はメインスレッド専用)。開けなければ
         /// IOException などを投げる(<see cref="ExportPipeline.IsOpenFailure"/>)。読んでいる間、Mono のヒープには
-        /// 行の控えしか置かない。取り消されたら画素を手放して OperationCanceledException を投げる。
+        /// 行単位の小さなバッファしか置かない。取り消されたら画素を手放して OperationCanceledException を投げる。
         /// </summary>
         public static NativePixels TryDecodePngOffMainThread(string srcPath, int importW, int importH, CancellationToken cancel) {
             var decoded = PngFileDecoder.TryDecode(srcPath, cancel);
@@ -163,11 +163,11 @@ namespace Iroca {
             }
         }
 
-        // ファイルへ流すときの置き場の大きさ(管理配列。これ以上は Mono のヒープに載せない)。
+        // ファイルへ流すときのバッファの大きさ(管理配列。これ以上は Mono のヒープに載せない)。
         private const int StreamChunkBytes = 1 << 20;
 
         /// <summary>
-        /// ヒープの外のバイト列(PNG)を、小さな置き場を通してファイルへアトミックに書く
+        /// ヒープの外のバイト列(PNG)を、小さなバッファを通してファイルへアトミックに書く
         /// (<see cref="AtomicFile.WriteAllBytes"/> と同じ置き換え方。途中で落ちても既存のファイルを壊さない)。
         /// 出力先のフォルダが無ければ作る。
         /// </summary>
@@ -187,7 +187,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// ヒープの外の領域を <see cref="NativeArray{T}"/> に見せる(写さない)。エディタでは安全ハンドルを作り、
+        /// ヒープの外の領域を <see cref="NativeArray{T}"/> に見せる(コピーしない)。エディタでは安全ハンドルを作り、
         /// Dispose で手放す(領域そのものは手放さない。持ち主は呼び出し側)。見せている間、領域を手放さないこと。
         /// </summary>
         internal struct NativeView<T> : IDisposable where T : struct {

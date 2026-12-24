@@ -38,18 +38,18 @@ namespace Iroca.EditorTests {
     /// (png を一時アセットとして取り込み、Max Size は importMaxSize、0 なら 16384)。
     /// scenario を書いたケースは、代わりにその場面を steps 回繰り返す(maskPaint・recipeBuild・autoTune・mcpRecolor。
     /// 中身は MemoryBenchTests.Scenarios.cs。0.4.0 の計画の 0-1)。recipeBuild で windowOpen が true なら、同じテクスチャを
-    /// いろかのウィンドウで編集している最中にビルドする(ウィンドウが持つメモリの上にビルドの山が乗る場面)。
+    /// いろかのウィンドウで編集している最中にビルドする(ウィンドウが持つメモリの上にビルドのピークが乗る場面)。
     /// windowIdleSeconds が 1 以上なら、編集してからその秒数だけ手を止めた後にビルドする(手を止めたときの縮小の後)。
     /// recipeApply は、pngs の画像ごとにレシピを 1 つ作り、それらを使うアバター(1 つのコンポーネントに全部のレシピ)を
     /// 非破壊ビルド(NonDestructiveApplier.Apply)に通す(レシピが複数あるときの Play・アップロード)。importFormat を書けば
     /// Standalone の取り込み形式をそれで上書きする(BC7・DXT5 など。空なら非圧縮)。
     /// 結果は IROCA_MEM_REPORT が指すファイルへ 1 行 1 計測の JSON で書く。Mono ヒープ・Unity のネイティブ(nativeAlloc/Reserved)・
-    /// いろかが自分で持つネイティブ(irocaNative、無い版は -1)・プロセスの Private と WS。hashOutput なら出力の指紋(hash)も書くので、
+    /// いろかが自分で持つネイティブ(irocaNative、無いバージョンは -1)・プロセスの Private と WS。hashOutput なら出力のハッシュ(hash)も書くので、
     /// 基準と変更後で Mono の出力が同じかを 8K でも比べられる(同じ JSON・同じ手順なら同じ値になる)。
     ///
     /// 普段の EditMode テストでは IROCA_MEM_CASES が無いので Ignore になる。実行は
     /// <c>scripts/Run-EditorTests.ps1 -MemCases &lt;json&gt;</c>。ケースごとに Unity を起動し直すこと
-    /// (ヒープの最大値は同じプロセスの前のケースを引きずる)。
+    /// (ヒープの最大値には、同じプロセスで前に回したケースの分が残る)。
     /// </summary>
     [Category("Memory")]
     public partial class MemoryBenchTests {
@@ -68,7 +68,7 @@ namespace Iroca.EditorTests {
         private const long MB = 1024 * 1024;
 
         // いろかが Marshal.AllocHGlobal で持っているバイト数(0.3.0 から)。Unity の Profiler には出ないので、あれば
-        // 読む。基準側のコード(まだ無い版)でも同じテストを回せるよう、名前で引く(BenchSeams)。
+        // 読む。基準側のコード(まだ無いバージョン)でも同じテストを回せるよう、名前で引く(BenchSeams)。
         private static readonly PropertyInfo s_irocaNativeBytes = BenchSeams.NativeLiveBytes;
 
         // 直前の ProcessPixelsArray の段ごとの時間(このスレッドで出たレポート)。20ms 以上の段だけを "名前=ms,…" で返す。
@@ -112,7 +112,7 @@ namespace Iroca.EditorTests {
                    (sub != null ? $",\"sub\":\"{sub}\"" : "") + "}";
         }
 
-        // 出力の指紋(FNV-1a 64 を画素単位で)。基準と変更後で Mono の出力が同じかを、8K でも確かめるため。
+        // 出力のハッシュ(FNV-1a 64 を画素単位で)。基準と変更後で Mono の出力が同じかを、8K でも確かめるため。
         private static string HashPixels(Color32[] px, int len) {
             ulong h = 14695981039346656037UL;
             for (int i = 0; i < len; i++) {
@@ -154,8 +154,8 @@ namespace Iroca.EditorTests {
             return (zones, settings);
         }
 
-        // 作業配列のプールを手放す。製品に解放の口(PixelProcessor.ReleaseWorkBuffers、0.3.0 で足す予定)があれば
-        // それを呼び、無い版(基準側)では PixelProcessor の s_*Pool を空の同設定のものへ差し替える。
+        // 作業配列のプールを手放す。製品に解放のメソッド(PixelProcessor.ReleaseWorkBuffers、0.3.0 で足す予定)があれば
+        // それを呼び、無いバージョン(基準側)では PixelProcessor の s_*Pool を空の同設定のものへ差し替える。
         // 差し替えはプールが Rent/Return のたびにフィールドを読むので、処理中でなければ安全。
         private static void ReleasePools() {
             const BindingFlags F = BindingFlags.Static | BindingFlags.NonPublic;
@@ -174,7 +174,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // ウィンドウの場面(CaseDto.window)。製品の PreviewView を名前で探して動かす(基準の版でも同じテストが回るように。BenchSeams)。
+        // ウィンドウの場面(CaseDto.window)。製品の PreviewView を名前で探して動かす(基準のバージョンでも同じテストが回るように。BenchSeams)。
         private static void RunWindowCase(CaseDto c, CasesDto cfg, StringBuilder sb) {
             const string dir = "Assets/IrocaMemBench";
             string assetPath = $"{dir}/{c.name}.png";
@@ -217,7 +217,7 @@ namespace Iroca.EditorTests {
                     }
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     gen.Invoke(pv, new object[] { false });
-                    // 概要段 → 確定段(概要段の apply が確定段を予約する)が両方終わるまで、メインスレッドの戻りを捌く。
+                    // 概要段 → 確定段(概要段の apply が確定段を予約する)が両方終わるまで、メインスレッドの戻りを処理する。
                     int idle = 0;
                     while (idle < 3) {
                         if (sw.ElapsedMilliseconds > 600000) {
@@ -251,7 +251,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 確定段の出力の指紋。0.3.0 より前は Color32[]、0.3.0 からは NativePixels(管理配列へ写さずに読む)。
+        // 確定段の出力のハッシュ。0.3.0 より前は Color32[]、0.3.0 からは NativePixels(管理配列へ写さずに読む)。
         private static unsafe string HashAny(object output) {
             if (output == null) {
                 return "none";
@@ -262,7 +262,7 @@ namespace Iroca.EditorTests {
             var t = output.GetType();
             int len = (int)t.GetProperty("Length").GetValue(output);
             // Mono の反射はポインタ型のプロパティを GetValue で読めない(型引数にできないと言って投げる)ので、確保した領域の IntPtr を読む。
-            // 中身は版で違う(IntPtr か、0.4.0 の NativeBuffer)。
+            // 中身はバージョンで違う(IntPtr か、0.4.0 の NativeBuffer)。
             object mem = BenchSeams.NativePixelsMemory(t).GetValue(output);
             var ptr = (Color32*)(mem is IntPtr raw ? raw : (IntPtr)mem.GetType().GetProperty("Ptr").GetValue(mem));
             ulong h = 14695981039346656037UL;
@@ -274,7 +274,7 @@ namespace Iroca.EditorTests {
         }
 
         // AI 提案の精密化の 4 段を、製品(SamMaskPostprocess.RefineInPlace)と同じ順で全画像に回す。
-        // 配列を受ける口はハーネス側にしか無い(製品の配布物に入れない)ので、fixed してポインタの版を呼ぶ。
+        // 配列を受けるメソッドはハーネス側にしか無い(製品の配布物に入れない)ので、fixed してポインタの版を呼ぶ。
         private static unsafe void RefineStages(bool[] mask, Color32[] px, int w, int h) {
             Assert.AreEqual(w * h, mask.Length, "マスクの大きさ");
             Assert.GreaterOrEqual(px.Length, w * h, "画素の数");
@@ -347,7 +347,7 @@ namespace Iroca.EditorTests {
 
                     var selectionCache = new SelectionCache();
                     // 出力の使い回し(0.3.0 より前の PreviewOutputBuffers と同じく、置き換えた前の出力を 1 本だけ置く)。
-                    // 製品の PreviewOutputBuffers は 0.3.0 で形が変わったので、基準の版でもコンパイルできるようここで持つ。
+                    // 製品の PreviewOutputBuffers は 0.3.0 で形が変わったので、基準のバージョンでもコンパイルできるようここで持つ。
                     Color32[] retiredOutput = null;
                     Color32[] heldOutput = null;   // PreviewView._fullOutput 相当(最新の 1 枚だけ保持)
                     for (int k = 0; k < cfg.steps; k++) {
@@ -394,7 +394,7 @@ namespace Iroca.EditorTests {
                             double ems = ew.Elapsed.TotalMilliseconds;
                             sb.Append(Sample(c.name, "export", k, ems, 0, cfg.hashOutput ? HashPixels(exportPixels, exportPixels.Length) : null)).Append('\n');
                             exportPixels = null;
-                            // 製品の書き出し(ExportView)は終わったら作業配列の空きを手放す(0.3.0〜)。口がある版では同じく呼ぶ。
+                            // 製品の書き出し(ExportView)は終わったら作業配列の空きを手放す(0.3.0〜)。このメソッドがあるバージョンでは同じく呼ぶ。
                             BenchSeams.ReleaseWorkBuffers?.Invoke(null, null);
                             // 書き出しの解像度の作業配列がプールに残ったか(GC の後の生きている量)。
                             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
@@ -410,7 +410,7 @@ namespace Iroca.EditorTests {
                     if (c.cancelOverlapRounds > 0) {
                         // 操作を続けたときのフル段の取り消し: プレビューと同じ PreviewJob で 1 本目を投げ、
                         // 1 手の半分ほどの時間で 2 本目を投げ直す(1 本目はキャンセル)。選択キャッシュは使わない
-                        // (どちらも最初から計算する)。PreviewJob が前の計算の終わりを待たない版では 2 本が重なり、
+                        // (どちらも最初から計算する)。PreviewJob が前の計算の終わりを待たないバージョンでは 2 本が重なり、
                         // プールにもう 1 組が残る。
                         double sumMs = 0; int nMs = 0;
                         foreach (var line in sb.ToString().Split('\n')) {

@@ -10,11 +10,11 @@ using F = Iroca.EditorTests.OldFormatFixtures;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 古い版のいろかが書いたプリセット・セッションのファイル・レシピを、今の版が同じ中身として読むか（0.4.0 の計画の 0-2）。
+    /// 古いバージョンのいろかが書いたプリセット・セッションのファイル・レシピを、今のバージョンが同じ中身として読むか（0.4.0 の計画の 0-2）。
     /// フェーズ 4 で編集中の文書（EditingSession）・保存と復元（SessionPersistence）・プリセットの読み込み（PresetApplier）を
     /// 切り出すときに、保存される名前や移行の手順を落とさないための固定。見本は <see cref="OldFormatFixtures"/>。
     /// <list type="bullet">
-    /// <item>v0.1.0（VACC）のプリセット: 優先度を layerIndex（大きいほど上）で持ち、後の版で足した項目が無い。
+    /// <item>v0.1.0（VACC）のプリセット: 優先度を layerIndex（大きいほど上）で持ち、後のバージョンで足した項目が無い。
     /// ウィンドウは layerIndex の大きい順に並べ替え、無い項目は今の既定値になる。</item>
     /// <item>v0.3.0 のプリセット・セッションのファイル・レシピ: ゾーン・設定・マスクをそのまま読む。共通のマスクは
     /// 旧 bitpack（"R:" の付かない形）で書いてあり、読んでから今の形（RLE）で書き戻す。</item>
@@ -195,8 +195,8 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(0.07f, applied.zones[0].matchCutoff, "プリセット");
         }
 
-        // 0.3.x 以前のいろかが書いたレシピのファイル(仕上がりの版の印 outputVersion が無い)は、版 0(0.4.0 より前の仕上がり)として
-        // 読む。今の版では仕上がりが変わることがあるので、インスペクタ・窓・アップロードで知らせる対象になる。中身はそのまま読める。
+        // 0.3.x 以前のいろかが書いたレシピのファイル(仕上がりのバージョンの目印 outputVersion が無い)は、バージョン 0(0.4.0 より前の仕上がり)として
+        // 読む。今のバージョンでは仕上がりが変わることがあるので、インスペクタ・ウィンドウ・アップロードで知らせる対象になる。中身はそのまま読める。
         [Test]
         public void V030RecipeAsset_WithoutTheOutputVersion_IsFromBeforeTheCurrentOutput() {
             var probe = ScriptableObject.CreateInstance<IrocaRecipe>();
@@ -224,7 +224,7 @@ namespace Iroca.EditorTests {
             StringAssert.Contains("0.4.0", RecipeOutputVersion.ReleasesOf(recipe.outputVersion));
             Assert.IsNotNull(RecipeStore.Load(recipe), "中身を読めない");
 
-            // 今の版で作ったレシピはファイルに印を書く(次に読んだときも今の版)。
+            // 今のバージョンで作ったレシピはファイルに目印を書く(次に読んだときも今のバージョン)。
             var made = RecipeStore.Create(_texture, IrocaSessionState.CreateDefault(), _assets.Folder);
             Assert.AreEqual(RecipeOutputVersion.Current, made.outputVersion);
             StringAssert.Contains("outputVersion: " + RecipeOutputVersion.Current,

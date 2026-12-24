@@ -66,7 +66,8 @@ namespace Iroca {
         }
 
         // レシピの中身(sessionJson の文字列の参照)→ ゾーンの色。同じ参照なら中身も同じ。弱い参照の表なので、レシピが文字列を
-        // 手放せば覚えた分も消える(RecipeTextureBuilder の鍵の覚えと同じ作り)。読めるかは形式の版でも変わるので、版も覚える。
+        // 手放せば覚えた分も消える(RecipeTextureBuilder の鍵の記録と同じ作り)。読めるかは形式のバージョンでも変わるので、
+        // バージョンも覚える。
         private sealed class RecipeColors {
             public int formatVersion;
             public ZoneColors colors;

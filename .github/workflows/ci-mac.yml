@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9  # v4.3.1
         with:
-          dotnet-version: 8.0.423  # ci.yml と同じ版
+          dotnet-version: 8.0.423  # ci.yml と同じバージョン
       # Unity のライセンス物なのでリポジトリにも成果物（artifact）にもキャッシュにも入れず、毎回 Unity の配布元から取る（約 3.2GB）。使うのは
       # OS に依らない管理 DLL だけなので、scripts/cloud/setup.sh と同じ Linux 版から取り出す（保存せずに流して展開する）。
       - name: Unity の DLL を取る

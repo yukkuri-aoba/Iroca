@@ -65,7 +65,7 @@ namespace Iroca {
 
         /// <summary>
         /// 直近の「ここも塗る」で、右クリックした所の色に近い所がもう全部塗れていて、色の違う所は足さなかった
-        /// (<see cref="LastCommitEmpty"/> も立つ)。色の違う所を足す道(小さめ・大きめの部分で)を案内するのに使う。
+        /// (<see cref="LastCommitEmpty"/> も立つ)。色の違う所を足す方法(小さめ・大きめの部分で)を案内するのに使う。
         /// </summary>
         public bool LastCommitNearColorDone { get; private set; }
 
@@ -164,8 +164,8 @@ namespace Iroca {
             if (_host == null) {
                 return;
             }
-            // 失敗・空の提案は窓の通知でも知らせる(エラーの文と再起動の案内を描くのはマスク編集の窓だけで、右クリックは
-            // その窓を開かずに使うので、閉じていると「押したのに何も起きない」になる)。例外の文は通知に入れない。
+            // 失敗・空の提案はウィンドウの通知でも知らせる(エラーの文と再起動の案内を描くのはマスク編集ウィンドウだけで、右クリックは
+            // そのウィンドウを開かずに使うので、閉じていると「押したのに何も起きない」になる)。例外の文は通知に入れない。
             if (proposal != null) {
                 LastProposalFailed = false;
                 CommitProposalToMask(proposal, click, click.at);
@@ -209,9 +209,9 @@ namespace Iroca {
             var phase = svc != null ? svc.Phase : MaskSuggestPhase.NoModel;
             int pending = svc != null ? svc.PendingClickCount : 0;
             if (phase == _drawnPhase && pending == _drawnPending) {
-                // 状態も待ちの数も同じ = 埋め込みの計算の進みだけが変わった。進みの棒を描くのはマスク編集の窓だけで、本体と
+                // 状態も待ちの数も同じ = 埋め込みの計算の進みだけが変わった。進みの棒を描くのはマスク編集ウィンドウだけで、本体と
                 // プレビューは描き直しても見た目が変わらない(計算の間、全面の描き直しを繰り返すだけになる)。本体の状態の版だけを
-                // 進めると、マスク編集の窓が自分の見回り(約 10 回/秒)で気づいて、自分だけを描き直す。
+                // 進めると、マスク編集ウィンドウが自分の監視(約 10 回/秒)で気づいて、自分だけを描き直す。
                 _host.BumpUiState();
                 return;
             }
@@ -227,7 +227,7 @@ namespace Iroca {
         /// </summary>
         unsafe void CommitProposalToMask(MaskSuggestProposal proposal, PendingClick click, long clickStartedAt = 0) {
             var dest = click.dest;
-            // 反映できなかったときは黙って戻らず「空だった」と UI に出す。画面上は
+            // 反映できなかったときは何も知らせずに戻るのではなく、「空だった」と UI に出す。画面上は
             // どのルートも「クリックしたのに何も起きない」に見えてしまうため。
             LastProposalEmpty = true;
             LastCommitEmpty = true;
@@ -251,11 +251,11 @@ namespace Iroca {
             double applyMs;
             long t;
             // 「ここも塗る」(粒度 自動)は、押した所が塗れていた・押した色が足す画素の少数派なら、範囲を押した所の色に近い画素へ
-            // 絞る(PaintHereNarrowing。自動化・ハーネスと同じ規則。強さはプレビューの選択の控えから読む)。絞ったら新しい範囲。
+            // 絞る(PaintHereNarrowing。自動化・ハーネスと同じ規則。強さはプレビューが覚えている選択から読む)。絞ったら新しい範囲。
             var narrowing = default(PaintHereNarrowing.Outcome);
             bool ownSrc = false;
             if (_host?.Preview != null && PaintHereNarrowing.Applies(dest.op, click.granularity == MaskSuggestGranularity.Auto)) {
-                // 選択の控えに、今のマスク(含める・除外)を重ねて読む(自動化・ハーネスと同じ「塗れている」)。
+                // 覚えている選択に、今のマスク(含める・除外)を重ねて読む(自動化・ハーネスと同じ「塗れている」)。
                 var masks = _maskView.Workspace.ToSnapshot();
                 try {
                     src = _host.Preview.NarrowPaintHere(src, click.uv, dest, click.granularity, masks, out ownSrc,
@@ -285,7 +285,7 @@ namespace Iroca {
                 }
 
                 // 色で絞った結果、残った所がもう全部塗れていると、当てても見た目は変わらない。当て方は変えず(ハーネス・自動化と
-                // 同じ道)、知らせだけ替える。
+                // 同じ経路)、知らせだけ替える。
                 bool nearColorDone = narrowing.NothingLeftToAdd;
 
                 t = MaskSuggestPerf.Now;
@@ -298,11 +298,11 @@ namespace Iroca {
                 LastCommitNearColorDone = ok && nearColorDone;
                 LastCommitEmpty = !ok || result.changed == 0 || LastCommitNearColorDone;
                 // 何をしたか(と、指示どおりに塗られない理由)を知らせる。結果は推論待ちの後に届くので、
-                // 黙っていると右クリックの操作と結び付かない。
+                // 知らせないと右クリックの操作と結び付かない。
                 string message = LastCommitNearColorDone
                     ? Localization.NotifyPaintHereNearColorDone
                     : _maskView.DescribeRegionEdit(dest, ok, result);
-                // 塗り残しを押したのに一部しか足さなかった(押した色が少数派)ときは、なぜ一部だけか・丸ごと足す道を添える。
+                // 塗り残しを押したのに一部しか足さなかった(押した色が少数派)ときは、なぜ一部だけか・丸ごと足す方法を添える。
                 if (!LastCommitNearColorDone && ok && result.changed > 0 && narrowing.dropped > 0
                     && narrowing.reason == PaintHereNarrowing.Reason.Minority) {
                     message += "\n" + Localization.NotifyPaintHereNearColorOnly;

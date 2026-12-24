@@ -22,7 +22,7 @@ namespace Iroca.SentisIntegration {
     /// (ONNX ScriptedImporter が ModelAsset を生成) → ModelWriter.Save で .sentis を
     /// モデル置き場へキャッシュ → 一時アセット削除。2 回目以降は .sentis を
     /// ModelLoader.Load で直接ロードする(高速・Assets 非汚染)。
-    /// キャッシュ名に Sentis パッケージ版と ONNX の中身の印(SHA-256 の先頭 8 桁)を含め、どちらかが変わったら自動再変換する。
+    /// キャッシュ名に Sentis パッケージのバージョンと ONNX の中身の目印(SHA-256 の先頭 8 桁)を含め、どちらかが変わったら自動再変換する。
     /// </summary>
     internal static class SentisModelRepository {
         public const string EncoderFileName = MaskSuggestBridge.EncoderFileName;
@@ -37,8 +37,8 @@ namespace Iroca.SentisIntegration {
         public static string EncoderOnnxPath => Path.Combine(ModelsDir, EncoderFileName);
         public static string DecoderOnnxPath => Path.Combine(ModelsDir, DecoderFileName);
 
-        // パッケージの版はドメインの間は変わらない(版を替えるとスクリプトの読み直しになる)ので、1 回だけ引く。
-        // 以前はモデル 1 本ごと(エンコーダとデコーダで 2 回)に、パッケージの一覧を引き直していた。
+        // パッケージのバージョンはドメインの間は変わらない(バージョンを替えるとスクリプトの読み直しになる)ので、1 回だけ調べる。
+        // 以前はモデル 1 本ごと(エンコーダとデコーダで 2 回)に、パッケージの一覧を調べ直していた。
         static string s_sentisVersion;
 
         static string SentisVersion() {
@@ -46,7 +46,7 @@ namespace Iroca.SentisIntegration {
                 return s_sentisVersion;
             }
             var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Worker).Assembly);
-            // 引けなかったときは覚えない(次に引けたら正しい名前のキャッシュを使う)。
+            // 調べられなかったときは覚えない(次に調べられたら正しい名前のキャッシュを使う)。
             if (info == null) {
                 return "unknown";
             }
@@ -54,13 +54,13 @@ namespace Iroca.SentisIntegration {
         }
 
         /// <summary>
-        /// .onnx の変換済みキャッシュのパス(&lt;stem&gt;.&lt;Sentis の版&gt;.&lt;ONNX の SHA-256 の先頭 8 桁&gt;.sentis)。
-        /// 以前は &lt;stem&gt;.&lt;版&gt;.sentis で、有効かを「キャッシュの時刻 ≥ ONNX の時刻」だけで見ていた。使うたびに
+        /// .onnx の変換済みキャッシュのパス(&lt;stem&gt;.&lt;Sentis のバージョン&gt;.&lt;ONNX の SHA-256 の先頭 8 桁&gt;.sentis)。
+        /// 以前は &lt;stem&gt;.&lt;バージョン&gt;.sentis で、有効かを「キャッシュの時刻 ≥ ONNX の時刻」だけで見ていた。使うたびに
         /// キャッシュの時刻を今にする(<see cref="MarkUsed"/>)ので、ONNX を元の時刻のままコピーして置き直すと、古い .sentis を
-        /// 使い続けた。中身の印を名前に入れて、中身が違えば別のキャッシュにする(共有フォルダで別の ONNX を持つプロジェクト
+        /// 使い続けた。中身の目印を名前に入れて、中身が違えば別のキャッシュにする(共有フォルダで別の ONNX を持つプロジェクト
         /// どうしも、作り直し合わない)。古い名前のキャッシュは <see cref="DeleteStaleCaches"/> が 30 日使われなければ消す。
         /// 読み込むたびに ONNX を 1 回読む(モデルを読み込むのはドメインごとに 1 回で、大きい方で 0.17 秒前後。
-        /// 窓が開いていれば、先に背景で計算した印を受け取る。<see cref="PrefetchContentTags"/>)。
+        /// ウィンドウが開いていれば、先に背景で計算した目印を受け取る。<see cref="PrefetchContentTags"/>)。
         /// </summary>
         static string CachePathFor(string onnxPath) =>
             Path.Combine(CacheDir,
@@ -75,8 +75,8 @@ namespace Iroca.SentisIntegration {
             }
         }
 
-        // 背景で先に計算しておいた中身の印(ONNX のパス → 計算)。読み込みは同期でメインスレッドを止め、そのうち
-        // 中身の印(2 本で 44MB。Mono の SHA256Managed で約 0.27 秒)が読み込み全体(約 0.4 秒)の 3 分の 2 を占めていた
+        // 背景で先に計算しておいた中身の目印(ONNX のパス → 計算)。読み込みは同期でメインスレッドを止め、そのうち
+        // 中身の目印(2 本で 44MB。Mono の SHA256Managed で約 0.27 秒)が読み込み全体(約 0.4 秒)の 3 分の 2 を占めていた
         // (2026-11-14 に Iroca_Lite で実測)。モデルのファイルがあると分かった時点(<see cref="PrefetchContentTags"/>)で
         // 計算を始め、読み込むとき(<see cref="ContentTagFor"/>)に 1 回だけ受け取る。メインスレッドだけで触る。
         static readonly Dictionary<string, Task<PrefetchedTag>> s_prefetchedTags =
@@ -98,8 +98,8 @@ namespace Iroca.SentisIntegration {
         const int SampleBlockCount = 16;
 
         /// <summary>
-        /// ファイルの姿(大きさ・作成と更新の時刻と、中身の見本の SHA-256)。先に計算した印を、計算した後でファイルが
-        /// 書き換えられていないかを確かめるためだけに使い、印の代わりにはしない(ドメインをまたいで覚えない)。
+        /// ファイルの状態(大きさ・作成と更新の時刻と、中身の見本の SHA-256)。先に計算した目印を、計算した後でファイルが
+        /// 書き換えられていないかを確かめるためだけに使い、目印の代わりにはしない(ドメインをまたいで覚えない)。
         /// 時刻と大きさだけにしないのは、以前、更新時刻で有効かを見ていて、ONNX を元の時刻のままコピーして置き直すと
         /// 古い .sentis を使い続けたため。同じ大きさ・同じ時刻で中身だけ違うファイルも、見本の塊のどこかが違えば別とみなす。
         /// </summary>
@@ -114,7 +114,7 @@ namespace Iroca.SentisIntegration {
                 _sample = sample;
             }
 
-            /// <summary>今の姿。読めなければ null。どのスレッドから呼んでもよい。</summary>
+            /// <summary>今の状態。読めなければ null。どのスレッドから呼んでもよい。</summary>
             public static FileStamp TryRead(string path) {
                 try {
                     var info = new FileInfo(path);
@@ -169,7 +169,7 @@ namespace Iroca.SentisIntegration {
         }
 
         /// <summary>
-        /// 2 本の ONNX の中身の印を背景で計算し始める(モデルのファイルがあると分かったとき。読み込み前だけ呼ぶ)。
+        /// 2 本の ONNX の中身の目印を背景で計算し始める(モデルのファイルがあると分かったとき。読み込み前だけ呼ぶ)。
         /// 前に始めた計算は捨てる(ダウンロードで置き直した後にも呼ばれる)。メインスレッド専用。
         /// </summary>
         public static void PrefetchContentTags() {
@@ -181,7 +181,7 @@ namespace Iroca.SentisIntegration {
             s_prefetchedTags[path] = Task.Run(() => ComputeTagInBackground(path));
         }
 
-        // 計算の前後でファイルの姿が変わっていれば使わない(書き換えの途中を読んだかもしれない)。
+        // 計算の前後でファイルの状態が変わっていれば使わない(書き換えの途中を読んだかもしれない)。
         // 読めなければ null で、読み込むときにその場で計算し直す(失敗の報告はそちらが受け持つ)。
         static PrefetchedTag ComputeTagInBackground(string path) {
             try {
@@ -200,7 +200,7 @@ namespace Iroca.SentisIntegration {
         }
 
         /// <summary>
-        /// 中身の印。先に計算した印があり、計算が済んでいて、ファイルが計算したときのままなら、それを使う(1 回だけ)。
+        /// 中身の目印。先に計算した目印があり、計算が済んでいて、ファイルが計算したときのままなら、それを使う(1 回だけ)。
         /// 無い・済んでいない・書き換えられていたら、今までどおりその場で計算する(待たない)。
         /// </summary>
         static string ContentTagFor(string path) {
@@ -227,7 +227,7 @@ namespace Iroca.SentisIntegration {
                     error = string.Format(Localization.AiErrModelMissingFormat, onnxPath);
                     return null;
                 }
-                // 名前に ONNX の中身の印が入っているので、あれば今の ONNX から作ったもの(時刻は見ない)。
+                // 名前に ONNX の中身の目印が入っているので、あれば今の ONNX から作ったもの(時刻は見ない)。
                 string cachePath = CachePathFor(onnxPath);
                 if (File.Exists(cachePath)) {
                     var cached = TryLoadCache(cachePath, out bool locked, out string why);
@@ -238,7 +238,7 @@ namespace Iroca.SentisIntegration {
                         return cached;
                     }
                     if (locked) {
-                        // 別の Unity がつかんだまま離さない。中身は壊れていないので消さずに、今回だけ変換し直す。
+                        // 別の Unity が開いたまま閉じない。中身は壊れていないので消さずに、今回だけ変換し直す。
                         UnityEngine.Debug.LogWarning(
                             $"[Iroca] .sentis キャッシュを別のプログラムが使っていて開けないため、今回は ONNX から変換します: {cachePath}\n{why}");
                     } else if (why != null) {
@@ -298,7 +298,7 @@ namespace Iroca.SentisIntegration {
                 }
                 try {
                     using (fs) {
-                        // 中身が壊れていると Sentis はエラーをログに出して null を返す(版によっては例外)。
+                        // 中身が壊れていると Sentis はエラーをログに出して null を返す(バージョンによっては例外)。
                         var model = ModelLoader.Load(fs);
                         if (model == null) {
                             why = Localization.AiUnknownError;
@@ -396,38 +396,38 @@ namespace Iroca.SentisIntegration {
             } catch { /* CacheDir 不在・列挙失敗も無視 */ }
         }
 
-        // ほかの Sentis 版のキャッシュは、これだけの日数使われていないものだけ消す。
+        // ほかの Sentis のバージョンのキャッシュは、これだけの日数使われていないものだけ消す。
         static readonly TimeSpan UnusedCacheLifetime = TimeSpan.FromDays(30);
 
         /// <summary>
-        /// 読み込んだキャッシュの更新時刻を今にする(使った印。<see cref="DeleteStaleCaches"/> が見る)。
-        /// キャッシュが有効かは名前(ONNX の中身の印)で決まるので、時刻を新しくしても判定は変わらない。
+        /// 読み込んだキャッシュの更新時刻を今にする(使った目印。<see cref="DeleteStaleCaches"/> が見る)。
+        /// キャッシュが有効かは名前(ONNX の中身の目印)で決まるので、時刻を新しくしても判定は変わらない。
         /// 失敗は無視する(別の Unity が読んでいる最中など。その Unity が読み終えたときに新しくする)。
         /// </summary>
         static void MarkUsed(string cachePath) {
             try {
                 File.SetLastWriteTimeUtc(cachePath, DateTime.UtcNow);
-            } catch { /* 使った印が付かないだけ */ }
+            } catch { /* 使った目印が付かないだけ */ }
         }
 
         /// <summary>
-        /// 同じ .onnx の名前から作られたほかのキャッシュ(ほかの Sentis 版・ほかの中身の ONNX・中身の印の無い前の名前)のうち、
+        /// 同じ .onnx の名前から作られたほかのキャッシュ(ほかの Sentis のバージョン・ほかの中身の ONNX・中身の目印の無い前の名前)のうち、
         /// 長く使われていないものを削除する。
         ///
-        /// キャッシュ名は &lt;stem&gt;.&lt;version&gt;.&lt;sha8&gt;.sentis で、Sentis の版や ONNX の中身が変わると別ファイルになる。
-        /// 掃除しないと版を上げるたびに 45MB 級の孤児が %LOCALAPPDATA% に積み上がる。
-        /// ただしこのフォルダは全プロジェクトで共有なので、ほかの版は別のプロジェクト(Unity 2022 の Sentis と
+        /// キャッシュ名は &lt;stem&gt;.&lt;version&gt;.&lt;sha8&gt;.sentis で、Sentis のバージョンや ONNX の中身が変わると別ファイルになる。
+        /// 掃除しないとバージョンを上げるたびに 45MB 級の使われないファイルが %LOCALAPPDATA% に積み上がる。
+        /// ただしこのフォルダは全プロジェクトで共有なので、ほかのバージョンは別のプロジェクト(Unity 2022 の Sentis と
         /// Unity 6 の Inference Engine など)が今も使っていることがある。無条件に消すと、行き来するたびに
         /// 互いのキャッシュを消し合って変換し直していた。使うたびに更新時刻を新しくし(<see cref="MarkUsed"/>)、
-        /// <see cref="UnusedCacheLifetime"/> より長く使われていない版だけを消す。
-        /// 現行版を読み込めた後にだけ呼ぶこと。失敗は無視する(掃除は best-effort で、
+        /// <see cref="UnusedCacheLifetime"/> より長く使われていないバージョンだけを消す。
+        /// 現行バージョンを読み込めた後にだけ呼ぶこと。失敗は無視する(掃除は best-effort で、
         /// 消せなくても AI マスク提案の動作には影響しない)。
         /// </summary>
         static void DeleteStaleCaches(string onnxPath, string keepPath) {
             try {
                 string stem = Path.GetFileNameWithoutExtension(onnxPath);
                 foreach (string f in Directory.GetFiles(CacheDir, stem + ".*.sentis")) {
-                    // GetFiles の検索パターンは環境によって拡張子の前方一致まで拾うことがあるため、
+                    // GetFiles の検索パターンは環境によって拡張子の前方一致まで返すことがあるため、
                     // 消す前に本当に .sentis かを明示的に確認する。
                     if (!f.EndsWith(".sentis", StringComparison.OrdinalIgnoreCase)) {
                         continue;
@@ -438,7 +438,7 @@ namespace Iroca.SentisIntegration {
                     if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) < UnusedCacheLifetime) {
                         continue;
                     }
-                    try { File.Delete(f); } catch { /* 別インスタンスが読込中などは掴まれたまま。次回の掃除で消せばよい */ }
+                    try { File.Delete(f); } catch { /* 別インスタンスが読込中などは開かれたまま。次回の掃除で消せばよい */ }
                 }
             } catch { /* CacheDir 不在・列挙失敗も無視 */ }
         }

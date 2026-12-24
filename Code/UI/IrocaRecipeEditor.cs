@@ -10,12 +10,12 @@ namespace Iroca {
     ///
     /// 元テクスチャの欄は、Unity の標準どおり SerializedObject に結び付けた PropertyField(インスペクタが木を結び付ける)。
     /// Undo・プレハブの上書きの表示・複数選択の扱いは Unity に任せる(以前の IMGUI の PropertyField と同じ書き込みの入口。
-    /// 窓の欄が Bind を使わない理由は、状態が窓と EditingSession にあり書き込みの入口が別にあることで、ここには当たらない)。
+    /// ウィンドウの欄が Bind を使わない理由は、状態がウィンドウと EditingSession にあり書き込みの入口が別にあることで、ここには当たらない)。
     /// ほかの表示は <see cref="Refresh"/> で写す(一定の間隔。前と同じなら触らない)。
     /// </summary>
     [CustomEditor(typeof(IrocaRecipe))]
     internal sealed class IrocaRecipeEditor : Editor {
-        // 表示を写す間隔(ミリ秒)。レシピの中身(いろかの窓が保存する)・言語の切り替えは、知らせが無いので間隔で見る。
+        // 表示を写す間隔(ミリ秒)。レシピの中身(いろかのウィンドウが保存する)・言語の切り替えは、知らせが無いので間隔で見る。
         private const long RefreshIntervalMs = 250;
 
         private readonly RecipeSummaryCache _summary = new RecipeSummaryCache();

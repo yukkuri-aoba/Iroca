@@ -6,16 +6,16 @@ using System.Collections.Generic;
 namespace Iroca {
     [Serializable]
     public class IrocaPresetData {
-        // スキーマバージョン。保存時に CurrentSchemaVersion を刻む。JsonUtility は欠落フィールドを
+        // スキーマバージョン。保存時に CurrentSchemaVersion を記録する。JsonUtility は欠落フィールドを
         // 型既定(0)にするため、本フィールド導入前の旧 JSON は schemaVersion=0 として読める。
-        // 将来「旧版検出 → 警告/移行」の分岐点にできる(今回は刻印のみで分岐は未実装)。
+        // 将来「旧版検出 → 警告/移行」の分岐点にできる(今回は記録するだけで分岐は未実装)。
         // v2: zoneIncludeMasks(含めるマスク)を追加。旧 JSON は欠落フィールド=空リストとして読める。
         public const int CurrentSchemaVersion = 2;
         public int schemaVersion;
 
         public string name = "";
         // 作ったテクスチャの GUID(無ければ空 = 古いプリセット・手書き)。マスクと連続領域の起点はそのテクスチャ上の位置なので、
-        // 別のテクスチャへ読むときに見る(PresetApplier)。
+        // 別のテクスチャへ読み込むときに見る(PresetApplier)。
         public string sourceTextureGuid = "";
         public List<ColorZone> zones = new List<ColorZone>();
         public float edgeFeather = RecolorSettings.DefaultEdgeFeather;
@@ -32,7 +32,7 @@ namespace Iroca {
         // マスク配列の解像度。0 の場合はマスク情報なし。
         public int maskWidth;
         public int maskHeight;
-        // 共通マスク（RLE + Base64。「R:」で始まる。古い版の bitpack + Base64 も読める）。空文字列ならマスクなし。
+        // 共通マスク（RLE + Base64。「R:」で始まる。古いバージョンの bitpack + Base64 も読める）。空文字列ならマスクなし。
         public string commonMaskBase64 = "";
         // ゾーン別マスク。全 false のゾーンはシリアライズ省略。
         public List<ZoneMaskEntry> zoneMasks = new List<ZoneMaskEntry>();

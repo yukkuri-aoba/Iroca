@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 窓の「自動調整」で、漏れの確かめが回した選択をプレビューの選択キャッシュへ引き渡す配線(IrocaWindow.AutoTune の
+    /// ウィンドウの「自動調整」で、漏れの確かめが回した選択をプレビューの選択キャッシュへ引き渡す配線(IrocaWindow.AutoTune の
     /// PlanSelectionHandoff・HandOverAutoTuneSelection → AutoTuneService.Run.HandOverSelection → Core の
     /// AutoTuneFlow.HandOverSelection・SelectionCache.TryAdopt)。
     /// (a) 引き渡した選択で作った確定段の出力が、キャッシュを使わない経路(保存形式から塗る SessionRecolor)・キャッシュを
@@ -93,7 +93,7 @@ namespace Iroca.EditorTests {
             return zone;
         }
 
-        // 窓の「自動調整」でゾーンを調整し、偽物の AI に答えて終わるまで進める(当てる前で止める)。
+        // ウィンドウの「自動調整」でゾーンを調整し、偽物の AI に答えて終わるまで進める(当てる前で止める)。
         private AutoTuneService.Run StartAndDrive(ColorZone zone) {
             _win.RunAutoTune(zone);
             var run = _win.RunningAutoTune;
@@ -121,7 +121,7 @@ namespace Iroca.EditorTests {
             return run;
         }
 
-        // 窓に当てさせる(EditorApplication.update の代わりに 1 回呼ぶ)。
+        // ウィンドウに当てさせる(EditorApplication.update の代わりに 1 回呼ぶ)。
         private void Apply(AutoTuneService.Run run) {
             Assert.AreSame(run, _win.RunningAutoTune);
             _win.TickAutoTune();

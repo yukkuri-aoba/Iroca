@@ -58,13 +58,14 @@ namespace Iroca {
             public List<string> materials = new List<string>();
             public List<string> renderers = new List<string>();
             public List<string> recipes = new List<string>();
-            // recipes のうち、前の版のいろかの仕上がりで確かめたもの(今の版では仕上がりが変わることがある。RecipeOutputVersion)
+            // recipes のうち、前のバージョンのいろかの仕上がりで確かめたもの
+            // (今のバージョンでは仕上がりが変わることがある。RecipeOutputVersion)
             public List<string> outdatedRecipes = new List<string>();
             // Iroca の書き出し物なら、その元のテクスチャ(色替えは元に対して行う)。元そのものなら空。
             public string editableSource = "";
             public string thumbnail = "";
             public List<ColorInfo> colors = new List<ColorInfo>();
-            // 今の色替えの内容(いろかの窓かレシピから。並びは優先度の順で、先頭が最も高い)
+            // 今の色替えの内容(いろかのウィンドウかレシピから。並びは優先度の順で、先頭が最も高い)
             public string zonesFrom = "";          // "window" か、レシピのパス。読むものが無ければ空
             public List<ZoneInfo> zones = new List<ZoneInfo>();
             public float commonExcludedFraction;   // 全ゾーン共通の除外が画像全体に占める割合
@@ -119,8 +120,8 @@ namespace Iroca {
 
         /// <summary>
         /// <see cref="Inspect(string, int)"/> に、今の色替えの分析を足す(テクスチャ・マテリアル・レシピのとき)。
-        /// 窓を開かずに色替えを 1 回走らせるので、そのぶん時間とメモリを使う(色替え 1 回ぶんの作業配列。選択は、読む画素の
-        /// 値だけを控えるので、ゾーンの数だけ全画素の控えを持つことは無い)。
+        /// ウィンドウを開かずに色替えを 1 回走らせるので、そのぶん時間とメモリを使う(色替え 1 回ぶんの作業配列。選択は、読む画素の
+        /// 値だけを記録するので、ゾーンの数だけ全画素の記録を持つことは無い)。
         /// </summary>
         /// <param name="pointsUv">聞きたい場所(u, v の繰り返し。左下原点、0..1。最大 <see cref="MaxInspectPoints"/> か所)。null = 無し。</param>
         /// <param name="coverage">true なら、各ゾーンが塗るおおよその割合(approxCoverage)を返す。points があれば同じ結果が付く。</param>
@@ -408,7 +409,7 @@ namespace Iroca {
             }
 
             // 階層のパス。各段で同じ名前の子を全部たどる(Transform.Find は同名の最初の子だけを返すので、同じ名前の
-            // ルート・子が 2 つあると、黙って先頭を選んでいた。Recolor の avatar と Open も同じ)。
+            // ルート・子が 2 つあると、何も知らせずに先頭を選んでいた。Recolor の avatar と Open も同じ)。
             string[] parts = t.Trim('/').Split('/');
             var matches = new List<GameObject>();
             foreach (var root in SceneRoots()) {

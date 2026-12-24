@@ -138,7 +138,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// Unity の取り込み(TextureImporter)が、この PNG に gAMA の補正を当てるか。gAMA が 1/2.2 以外で、sRGB の印が無く、
+        /// Unity の取り込み(TextureImporter)が、この PNG に gAMA の補正を当てるか。gAMA が 1/2.2 以外で、sRGB チャンクが無く、
         /// 「Ignore PNG file gamma」が切れているときだけ当てる(LoadImage と PngFileDecoder は gAMA を当てない。EditMode で確かめた)。
         /// </summary>
         internal static bool ImporterAppliesGamma(uint gamma, bool hasSrgb, bool ignorePngGamma) =>
@@ -175,8 +175,8 @@ namespace Iroca {
                     if (colorKey) {
                         return null;
                     }
-                    // 見出しの寸法が、残りのデータから展開できる量を超えていれば壊れている(画素を確保する前に断る。寸法だけを
-                    // 信じると、数十バイトのファイルでも最大約 2GB を確保していた)。正しいファイルは落とさない。
+                    // ヘッダーの寸法が、残りのデータから展開できる量を超えていれば壊れている(画素を確保する前に断る。寸法だけを
+                    // 信じると、数十バイトのファイルでも最大約 2GB を確保していた)。正しいファイルは断らない。
                     if (InflatedBytes(width, height, bitDepth, colorType) > MaxDeflateRatio * (file.Length - file.Position)) {
                         return null;
                     }
@@ -225,7 +225,7 @@ namespace Iroca {
                     var entries = new byte[length];
                     ReadExactly(file, entries, (int)length);
                     paletteSize = (int)length / 3;
-                    // PLTE より先の番号(仕様では誤り)は、LoadImage と同じく不透明の黒にする(PngFileDecoderTests で確かめた)。
+                    // PLTE の色の数を超える番号(仕様では誤り)は、LoadImage と同じく不透明の黒にする(PngFileDecoderTests で確かめた)。
                     palette = new Color32[256];
                     for (int i = 0; i < palette.Length; i++) {
                         palette[i] = i < paletteSize
@@ -285,7 +285,7 @@ namespace Iroca {
             int rowBytes = (int)rowBytesLong;
 
             int stride = rowBytes + 1;
-            // 前の行の控えは画素数ではなく幅に比例する小さい配列(16384 幅で 65KB)。
+            // 前の行のコピーは画素数ではなく幅に比例する小さい配列(16384 幅で 65KB)。
             var prev = new byte[stride];
             var pixels = NativePixels.Allocate(width, height);
             bool done = false;
@@ -443,7 +443,7 @@ namespace Iroca {
             }
         }
 
-        // そのほかの bpp(グレー・16bit・8bit 未満)。チャンネルごとに行をなめる。
+        // そのほかの bpp(グレー・16bit・8bit 未満)。チャンネルごとに行を通して処理する。
         private static void UnfilterPaethChannels(byte* row, byte* prior, int length, int bpp) {
             for (int k = 0; k < bpp && k < length; k++) {
                 int c = prior[k];
@@ -547,7 +547,7 @@ namespace Iroca {
         // PNG の CRC-32(多項式 0xEDB88320)。8 バイトずつ表を引く(slicing-by-8。8K の IDAT 全体で約 11ms)。
         private static class Crc32 {
             public const uint Seed = 0xFFFFFFFFu;
-            // "IDAT" までを畳んだ値(IDAT チャンクの CRC はここから始まる)。
+            // "IDAT" まで計算した CRC の途中の値(IDAT チャンクの CRC はここから始まる)。
             public static readonly uint IdatSeed;
             private static readonly uint[] T = new uint[8 * 256];
 
@@ -663,7 +663,7 @@ namespace Iroca {
                 } catch (IOException e) when (!(e is EndOfStreamException) && !(e is SourceReadFailed)) {
                     // ファイルからでない IOException は展開の失敗(壊れたデータ)。Unity の Mono の DeflateStream は
                     // IOException("Corrupted data ReadInternal") を投げるので、壊れたファイルとして扱えるように替える
-                    // (そのままだと「ファイルを読めない」として外へ出て、LoadImage と取り込み済みへ回らない)。
+                    // (そのままだと「ファイルを読めない」として外へ出て、LoadImage や取り込み済みテクスチャでの読み直しに進まない)。
                     _error = ExceptionDispatchInfo.Capture(new InvalidDataException(e.Message, e));
                 } catch (Exception e) {
                     _error = ExceptionDispatchInfo.Capture(e);
@@ -723,7 +723,7 @@ namespace Iroca {
             }
         }
 
-        // 続いた IDAT チャンクの中身だけを読むストリーム(間の CRC とチャンクの見出しを飛ばす)。
+        // 続いた IDAT チャンクの中身だけを読むストリーム(間の CRC とチャンクのヘッダーを飛ばす)。
         private sealed class IdatStream : Stream {
             private readonly Stream _file;
             private int _left;

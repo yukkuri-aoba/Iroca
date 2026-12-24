@@ -3,15 +3,15 @@
 使い方:
     python tools/visual_review.py snapshot                 # 変更前の出力を保存(既定で HEAD のコードから)
     python tools/visual_review.py snapshot --worktree      # 作業ツリーのコードから(変更前の作業ツリーを撮るとき)
-    python tools/visual_review.py compare                  # 作業ツリーのコードで、窓で行き着く状態のパネルを比べる
+    python tools/visual_review.py compare                  # 作業ツリーのコードで、ウィンドウで行き着く状態のパネルを比べる
     python tools/visual_review.py compare --index          # ステージした中身のコードで比べる(他人の未コミットを入れない)
     python tools/visual_review.py approve --note "<目視した範囲と根拠>"  # 承認(測った中身に結び付く)
     python tools/visual_review.py check [--index]          # 承認が有効か、今の中身をコミットしてもフックを通るか
 
   エンジンは csharp のみ(--engine csharp は書いても書かなくてもよい)。AI 提案に ONNX が要る。
 
-パネルは窓で行き着く状態だけを塗る(2026-11-21、C6 の 5 章。それまでの「固定設定」= 許容 0.20・明度の保持 0.85・
-境界のぼかし 0.30・台帳のサンプル色は、利用者が窓で行き着かない状態なので外した)。入口はどれも dev_safe/scripts/oneshot.py:
+パネルはウィンドウで行き着く状態だけを塗る(2026-11-21、C6 の 5 章。それまでの「固定設定」= 許容 0.20・明度の保持 0.85・
+境界のぼかし 0.30・台帳のサンプル色は、利用者がウィンドウで行き着かない状態なので外した)。入口はどれも dev_safe/scripts/oneshot.py:
   - ここ(visual_review/compare): 状態 (b) クリック → AI の証拠つき自動調整 → 漏れの確かめ → 塗る。被写体ごとに p50 の
     クリック(面の内側。measure_click_position.pick_clicks)× 塗り先 5 色(fixtures.json の tests)。`autotune__<被写体>__<色>`。
     MASKED_SUBJECT_CASES の被写体は、同じ状態に除外マスク(GT の左半分)を与えた変種も(`…+masked`。マスク契約)。
@@ -157,10 +157,10 @@ def _build_review_mask(gt_mask: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 窓で行き着く状態のケース(2026-11-21、C6 の 5 章)
+# ウィンドウで行き着く状態のケース(2026-11-21、C6 の 5 章)
 #
 # 以前の「固定設定」(fixtures.make_zone: 許容 0.20・明度の保持 0.85・境界のぼかし 0.30・台帳のサンプル色・クリックなし)
-# は、利用者が窓で行き着かない状態だった(手でスライダーを合わせない限り出ない値)。ここで塗るのは状態 (b) = 窓で
+# は、利用者がウィンドウで行き着かない状態だった(手でスライダーを合わせない限り出ない値)。ここで塗るのは状態 (b) = ウィンドウで
 # クリック → AI の証拠つき自動調整 → 漏れの確かめ → 塗る(dev_safe/scripts/oneshot.py の state="autotune"。ハーネスの
 # --oneshot が製品の段取りをそのまま動かす)。クリックは REVIEW_CLICK(面の内側。measure_click_position.pick_clicks)、
 # 塗り先は被写体の fixtures.json の 5 色。塗り先の 1 色目は measure_evidence_autotune.run_case の B と同じ呼び出しなので、
@@ -170,7 +170,7 @@ def _build_review_mask(gt_mask: np.ndarray) -> np.ndarray:
 REVIEW_CLICK = "p50"
 AUTOTUNE_PREFIX = "autotune"
 REPRO_PREFIX = "repro"
-# 試験用に出力をわざと変える口(ゲートの自己点検用。カンマ区切りの case_id。その状態 (b) のケースだけ塗り先を
+# 試験用に出力をわざと変えるための環境変数(ゲートの自己点検用。カンマ区切りの case_id。その状態 (b) のケースだけ塗り先を
 # PERTURB_SHIFT ずらす)。立てた比較は approve できない(change_summary.json の perturbed)。
 PERTURB_ENV = "IROCA_REVIEW_PERTURB"
 PERTURB_SHIFT = 0.08
@@ -322,7 +322,7 @@ def _repro_items() -> list[dict]:
 
 
 def _iter_cases_window(detail: bool):
-    """全ケースを **実 C# ハーネス**(窓の状態。上の節)で実行し、ケースの dict を順に返す。
+    """全ケースを **実 C# ハーネス**(ウィンドウの状態。上の節)で実行し、ケースの dict を順に返す。
 
     dict: case_id・kind("autotune" | "repro")・input・output・exclude(bool or None)・shared_diff(選択を使い回した
     出力との差 or None)・cond(どの状態で塗ったか。パネルの下の行と change_summary.json の conditions)・evidence
@@ -627,7 +627,7 @@ def _hstack_with_sep(cols: list[np.ndarray], sep_px: int = 4) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# 窓の状態のパネルの部品(ここと workflow_review が使う)
+# ウィンドウの状態のパネルの部品(ここと workflow_review が使う)
 # ---------------------------------------------------------------------------
 CAPTION_LINE_H = 22
 
@@ -1005,7 +1005,7 @@ def snapshot_rule(doc: dict, committed: dict) -> str | None:
 # ---------------------------------------------------------------------------
 # compare
 # ---------------------------------------------------------------------------
-# compare がパネルを描くスレッド数(1 で直列)。1 本あたり 4K の変更前・採点の一時配列で約 0.7GB(山は直列 2.1GB・4 本 4.3GB の実測)
+# compare がパネルを描くスレッド数(1 で直列)。1 本あたり 4K の変更前・採点の一時配列で約 0.7GB(ピークは直列 2.1GB・4 本 4.3GB の実測)
 PANEL_WORKERS = max(1, min(3, (os.cpu_count() or 4) // 4))
 
 
@@ -1531,7 +1531,7 @@ def _run_on_remote(argv: list[str], command: str) -> int | None:
 
     相手は作業ツリー・索引・HEAD を手元と同じにしてから回すので(tools/remote_test.py)、測った中身(state)は手元で
     数え直しても同じになり、approve は手元で書ける。変更前(snapshot)は相手に残るので、snapshot と compare は
-    同じ所で回す。相手で snapshot したら、手元の古い snapshot の印(meta.json)を消して、手元の compare が
+    同じ所で回す。相手で snapshot したら、手元の古い snapshot の目印(meta.json)を消して、手元の compare が
     それと比べないようにする。
     """
     if os.environ.get(_LOCAL_ENV) == "1":

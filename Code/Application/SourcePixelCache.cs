@@ -43,7 +43,7 @@ namespace Iroca {
         private bool _fromFile;
         // 直近に画素を取れなかったテクスチャ(毎フレームの可否判定で読み直さないための負のキャッシュ)。
         private Texture2D _failedFor;
-        // 元ファイルを読み始める前に見たファイルの印(大きさと更新時刻)。書き出し・自動化が、同じ中身のファイルを
+        // 元ファイルを読み始める前に見たファイルの目印(大きさと更新時刻)。書き出し・自動化が、同じ中身のファイルを
         // 読み直さずにこの画素を使えるかの判断に使う(ShareIfCurrent)。取り込み済みテクスチャの画素なら default。
         private FileStamp _stamp;
         // 元ファイルを開けなかった(ほかのアプリが一時的につかんでいた)テクスチャ。取り込み済みテクスチャの画素で代えているか、
@@ -93,7 +93,7 @@ namespace Iroca {
 
         /// <summary>
         /// <paramref name="tex"/> の元ファイルを開けずにいるか(取り込み済みテクスチャの画素で代えているか、画素を取れていない)。
-        /// 窓が案内を出すのに使う。開けるようになって読み直すと false に戻る(<see cref="LockedFileIsOpenableNow"/>)。
+        /// ウィンドウが案内を出すのに使う。開けるようになって読み直すと false に戻る(<see cref="LockedFileIsOpenableNow"/>)。
         /// </summary>
         internal bool IsFileLocked(Texture2D tex) => !ReferenceEquals(_fileLockedFor, null) && _fileLockedFor == tex;
 
@@ -160,7 +160,7 @@ namespace Iroca {
                 Path = path,
                 BasisW = tex.width,
                 BasisH = tex.height,
-                // 読む前に見る(読んでいる間に書き換わったら、後で見る印と食い違うので使い回さない)。
+                // 読む前に見る(読んでいる間に書き換わったら、後で見る目印と食い違うので使い回さない)。
                 Stamp = FileStamp.Of(path),
                 Finished = finished,
             };
@@ -256,10 +256,10 @@ namespace Iroca {
             return LoadOnMainThread(tex);
         }
 
-        // 原本を読む口(ExportPipeline.ReadSource。書き出し・ビルド・自動化と同じ)で、作業解像度の画素を読む。PNG/JPG 以外と
+        // 原本を読むメソッド(ExportPipeline.ReadSource。書き出し・ビルド・自動化と同じ)で、作業解像度の画素を読む。PNG/JPG 以外と
         // その場で作ったテクスチャは、取り込み済みテクスチャ(要 Read/Write)の画素になる。元ファイルを開けなかったときは、ここだけが
         // 取り込み済みテクスチャの画素で代える(書き出しとビルドは止まる): 編集は続けられるようにし、開けなかったことを覚える
-        // (窓が案内を出し、開けるようになったら読み直す)。
+        // (ウィンドウが案内を出し、開けるようになったら読み直す)。
         private bool LoadOnMainThread(Texture2D tex) {
             string path = AssetDatabase.GetAssetPath(tex);
             // アセットでないテクスチャと、Unity の外で消されたファイルは、テクスチャそのものの画素を読む。
@@ -309,14 +309,14 @@ namespace Iroca {
             _basisH = tex.height;
             _fromFile = fromFile;
             _stamp = fromFile ? stamp : default;
-            // 元ファイルから読めたなら、開けなかった覚えは要らない。別のテクスチャに替わったときも同じ。
+            // 元ファイルから読めたなら、開けなかったという記録は要らない。別のテクスチャに替わったときも同じ。
             if (fromFile || _fileLockedFor != tex) {
                 _fileLockedFor = null;
             }
         }
 
         /// <summary>
-        /// <paramref name="tex"/> の元ファイルを前は開けず、いまは開けるようになったか。なっていれば覚えを消して true
+        /// <paramref name="tex"/> の元ファイルを前は開けず、いまは開けるようになったか。なっていれば記録を消して true
         /// (呼んだ側が、持っている画素と、そこから導いた状態を捨てて読み直す)。確かめるのは
         /// <see cref="LockedFileRetrySeconds"/> ごとで、開けなかったことの無いテクスチャでは何もしない。
         /// </summary>

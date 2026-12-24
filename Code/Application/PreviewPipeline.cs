@@ -20,7 +20,7 @@ namespace Iroca {
         void RequestRepaint();
         /// <summary>
         /// seconds 秒後に描き直す(0 以下なら次の更新で)。続けて呼んだときは早い方の時刻で 1 回描く。毎フレーム描き直さずに
-        /// 待ちの明け(ドラッグの手を止めたときの待ち)や計算の見回りをするためのもの。
+        /// 待ちの明け(ドラッグの手を止めたときの待ち)や、計算の様子を見に来るためのもの。
         /// </summary>
         void RequestRepaintAfter(double seconds);
         /// <summary>確定段の色替えで記録したデバッグの記録(記録していなければ null)。</summary>
@@ -91,7 +91,7 @@ namespace Iroca {
 
         // ── 作り直しの要求 ─────────────────────────────────────────
 
-        // 立てた時刻を体感速度の起点(操作の時刻)として控える(PreviewLatency)。初期値の true は操作ではない。
+        // 立てた時刻を体感速度の起点(操作の時刻)として記録する(PreviewLatency)。初期値の true は操作ではない。
         private bool _dirty = true;
         private PreviewInputClock _inputClock;
         private PreviewInputClock InputClock => _inputClock ??= new PreviewInputClock();
@@ -99,7 +99,7 @@ namespace Iroca {
         /// <summary>作り直しを頼まれている(次の <see cref="Tick"/> で受け取る)。</summary>
         internal bool Dirty => _dirty;
 
-        /// <summary>作り直しを頼む。今の時刻を操作の時刻として控える。</summary>
+        /// <summary>作り直しを頼む。今の時刻を操作の時刻として記録する。</summary>
         internal void MarkDirty() {
             _dirty = true;
             InputClock.NoteInput(PreviewLatencyCycle.Now);
@@ -113,7 +113,7 @@ namespace Iroca {
         /// IrocaWindow.NotifyMasksEditedFullRefine)。
         /// 確定表示が既にある状態での差分的な更新(AI 提案のマスク反映など)でプロキシを挟むと、
         /// 鮮明な表示が一瞬低解像度へ戻る「ちらつき」になる(クリックキュー化でコミットが
-        /// 連続すると特に目立つ)。フル段のみで、旧表示を保ったまま静かに差し替える。
+        /// 連続すると特に目立つ)。フル段のみで、旧表示を保ったまま、ちらつかせずに差し替える。
         /// 通常の作り直しの要求が直後に重なった場合もフラグは 1 回で消費され、
         /// その再生成のプロキシが 1 度飛ぶだけ(結果は同じ・フィードバックが少し遅れるのみ)。
         /// </summary>
@@ -191,7 +191,7 @@ namespace Iroca {
 
         /// <summary>
         /// 拡大表示の土台(<see cref="DetailOutput"/> / <see cref="DetailSource"/>)の中身が変わり得るたびに進む番号。
-        /// 拡大表示は、縮めたタイルの控えがどの土台のものかをこれで見る(出力のバッファは使い回すので、
+        /// 拡大表示は、縮めたタイルのコピーがどの土台のものかをこれで見る(出力のバッファは使い回すので、
         /// 同じものかどうかでは見分けられない)。
         /// </summary>
         internal int DetailOutputVersion { get; private set; }
@@ -242,13 +242,13 @@ namespace Iroca {
         }
         private ProxySourceCache _proxySource;
 
-        // 縮小した控えを差し替える(前のものの参照を返す)。
+        // 縮小したコピーを差し替える(前のものの参照を返す)。
         private void SetProxySource(ProxySourceCache next) {
             _proxySource?.Release();
             _proxySource = next;
         }
 
-        // 表示寸法の変更前の控えを差し替える(前のものの参照を返す。渡したものの参照は引き取る)。
+        // 表示寸法の変更前のコピーを差し替える(前のものの参照を返す。渡したものの参照は引き取る)。
         private void SetCachedRawDisplay(NativePixels next) {
             _cachedRawDisplay?.Release();
             _cachedRawDisplay = next;
@@ -390,7 +390,7 @@ namespace Iroca {
         /// 表示が原本から導いたもの(拡大表示・見た目)は <see cref="SourceInvalidated"/> を受けて捨てる。
         /// </summary>
         internal void InvalidateSourceCache() {
-            // 走行中のジョブは旧画素を処理中。世代をぶつけて apply ごと無効化する。
+            // 走行中のジョブは旧画素を処理中。世代を進めて apply ごと無効化する。
             CancelJobsAndDropPending();
             // 追従プレビューの入力とフル段の出力も旧画素のもの。使い回さない。
             InvalidateFullOutput();
@@ -745,7 +745,7 @@ namespace Iroca {
 
         /// <summary>
         /// <paramref name="tex"/> の元ファイルを開けずにいるか(ほかのアプリがつかんでいるなど。<see cref="SourcePixelCache.IsFileLocked"/>)。
-        /// その間は、取り込み済みテクスチャ(縮小・圧縮済み)の画素で代えているか、画素を取れていない。窓が案内を出す。
+        /// その間は、取り込み済みテクスチャ(縮小・圧縮済み)の画素で代えているか、画素を取れていない。ウィンドウが案内を出す。
         /// </summary>
         internal bool SourceFileLocked(Texture2D tex) {
             var sources = Sources;
@@ -754,7 +754,7 @@ namespace Iroca {
 
         /// <summary>
         /// 開けなかった元ファイルをいま確かめ直す(案内の「再読み込み」)。開ければ、持っている画素とそこから導いた状態を捨てて
-        /// 読み直させ、true。まだ開けなければ false(数秒ごとの確かめは続く)。
+        /// 読み直させ、true。まだ開けなければ false(数秒ごとの確認は続く)。
         /// </summary>
         internal bool RetryLockedSource(Texture2D tex) {
             var sources = Sources;
@@ -877,7 +877,7 @@ namespace Iroca {
                 _lastDirtyTime = EditorApplication.timeSinceStartup;
                 _dragReqStale = true;
                 // プロキシ・フル両段をキャンセル。プロキシ進行中の再ダーティでは、プロキシの
-                // キャンセル(世代ぶつけ)で apply が抑止されフルが起動しない。
+                // キャンセル(世代を進める)で apply が抑止されフルが起動しない。
                 // ただしドラッグ中の追従プレビューは取り消さない。ドラッグ中は値がほぼ毎フレーム
                 // 変わるので、取り消すと一度も画面に出ない。終わってから最新の値で回し直す。
                 if (!IsDragPreviewRunning) {
@@ -906,7 +906,7 @@ namespace Iroca {
                 GeneratePreviewAsync(dragOnly: true);
             } else if (_proxyJob.IsRunning || _previewJob.IsRunning) {
                 // 計算の終わり(apply)は RequestRepaint で知らせるので、走っている間は毎フレーム描き直さない。
-                // 結果を当てずに終わる道(計算の例外)の「生成中」の表示が残らないよう、間をあけて見に来るだけにする。
+                // 結果を当てずに終わる経路(計算の例外)の「生成中」の表示が残らないよう、間をあけて見に来るだけにする。
                 _host.RequestRepaintAfter(BackgroundPollSeconds);
             } else if (_lastDirtyTime > 0) {
                 // ボタンを押したまま手を止めている: 待ちが明ける時刻に描き直して確定段を始める
@@ -943,7 +943,7 @@ namespace Iroca {
         internal void NoteShown() => InputClock.NoteShown();
 
         // dragOnly: ドラッグ中の追従。プロキシ段だけを回し(縮小しないテクスチャはフル段がそのまま
-        // 軽いのでフル段)、入力を _dragReq に控える。確定は FinishDragPreview が同じ入力で行う。
+        // 軽いのでフル段)、入力を _dragReq に記録する。確定は FinishDragPreview が同じ入力で行う。
         // internal は WindowOutputParityTests が OnGUI を回さずに作り直すため。
         internal void GeneratePreviewAsync(bool dragOnly = false) {
             long prepStart = PreviewLatencyCycle.Now;
@@ -969,9 +969,9 @@ namespace Iroca {
                 ReferenceEquals(_cachedSrcPixels, TrueSource) &&
                 _cachedSrcW == srcW && _cachedSrcH == srcH &&
                 _cachedPrevW == prevW && _cachedPrevH == prevH) {
-                // 同じ原本。縮めた控え(scale<1)がまだ無い(前のジョブが apply の前に次の操作で古くなった)ときは null のまま
-                // 渡し、ジョブが作って apply で確定する。選択キャッシュは原本が同じなので捨てない(以前は「控えがある」も
-                // 一致の条件に入っていて、縮める段のテクスチャでは控えが確定するまで、操作のたびに選択を捨てていた)。
+                // 同じ原本。縮めたコピー(scale<1)がまだ無い(前のジョブが apply の前に次の操作で古くなった)ときは null のまま
+                // 渡し、ジョブが作って apply で確定する。選択キャッシュは原本が同じなので捨てない(以前は「コピーがある」も
+                // 一致の条件に入っていて、縮める段のテクスチャではコピーが確定するまで、操作のたびに選択を捨てていた)。
                 srcPixels = _cachedSrcPixels;
                 rawDisplay = _cachedRawDisplay;
             } else {
@@ -1069,7 +1069,7 @@ namespace Iroca {
             req.ReleaseMasks();   // ジョブは予約するときに参照を足している
         }
 
-        // 追従の入力を差し替える。入力が持つマスクの参照は、控えから外すときに返す(持ったままだと編集側が毎回写す)。
+        // 追従の入力を差し替える。入力が持つマスクの参照は、_dragReq から外すときに返す(持ったままだと編集側が毎回写す)。
         private void SetDragRequest(PreviewRequest req) {
             if (!ReferenceEquals(_dragReq, req)) {
                 _dragReq?.ReleaseMasks();
@@ -1151,12 +1151,12 @@ namespace Iroca {
 
             var jobMasks = req.maskSnap?.AddRef();
             // 新しい選択で、元の解像度の領域・素材の地図が既にあるときは、選択を元の解像度で決めて縮小の画素へ写す(確定との食い違いを
-            // 避ける。ProxyFromFull)。地図が無い最初の 1 回は今の縮小の道で出す(地図を作る間、操作を止めない)。確定の処理と同じ
+            // 避ける。ProxyFromFull)。地図が無い最初の 1 回は今の縮小の経路で出す(地図を作る間、操作を止めない)。確定の処理と同じ
             // _selectionCache を使う(地図と選択を確定が使い回せる。キャッシュは lock で守られ、地図は参照を数える)。
-            // 原本の参照はジョブが返るまで持つ(元の解像度の画素を読むので、縮小した控えがあっても要る)。
+            // 原本の参照はジョブが返るまで持つ(元の解像度の画素を読むので、縮小したコピーがあっても要る)。
             var fullSrc = PixelProcessor.TryCreateProxyFromFull(req.srcPixels.Ptr, req.srcW, req.srcH, in req.settings,
                 jobMasks, _selectionCache);
-            // 縮小した控えが無いか元の解像度で選ぶときだけ、ジョブが原本を読む。読む間の参照を足し、後始末で返す。
+            // 縮小したコピーが無いか元の解像度で選ぶときだけ、ジョブが原本を読む。読む間の参照を足し、後始末で返す。
             var src = cached == null || fullSrc != null ? req.srcPixels.AddRef() : null;
             // 確定段へ続くときは、計算が終わったらマスクの参照を続き(メインスレッドの apply か discard)へ引き渡す。
             // 後始末(cleanup)は計算スレッドで apply より先に走るので、そこで返すと確定段が足す参照が無くなる。
@@ -1174,8 +1174,8 @@ namespace Iroca {
                         // raw(比較/差分表示の before)は processed と同じリサンプル鎖を通す。
                         // src→表示 の 1 段縮小と src→proxy→表示 の 2 段縮小では箱平均の境界が
                         // 揃わず、再着色していない画素まで差分閾値を超えて誤点灯するため
-                        // (実テクスチャで表示画素の ~17%)。処理前のプロキシを控えて同じ鎖へ流す。
-                        // 控え(proxyRaw)はソースと寸法だけで決まるので、前の回のものがあればそれを使う。
+                        // (実テクスチャで表示画素の ~17%)。処理前のプロキシを残しておいて同じ鎖へ流す。
+                        // 残したもの(proxyRaw)はソースと寸法だけで決まるので、前の回のものがあればそれを使う。
                         // 処理はその場で書き換えるので、その写しに対して行う。
                         if (cachedProxy != null) {
                             proxyRaw = cachedProxy.AddRef();
@@ -1194,7 +1194,7 @@ namespace Iroca {
                         proxyPixels = NativePixels.Allocate(proxyW, proxyH);
                         proxyPixels.CopyFrom(proxyRaw);
                         marks.CoreStart = PreviewLatencyCycle.Now;
-                        // 控えた proxyRaw は処理前と同じ中身なので、Core の入力スナップショットにも使う(複製しない)。
+                        // 残しておいた proxyRaw は処理前と同じ中身なので、Core の入力スナップショットにも使う(複製しない)。
                         PixelProcessor.ProcessPixelsNative(proxyPixels.Ptr, proxyW, proxyH, jobMasks, req.zonesSnapshot,
                             req.settings, token,
                             debug: null, selectionCache: proxySelCache,
@@ -1239,7 +1239,7 @@ namespace Iroca {
                 },
                 apply: result => {
                     marks.Applied = PreviewLatencyCycle.Now;
-                    // 縮小した控えを確定する(ソースが替わっていなければ。表示側も before を読むだけ)。
+                    // 縮小したコピーを確定する(ソースが替わっていなければ。表示側も before を読むだけ)。
                     if (cached == null && ReferenceEquals(req.srcPixels, _cachedSrcPixels)) {
                         SetProxySource(new ProxySourceCache {
                             src = req.srcPixels,
@@ -1266,7 +1266,7 @@ namespace Iroca {
                         Stage = marks,
                     });
                     // プロキシは近似。フル解像度出力の保持(詳細プレビューの切り出し元)・raw キャッシュ確定・
-                    // debug 公開はフル段に委ねる(詳細プレビューの正確さを死守し、二重管理を避ける)。
+                    // debug 公開はフル段に委ねる(詳細プレビューの正確さを崩さず、二重管理を避ける)。
                     // シーンのアバターに概要を映すのはドラッグ中の追従だけ(手を止めるとフル段が置き換える)。
                     // 続けてフル段が来るとき(ブラシのストローク・Ctrl+Z などの 1 回きりの操作)は映さない:
                     // 概要は表示解像度なので、アバターのテクスチャ寸法へ引き伸ばすとフル段が届くまでの
@@ -1312,7 +1312,7 @@ namespace Iroca {
             // 出力バッファ(フル解像度)は前のフル段から使い回す(取り出したものの参照はこのジョブが持つ)。
             var buffers = _outputBuffers;
             NativePixels reused = buffers?.Take(req.srcW, req.srcH);
-            // 原本と表示寸法の変更前の控えは、ジョブが読む間の参照を足し、後始末で返す。
+            // 原本と表示寸法の変更前のコピーは、ジョブが読む間の参照を足し、後始末で返す。
             var src = req.srcPixels.AddRef();
             var rawCached = req.rawDisplay?.AddRef();
             var jobMasks = req.maskSnap?.AddRef();
@@ -1354,7 +1354,7 @@ namespace Iroca {
                             sourcePixels: src.Ptr);
                         marks.CoreEnd = PreviewLatencyCycle.Now;
                         marks.CoreReport = DebugCaptureHooks.TakeThreadPerfReport();
-                        // いま控えた選択から、どのゾーンがどこを塗るかを粗い格子で読む(影の色をマテリアルごとに合わせる。
+                        // いま記録した選択から、どのゾーンがどこを塗るかを粗い格子で読む(影の色をマテリアルごとに合わせる。
                         // 格子は約 6.5 万点なので、確定段 1 回に数 ms)。
                         ZoneShareGrid shares = null;
                         if (selCache != null && req.source != null) {

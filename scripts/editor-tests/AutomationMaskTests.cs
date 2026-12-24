@@ -245,7 +245,7 @@ namespace Iroca.EditorTests {
             Assert.Less(r.changedFraction, 0.5f, "クリックした部分を塗らない: " + json);
         }
 
-        // ─── 依頼の確かめ ───
+        // ─── 依頼の確認 ───
 
         [TestCase("[{\"op\":\"nope\",\"at\":[0.5,0.5]}]", "unknown mask op")]
         [TestCase("[{\"op\":\"only\"}]", "'at' must be")]
@@ -588,7 +588,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Inspect_ZonesWithTheSameName_GetTheirOwnCoverage() {
-            // 同じ名前のゾーンが 2 つあっても(窓やプリセットから入る)、割合はそれぞれのゾーンに付く。
+            // 同じ名前のゾーンが 2 つあっても(ウィンドウやプリセットから入る)、割合はそれぞれのゾーンに付く。
             // 以前は名前で突き合わせていて、先頭の欄に後のゾーンの値が上書きで入り、後の欄は -1 のままだった。
             string src = AllRed();
             string changes = "[{\"name\":\"first\",\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"},{\"name\":\"second\",\"from\":\"#C81E1E\",\"to\":\"#FFAA00\"}]";

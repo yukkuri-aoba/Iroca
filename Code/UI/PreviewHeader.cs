@@ -17,7 +17,7 @@ namespace Iroca {
     /// 状態は <see cref="PreviewView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。書くのは要素の
     /// コールバックから PreviewView の入口へ。写し直すきっかけは、ホストの UI の版(RefreshSections)と、プレビューを描いた
     /// Repaint(<see cref="PreviewView.HeaderStamp"/>。ズームの値・生成中などは描く中で決まる)。
-    /// 本体の窓のプレビューの列と、プレビューの別ウィンドウ(<see cref="IrocaPreviewWindow"/>)が 1 つずつ持つ。
+    /// 本体のウィンドウのプレビューの列と、プレビューの別ウィンドウ(<see cref="IrocaPreviewWindow"/>)が 1 つずつ持つ。
     /// </summary>
     internal sealed class PreviewHeader : VisualElement {
         public const string UssClass = "iroca-preview-header";
@@ -34,7 +34,7 @@ namespace Iroca {
         private readonly Button _sceneOpen;
         private readonly Image _generatingIcon;
 
-        // 生成状態の文言の頭の印(IMGUI の書体にはあるが、UI Toolkit の書体 Inter と代わりの書体には無い)。ここでは印を外し、
+        // 生成状態の文言の先頭の記号(IMGUI の書体にはあるが、UI Toolkit の書体 Inter と代わりの書体には無い)。ここでは記号を外し、
         // Unity の「更新」のアイコンを前に置く。
         private const string GeneratingGlyph = "⟳";
 
@@ -42,8 +42,8 @@ namespace Iroca {
         private int _zoomPercent = -1;
         private LanguageMode _zoomLang = (LanguageMode)(-1);
 
-        /// <param name="host">いろかの窓(見つからなければ null。そのときは隠す)。</param>
-        /// <param name="shown">見出しを出すか(本体の窓は、プレビューを本体に描いている間だけ)。</param>
+        /// <param name="host">いろかのウィンドウ(見つからなければ null。そのときは隠す)。</param>
+        /// <param name="shown">見出しを出すか(本体のウィンドウは、プレビューを本体に描いている間だけ)。</param>
         public PreviewHeader(string elementName, Func<IrocaWindow> host, Func<bool> shown) {
             _host = host;
             _shown = shown;
@@ -147,7 +147,7 @@ namespace Iroca {
             return l;
         }
 
-        /// <summary>窓の状態を写す(前と同じなら触らない)。</summary>
+        /// <summary>ウィンドウの状態を写す(前と同じなら触らない)。</summary>
         public void Refresh() {
             var host = _host();
             var view = host != null ? host.Preview : null;
@@ -205,7 +205,7 @@ namespace Iroca {
                 _zoomPercent = percent;
                 _zoomLang = Localization.CurrentLanguage;
                 // 短い表記(「ズーム: 100%」)だけを出す。操作方法(Ctrl+スクロール)はツールチップ。長い表記を出すと、その幅で
-                // 折り返しが決まり、広い窓でも 2 行になってプレビューが 1 行ぶん低くなった(段 6 の撮影で見た)。
+                // 折り返しが決まり、広いウィンドウでも 2 行になってプレビューが 1 行ぶん低くなった(段 6 の撮影で見た)。
                 ZoneCard.SetText(_zoomLabel, string.Format(Localization.ZoomLabelShort, percent));
             }
             ZoneCard.SetTooltip(_zoomLabel, Localization.ZoomHint);

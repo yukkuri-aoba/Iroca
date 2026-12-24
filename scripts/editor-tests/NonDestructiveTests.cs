@@ -148,8 +148,8 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void TryRecolor_SourceFileThatCannotBeOpened_ReportsUnreadable() {
-            // ほかのアプリが掴んでいる・同期サービスのオンライン専用ファイルなど、原本を開けないとき。
-            // 例外で抜けるとビルドでは素の例外、プレビューでは作りかけが終わらなくなる。
+            // ほかのアプリが開いたままにしている・同期サービスのオンライン専用ファイルなど、原本を開けないとき。
+            // 例外で抜けるとビルドでは例外がそのまま出て、プレビューでは作りかけが終わらなくなる。
             var src = ImportSource();
             var recipe = RecipeStore.Create(src, RedToGreenWithInclude(), _assets.Folder);
             string file = System.IO.Path.GetFullPath(AssetDatabase.GetAssetPath(src));
@@ -175,8 +175,8 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.TestTools.LogAssert.ignoreFailingMessages = false; }
         }
 
-        // 取り込んだ後に、ディスクの原本の画素(IDAT)だけが壊れた(見出しは読める)。同期のビルドもシーンのプレビュー(BuildAsync)も、
-        // 取り込み済みの画素(Read/Write)から同じものを作る(窓と同期のビルドだけ色替えされ、シーンでは元の色、という食い違いを作らない)。
+        // 取り込んだ後に、ディスクの原本の画素(IDAT)だけが壊れた(ヘッダーは読める)。同期のビルドもシーンのプレビュー(BuildAsync)も、
+        // 取り込み済みの画素(Read/Write)から同じものを作る(ウィンドウと同期のビルドだけ色替えされ、シーンでは元の色、という食い違いを作らない)。
         [Test]
         public void Build_SourcePixelsBrokenAfterImport_UsesTheImportedPixels() {
             var src = ImportSource(readable: true);
@@ -207,7 +207,7 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // シーンのプレビューの入口(BuildAsync)で作り、届くまでメインスレッドへの戻りを捌く。作れなければ null。
+        // シーンのプレビューの入口(BuildAsync)で作り、届くまでメインスレッドへの戻りを処理する。作れなければ null。
         private static Texture2D BuildAsyncAndWait(IrocaRecipe recipe) {
             bool called = false;
             Texture2D built = null;
@@ -322,8 +322,8 @@ namespace Iroca.EditorTests {
         }
 
         // mipmap limit の設定(「Ignore Mipmap Limit」と Mipmap Limit Group)を元の取り込みから写す(利用者の画質設定の上限が
-        // 元と同じように効く)。非圧縮(形式の詰め替えで作り直す)・圧縮・キャッシュからの 3 通り。Unity 6 では既定の作り方だと
-        // 上限を無視するテクスチャになる(2022.3 は無視しない)ので、両方の版で回す。
+        // 元と同じように掛かる)。非圧縮(形式の詰め替えで作り直す)・圧縮・キャッシュからの 3 通り。Unity 6 では既定の作り方だと
+        // 上限を無視するテクスチャになる(2022.3 は無視しない)ので、両方のバージョンで回す。
         [TestCase(false, null)]
         [TestCase(true, null)]
         [TestCase(false, "IrocaTestLimitGroup")]
@@ -404,7 +404,7 @@ namespace Iroca.EditorTests {
         }
 
         // キャッシュの鍵の「コードの同一性」は、色替えの計算(Core)と読み込み・縮小・詰め替え(Services)の両方のアセンブリと、
-        // Unity の版を含む(Services だけを直した版や Unity を上げたときに、Library の古い出来上がりを使い続けない)。
+        // Unity のバージョンを含む(Services だけを直したバージョンや Unity を上げたときに、Library の古い出来上がりを使い続けない)。
         [Test]
         public void CodeIdentity_CoversBothAssembliesAndTheUnityVersion() {
             string id = RecipeTextureBuilder.CodeIdentity;
@@ -455,7 +455,7 @@ namespace Iroca.EditorTests {
         }
 
         // 無効になったキャッシュは合計の上限を待たずにすぐ消す: レシピを編集して作り直したら、前の中身の出来上がりと
-        // その影の色の控えを消す。レシピを消したら、点検(SweepCache)が今の出来上がりも消す。
+        // その影の色の記録を消す。レシピを消したら、点検(SweepCache)が今の出来上がりも消す。
         [Test]
         public void Cache_EditedRecipeDropsTheOldEntry_DeletedRecipeDropsAll() {
             var src = ImportSource(readable: true);
@@ -589,7 +589,7 @@ namespace Iroca.EditorTests {
         }
 
         // シーンのプレビューが要らなくなった作りかけ: 取り消したら途中の結果を作らず、キャッシュにも書かず、
-        // 計算の数の勘定(作業配列を手放す判断に使う)も元に戻る。
+        // 計算の数のカウント(作業配列を手放す判断に使う)も元に戻る。
         [Test]
         public void BuildAsync_Cancelled_FinishesWithNothing_WithoutCacheOrLeftoverWork() {
             var (recipe, cacheFile) = FreshRecipe();
@@ -898,7 +898,7 @@ namespace Iroca.EditorTests {
         }
 
         // 「深い Iroca Recolor が勝つ」は、シーンのプレビューとインスペクタ(PreviewTargeting.Plan.TryFindOwner)と、ビルド(深い順に
-        // 当てていく)で作りが違う。3 段の入れ子で、プレビューが引く持ち主のレシピと、ビルドが実際に当てたレシピが、Renderer ごとに
+        // 当てていく)で作りが違う。3 段の入れ子で、プレビューが調べて得る持ち主のレシピと、ビルドが実際に当てたレシピが、Renderer ごとに
         // 同じことを見る。
         [Test]
         public void Applier_AndThePreview_PickTheSameOwnerForEveryRenderer() {
@@ -914,7 +914,7 @@ namespace Iroca.EditorTests {
             var rDeep = Recipe("deep", src);
             var components = new[] { AddRecolor(root, rOuter), AddRecolor(outfit, rMid), AddRecolor(accessory, rDeep) };
 
-            // プレビューとインスペクタの側(ビルドは部品を外すので、先に引いておく)。
+            // プレビューとインスペクタの側(ビルドはコンポーネントを外すので、先に調べておく)。
             var plan = PreviewTargeting.PlanOf(components);
             var expected = new Dictionary<GameObject, IrocaRecipe>();
             foreach (var go in new[] { body, jacket, charm }) {
@@ -936,7 +936,7 @@ namespace Iroca.EditorTests {
         }
 
         // 内側のレシピのゾーンがすべて無効なら、その範囲は元の色のまま(外側の色で塗らない)。シーンのプレビュー
-        // (いちばん深い持ち主を引いて、作れないので元の色)とインスペクタ(何も色替えしない)と同じ意味。
+        // (いちばん深い持ち主を調べ、作れないので元の色)とインスペクタ(何も色替えしない)と同じ意味。
         [Test]
         public void Applier_InnerRecipeWithNoEnabledZones_KeepsItsScopeOriginal() {
             var src = Tex("src");
@@ -960,8 +960,8 @@ namespace Iroca.EditorTests {
             Assert.IsEmpty(root.GetComponentsInChildren<IrocaRecolor>(true));
         }
 
-        // 1 つのコンポーネントに同じテクスチャのレシピが 2 つあり、先頭のゾーンがすべて無効なら、後ろのレシピも効かない
-        // (インスペクタは「上のものしか使われない」、プレビューは先頭を引く)。
+        // 1 つのコンポーネントに同じテクスチャのレシピが 2 つあり、先頭のゾーンがすべて無効なら、後ろのレシピも使われない
+        // (インスペクタは「上のものしか使われない」、プレビューは先頭を使う)。
         [Test]
         public void Applier_SameTextureTwice_FirstHasNoEnabledZones_SecondDoesNotApply() {
             var src = Tex("src");
@@ -1243,7 +1243,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void Applier_RegistersTheRecoloredTextureAsTheSource_OnceAndBeforeSaving() {
             // TexTransTool の TextureBlender などは、指定された元テクスチャと「置き換え前が同じもの」を探す。
-            // 色替え済みテクスチャを元テクスチャの置き換えとして登録しないと、見つけられずに黙って何もしない。
+            // 色替え済みテクスチャを元テクスチャの置き換えとして登録しないと、見つけられずに何も知らせず何もしない。
             var src = Tex("src");
             var shared = Mat("shared", src);
             var root = Node("avatar", null);

@@ -10,7 +10,7 @@ namespace Iroca {
         /// 2 段で引き、フル解像度の float 3 本(4K で 192MB)を持たない。表が無い(色の種類が多すぎる)ときは
         /// <see cref="Index"/> が null で、H/S/V が画素ごとの作業配列。どちらでも値はビット単位で同じ。
         /// 読む側は <see cref="HsvSlot"/> で添字を求めてから H/S/V を引く(ラムダへはローカルへ取り出して渡す)。
-        /// どれも Mono のヒープの外(色の表の持ち物か、作業配列のプール)を指す。指す先が生きているのは、
+        /// どれも Mono のヒープの外(色の表の持ち物か、作業配列のプール)を指す。指す先が有効なのは、
         /// 色の表の参照か作業配列を ProcessPixelsArrayCore が持っている間だけ。
         /// </summary>
         internal readonly struct PixelHsv {

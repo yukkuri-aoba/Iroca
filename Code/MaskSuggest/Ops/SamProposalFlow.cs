@@ -15,7 +15,7 @@ namespace Iroca {
 
         /// <summary>
         /// 切り出し(side 四方の画素。読むだけ)をエンコードする。key は <see cref="SamProposalFlow.CropEmbeddingKey"/>
-        /// (実装が控えるときの鍵)。埋め込みは参照 1 で返す(受け取った側が Release)。
+        /// (実装がキャッシュするときの鍵)。埋め込みは参照 1 で返す(受け取った側が Release)。
         /// </summary>
         NativeBuffer EncodeCrop(NativePixels crop, string key);
 
@@ -23,7 +23,7 @@ namespace Iroca {
         void DecodeWith(NativeBuffer cropEmbedding, float x1024, float y1024, out float[] logits, out float[] scores);
     }
 
-    /// <summary>段の機械が次に要るもの。</summary>
+    /// <summary>段の状態機械が次に必要とするもの。</summary>
     internal enum SamStep {
         /// <summary>全体の埋め込みでデコードする(点は <see cref="SamProposalFlow.DecodePoint"/>)。</summary>
         DecodeFull,
@@ -209,7 +209,7 @@ namespace Iroca {
         public string CropEmbeddingKey(string sourceKey)
             => SamProposalSteps.CropEmbeddingKey(sourceKey, _cropX0, _cropY0, _cropSide);
 
-        /// <summary>切り出しの埋め込みができた(控えにあった)。切り出しのデコードが要る。</summary>
+        /// <summary>切り出しの埋め込みができた(キャッシュにあった)。切り出しのデコードが要る。</summary>
         public SamStep OnCropEmbedding() {
             Expect(Stage.NeedCropEmbedding);
             _stage = Stage.DecodingCrop;
@@ -220,7 +220,7 @@ namespace Iroca {
         /// 切り出しのエンコード・埋め込みの寸法・切り出しのデコードが失敗した。第 1 段の提案へ戻す(エラーにしない)。
         /// 第 1 段の範囲は粗いまま(ズームするときは精密化を省いた)なので、そのまま返すと品質が下がる。精密化しない条件
         /// (計画に切り出しが無い・skipRefine・元の画素が無い)なら粗いまま終わり、それ以外は精密化の計算が要る。
-        /// skipRefine は宿主の都合で精密化しても使わないとき(サービスは取り消し済みのクリック = _discardInFlight)。
+        /// skipRefine は呼び出し側の都合で、精密化しても結果を使わないとき(サービスは取り消し済みのクリック = _discardInFlight)。
         /// </summary>
         public SamStep OnCropFailed(bool skipRefine) {
             if (_stage != Stage.NeedCropEmbedding && _stage != Stage.DecodingCrop) {
@@ -243,7 +243,7 @@ namespace Iroca {
             return r;
         }
 
-        /// <summary>持ち物(元の画素の参照・第 1 段の計画・渡していない結果)を返す。何度呼んでもよい。</summary>
+        /// <summary>保持しているもの(元の画素の参照・第 1 段の計画・渡していない結果)を返す。何度呼んでもよい。</summary>
         public void Dispose() {
             if (_stage == Stage.Disposed) {
                 return;

@@ -103,11 +103,11 @@ namespace Iroca.DebugTools {
             BranchMaps[zoneId] = (byte[])branchMap.Clone();
         }
 
-        // 照合の理由(どの関門で決まったか)。窓にはまだ出さないので持たない(ハーネスの --explain が画像にする)。
+        // 照合の理由(どの関門で決まったか)。ウィンドウにはまだ出さないので持たない(ハーネスの --explain が画像にする)。
         public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
         }
 
-        // 新しい選択の領域ごとの追跡。窓にはまだ出さないので持たない(ハーネスの --explain が表と画像にする)。
+        // 新しい選択の領域ごとの追跡。ウィンドウにはまだ出さないので持たない(ハーネスの --explain が表と画像にする)。
         public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
         }
 

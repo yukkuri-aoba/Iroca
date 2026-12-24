@@ -39,7 +39,7 @@ namespace Iroca {
         }
 
         // ── 表示の設定(PC ごと) ──
-        // プレビューの描画のたびに読むので、値は控えておく(EditorPrefs を毎回引かない。書くのはここだけ)。
+        // プレビューの描画のたびに読むので、値は覚えておく(EditorPrefs を毎回引かない。書くのはここだけ)。
         private static bool? s_showFill, s_showWire, s_showOverlap, s_showHoverInfo;
 
         public static bool ShowFill {
@@ -113,15 +113,15 @@ namespace Iroca {
         }
 
         private Texture2D _texture;
-        private Baked _shown;                 // いま表示している焼き(テクスチャと対)
+        private Baked _shown;                 // いま表示している焼いた結果(テクスチャと対)
         private object _shownFor;             // 焼いたときのメッシュの結果(同じものなら焼き直さない)
-        // 焼きの計算(背景のスレッド)。新しい焼きを頼むと前のものを取り消し、結果はメインスレッドで受け取る。
+        // 焼く計算(背景のスレッド)。新しく焼くよう頼むと前の計算を取り消し、結果はメインスレッドで受け取る。
         private readonly PreviewJob<Baked> _job = new PreviewJob<Baked>();
-        // いま頼んでいる焼きの条件(同じ条件なら頼み直さない)。
+        // いま焼くよう頼んでいる条件(同じ条件なら頼み直さない)。
         private object _taskFor;
         private int _taskW, _taskH;
         private Layers _taskLayers;
-        // 焼きに失敗したときの条件(メッシュの結果・寸法・層)。同じ条件では焼き直さない。覚えないと、描き直しのたびに
+        // 焼くのに失敗したときの条件(メッシュの結果・寸法・層)。同じ条件では焼き直さない。覚えないと、描き直しのたびに
         // 焼き直しと警告が続く。条件が変わるか、表示を切って入れ直す(Release)と、もう一度試す。
         private object _failedFor;
         private int _failedW, _failedH;
@@ -266,7 +266,7 @@ namespace Iroca {
                 new System.Span<int>(chart, (int)n).Fill(-1);
                 new System.Span<byte>(count, (int)n).Clear();
 
-                // 島の番号と頂点の座標は、地図づくりと同じ下ごしらえから受け取る(番号の振り方が地図とずれない)。
+                // 島の番号と頂点の座標は、地図づくりと同じ前処理から受け取る(番号の振り方が地図とずれない)。
                 var chartSource = new List<int>();
                 var chartLocal = new List<int>();
                 UvChartMap.ForEachTriangle(sources, w, h, chartSource, chartLocal,

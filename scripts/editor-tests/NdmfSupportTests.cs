@@ -11,7 +11,7 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// NDMF が使えないときの扱い(<see cref="NdmfSupport"/>)。asmdef の版の範囲を Unity がそのとおりに読んでいるか、
+    /// NDMF が使えないときの扱い(<see cref="NdmfSupport"/>)。asmdef のバージョンの範囲を Unity がそのとおりに読んでいるか、
     /// VRChat へのアップロードを止める条件と案内、VRChat SDK への組み込み。
     /// </summary>
     public class NdmfSupportTests {
@@ -32,7 +32,7 @@ namespace Iroca.EditorTests {
         private static string InstalledVersion(string package) =>
             PackageInfo.FindForAssetPath($"Packages/{package}/package.json")?.version;
 
-        // 版の比べ方は SemVer(2.0.0-beta.1 は 2.0.0 より前)。いろかが対応するのは 1.8.0 以上の 1.x だけ。
+        // バージョンの比べ方は SemVer(2.0.0-beta.1 は 2.0.0 より前)。いろかが対応するのは 1.8.0 以上の 1.x だけ。
         private static NdmfSupportState Expected(string ndmfVersion) {
             if (ndmfVersion == null) {
                 return NdmfSupportState.Missing;
@@ -50,7 +50,7 @@ namespace Iroca.EditorTests {
         [Test]
         public void VersionDefines_FollowTheInstalledPackages() {
             // 範囲の式("[1.8.0,2.0.0-0)" など)は Unity が読む。書き間違えると define が付かず、NDMF 連携が
-            // 黙って消える。入っているパッケージの版から、各 asmdef に付くはずの define を出して照らす。
+            // 何も知らせずに消える。入っているパッケージのバージョンから、各 asmdef に付くはずの define を出して照らす。
             string ndmf = InstalledVersion("nadena.dev.ndmf");
             var state = Expected(ndmf);
             bool vrcBase = InstalledVersion("com.vrchat.base") != null;
@@ -138,7 +138,7 @@ namespace Iroca.EditorTests {
             return recipe;
         }
 
-        // 前の版のいろかの仕上がりで確かめたレシピ(RecipeOutputVersion)は、アップロードの前に 1 回確かめる。アバターで使う
+        // 前のバージョンのいろかの仕上がりで確かめたレシピ(RecipeOutputVersion)は、アップロードの前に 1 回確かめる。アバターで使う
         // (EditorOnly でない)元テクスチャのあるものだけを、重複なしで数える。再生では聞かない。
         [Test]
         public void OutdatedRecipes_AreConfirmedOnceBeforeUpload_NotInPlayMode() {
@@ -208,7 +208,7 @@ namespace Iroca.EditorTests {
                 Assert.Ignore("VRChat SDK が無い");
             }
 
-            // NDMF の有無や版に関係なく、SDK に「使えないコンポーネント」として消させない。
+            // NDMF の有無やバージョンに関係なく、SDK に「使えないコンポーネント」として消させない。
             Assert.IsTrue(editorOnly.IsAssignableFrom(typeof(IrocaRecolor)), "Iroca Recolor が IEditorOnly でない");
 
             var guard = typeof(NdmfSupport).Assembly.GetType("Iroca.NdmfUploadGuard");

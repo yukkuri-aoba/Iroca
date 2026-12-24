@@ -17,7 +17,7 @@ using Random = System.Random;
 namespace Iroca.EditorTests {
     /// <summary>
     /// 保存ファイルの読み込みのファザー。利用者のディスクの上の JSON(セッション・マスク・プリセット・レシピ・結び付いたレシピの GUID)を、
-    /// 製品の保存の口で正しく作ってから、木の単位(項目の削除・型違い・範囲外・配列の長さ違い・ゾーン 0 個〜数百個・id の重複・
+    /// 製品の保存の関数で正しく作ってから、木の単位(項目の削除・型違い・範囲外・配列の長さ違い・ゾーン 0 個〜数百個・id の重複・
     /// マスクの寸法の食い違い・壊れた Base64・巨大な数)と文字の単位(切り詰め・空・BOM)で壊して読ませる。カテゴリ Fuzz。
     /// IROCA_FUZZ_SEEDS が無ければ Ignore(<see cref="FuzzEnv"/>)。
     /// <para>
@@ -207,7 +207,7 @@ namespace Iroca.EditorTests {
             return m;
         }
 
-        // 保存の口で正しく作る(ゾーン・設定・マスクを持つ編集 → Save)。
+        // 保存の関数で正しく作る(ゾーン・設定・マスクを持つ編集 → Save)。
         private IrocaSessionState BuildAndSave(Random r) {
             var e = Open();
             int n = ZoneCount(r);
@@ -289,7 +289,7 @@ namespace Iroca.EditorTests {
             e.RecheckSessionFile(adoptMissed: r.NextDouble() < 0.5);
             e.RecheckMaskFile();
             AfterLoad(seed, e, "session", true);
-            // 読み直しの別の口(レシピの状態からのマスク)
+            // 読み直しの別の関数(レシピの状態からのマスク)
             e.RestoreMasksFromRecipeState();
             _rec.Observe(restored ? "session: masks restored" : "session: masks not restored");
             _rec.Observe(e.SessionLoadFailed ? "session: marked unreadable" : "session: read");

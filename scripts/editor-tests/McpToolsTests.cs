@@ -106,7 +106,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Inspect_MisspelledField_IsError_AndUnknownFieldIsWarned() {
-            // 知らない欄は ToObject が黙って捨てる。綴りだけ違う欄は断り、ほかの知らない欄は warnings で知らせて続ける。
+            // 知らない欄は ToObject が何も知らせずに捨てる。綴りだけ違う欄は断り、ほかの知らない欄は warnings で知らせて続ける。
             string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
             string json = Call("IrocaInspectTool", "{\"target\":\"" + src + "\",\"maxColors\":2}");
             Assert.AreEqual("False", Token(json, "success"), json);
@@ -118,7 +118,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Recolor_MisspelledField_IsError() {
-            // JsonUtility は知らない欄を黙って捨てるので、autotune:false と書くと自動調整ありのまま通っていた。
+            // JsonUtility は知らない欄を何も知らせずに捨てるので、autotune:false と書くと自動調整ありのまま通っていた。
             string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
             string json = Call("IrocaRecolorTool",
                 "{\"texture\":\"" + src + "\",\"apply\":\"preview\",\"autotune\":false,\"changes\":[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}]}");
@@ -175,7 +175,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void Recolor_SingleObjectInsteadOfArray_IsWrapped() {
-            // JsonUtility は配列の欄に 1 個のオブジェクトが来ると黙って空にする(2022.3・6000.0)。以前は masks を 1 個で渡すと
+            // JsonUtility は配列の欄に 1 個のオブジェクトが来ると何も知らせずに空にする(2022.3・6000.0)。以前は masks を 1 個で渡すと
             // マスク無しで成功していた。MCP の層で配列に包む。
             string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
             string change = "{\"name\":\"red\",\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}";
@@ -196,8 +196,8 @@ namespace Iroca.EditorTests {
         [TestCase("{\"changes\":[{\"at\":0.5,\"to\":\"#1A2B5C\"}]}", "changes[0].at")]
         [TestCase("{\"changes\":[{\"from\":\"#C81E1E\",\"to\":\"#1A2B5C\"}],\"masks\":[{\"op\":\"only\",\"at\":[0.5,Infinity]}]}", "masks[0].at")]
         public void Recolor_AtThatIsNotTwoNumbers_IsRefused(string body, string expected) {
-            // Newtonsoft は素の NaN を読むが、書き戻すと "NaN" の文字列になり、JsonUtility はそれを 0 と読む(2022.3・6000.0)。
-            // 文字列・null も黙って数になる。その場所を色替えしないよう、MCP の層で断る。
+            // Newtonsoft は引用符の無い NaN をそのまま読むが、書き戻すと "NaN" の文字列になり、JsonUtility はそれを 0 と読む(2022.3・6000.0)。
+            // 文字列・null も何も知らせずに数になる。その場所を色替えしないよう、MCP の層で断る。
             string src = _assets.WritePng("src", Fill(16, 8, new Color32(200, 30, 30, 255)), 16, 8);
             string json = Call("IrocaRecolorTool",
                 "{\"texture\":\"" + src + "\",\"apply\":\"preview\",\"autoTune\":false," + body.Substring(1));

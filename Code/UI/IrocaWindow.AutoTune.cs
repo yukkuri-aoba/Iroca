@@ -42,7 +42,7 @@ namespace Iroca {
 
         [System.NonSerialized] private SelectionHandoff _autoTuneHandoff;
 
-        // 引き渡す先を控える(始める前に呼ぶ。世代は選択を作り始める前に読む)。原本がプレビューの原本でなければ null。
+        // 引き渡す先を記録する(始める前に呼ぶ。世代は選択を作り始める前に読む)。原本がプレビューの原本でなければ null。
         private SelectionHandoff PlanSelectionHandoff(bool trueSource, NativePixels pixels) {
             var cache = trueSource ? _previewView?.Pipeline?.Selection : null;
             if (cache == null) {
@@ -118,9 +118,9 @@ namespace Iroca {
         }
 
         // セッションに無いゾーン(削除した・別のテクスチャに切り替えた)の入力を捨てる。プレビュー生成ごとに
-        // 選択キャッシュと同じ id の集合で刈る。削除を Undo で戻したゾーンは入力が無い状態になり、
+        // 選択キャッシュと同じ id の集合を残してほかを消す。削除を Undo で戻したゾーンは入力が無い状態になり、
         // ドメインリロードの後と同じく、再現データに載らず次の自動調整では上書きの確認が出る(安全側)。
-        // 由来(_autoTuneProvenance)も同じ id の集合で刈る(以前は一度も刈らず、別のテクスチャのゾーンの由来が残った。点検 自-8)。
+        // 由来(_autoTuneProvenance)も同じ id の集合で同じように消す(以前は一度も消さず、別のテクスチャのゾーンの由来が残った。点検 自-8)。
         internal void RetainAutoTuneInputs(ICollection<string> liveZoneIds) {
             PruneByLiveIds(_autoTuneInputs, liveZoneIds);
             PruneByLiveIds(_autoTuneProvenance, liveZoneIds);
@@ -145,7 +145,7 @@ namespace Iroca {
         }
 
         // 自動調整の入力と由来はテクスチャ固有。テクスチャの読み込み・リセット・Undo でのテクスチャの復元で空にする
-        // (プリセットやレシピの複製では別のテクスチャも同じ id のゾーンを持つので、id の刈り込みでは落ちない)。
+        // (プリセットやレシピの複製では別のテクスチャも同じ id のゾーンを持つので、id で絞り込んで消す方法では消えない)。
         internal void ForgetAutoTuneRecords() {
             _autoTuneInputs?.Clear();
             _autoTuneProvenance?.Clear();
@@ -178,7 +178,7 @@ namespace Iroca {
             PrepareAutoTunePixels(out NativePixels pixels, out bool trueSource);
             if (pixels == null) {
                 // GetPixels32 が失敗（非 Readable / 一時例外）。null を背景ジョブへ渡すと
-                // NullReference の生メッセージ通知になるので、読める文言で知らせて中止する。
+                // NullReference の例外メッセージがそのまま通知に出るので、読める文言で知らせて中止する。
                 ShowNotification(new GUIContent(Localization.TextureReadError));
                 return;
             }
@@ -230,7 +230,7 @@ namespace Iroca {
             }
             SetCurrentZoneIndex(Editing.AddZoneFromSample(picked, uv));
             zonesFoldout = true;
-            // 別窓(プレビュー・マスク編集)も描き直す(新しいゾーンの見本・カーソル)。
+            // 別ウィンドウ(プレビュー・マスク編集)も描き直す(新しいゾーンの見本・カーソル)。
             RequestRepaint();
         }
 
@@ -260,7 +260,7 @@ namespace Iroca {
             }
             bool repick = existing != null;
             // AI(Sentis とモデル)が無ければ待たない。知らせは Unity を開いている間に 1 回だけ(AI を入れない人のクリックの
-            // たびに出さない。導入は窓の上の案内と右クリックの「AI を導入する…」から)。
+            // たびに出さない。導入はウィンドウの上の案内と右クリックの「AI を導入する…」から)。
             if (!MaskSuggestBridge.Available || !MaskSuggestSection.ToolReady) {
                 if (!PickNeedsAiNotified) {
                     PickNeedsAiNotified = true;
@@ -391,7 +391,7 @@ namespace Iroca {
 
         /// <summary>
         /// スポイトのクリックの自動調整を待っている間の「調整せずに塗る」。待ちを止め、クリックした位置と色で、自動調整しない
-        /// ときと同じに塗る(新しいゾーンは許容範囲の初期値)。窓の無効化・Undo・テクスチャの切り替えの中止
+        /// ときと同じに塗る(新しいゾーンは許容範囲の初期値)。ウィンドウの無効化・Undo・テクスチャの切り替えの中止
         /// (<see cref="CancelAutoTune"/>)では塗らない。スポイトのクリックの待ちでなければ、ただ中止する。
         /// internal は EditMode テストが、進み具合のボタンと同じ操作を呼ぶため。
         /// </summary>
@@ -492,7 +492,7 @@ namespace Iroca {
 
         // 画素取得はメインスレッド必須で、大きいテクスチャでは一瞬フリーズする。
         // 完全な非同期化はできないため、モーダル進捗バーで「解析中」を明示し、
-        // 無言の固まりに見えないようにする（バックグラウンド解析本体は別途
+        // 何も表示せずに固まったように見えないようにする（バックグラウンド解析本体は別途
         // ウィンドウ内進捗バー＋キャンセルで表示される）。
         //
         // 解析対象は選択・プレビューと同じ true source（ディスク原本を作業解像度にそろえたもの）を使う。
@@ -523,7 +523,7 @@ namespace Iroca {
         }
 
         // EditorApplication.update から毎フレーム呼ばれる。Unity はそこで例外を受け止めないので、投げたまま
-        // 購読を残すと、窓を閉じるまで毎フレーム、後ろに並んだ他のツールの更新まで飛ばし続ける。
+        // 購読を残すと、ウィンドウを閉じるまで毎フレーム、後ろに並んだ他のツールの更新まで飛ばし続ける。
         // 例外のときは自動調整をやめて購読を外す。internal は EditMode テストが、偽物の AI で進めた自動調整を当てさせるため。
         internal void TickAutoTune() {
             try { TickAutoTuneCore(); } catch (System.Exception e) {
@@ -573,7 +573,7 @@ namespace Iroca {
             }
         }
 
-        // 待ちの印を外す(スポイトのクリックの当て先も捨てる。届く前に止めたら、何も当てない)。
+        // 自動調整の待ちを終える(スポイトのクリックの当て先も捨てる。届く前に止めたら、何も当てない)。
         private void StopAutoTuneTick() {
             _autoTune = null;
             _pickTune = null;

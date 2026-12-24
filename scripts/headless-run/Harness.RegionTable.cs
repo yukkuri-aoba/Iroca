@@ -1,6 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-// 新しい選択(0.5.0 の作り直し)の「どの領域を選ぶか」を表の上で試すための書き出しの口(読むだけ。製品の論理は変えない)。
+// 新しい選択(0.5.0 の作り直し)の「どの領域を選ぶか」を表の上で試すための書き出し機能(読むだけ。製品の論理は変えない)。
 //   - IROCA_REGIONTABLE_ZONE=<path>: --oneshot の自動調整の前後のゾーン(管を含む。ONESHOT 行には管が出ない)を JSON で書く。
 //   - --regiontable <in.raw> <cases.json> <outDir>: テクスチャ 1 枚につき領域と素材の地図を 1 回だけ作り、テクスチャの表と、
 //     ケース(自動調整の前後のゾーンと AI 提案)ごとの領域の状態を書く。ケースごとに、自動調整を同じ提案でやり直して
