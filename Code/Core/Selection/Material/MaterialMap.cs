@@ -2,7 +2,6 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 
 namespace Iroca
 {
@@ -1743,6 +1742,25 @@ namespace Iroca
             return built?.Copy();
         }
 
+        /// <summary>
+        /// 前に <see cref="SoftEdgeBand"/> が返した帯 edge(null か、升なしの帯なら、いつも真)を、まだ持っているか。持っていれば、使ったことにして
+        /// 一番新しい所へ移す(強さと F の控えが一緒に残る)。
+        /// </summary>
+        internal bool StillHeld(SoftEdge edge) {
+            if (edge == null || edge.Lists == null) {
+                return true;
+            }
+            lock (_bandGate) {
+                int k = _bands.FindIndex(held => held.Edge != null && held.Edge.Table == edge.Table);
+                if (k > 0) {
+                    HeldBand hit = _bands[k];
+                    _bands.RemoveAt(k);
+                    _bands.Insert(0, hit);
+                }
+                return k >= 0;
+            }
+        }
+
         /// <summary>ゾーンの境の帯。</summary>
         private sealed class HeldBand {
             public string ZoneId;
@@ -2010,29 +2028,30 @@ namespace Iroca
             // 求める画素だけ領域の番号を残し、ほかは 0(帯の升でない)にした写し。
             using var wantedBuffer = new NativeBuffer((long)w * h * sizeof(int), NativeUsage.Work);
             int* wanted = (int*)wantedBuffer.Ptr;
-            int any = 0;
-            Parallel.For(0, h, CoreParallelism.Options(), y => {
-                bool rowAny = false;
+            int wantedCount = 0;
+            RowLoop.For(0, h, CoreParallelism.Options(), y => {
+                int found = 0;
                 for (int i = y * w, end = i + w; i < end; i++) {
                     int label = labels[i];
                     bool want = sources[i] == 0u && strength[i] > strengthMin && edge.Listed[label] && !(edge.TintOn != null && edge.TintOn[label]);
                     wanted[i] = want ? label : 0;
-                    rowAny |= want;
+                    found += want ? 1 : 0;
                 }
-                if (rowAny) {
-                    System.Threading.Volatile.Write(ref any, 1);
+                if (found > 0) {
+                    System.Threading.Interlocked.Add(ref wantedCount, found);
                 }
             });
-            if (any == 0) {
+            if (wantedCount == 0) {
                 return;
             }
+            // 組の数は、求める画素の数を超えない(帯が同じ間は、許容範囲を動かして新しく塗る画素だけなので、組を集める表が小さく済む)。
             using SoftEdgePairMemo pairs = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, wanted, rgba, w, h,
-                Math.Min(w * h, SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes)));
+                Math.Min(wantedCount, SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes)));
             if (pairs.IsEmpty) {
                 return;
             }
             SoftEdgeKernel.FillPairs(pairs, edge, -1f);     // どの強さの組の F も求める(縮小の画素の強さは、組の強さと別に決まる)
-            Parallel.For(0, h, CoreParallelism.Options(), y => {
+            RowLoop.For(0, h, CoreParallelism.Options(), y => {
                 for (int i = y * w, end = i + w; i < end; i++) {
                     if (wanted[i] != 0) {
                         byte* p = rgba + (long)i * 4;

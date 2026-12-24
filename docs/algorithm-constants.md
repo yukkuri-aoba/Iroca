@@ -115,6 +115,7 @@
 | `Code/Core/Foundation/CoreParallelism.cs` | 0 |
 | `Code/Core/Foundation/Histogram.cs` | 0 |
 | `Code/Core/Foundation/PixelRules.cs` | 0 |
+| `Code/Core/Foundation/RowLoop.cs` | 0 |
 | `Code/Core/Foundation/RunLabeler.cs` | 0 |
 | `Code/Core/Recolor/HighlightSampleCorrector.cs` | 0 |
 | `Code/Core/Masks/PaintHereNarrowing.cs` | 0 |
@@ -215,7 +216,7 @@
 | `PaletteCacheSize` | `2` | 計算 | — | 色の表のキャッシュ枠。縮小段とフル解像度段が互いを追い出さない数 |
 | `PaletteLargeLen` | `1 << 20` | 計算 | — | 大きい表を 1 枚までにする画素数の境。メモリだけに効く |
 | `Chunk` | `1 << 16` | 計算 | — | 画素のハッシュを並列に取る塊。キャッシュの鍵にだけ効く |
-| `Chunk` | `4096` | 計算 | — | 色番号を並列に分ける塊の大きさ |
+| `Chunk` | `256` | 計算 | — | 色番号を並列に分ける塊の大きさ。操作中の小さな画像は色が数千なので、4096 では 1 本に近かった |
 | `PaletteMaxColorsDivisor` | `4` | 計算 | — | 色数が画素数の 1/4 を超えたら表を作らない。表の有無で出力は同じ（test_palette_parity） |
 | `PaletteMaxColorsCap` | `1 << 20` | 計算 | — | 色の表の色数の上限。表の有無で出力は同じ |
 
@@ -281,6 +282,12 @@
 |---|---|---|---|---|
 | `Chunk` | `1 << 14` | 計算 | — | ワーカーごとの集計を足し込むとき、ビンを並列に分ける区間。整数の和なので出力に効かない |
 
+## `Code/Core/Foundation/RowLoop.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `GrabsPerWorker` | `32` | 計算 | — | 並列ループの 1 スレッドが行を取りに行く回数のめやす。終わりぎわに待つ長さを受け持ちの 1/32 までにする。分け方だけで、出力に効かない |
+
 ## `Code/Core/Foundation/RunLabeler.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
@@ -325,6 +332,7 @@
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `SpreadFirstMargin` | `16` | 計算 | — | 近い地図の画素を探す窓の、最初の余白（画素）。足りなければ倍々に広げる。答えは定義だけで決まり、出力には効かない |
+| `SpreadBlock` | `64` | 計算 | — | 1 つのスレッドがまとめて受け持つ、配る先・列の数。分け方だけで、出力に効かない |
 
 ## `Code/Core/Recolor/PixelProcessor.Decontam.cs`
 

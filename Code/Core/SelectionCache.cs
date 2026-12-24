@@ -282,6 +282,19 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// ゾーンの今の項目が番号 entryId(<see cref="TryRead"/> が返した番号)のものなら、その選択を決めた材料。項目が替わった・材料を添えずに
+        /// 保存した、なら null。選択を取り出した手が、決め直さずに同じ決定を使うために引く。
+        /// </summary>
+        internal DecisionNote DecisionOf(string zoneId, long entryId) {
+            if (string.IsNullOrEmpty(zoneId) || entryId == 0) {
+                return null;
+            }
+            lock (_gate) {
+                return _byZone.TryGetValue(zoneId, out var e) && e.Id == entryId ? e.Decision : null;
+            }
+        }
+
+        /// <summary>
         /// ゾーンの項目が、鍵は違っても同じ材料 decision から決めた選択なら、鍵を key へ付け替えて true を返す。項目の番号と、添えた段の控えは
         /// そのまま残る。除外マスクは見ない(呼ぶ側は、続けて <see cref="TryCopy(string, string, int, int, float*, NativeBitMask, NativeBitMask, MaskReuseCheck, out PostBox, out long)"/>
         /// で取り出し、そこで比べる)。控えを持たない作り(<see cref="KeepAttachments"/> が偽)と、
@@ -843,14 +856,17 @@ namespace Iroca {
             void AddRef();
             /// <summary>地図がゾーンごとに持つ物のうち、liveZoneIds に無いゾーンの分を手放す(<see cref="RetainOnly"/> と一緒に呼ばれる)。</summary>
             void RetainZones(ICollection<string> liveZoneIds);
-            /// <summary>動かしている間だけ持つ控えを、ゾーンの一番新しい 1 つだけにする(<see cref="SettleZone"/> から)。</summary>
-            void KeepNewest(string zoneId);
+            /// <summary>動かしている間だけ持つ控えを、ゾーンの 1 つだけにする(<see cref="SettleZone"/> から)。残すのは材料 used の選択の物。null か、もう持っていなければ一番新しい物。</summary>
+            void KeepNewest(string zoneId, DecisionNote used);
         }
 
-        /// <summary>ゾーンの操作が終わった(離した後の確定)ことを地図へ伝える。動かしている間の控えを、一番新しい 1 つだけにする。</summary>
-        internal void SettleZone(string zoneId) {
+        /// <summary>
+        /// ゾーンの操作が終わった(離した後の確定)ことを地図へ伝える。動かしている間の控えを、確定した選択(決めた材料 used)の 1 つだけにする。
+        /// 前の値へ戻して離したときは、確定した選択の控えが一番新しいとは限らない。
+        /// </summary>
+        internal void SettleZone(string zoneId, DecisionNote used) {
             lock (_gate) {
-                _scene?.KeepNewest(zoneId);
+                _scene?.KeepNewest(zoneId, used);
             }
         }
 

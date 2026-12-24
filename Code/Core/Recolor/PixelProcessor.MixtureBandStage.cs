@@ -1,6 +1,5 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -51,7 +50,7 @@ namespace Iroca {
 
         /// <summary>
         /// 新しい選択のゾーンの、境の帯の画素の見分け。旧い選択・帯が無いときは無効。選択が帯を決めていればそれを、
-        /// 選択キャッシュから戻したときは同じ地図と選択で作り直す(同じ結果)。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
+        /// 選択キャッシュから戻したときは、項目が覚えている帯か、同じ地図と選択で作り直したもの(同じ結果)を使う。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
         /// 画素数の大きさの配列は作らない。
         /// </summary>
         private static BandPixels MaterialBandOf(RunContext run, ZoneState z, bool needSources = false) {
@@ -68,7 +67,9 @@ namespace Iroca {
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
                 : new MaterialScene(original, w, h);
             if (!zb.BandKnown) {
-                zb.Band = DecideMaterialRegions(scene, z.Zone, w, h, original).Edge;
+                if (!scene.HeldBandOf(zb.Kept, out zb.Band)) {
+                    zb.Band = DecideMaterialRegions(scene, z.Zone, w, h, original).Edge;
+                }
                 zb.BandKnown = true;
             }
             return zb.Band == null ? default : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
@@ -117,7 +118,7 @@ namespace Iroca {
                 float scale = fullW >= fullH ? w / (float)fullW : h / (float)fullH;
                 int* labels = Labels, srcLabels = regions.Labels;
                 byte* mix = Mix, srcMix = regions.Mix;
-                Parallel.For(0, h, CoreParallelism.Options(), y => {
+                RowLoop.For(0, h, CoreParallelism.Options(), y => {
                     int rowOff = y * w;
                     for (int x = 0; x < w; x++) {
                         int s = PointSampleIndex(x, y, fullW, fullH, scale);
@@ -149,7 +150,7 @@ namespace Iroca {
 
         /// <summary>
         /// 操作中の処理で、元の解像度で選んだゾーンの境の帯(<see cref="SampledBand"/>)。段の控えにあればそれを使う。無ければ、同じコマの
-        /// 元の解像度の選択が決めた帯(<see cref="ZoneBuffers.Band"/>。選択を控えから取り出したコマは、同じ地図と選択で引き直す)を縮小の画素へ写す。
+        /// 元の解像度の選択が決めた帯(<see cref="ZoneBuffers.Band"/>。分からなければ、同じ地図と選択で決め直す)を縮小の画素へ写す。
         /// needSources = 画素ごとの F を読む(合成の段)。まだなら、ここでまとめて求める。
         /// </summary>
         private static BandPixels MaterialBandFromFull(RunContext run, ZoneState z, bool needSources) {

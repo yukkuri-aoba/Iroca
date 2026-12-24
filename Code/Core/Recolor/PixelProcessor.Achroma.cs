@@ -97,7 +97,7 @@ namespace Iroca {
             try {
                 // マッチの印(書き換える前の strength で決める)。行並列(要素独立=ビット不変)。
                 var mInit = m;
-                Parallel.For(my0, my1 + 1, po, y => {
+                RowLoop.For(my0, my1 + 1, po, y => {
                     int rowOff = y * w;
                     for (int x = mx0; x <= mx1; x++) {
                         int i = rowOff + x;
@@ -110,7 +110,7 @@ namespace Iroca {
                 // 判定は印 m だけを読むので、同じパスで strength を書き換えてよい。
                 var mL = m;
                 var strengthL = strength;
-                Parallel.For(ey0, ey1 + 1, po, y => {
+                RowLoop.For(ey0, ey1 + 1, po, y => {
                     int rowOff = y * w;
                     for (int x = ex0; x <= ex1; x++) {
                         int i = rowOff + x;
@@ -264,7 +264,7 @@ namespace Iroca {
                 // 強さ・原本・帯の表を読むのは、印を付ける 1 回だけ(run の列挙は 2 回回るが、印だけを読む)。
                 marks = (ulong*)s_bytePool.Rent(checked(words * bh * sizeof(ulong)));
                 ulong* marksL = marks;
-                Parallel.For(0, bh, bboxPo, ly =>
+                RowLoop.For(0, bh, bboxPo, ly =>
                     MarkComponentRow(px, strength, thr, band, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words));
 
                 // run = 行の中で印が並ぶ区間(手順は RunLabeler)。
@@ -319,7 +319,7 @@ namespace Iroca {
                 // 1 つの成分が選択の大半を占めることが多く(1 枚の布など)、成分ごとの並列だけでは 1 本に偏る。画素の 1/4 を超える成分
                 // (多くて 3 つ)は run の束に分けて数え、整数の個数を足し合わせる(足す順に依らない)。
                 long splitOver = counter.Pixels(0, R) / 4;
-                Parallel.For(0, compCount, bboxPo, () => new ComponentCounts(), (c, _, counts) => {
+                RowLoop.For(0, compCount, bboxPo, ComponentCounts.OfThread, (c, counts) => {
                     if (counter.Pixels(compStartL[c], compStartL[c + 1]) <= splitOver) {
                         counts.Clear();
                         // 書き直し(preMap あり)のときは、成分の中の含める前から地図に値があった画素だけで数え、その値が
@@ -356,7 +356,7 @@ namespace Iroca {
                 if (preMapL != null) {
                     // 書き直し: run の画素だけに書く。run の外は含める前も地図の外(含める前に値があった画素は、強さが
                     // 下がらないので run の中にある)なので、印のまま触らない。
-                    Parallel.For(0, bh, bboxPo, ly => {
+                    RowLoop.For(0, bh, bboxPo, ly => {
                         long rowBase = (long)(ly + minY) * w + minX;
                         for (int k = rowOff[ly]; k < rowOff[ly + 1]; k++) {
                             float v = medL[comp[k]];
@@ -375,7 +375,7 @@ namespace Iroca {
                 // 呼び出し側へ渡す前に抜けたら(キャンセル)、借りた地図はここで返す。
                 try {
                     var mapL = map; var umapL = umap;
-                    Parallel.For(0, h, bboxPo, y => {
+                    RowLoop.For(0, h, bboxPo, y => {
                         float* mrow = mapL + (long)y * w;
                         float* urow = umapL + (long)y * w;
                         int x = 0;
@@ -484,6 +484,15 @@ namespace Iroca {
             public float FirstMid = -1f, FirstUp;
             public bool Uniform = true;
             public int Total;
+
+            [ThreadStatic] private static ComponentCounts t_ofThread;
+
+            /// <summary>並列のループの、いまのスレッドの空の 1 つ(スレッドが持ち続けて使い回す。同じスレッドで同時に 2 つは使えない)。</summary>
+            public static ComponentCounts OfThread() {
+                ComponentCounts own = t_ofThread ??= new ComponentCounts();
+                own.Clear();
+                return own;
+            }
 
             public void Clear() {
                 Array.Clear(Core, 0, Core.Length);
@@ -615,8 +624,11 @@ namespace Iroca {
 
             /// <summary><see cref="Count"/> を run の束に分けて並列に回す(1 つの成分が画像の大半を占めるとき)。</summary>
             public void CountParallel(int from, int to, bool preOnly, ComponentCounts into, ParallelOptions po) {
-                Parallel.ForEach(Partitioner.Create(from, to), po, () => new ComponentCounts(), (range, _, local) => {
-                    Count(range.Item1, range.Item2, preOnly, local);
+                // 1 つの成分の run は行の順に並んでいて数も多い(絵の細かさによる)ので、まとめて渡して数える。
+                int step = Math.Max(1, (to - from) / 512);
+                RowLoop.For(0, (to - from + step - 1) / step, po, ComponentCounts.OfThread, (k, local) => {
+                    int q0 = from + k * step;
+                    Count(q0, Math.Min(to, q0 + step), preOnly, local);
                     return local;
                 }, local => {
                     lock (into) {

@@ -189,7 +189,7 @@ namespace Iroca {
         private static long CountDecontamCandidates(float* strength, int w,
             int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, float interiorThreshold, ParallelOptions po, BandPixels interiorMix = default) {
             long total = 0;
-            Parallel.For(boxMinY, boxMaxY + 1, po, () => 0L, (y, _, acc) => {
+            RowLoop.For(boxMinY, boxMaxY + 1, po, () => 0L, (y, acc) => {
                 int rowOff = y * w;
                 for (int x = boxMinX; x <= boxMaxX; x++) {
                     float s = strength[rowOff + x];
@@ -219,7 +219,7 @@ namespace Iroca {
             float sB = sampleColor.b * 255f;
             // 縁を分解しない(solidifyOnly)ときは並びを持たない(塊を作らない)。
             Func<PaintListBuilder<EdgePaint>.Chunk> newChunk = paints != null ? paints.NewChunk : (() => null);
-            Parallel.For(boxMinY, boxMaxY + 1, po, newChunk, (y, _, chunk) => {
+            RowLoop.For(boxMinY, boxMaxY + 1, po, newChunk, (y, chunk) => {
                 int rowOff = y * w;
                 int wy0 = Mathf.Max(0, y - radius), wy1 = Mathf.Min(h - 1, y + radius);
                 for (int x = boxMinX; x <= boxMaxX; x++) {
@@ -354,9 +354,9 @@ namespace Iroca {
                 Math.Max(DecontamBandMinWindows * (2 * radius + 1), (boxRows + workers - 1) / workers));
             int bandCount = (boxRows + bandRows - 1) / bandRows;
             // スレッドごとの状態: 列の和(作業配列)と、縁の並びの塊(縁を分解しない solidifyOnly では null)。
-            Parallel.For(0, bandCount, po,
+            RowLoop.For(0, bandCount, po,
                 () => ((IntPtr)s_intPool.Rent(span * nch), paints?.NewChunk()),
-                (band, _, local) => {
+                (band, local) => {
                     int* cols = (int*)local.Item1;
                     var chunk = local.Item2;
                     int* colD = cols;
@@ -504,7 +504,7 @@ namespace Iroca {
                 // F と同じく画像の端で切られる(F = 矩形 ± 背景の窓の半径 ⊇ 矩形 ± マッチの窓の半径)。
                 BuildCountSat(strength, satM, w, fx0, fy0, fx1, fy1, po, ColorZone.MatchStrengthFloor);
                 var satML = satM;
-                Parallel.For(y0, y1 + 1, po, paints.NewChunk, (y, _, chunk) => {
+                RowLoop.For(y0, y1 + 1, po, paints.NewChunk, (y, chunk) => {
                     int row = y * w;
                     int wy0 = Mathf.Max(0, y - FringeBgRadius), wy1 = Mathf.Min(h - 1, y + FringeBgRadius);
                     for (int xs = x0; xs <= x1; xs += MixSegment) {
@@ -640,7 +640,7 @@ namespace Iroca {
         private static void BuildCountSat(float* src, int* sat, int w, int x0, int y0, int x1, int y1,
             ParallelOptions po, float minExclusive = 0.5f) {
             int satW = x1 - x0 + 1, rows = y1 - y0 + 1;
-            Parallel.For(0, rows, po, r => {
+            RowLoop.For(0, rows, po, r => {
                 int srcRow = (y0 + r) * w;
                 int o = r * satW;
                 int acc = 0;
@@ -653,7 +653,7 @@ namespace Iroca {
             });
             const int Band = 64;
             int bands = (satW + Band - 1) / Band;
-            Parallel.For(0, bands, po, b => {
+            RowLoop.For(0, bands, po, b => {
                 int c0 = b * Band, c1 = Mathf.Min(satW, c0 + Band);
                 for (int r = 1; r < rows; r++) {
                     int o = r * satW, prev = o - satW;
@@ -664,7 +664,7 @@ namespace Iroca {
             });
         }
 
-        // 混色帯の解析と無彩フチ消し(AnalyzeAchromaFringe)で、早い打ち切りをまとめて判定する行の区間の長さ(px)。
+        // 無彩フチ消し(AnalyzeAchromaFringe)で、早い打ち切りをまとめて判定する行の区間の長さ(px)。
         private const int MixSegment = 32;
 
         /// <summary>矩形 [rx0..rx1]×[ry0..ry1] のうち範囲 [x0..x1]×[y0..y1] に入る部分の個数(BuildCountSat の表から)。</summary>

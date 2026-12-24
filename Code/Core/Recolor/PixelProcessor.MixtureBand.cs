@@ -349,33 +349,11 @@ namespace Iroca {
             if (!IsHighlightBandCandidate(pH, pS, pV, op, sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor, true)) {
                 return false;
             }
-            // 面の判定は背景の「面」(AnalyzeMixtureBand の c(B) の候補)と同じ式・同じ丸め(SqLen3 のコメント)。
-            float oM = (float)((op.r + op.g + op.b) * (1f / 3f));
-            float ocR = (float)(op.r - oM), ocG = (float)(op.g - oM), ocB = (float)(op.b - oM);
-            float flatSq = MixFlatChroma * MixFlatChroma;
-            bool flat = true;
-            for (int ny = y - 1; ny <= y + 1 && flat; ny++) {
-                if (ny < 0 || ny >= h) {
-                    continue;
-                }
-                for (int nx = x - 1; nx <= x + 1; nx++) {
-                    if (nx < 0 || nx >= w || (nx == x && ny == y)) {
-                        continue;
-                    }
-                    Color32 q = px[ny * w + nx];
-                    float qM = (float)((q.r + q.g + q.b) * (1f / 3f));
-                    float eR0 = (float)((float)(q.r - qM) - ocR);
-                    float eG0 = (float)((float)(q.g - qM) - ocG);
-                    float eB0 = (float)((float)(q.b - qM) - ocB);
-                    if (SqLen3(eR0, eG0, eB0) > flatSq) {
-                        flat = false;
-                        break;
-                    }
-                }
-            }
-            if (flat) {
+            if (IsFlat3x3(px, w, h, x, y)) {
                 return false;
             }
+            float oM = (float)((op.r + op.g + op.b) * (1f / 3f));
+            float ocR = (float)(op.r - oM), ocG = (float)(op.g - oM), ocB = (float)(op.b - oM);
             // 相手が自分より白い側にあるか(上の説明の (3))。射影はサンプルの色度の向きへの内積(大小だけを比べるので割らない)。
             float sM = (float)((float)((float)(sR + sG) + sB) * (1f / 3f));
             float scR = (float)(sR - sM), scG = (float)(sG - sM), scB = (float)(sB - sM);
@@ -404,7 +382,7 @@ namespace Iroca {
 
         /// <summary>
         /// 画素 (x, y) が面か: 3×3 の隣との色度(RGB − 平均)の差がどれも <see cref="MixFlatChroma"/> 以下。面でない = 縁・細い線・模様の画素。
-        /// <see cref="IsBoundaryBandMixture"/> の面の判定と同じ式・同じ丸め(<see cref="SqLen3"/> のコメント)。
+        /// 1 演算ごとに丸める(<see cref="SqLen3"/> のコメント)。
         /// </summary>
         private static bool IsFlat3x3(Color32* px, int w, int h, int x, int y) {
             Color32 op = px[y * w + x];
@@ -595,7 +573,7 @@ namespace Iroca {
                 unselBits = (ulong*)s_bytePool.Rent(bitBytes);
                 new Span<byte>(unselBits, bitBytes).Clear();
                 var unselL = unselBits;
-                Parallel.For(sy0, sy1 + 1, po, y => {
+                RowLoop.For(sy0, sy1 + 1, po, y => {
                     int rowOff = y * w;
                     int wb = y * wpr;
                     ulong ws = 0, wa = 0, wu = 0, wt = 0;
@@ -655,7 +633,7 @@ namespace Iroca {
                     var selW = selBits;
                     var keptW = keptSelBits;
                     int k0 = sx0 >> 6, k1 = sx1 >> 6;
-                    Parallel.For(sy0, sy1 + 1, po, y => {
+                    RowLoop.For(sy0, sy1 + 1, po, y => {
                         int wb = y * wpr;
                         int ny0 = Mathf.Max(uy0, y - R), ny1 = Mathf.Min(uy1, y + R);
                         for (int k = k0; k <= k1; k++) {
@@ -708,7 +686,6 @@ namespace Iroca {
                 ClearWorkParallel(flatL, gLen, po);
 
                 float minChromaSq = MixMinChroma * MixMinChroma;
-                float flatSq = MixFlatChroma * MixFlatChroma;
                 int minSolidNear = 2 * B + 1;      // 未選択側: 窓 ±B を横切る 1 本の線ぶんの選択済み画素
 
                 // 近くの素材色で説明できない画素で使う素材色(ゾーンの最も鮮やかなサンプル)。再着色後の色は塗り(PaintMixtureBand)で求める。
@@ -721,69 +698,72 @@ namespace Iroca {
                 float zc2 = SqLen3(zcR, zcG, zcB);
                 bool hasZoneMaterial = zc2 >= minChromaSq;
 
-                Parallel.For(ey0, ey1 + 1, po, plan.NewChunk, (y, _, chunk) => {
-                    // 素材の画素の候補(窓 ±B の中)の位置。行ごとに 1 回だけ確保する。
-                    var setIdx = new int[(2 * B + 1) * (2 * B + 1)];
+                int kw0 = ex0 >> 6, kw1 = ex1 >> 6;
+                RowLoop.For(ey0, ey1 + 1, po, plan.NewChunk, (y, chunk) => {
                     int row = y * w;
+                    new Span<float>(mixAlpha + row + ex0, ex1 - ex0 + 1).Fill(-1f);
+                    // 調べる画素を、64 画素ずつのビット演算で先に選び出す。大半の画素(選択の内部と遠くの地)はここで済む。
+                    //  ・確かな選択の画素は、窓 ±R に確かな選択でない画素があるもの(無ければ内側で、境界の帯ではない)
+                    //  ・ほかの画素は、±R に選択(強さを問わず)か細い画素があるか、±B に確かな選択があるもの
+                    // 窓は画像の端で切る。どの窓も範囲 S の内側に収まる。
+                    int kn = kw1 - kw0 + 3;
+                    ulong* unsureR = stackalloc ulong[kn];
+                    ulong* anyR = stackalloc ulong[kn];
+                    ulong* thinR = stackalloc ulong[kn];
+                    ulong* solidB = stackalloc ulong[kn];
                     int ry0 = Mathf.Max(0, y - R), ry1 = Mathf.Min(h - 1, y + R);
-                    int by0 = Mathf.Max(0, y - B), by1 = Mathf.Min(h - 1, y + B);
-                    for (int xs = ex0; xs <= ex1; xs += MixSegment) {
-                        int xe = Mathf.Min(ex1, xs + MixSegment - 1);
-                        // 行の区間ごとに、下の画素ごとの早い打ち切りをまとめて判定する(どちらも区間の全画素で
-                        // 画素ごとの判定と同じ結論になる。画素の窓は区間の窓の内側にあるので):
-                        //  ・区間の ±R がすべて確かな選択 → どの画素も確かな選択で、窓 ±R が全部選択済み(内側)
-                        //  ・区間の ±B に確かな選択が無く、±R に選択が無い → どの画素も未選択で、近くに選択が無い
-                        // 大半の画素(選択の内部と遠くの地)はここで済み、画素ごとの窓和の読み出しが要らない。
-                        {
-                            int rx0 = Mathf.Max(0, xs - R), rx1 = Mathf.Min(w - 1, xe + R);
-                            int areaR = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
-                            bool skipSeg = CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) >= areaR
-                                || ((thinBits == null || CountBitsInRect(thinBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) <= 0) && CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1,
-                                        Mathf.Max(0, xs - B), by0, Mathf.Min(w - 1, xe + B), by1) <= 0
-                                    && CountBitsInRect(anyBits, wpr, sx0, sy0, sx1, sy1, rx0, ry0, rx1, ry1) <= 0);
-                            if (skipSeg) {
-                                for (int x = xs; x <= xe; x++) {
-                                    mixAlpha[row + x] = -1f;
-                                }
-                                continue;
-                            }
+                    OrRows(selBits, ~0UL, w, wpr, ry0, ry1, kw0 - 1, kn, unsureR);
+                    OrRows(anyBits, 0UL, w, wpr, ry0, ry1, kw0 - 1, kn, anyR);
+                    OrRows(thinBits, 0UL, w, wpr, ry0, ry1, kw0 - 1, kn, thinR);
+                    OrRows(selBits, 0UL, w, wpr, Mathf.Max(0, y - B), Mathf.Min(h - 1, y + B), kw0 - 1, kn, solidB);
+                    // 素材の画素の候補(窓 ±B の中)の位置。
+                    int* setIdx = stackalloc int[(2 * B + 1) * (2 * B + 1)];
+                    for (int kw = kw0; kw <= kw1; kw++) {
+                        int c = kw - kw0 + 1;
+                        ulong solid = selBits[y * wpr + kw];
+                        ulong nearAny = Bits.Near(anyR[c - 1], anyR[c], anyR[c + 1], R);
+                        ulong nearThin = Bits.Near(thinR[c - 1], thinR[c], thinR[c + 1], R);
+                        ulong nearSolid = B < 64 ? Bits.Near(solidB[c - 1], solidB[c], solidB[c + 1], B) : ~0UL;
+                        ulong visit = (solid & Bits.Near(unsureR[c - 1], unsureR[c], unsureR[c + 1], R)) | (~solid & (nearAny | nearThin | nearSolid));
+                        if (kw == kw0) {
+                            visit &= ~0UL << (ex0 & 63);
                         }
-                        for (int x = xs; x <= xe; x++) {
+                        if (kw == kw1) {
+                            visit &= ~0UL >> (63 - (ex1 & 63));
+                        }
+                        for (; visit != 0UL; visit &= visit - 1UL) {
+                            ulong xBit = visit & (~visit + 1UL);
+                            int x = (kw << 6) + Bits.PopCount(xBit - 1UL);
                             int i = row + x;
-                            mixAlpha[i] = -1f;
                             // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
                             // (素材そのもの・混色と判定して全強度に固めると、帯が段差に戻る)。ふつうの経路が強さのぶんだけ塗る。
                             if (!interiorMix.MayAdjust(i)) {
                                 continue;
                             }
-                            ulong xBit = 1UL << (x & 63);
-                            bool wasSolid = (selBits[y * wpr + (x >> 6)] & xBit) != 0;
+                            bool wasSolid = (solid & xBit) != 0;
                             // 境の帯の混色の輪として確かな選択から外した画素は 2 回調べる。1 回目は外す前のまま(確かな選択として、
                             // 外す前の選択で)。それで混色・背景と分かれば、その結果を使う。分からなかったときだけ、2 回目に未選択として
                             // 外した後の選択で調べる。ほかの画素は外す前の選択で 1 回だけ調べる(先頭のコメント)。
                             // 下の continue は「この回では結果が出なかった」(次の回へ。最後の回なら従来の経路で塗る)。
-                            bool removed = wasSolid && keptSelL != null && (keptSelL[y * wpr + (x >> 6)] & xBit) == 0;
+                            bool removed = wasSolid && keptSelL != null && (keptSelL[y * wpr + kw] & xBit) == 0;
                             for (int attempt = removed ? 0 : 1; attempt < 2; attempt++) {
                                 bool asUnselected = removed && attempt == 1;
                                 bool isSolid = wasSolid && !asUnselected;
                                 ulong* sb = asUnselected ? keptSelL : selBits;
                                 ulong* ib = asUnselected ? keptInnerL : innerL;
-                                if (isSolid) {
-                                    // 窓 ±R が全部選択済み = 内側。境界の帯ではない。
-                                    int cnt = (Mathf.Min(w - 1, x + R) - Mathf.Max(0, x - R) + 1)
-                                            * (Mathf.Min(h - 1, y + R) - Mathf.Max(0, y - R) + 1);
-                                    if (CountBitsInRect(selBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) >= cnt) {
+                                // 未選択・弱い選択の画素: 近く(±B)にまとまった選択があるか、選択(強さを問わず)から
+                                // ±R 以内にあるものだけを調べる。個数を数えるのは、それで決まる画素だけ。
+                                bool solidNear = isSolid || (nearSolid & xBit) != 0;
+                                if (!isSolid) {
+                                    bool byAny = (nearAny & xBit) != 0;
+                                    if (solidNear && (!byAny || asUnselected || B >= 64)) {
+                                        int nBi = CountBitsInRect(sb, wpr, sx0, sy0, sx1, sy1, x - B, y - B, x + B, y + B);
+                                        solidNear = nBi > 0;
+                                        byAny |= nBi >= minSolidNear;
+                                    }
+                                    if (!byAny && !((nearThin & xBit) != 0 && !IsFlat3x3(originalPixels, w, h, x, y))) {
                                         continue;
                                     }
-                                }
-                                // 未選択・弱い選択の画素: 近く(±B)にまとまった選択があるか、選択(強さを問わず)から
-                                // ±R 以内にあるものだけを調べる。
-                                int nBi = CountBitsInRect(sb, wpr, sx0, sy0, sx1, sy1, x - B, y - B, x + B, y + B);
-                                if (!isSolid && nBi < minSolidNear
-                                    && CountBitsInRect(anyBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) <= 0
-                                    && !(thinBits != null && CountBitsInRect(thinBits, wpr, sx0, sy0, sx1, sy1, x - R, y - R, x + R, y + R) > 0
-                                        && !IsFlat3x3(originalPixels, w, h, x, y))) {
-                                    continue;
                                 }
                                 if (includedPx != null && includedPx[i]) {
                                     continue;
@@ -801,7 +781,7 @@ namespace Iroca {
                                 // 広げ、最初に見つかった輪で止める。それでも無ければ、未選択・弱い選択の画素に限り、
                                 // 選択済み画素すべて(細い素材の線)で同じことをする。
                                 int setN = 0;
-                                if (nBi > 0) {
+                                if (solidNear) {
                                     for (int pass = 0; pass < 2 && setN == 0; pass++) {
                                         if (pass == 1 && isSolid) {
                                             break;
@@ -924,40 +904,11 @@ namespace Iroca {
                                             }
                                             byte fc = flatL[gr2 + xx];
                                             if (fc == 0) {
-                                                // 面の判定: 3×3 の隣が全部未選択で、色度が揃っていて、±R に透明が無い。
-                                                // 色度の揃いの判定(しきい値 flatSq)に使う量は 1 演算ごとに丸める(SqLen3 のコメント)。
-                                                float oM = (float)((o.r + o.g + o.b) * (1f / 3f));
-                                                float ocR = (float)(o.r - oM), ocG = (float)(o.g - oM), ocB = (float)(o.b - oM);
-                                                bool flat = true;
-                                                int ty1 = Mathf.Min(h - 1, yy + R), tx0 = Mathf.Max(0, xx - R), tx1 = Mathf.Min(w - 1, xx + R);
-                                                for (int ny = Mathf.Max(0, yy - R); ny <= ty1 && flat; ny++) {
-                                                    int r3 = ny * w;
-                                                    for (int nx = tx0; nx <= tx1; nx++) {
-                                                        if (originalPixels[r3 + nx].a == 0) { flat = false; break; }
-                                                    }
-                                                }
-                                                for (int ny = yy - 1; ny <= yy + 1 && flat; ny++) {
-                                                    if (ny < 0 || ny >= h) {
-                                                        continue;
-                                                    }
-                                                    int r3 = ny * w;
-                                                    for (int nx = xx - 1; nx <= xx + 1; nx++) {
-                                                        if (nx < 0 || nx >= w) {
-                                                            continue;
-                                                        }
-                                                        int k = r3 + nx;
-                                                        if (k == j) {
-                                                            continue;
-                                                        }
-                                                        if (strength[k] > 0f && !thin.Is(k)) { flat = false; break; }
-                                                        Color32 q = originalPixels[k];
-                                                        float qM = (float)((q.r + q.g + q.b) * (1f / 3f));
-                                                        float eR0 = (float)((float)(q.r - qM) - ocR);
-                                                        float eG0 = (float)((float)(q.g - qM) - ocG);
-                                                        float eB0 = (float)((float)(q.b - qM) - ocB);
-                                                        if (SqLen3(eR0, eG0, eB0) > flatSq) { flat = false; break; }
-                                                    }
-                                                }
+                                                // 面の判定: 3×3 の隣が全部未選択で、±R に透明が無く、色度が揃っている。前の 2 つはビット列で
+                                                // 決まるので先に見る(どちらの列にも無い画素が透明)。
+                                                bool flat = NoneSet(anyBits, wpr, w, h, xx, yy, 1)
+                                                    && AllSet(anyBits, unselL, wpr, w, h, xx, yy, R)
+                                                    && IsFlat3x3(originalPixels, w, h, xx, yy);
                                                 fc = flat ? FlatYesB : FlatNoB;
                                                 flatL[gr2 + xx] = fc;
                                             }
@@ -996,7 +947,7 @@ namespace Iroca {
                                     // 未選択でも、選択に囲まれた小さな穴(8 方向それぞれ B 以内に確かな選択がある)なら同じく
                                     // 全強度で塗る。色のばらつきで主マッチから漏れた素材の点・列を残さないため。囲まれている
                                     // ことを条件にするので選択の外側へは広がらない(境界の外の画素は外向きの方向に選択が無い)。
-                                    if (!isSolid && (st > 0f || (thinBits != null && (thinBits[y * wpr + (x >> 6)] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
+                                    if (!isSolid && (st > 0f || (thinBits != null && (thinBits[y * wpr + kw] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
                                         mixAlpha[i] = MixAsMaterial;
                                         chunk.Add(new MixPaint { Index = i, Kind = MixPaintMaterial });
                                     }
@@ -1085,11 +1036,60 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 行 y0..y1 のビット列(flip が ~0 なら反転したもの)の論理和を、k0 番の 64 個から n 組ぶん to へ書く。画像の外のビットは 0。
+        /// bits が null なら全部 0。
+        /// </summary>
+        private static void OrRows(ulong* bits, ulong flip, int w, int wpr, int y0, int y1, int k0, int n, ulong* to) {
+            for (int c = 0; c < n; c++) {
+                to[c] = 0UL;
+            }
+            if (bits == null) {
+                return;
+            }
+            int c0 = k0 < 0 ? -k0 : 0, c1 = Mathf.Min(n - 1, wpr - 1 - k0);
+            for (int y = y0; y <= y1; y++) {
+                ulong* row = bits + (long)y * wpr + k0;
+                for (int c = c0; c <= c1; c++) {
+                    to[c] |= row[c] ^ flip;
+                }
+            }
+            if (k0 + c1 == wpr - 1) {
+                to[c1] &= ~0UL >> (63 - ((w - 1) & 63));
+            }
+        }
+
+        /// <summary>(x, y) の ±d(画像の中だけ)に、bits の立っている画素が無いか。</summary>
+        private static bool NoneSet(ulong* bits, int wpr, int w, int h, int x, int y, int d) {
+            int x0 = Mathf.Max(0, x - d), n = Mathf.Min(w - 1, x + d) - x0 + 1;
+            int y1 = Mathf.Min(h - 1, y + d);
+            for (int yy = Mathf.Max(0, y - d); yy <= y1; yy++) {
+                if (Bits.Window(bits + (long)yy * wpr, x0, n) != 0UL) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>(x, y) の ±d(画像の中だけ)の画素が、どれも a か b のどちらかに立っているか。</summary>
+        private static bool AllSet(ulong* a, ulong* b, int wpr, int w, int h, int x, int y, int d) {
+            int x0 = Mathf.Max(0, x - d), n = Mathf.Min(w - 1, x + d) - x0 + 1;
+            int y1 = Mathf.Min(h - 1, y + d);
+            ulong all = (1UL << n) - 1UL;
+            for (int yy = Mathf.Max(0, y - d); yy <= y1; yy++) {
+                long o = (long)yy * wpr;
+                if ((Bits.Window(a + o, x0, n) | Bits.Window(b + o, x0, n)) != all) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
         /// 「内側の選択画素」(3×3 が全部 sel)のビット列 inner を、行 y0..y1 だけ作る。範囲の外と画像の外の sel のビットは 0 なので、
         /// 3×3 を範囲で切って数えて 9 に届くことと、3×3 の 9 ビットが全部立つことは同じ。
         /// </summary>
         private static void BuildInnerBits(ulong* sel, ulong* inner, int wpr, int h, int y0, int y1, ParallelOptions po) {
-            Parallel.For(y0, y1 + 1, po, y => {
+            RowLoop.For(y0, y1 + 1, po, y => {
                 int ob = y * wpr;
                 for (int k = 0; k < wpr; k++) {
                     ulong acc = ~0UL;

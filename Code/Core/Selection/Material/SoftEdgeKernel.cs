@@ -2,7 +2,6 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -105,7 +104,7 @@ namespace Iroca {
                     order[next[BucketOf(key, bits)]++] = s;
                 }
             }
-            Parallel.For(0, buckets, CoreParallelism.Options(), () => new Worker(edge, sourceMin), (b, state, worker) => {
+            RowLoop.For(0, buckets, CoreParallelism.Options(), () => new Worker(edge, sourceMin), (b, worker) => {
                 worker.Run(memo, order + start[b], start[b + 1] - start[b]);
                 return worker;
             }, worker => worker.Dispose());

@@ -24,7 +24,7 @@ namespace Iroca {
             /// <summary>半透明の画素を数える。1 つも無ければ null。labels は画素の領域の番号(0 = 透明)。</summary>
             public static TranslucentRows Find(Color32* px, int* labels, int w, int h) {
                 var rows = new TranslucentRows(h);
-                Parallel.For(0, h, CoreParallelism.Options(), y => {
+                RowLoop.For(0, h, CoreParallelism.Options(), y => {
                     Color32* p = px + (long)y * w;
                     int* label = labels + (long)y * w;
                     int count = 0, first = w, last = -1;
@@ -219,13 +219,13 @@ namespace Iroca {
                 byte* sides = scratch.Byte(count, clear: false);        // 左右の隣も並びにあるか(HasLeft・HasRight)と、境が決まったか(Settled)
                 int* above = scratch.Int(count, clear: false), below = scratch.Int(count, clear: false);    // 上下の隣の番号(無ければ -1)
                 const byte HasLeft = 1, HasRight = 2, Settled = 4;
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     for (int k = first[y], q = translucent.First[y]; k < first[y + 1]; k++, q++) {
                         xs[k] = foundX[q];
                         least[k] = foundLeast[q];
                     }
                 });
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     int from = first[y], to = first[y + 1];
                     int a = y > 0 ? first[y - 1] : 0, aEnd = y > 0 ? from : 0;
                     int b = to, bEnd = y + 1 < h ? first[y + 2] : to;

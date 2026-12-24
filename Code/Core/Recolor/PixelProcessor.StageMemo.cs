@@ -218,7 +218,7 @@ namespace Iroca {
         private static void RestoreMixAlpha(StageMemo memo, float* mixAlpha, int w, ParallelOptions po) {
             int x0 = memo.MixMinX, x1 = memo.MixMaxX;
             if (x1 >= x0) {
-                Parallel.For(memo.MixMinY, memo.MixMaxY + 1, po, y => {
+                RowLoop.For(memo.MixMinY, memo.MixMaxY + 1, po, y => {
                     float* row = mixAlpha + (long)y * w;
                     for (int x = x0; x <= x1; x++) {
                         row[x] = -1f;

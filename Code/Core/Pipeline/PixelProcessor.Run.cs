@@ -134,7 +134,7 @@ namespace Iroca {
             /// <summary>この手の控えの鍵と、選択を決めた材料(決めていなければ null)。</summary>
             public string Key;
             public SelectionCache.DecisionNote Note;
-            /// <summary>選択を計算し直したときの、境の帯(BandKnown が偽なら計算していない。Band の null は「帯が無い」)。</summary>
+            /// <summary>選択を決めた境の帯(BandKnown が偽なら、決めた帯が分からない。Band の null は「帯が無い」)。</summary>
             public MaterialMap.SoftEdge Band;
             public bool BandKnown;
 
@@ -145,7 +145,18 @@ namespace Iroca {
                 }
                 // 先頭の "ff|" で、縮小した画像で選ぶ道の鍵(BuildSelectionKey は数字で始まる)と取り違えない。
                 Key = "ff|" + scene.Id + "|" + fullKey + "|" + KeyTail;
-                return TryCopy();
+                if (!TryCopy()) {
+                    return false;
+                }
+                KnowBand(scene, Cache.DecisionOf(ZoneId, EntryId));
+                return true;
+            }
+
+            /// <summary>取り出した選択を決めた材料 decision の境の帯を地図がまだ持っていれば、それを使う(領域の選択からやり直さない)。</summary>
+            public void KnowBand(MaterialScene scene, SelectionCache.DecisionNote decision) {
+                if (!BandKnown) {
+                    BandKnown = scene.HeldBandOf(decision, out Band);
+                }
             }
 
             /// <summary>前の手と同じ材料 note から決めた選択なら、控えの鍵を付け替えて取り出す(<see cref="SelectionCache.TryRekey"/>)。</summary>
@@ -211,9 +222,11 @@ namespace Iroca {
             // 除外マスクの画素の位置。デコンタミ・混色帯・無彩のフチ消しのうち、最初に要る段が借り、どの段も自分の読む範囲を
             // 埋めてから読む(ゼロ初期化されない。前の段が埋めた所が残っていても壊れない作り)。除外マスクが無ければ借りない。
             public bool* MaskExcluded;
-            // 新しい選択の境の帯(選択が決めたもの。選択キャッシュから戻したときは BandKnown が偽で、後の段が作り直す)。
+            // 新しい選択の境の帯(選択が決めたもの。BandKnown が偽なら、後の段が、選択キャッシュの項目が覚えている材料 Kept から取り出すか、
+            // 決め直す)。
             public MaterialMap.SoftEdge Band;
             public bool BandKnown;
+            public SelectionCache.DecisionNote Kept;
             // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。境の帯も元の解像度の地図から引き、縮小の画素への写し
             // (SampledBand)を段の控えに持つ(MaterialBandOf)。Band・BandKnown は元の解像度の帯を指す。
             public bool BandFromFull;

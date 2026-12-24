@@ -104,7 +104,7 @@ namespace Iroca {
         /// <summary>強さの箱平均の縮小(区切りと足し方は <see cref="StrengthShrink"/>)。</summary>
         internal static void BoxDownsampleStrength(float* src, int srcW, int srcH, float* dst, int dstW, int dstH, ParallelOptions po) {
             var grid = new StrengthShrink(srcW, srcH, dstW, dstH);
-            Parallel.For(0, dstH, po, y => {
+            RowLoop.For(0, dstH, po, y => {
                 double* sums = stackalloc double[dstW];
                 for (int x = 0; x < dstW; x++) {
                     sums[x] = 0.0;
@@ -121,7 +121,7 @@ namespace Iroca {
         /// 元の解像度の配列を作らない)。元の幅は <see cref="MaterialStrengthRows.CanShrink"/> が真のものだけ。</summary>
         internal static void BoxDownsampleStrength(NativeRunLengthFloats src, float* dst, int dstW, int dstH, ParallelOptions po) {
             var grid = new StrengthShrink(src.Width, src.Height, dstW, dstH);
-            Parallel.For(0, dstH, po, y => {
+            RowLoop.For(0, dstH, po, y => {
                 float* row = stackalloc float[src.Width];
                 double* sums = stackalloc double[dstW];
                 for (int x = 0; x < dstW; x++) {

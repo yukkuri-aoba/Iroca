@@ -111,8 +111,24 @@ namespace Iroca
                 }
             }
 
-            /// <summary>動かしている間だけ持つ控えを、ゾーンの一番新しい 1 つだけにする(離した後の確定から呼ぶ)。</summary>
-            public void KeepNewest(string zoneId) {
+            /// <summary>
+            /// 控えから取り出した選択を決めた材料 decision の境の帯(null = 帯は無い)。この地図のもので、帯をまだ持っているときだけ true。
+            /// 使ったことにして一番新しい所へ移す。手放した帯は使わない(組の控えの持ち主が一覧に無くなり、ゾーンを消しても返らない)。
+            /// </summary>
+            internal bool HeldBandOf(SelectionCache.DecisionNote decision, out MaterialMap.SoftEdge edge) {
+                if (decision is MaterialDecisionNote made && made.Map == Id && Materials.StillHeld(made.Edge)) {
+                    edge = made.Edge;
+                    return true;
+                }
+                edge = null;
+                return false;
+            }
+
+            /// <summary>
+            /// 動かしている間だけ持つ控えを、ゾーンの 1 つだけにする(離した後の確定から呼ぶ)。帯は、材料 used の選択の物(null なら一番新しい物)を残す。
+            /// </summary>
+            public void KeepNewest(string zoneId, SelectionCache.DecisionNote used) {
+                HeldBandOf(used, out _);
                 Materials.KeepNewestBand(zoneId);
                 lock (_shrunk) {
                     ShrunkStrength newest = _shrunk.Find(held => held.ZoneId == zoneId);
@@ -144,6 +160,16 @@ namespace Iroca
                 public bool[] BeforeTint, Selected;
                 /// <summary>色移りの升(無ければ null)。</summary>
                 public MaterialMap.Tint Tint;
+                /// <summary>この選び方で最後に仕上げた境の帯(まだなら null)。書き換えず、作るたびに差し替える。</summary>
+                public FinishedBand Band;
+            }
+
+            /// <summary>仕上げた境の帯(<see cref="MaterialBandBuild"/>)と、選び方のほかにそれを決めた物。作った後は書き換えないので、コマの間で共有できる。</summary>
+            internal sealed class FinishedBand {
+                internal Vector2 SampleUv, SeedUv;
+                internal double Width;
+                internal bool ContactAny;
+                internal MaterialMap.SoftEdge Edge;     // null = 帯は無い
             }
 
             /// <summary>
@@ -171,6 +197,7 @@ namespace Iroca
                     made.Glint = same.Glint;
                     made.Selected = same.Selected;
                     made.Tint = same.Tint;
+                    made.Band = same.Band;
                 } else {
                     made.BeforeTint = before;
                     made.Glint = glint;
@@ -268,10 +295,20 @@ namespace Iroca
             MaterialTrace trace = null, string key = null) {
             if (key != null && trace == null && zone.tolerance > 0f && DebugCaptureHooks.Tint) {
                 MaterialScene.RegionChoice choice = scene.ChooseRegions(key, zone);
+                // 帯は、選び方が同じ間(許容範囲だけ動かして選ぶ領域が変わらないコマ)は仕上げたものをそのまま使う。
+                MaterialScene.FinishedBand band = choice.Band;
+                double width = MaterialBandWidth();
+                if (band == null || !band.SampleUv.Equals(zone.sampleUV) || !band.SeedUv.Equals(zone.seedUV) || band.Width != width
+                    || band.ContactAny != DebugCaptureHooks.SoftEdgeAny || !scene.Materials.StillHeld(band.Edge)) {
+                    choice.Band = band = new MaterialScene.FinishedBand {
+                        SampleUv = zone.sampleUV, SeedUv = zone.seedUV, Width = width, ContactAny = DebugCaptureHooks.SoftEdgeAny,
+                        Edge = MaterialBandBuild(scene, zone, choice.Selected, choice.Tint, w, h, original),
+                    };
+                }
                 return new MaterialDecision {
                     Selected = choice.Selected,
                     Narrow = scene.Materials.NarrowLimit(choice.BeforeTint, zone),
-                    Edge = MaterialBandBuild(scene, zone, choice.Selected, choice.Tint, w, h, original),
+                    Edge = band.Edge,
                 };
             }
             bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace);
@@ -380,13 +417,18 @@ namespace Iroca
                 tryKept = () => {
                     // 操作中の縮小の写しは、強さに足す物(含めるマスク。控えを持たない)が無ければ、元の解像度の配列へ広げずにそのまま縮める。
                     if (probe != null && probe.Cache != null && MaterialStrengthRows.CanShrink(w, probe.W, null)) {
-                        return selectionCache.TryRead(zone.id, selKey, w, h, strength => BoxDownsampleStrength(strength, probe.Into, probe.W, probe.H, run.Po),
-                            run.CommonMask, zoneMaskLayer, exclusionUnchanged, out _, out _) ? new SelectionResult { Served = true } : (SelectionResult?)null;
+                        if (!selectionCache.TryRead(zone.id, selKey, w, h, strength => BoxDownsampleStrength(strength, probe.Into, probe.W, probe.H, run.Po),
+                                run.CommonMask, zoneMaskLayer, exclusionUnchanged, out _, out long readEntryId)) {
+                            return null;
+                        }
+                        probe.KnowBand(run.Materials, selectionCache.DecisionOf(zone.id, readEntryId));
+                        return new SelectionResult { Served = true };
                     }
                     float* restored = zb.Strength = s_floatPool.Rent(len);
                     if (selectionCache.TryCopy(zone.id, selKey, w, h, restored, run.CommonMask, zoneMaskLayer, exclusionUnchanged,
                             out var cachedBox, out long cachedEntryId))
                     {
+                        zb.Kept = selectionCache.DecisionOf(zone.id, cachedEntryId);
                         return new SelectionResult { Strength = restored, Box = cachedBox, CacheEntryId = cachedEntryId };
                     }
                     s_floatPool.Return(restored);
@@ -396,7 +438,7 @@ namespace Iroca
                 SelectionResult? kept = tryKept();
                 if (kept.HasValue) {
                     if (probe == null) {
-                        selectionCache.SettleZone(zone.id);
+                        selectionCache.SettleZone(zone.id, zb.Kept);
                     }
                     return kept.Value;
                 }
@@ -409,7 +451,7 @@ namespace Iroca
             MaterialTrace trace = run.Debug != null ? new MaterialTrace(regions.RegionCount + 1) : null;
             MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, original, trace, anyToleranceKey);
             if (probe == null && selectionCache != null) {
-                scene.KeepNewest(zone.id);
+                scene.KeepNewest(zone.id, null);
             }
             bool[] selected = decision.Selected;
             int narrow = decision.Narrow;
@@ -464,7 +506,7 @@ namespace Iroca
             }
             float* strength = zb.Strength = s_floatPool.Rent(len);
             int translucent = 0;
-            Parallel.For(0, h, run.Po, rows.NewMemo, (y, loopState, memo) => {
+            RowLoop.For(0, h, run.Po, rows.NewMemo, (y, memo) => {
                 if (rows.Row(y, 0, w, strength + (long)y * w, null, memo)) {
                     Volatile.Write(ref translucent, 1);
                 }
@@ -521,7 +563,7 @@ namespace Iroca
             }
             var runs = new RunForest(h);
             try {
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     runs.RowFirst[y + 1] = ScanRuns(y, null, null, null, out runs.RowHasWall[y]);
                 });
                 if (Array.IndexOf(runs.RowHasWall, true) < 0) {
@@ -530,7 +572,7 @@ namespace Iroca
                 runs.Allocate();
                 int* start = runs.Start, end = runs.End;
                 RunKind* kind = runs.Kind;
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     int first = runs.RowFirst[y];
                     ScanRuns(y, start + first, end + first, kind + first, out _);
                 });
@@ -542,7 +584,7 @@ namespace Iroca
                 }
                 runs.Connect(true, po.CancellationToken);
                 bool[] cutRows = runs.MarkCut(runs.Find(seedRun));
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     if (!cutRows[y]) {
                         return;
                     }

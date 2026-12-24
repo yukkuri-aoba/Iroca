@@ -1,7 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,10 +36,10 @@ namespace Iroca {
             var po = CoreParallelism.Options(ct, dop);
             int total = 0;
             object gate = new object();
-            Parallel.ForEach(Partitioner.Create(yFrom, yTo), po,
-                () => new int[hist.Length],
-                (range, _, local) => {
-                    int c = chunk(range.Item1, range.Item2, local);
+            RowLoop.For(yFrom, yTo, po,
+                () => ThreadArray<int>.Rent(hist.Length),
+                (y, local) => {
+                    int c = chunk(y, y + 1, local);
                     if (c != 0) {
                         Interlocked.Add(ref total, c);
                     }
@@ -48,10 +47,11 @@ namespace Iroca {
                 },
                 local => {
                     lock (gate) {
-                        for (int b = 0; b < local.Length; b++) {
+                        for (int b = 0; b < hist.Length; b++) {
                             hist[b] += local[b];
                         }
                     }
+                    ThreadArray<int>.Return(local);
                 });
             return total;
         }
@@ -71,18 +71,19 @@ namespace Iroca {
             var po = CoreParallelism.Options(ct);
             object gate = new object();
             int bins = hist.Length;
-            Parallel.ForEach(Partitioner.Create(yFrom, yTo), po,
-                () => new long[bins],
-                (range, _, local) => {
-                    chunk(range.Item1, range.Item2, local);
+            RowLoop.For(yFrom, yTo, po,
+                () => ThreadArray<long>.Rent(bins),
+                (y, local) => {
+                    chunk(y, y + 1, local);
                     return local;
                 },
                 local => {
                     lock (gate) {
-                        for (int b = 0; b < local.Length; b++) {
+                        for (int b = 0; b < hist.Length; b++) {
                             hist[b] += local[b];
                         }
                     }
+                    ThreadArray<long>.Return(local);
                 });
         }
 
@@ -114,7 +115,7 @@ namespace Iroca {
             var rented = new List<IntPtr>();
             var idle = new Stack<IntPtr>();   // 抜けたワーカーが置いていった集計(中身は足し込み待ち。消さずに続きへ足す)
             try {
-                Parallel.ForEach(Partitioner.Create(yFrom, yTo), po,
+                RowLoop.For(yFrom, yTo, po,
                     () => {
                         lock (gate) {
                             if (idle.Count > 0) {
@@ -128,8 +129,8 @@ namespace Iroca {
                         new Span<int>(p, bins).Clear();
                         return (IntPtr)p;
                     },
-                    (range, _, local) => {
-                        int c = chunk(range.Item1, range.Item2, (int*)local);
+                    (y, local) => {
+                        int c = chunk(y, y + 1, (int*)local);
                         if (c != 0) {
                             Interlocked.Add(ref total, c);
                         }

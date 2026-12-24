@@ -1,7 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
-using System.Threading.Tasks;
 
 namespace Iroca {
     /// <summary>
@@ -30,10 +29,10 @@ namespace Iroca {
         private const uint RepeatFlag = 0x80000000u;
         private const uint CountMask = 0x7FFFFFFFu;
 
-        // 行の帯に分けて並列にするときの、1 本の帯の最小の画素数(1MB の float)。これより小さい画像は 1 本で回す
-        // (帯を配る手間の方が大きい)。<see cref="NativeBuffer.CopyParallel"/> の帯(4MB)より小さいのは、1 画素の手間が
-        // 写すだけより大きいから。分け方で結果は変わらない(行ごとに独立して書く)。
-        private const long MinBandPixels = 1L << 18;
+        // 行の帯に分けて並列にするときの、1 本の帯の最小の画素数(16KB の float。畳むのに約 5µs)と、1 スレッドあたりの帯の数。操作中の
+        // 512×512 でも分ける(1 コマに 2 回畳むので、1 本で回すと約 1.4ms かかる)。分け方で結果は変わらない(行ごとに独立して書く)。
+        private const long MinBandPixels = 1L << 12;
+        private const int BandsPerWorker = 8;
 
         private readonly NativeBuffer _mem;
 
@@ -328,16 +327,16 @@ namespace Iroca {
             }
         }
 
-        // 行 [0, h) を帯に分けて body(y0, y1) を回す。帯の数は CoreParallelism.Max() まで、1 本は MinBandPixels 以上。
+        // 行 [0, h) を帯に分けて body(y0, y1) を回す。1 本は MinBandPixels 以上。
         // メインスレッドから呼んでよい(呼んだスレッドも帯を受け持ち、終わるまで戻らない)。
         private static void ForRowBands(int w, int h, Action<int, int> body) {
             long pixels = (long)w * h;
-            int bands = (int)Math.Min(Math.Min(CoreParallelism.Max(), h), Math.Max(1L, pixels / MinBandPixels));
+            int bands = (int)Math.Min(Math.Min((long)CoreParallelism.Max() * BandsPerWorker, h), Math.Max(1L, pixels / MinBandPixels));
             if (bands <= 1) {
                 body(0, h);
                 return;
             }
-            Parallel.For(0, bands, CoreParallelism.Options(degree: bands), b => {
+            RowLoop.For(0, bands, CoreParallelism.Options(), b => {
                 int y0 = (int)((long)h * b / bands), y1 = (int)((long)h * (b + 1) / bands);
                 body(y0, y1);
             });

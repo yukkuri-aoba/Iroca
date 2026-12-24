@@ -360,7 +360,7 @@ namespace Iroca {
             // 縮小先の行ごとに body を並列に呼ぶ。row・level は元の 1 行ぶん、sums は縮小先の 1 行ぶんの作業(中身は決まらない)。
             private void ForEachShrunkRow(int dstW, int dstH, ParallelOptions po, ShrunkRow body) {
                 var grid = new StrengthShrink(_w, _h, dstW, dstH);
-                Parallel.For(0, dstH, po, NewMemo, (y, _, memo) => {
+                RowLoop.For(0, dstH, po, NewMemo, (y, memo) => {
                     float* row = stackalloc float[_w];
                     byte* level = stackalloc byte[_w];
                     double* sums = stackalloc double[dstW];

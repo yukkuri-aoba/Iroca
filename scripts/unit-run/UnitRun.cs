@@ -2011,6 +2011,159 @@ namespace Iroca.UnitRun {
             }
         }
 
+        // ─── 行の並列ループ(RowLoop) ───
+        // どの行も 1 度ずつ回すこと。スレッドごとの持ち物は、作った分だけ後始末すること(例外・取り消しのときも)。例外と取り消しの
+        // 見え方は Parallel.For と同じこと。短いループを続けて・重ねて・入れ子で回しても、行が抜けたり止まったりしないこと。
+
+        private static System.Threading.Tasks.ParallelOptions Workers(int degree, System.Threading.CancellationToken ct = default) =>
+            CoreParallelism.Options(ct, degree);
+
+        public static void RowLoop_RunsEveryRowExactlyOnce() {
+            foreach (int degree in new[] { 1, 2, 5, 16 }) {
+                foreach (int count in new[] { 0, 1, 2, 15, 16, 17, 512, 5001 }) {
+                    for (int round = 0; round < 20; round++) {
+                        var ran = new int[count];
+                        RowLoop.For(-3, count - 3, Workers(degree), y => System.Threading.Interlocked.Increment(ref ran[y + 3]));
+                        Check.True(Array.TrueForAll(ran, n => n == 1), $"並列度 {degree}・{count} 行の {round} 回目: 1 度ずつ");
+                    }
+                }
+            }
+        }
+
+        public static void RowLoop_LocalsAreMadeAndFinishedInPairs() {
+            for (int round = 0; round < 200; round++) {
+                int made = 0, finished = 0;
+                long sum = 0;
+                RowLoop.For(0, 300, Workers(8), () => {
+                    System.Threading.Interlocked.Increment(ref made);
+                    return 0L;
+                }, (y, local) => local + y, local => {
+                    System.Threading.Interlocked.Increment(ref finished);
+                    System.Threading.Interlocked.Add(ref sum, local);
+                });
+                Check.Equal(300L * 299 / 2, sum, "持ち物の合計");
+                Check.Equal(made, finished, "作った持ち物は全部後始末する");
+                Check.True(made >= 1 && made <= 8, "持ち物は並列度まで");
+            }
+        }
+
+        public static void RowLoop_ExceptionStopsTheLoopAndFinishesLocals() {
+            for (int round = 0; round < 50; round++) {
+                int made = 0, finished = 0, ran = 0;
+                var e = Check.Throws<AggregateException>(() => RowLoop.For(0, 100000, Workers(6), () => System.Threading.Interlocked.Increment(ref made), (y, local) => {
+                    System.Threading.Interlocked.Increment(ref ran);
+                    if (y == 40) {
+                        throw new InvalidOperationException("行 40");
+                    }
+                    return local;
+                }, local => System.Threading.Interlocked.Increment(ref finished)), "body の例外");
+                Check.True(e.InnerException is InvalidOperationException, "元の例外を中に持つ");
+                Check.Equal(made, finished, "例外でも後始末する");
+                Check.True(ran < 100000, "残りの行は回さない");
+            }
+            int after = 0;
+            RowLoop.For(0, 64, Workers(6), y => System.Threading.Interlocked.Increment(ref after));
+            Check.Equal(64, after, "次のループは普通に回る");
+        }
+
+        public static void RowLoop_CancellationThrowsLikeParallelFor() {
+            using (var cts = new System.Threading.CancellationTokenSource()) {
+                int ran = 0, made = 0, finished = 0;
+                Check.Throws<OperationCanceledException>(() => RowLoop.For(0, 100000, Workers(6, cts.Token), () => System.Threading.Interlocked.Increment(ref made), (y, local) => {
+                    if (System.Threading.Interlocked.Increment(ref ran) == 30) {
+                        cts.Cancel();
+                    }
+                    cts.Token.ThrowIfCancellationRequested();   // body が自分で投げた取り消しも、まとめて 1 つの取り消しに見える
+                    return local;
+                }, local => System.Threading.Interlocked.Increment(ref finished)), "途中の取り消し");
+                Check.Equal(made, finished, "取り消しでも後始末する");
+                Check.True(ran < 100000, "残りの行は回さない");
+                ran = 0;
+                Check.Throws<OperationCanceledException>(() => RowLoop.For(0, 10, Workers(6, cts.Token), y => ran++), "始める前の取り消し");
+                Check.Equal(0, ran, "1 行も回さない");
+            }
+        }
+
+        public static void RowLoop_NestedAndConcurrentLoopsLoseNoRow() {
+            var threads = new System.Threading.Thread[4];
+            var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            for (int t = 0; t < threads.Length; t++) {
+                threads[t] = new System.Threading.Thread(() => {
+                    for (int round = 0; round < 150; round++) {
+                        int inner = 0;
+                        RowLoop.For(0, 20, Workers(5), y => RowLoop.For(0, 30, Workers(5), x => System.Threading.Interlocked.Increment(ref inner)));
+                        if (inner != 600) {
+                            errors.Enqueue($"{round} 回目: {inner}");
+                        }
+                    }
+                });
+                threads[t].Start();
+            }
+            foreach (var thread in threads) {
+                Check.True(thread.Join(60000), "止まらずに終わる");
+            }
+            Check.True(errors.IsEmpty, string.Join("、", errors));
+        }
+
+        public static void ThreadArray_IsClearedAndNeverSharedWhileRented() {
+            int[] a = ThreadArray<int>.Rent(8);
+            int[] b = ThreadArray<int>.Rent(8);
+            Check.True(!ReferenceEquals(a, b), "借りている間は別の配列");
+            a[3] = 7;
+            ThreadArray<int>.Return(a);
+            int[] c = ThreadArray<int>.Rent(5);
+            Check.True(ReferenceEquals(a, c) && c[3] == 0, "返したものを、0 にして使い回す");
+            Check.True(ThreadArray<int>.Rent(100).Length >= 100, "足りなければ作る");
+        }
+
+        // ─── 行のビット列(Bits)。1 個ずつ数えた答えと比べる ───
+        public static void Bits_NearAndWindowMatchCountingOneByOne() {
+            Check.True(BitsMismatch() == null, BitsMismatch());
+        }
+
+        private static unsafe string BitsMismatch() {
+            var rng = new Random(20261224);
+            const int Width = 192;
+            ulong* row = stackalloc ulong[3];
+            for (int round = 0; round < 60; round++) {
+                // まばら・半々・密の 3 通り(密の方は、隙間の無い 64 個の早抜けも通る)。
+                for (int k = 0; k < 3; k++) {
+                    ulong a = (ulong)rng.NextInt64(), b = (ulong)rng.NextInt64(), c = (ulong)rng.NextInt64() << 1;
+                    row[k] = round % 3 == 0 ? a & b & c : round % 3 == 1 ? a ^ c : (round % 2 == 0 ? ~0UL : a | b | c);
+                }
+                bool At(ulong* r, int x) => x >= 0 && x < Width && (r[x >> 6] & (1UL << (x & 63))) != 0;
+                foreach (int d in new[] { 1, 2, 5, 31, 63 }) {
+                    for (int k = 0; k < 3; k++) {
+                        ulong near = Iroca.Bits.Near(k > 0 ? row[k - 1] : 0UL, row[k], k < 2 ? row[k + 1] : 0UL, d);
+                        for (int x = k * 64; x < k * 64 + 64; x++) {
+                            bool any = false;
+                            for (int j = -d; j <= d; j++) {
+                                any |= At(row, x + j);
+                            }
+                            if (any != ((near & (1UL << (x & 63))) != 0)) {
+                                return $"Near が違う(±{d}・列 {x})";
+                            }
+                        }
+                    }
+                }
+                for (int x = 0; x < Width; x++) {
+                    foreach (int n in new[] { 1, 3, 5, 63 }) {
+                        if (x + n > Width) {
+                            continue;
+                        }
+                        ulong got = Iroca.Bits.Window(row, x, n), want = 0UL;
+                        for (int j = 0; j < n; j++) {
+                            want |= At(row, x + j) ? 1UL << j : 0UL;
+                        }
+                        if (got != want) {
+                            return $"Window が違う(列 {x} から {n} 個)";
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
         // ─── 一括の写し(NativeBuffer.CopyParallel。NativePixels.CopyFrom・NativeFloatBuffer の出し入れ) ───
         // 帯に分けても分けなくても、元と全バイト同じ。帯は 1M 画素(4MB)以上なので、その境目の前後・帯の数で割り切れない
         // 大きさ・小さいものを、並列度を変えて写す(並列度 3 では大きいものの帯の数が並列度で頭打ちになる)。
@@ -2082,6 +2235,33 @@ namespace Iroca.UnitRun {
                 CoreParallelism.Override = saved;
             }
             Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
+        }
+
+        // ─── 選択を決めた材料(SelectionCache.DecisionOf)。取り出した手が、決め直さずに同じ決定を使う ───
+
+        private sealed class FakeDecision : SelectionCache.DecisionNote {
+            internal string What;
+            internal override bool SameAs(SelectionCache.DecisionNote other) => other is FakeDecision o && o.What == What;
+        }
+
+        private static unsafe long StoreDecided(SelectionCache c, string key, SelectionCache.DecisionNote decision) {
+            fixed (float* p = new float[12]) {
+                return c.StoreFrom("z", key, p, default, null, null, 0, 0, 4, 3, default, decision);
+            }
+        }
+
+        public static void SelectionCache_DecisionBelongsToTheEntry() {
+            using (var c = new SelectionCache()) {
+                var first = new FakeDecision { What = "a" };
+                long id = StoreDecided(c, "k1", first);
+                Check.True(ReferenceEquals(first, c.DecisionOf("z", id)), "保存した材料を返す");
+                Check.True(c.TryRekey("z", "k2", new FakeDecision { What = "a" }, 4, 3, default), "同じ材料なので鍵だけ替わる");
+                Check.True(ReferenceEquals(first, c.DecisionOf("z", id)), "鍵を付け替えても同じ項目");
+                long id2 = StoreDecided(c, "k3", null);
+                Check.True(c.DecisionOf("z", id) == null, "替わった項目の番号では引けない");
+                Check.True(c.DecisionOf("z", id2) == null, "材料を添えなければ null");
+                Check.True(c.DecisionOf("other", id2) == null && c.DecisionOf("z", 0) == null, "無いゾーン・番号 0");
+            }
         }
 
         // ─────────────── 選択キャッシュの強さのランレングス(NativeRunLengthFloats) ───────────────
@@ -2519,7 +2699,11 @@ namespace Iroca.UnitRun {
             public string[] Retained;   // 最後に渡された、残すゾーンの一覧(呼ばれていなければ null)
             public void RetainZones(ICollection<string> liveZoneIds) => Retained = liveZoneIds.ToArray();
             public string Settled;      // 最後に渡された、操作の終わったゾーン
-            public void KeepNewest(string zoneId) => Settled = zoneId;
+            public SelectionCache.DecisionNote SettledBy;   // そのとき確定した選択の材料
+            public void KeepNewest(string zoneId, SelectionCache.DecisionNote used) {
+                Settled = zoneId;
+                SettledBy = used;
+            }
             public void AddRef() => System.Threading.Interlocked.Increment(ref _refs);
             public void Dispose() => System.Threading.Interlocked.Decrement(ref _refs);
         }
@@ -2574,12 +2758,13 @@ namespace Iroca.UnitRun {
         public static void SelectionCacheScene_RetainOnlyReachesTheScene() {
             using (var c = new SelectionCache()) {
                 c.RetainOnly(new[] { "a" });   // 地図が無くても落ちない
-                c.SettleZone("a");
+                c.SettleZone("a", null);
                 var got = c.AcquireScene(4, 3, () => new FakeScene(4, 3));
                 c.RetainOnly(new[] { "a", "b" });   // 選択の項目が 1 つも無くても、地図には伝える
                 Check.True(got.Retained != null && got.Retained.SequenceEqual(new[] { "a", "b" }), "残すゾーンを地図へ伝える");
-                c.SettleZone("a");
-                Check.Equal("a", got.Settled, "操作の終わったゾーンを地図へ伝える");
+                var used = new FakeDecision { What = "a" };
+                c.SettleZone("a", used);
+                Check.True(got.Settled == "a" && ReferenceEquals(used, got.SettledBy), "操作の終わったゾーンと、確定した選択の材料を地図へ伝える");
                 got.Dispose();
             }
         }

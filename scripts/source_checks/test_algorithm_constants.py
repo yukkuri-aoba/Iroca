@@ -54,6 +54,7 @@ SCOPE_EXCLUDE = {
     "Code/Core/NativeBools.cs": "メモリ管理",
     "Code/Core/NativePixels.cs": "メモリ管理",
     "Code/Core/NativeWorkPool.cs": "メモリ管理",
+    "Code/Core/Foundation/ThreadArray.cs": "メモリ管理",
     "Code/Core/SelectionCache.cs": "キャッシュ",
     # 保存形式と、利用者が変える設定の既定値
     "Code/Core/IrocaPresetData.cs": "保存形式",

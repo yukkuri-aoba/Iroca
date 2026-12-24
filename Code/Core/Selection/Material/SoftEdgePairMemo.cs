@@ -2,7 +2,6 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace Iroca {
     /// <summary>
@@ -228,9 +227,8 @@ namespace Iroca {
             int over = 0;
             try {
                 var po = CoreParallelism.Options();
-                Parallel.For(box.MinY, box.MaxY + 1, po, () => new long[RecentSlots], (y, loopState, recent) => {
+                RowLoop.For(box.MinY, box.MaxY + 1, po, () => ThreadArray<long>.Rent(RecentSlots), (y, recent) => {
                     if (Volatile.Read(ref over) != 0) {
-                        loopState.Stop();
                         return recent;
                     }
                     int* rowLabels = labels + (long)y * w;
@@ -262,7 +260,6 @@ namespace Iroca {
                                 if (Interlocked.CompareExchange(ref tempKeys[slot], key, -1L) == -1L) {
                                     if (Interlocked.Increment(ref count) > maxPairs) {
                                         Volatile.Write(ref over, 1);
-                                        loopState.Stop();
                                         return recent;
                                     }
                                     break;
@@ -275,7 +272,7 @@ namespace Iroca {
                         }
                     }
                     return recent;
-                }, recent => { });
+                }, ThreadArray<long>.Return);
                 if (over != 0 || count == 0) {
                     return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
                 }

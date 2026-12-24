@@ -21,6 +21,29 @@ namespace Iroca {
 #endif
         }
 
+        /// <summary>1 行ぶんのビット列 row の、列 x から n 個(1〜63)のビット。列 x のビットが最下位に来る。x + n は行の幅まで。</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static unsafe ulong Window(ulong* row, int x, int n) {
+            int k = x >> 6, s = x & 63;
+            ulong v = row[k] >> s;
+            if (s + n > 64) {
+                v |= row[k + 1] << (64 - s);
+            }
+            return v & ((1UL << n) - 1UL);
+        }
+
+        /// <summary>行に並ぶ 64 個のビット c のうち、±d(1〜63)以内に立っているビットがある位置。left・right は左右の隣の 64 個。</summary>
+        internal static ulong Near(ulong left, ulong c, ulong right, int d) {
+            if (c == ~0UL || (left | c | right) == 0UL) {
+                return c;
+            }
+            ulong near = c;
+            for (int j = 1; j <= d; j++) {
+                near |= (c >> j) | (right << (64 - j)) | (c << j) | (left >> (64 - j));
+            }
+            return near;
+        }
+
         /// <summary>1 行ぶんのビット列 row で、列 x 以上 x1 以下の、最初に立っているビットの列。無ければ x1 より大きい値。</summary>
         internal static unsafe int Next(ulong* row, int x, int x1) {
             if (x > x1) {

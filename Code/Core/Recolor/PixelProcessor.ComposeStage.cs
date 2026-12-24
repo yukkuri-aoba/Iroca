@@ -1,6 +1,5 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -90,7 +89,7 @@ namespace Iroca {
                     ? NextRecolorMemoEpoch() : 0;
                 // rcMaxX<0 はマッチ画素なし → 全画素 continue で何もしないのと同じ(出力不変)。
                 if (rcMaxX >= 0) {
-                    Parallel.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegMidMap == null ? new RemixMemo() : null, (y, loopState, remixMemo) => {
+                    RowLoop.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegMidMap == null ? RemixMemo.Rent() : default, (y, remixMemo) => {
                         int rowOff = y * w;
                         long lastRemixKey = -1L;
                         long lastPairKey = -1L;
@@ -215,7 +214,7 @@ namespace Iroca {
                                             }
                                         }
                                     }
-                                    if (remixMemo != null) {
+                                    if (remixMemo.Active) {
                                         rd = remixMemo.Get(rkey, band, bandLabel, op, in rcParams, regMid, regUp, fSlot);
                                     } else if (rkey == lastRemixKey && regMid == lastRemixMid && regUp == lastRemixUp) {
                                         rd = lastRemix;
@@ -275,7 +274,7 @@ namespace Iroca {
                             SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
                         }
                         return remixMemo;
-                    }, remixMemo => { });
+                    }, remixMemo => remixMemo.Return());
                 }
                 _sub.Mark(SpRecolorLoop);
                 debug?.RecordStage(zone.id, DebugStages.Recolor, ToManaged(strength, len), w, h);
@@ -322,13 +321,27 @@ namespace Iroca {
         }
 
         // 混ぜ直しの差の控え(スレッドごとに 1 つ。成分別 L マップが無いゾーンだけ: 同じ領域・同じ色なら差は同じ)。衝突したら計算し直して上書きするだけ。
-        private sealed class RemixMemo {
+        // 中身(1 本 100KB を超える)は作業配列のプールから借りる。管理配列で作ると、色や許容範囲を動かしている間、コマごとに
+        // 2MB 近くが Mono のヒープに積もり、1 秒に 1 回ほど GC が回って、そのコマだけ 20〜30ms 遅れた(2026-12-24)。
+        private readonly struct RemixMemo {
             private const int RemixSlots = 4096;
-            private readonly long[] _keys = new long[RemixSlots];
-            private readonly RemixDelta[] _values = new RemixDelta[RemixSlots];
+            private readonly long* _keys;
+            private readonly RemixDelta* _values;
 
-            public RemixMemo() {
-                System.Array.Fill(_keys, -1L);
+            private RemixMemo(byte* buffer) {
+                _keys = (long*)buffer;
+                _values = (RemixDelta*)(_keys + RemixSlots);
+                new System.Span<long>(_keys, RemixSlots).Fill(-1L);
+            }
+
+            public bool Active => _keys != null;
+
+            public static RemixMemo Rent() => new RemixMemo(s_bytePool.Rent(RemixSlots * (sizeof(long) + sizeof(RemixDelta))));
+
+            public void Return() {
+                if (Active) {
+                    s_bytePool.Return((byte*)_keys);
+                }
             }
 
             public RemixDelta Get(long key, BandPixels band, int label, Color32 op, in RecolorParams p, float regMid, float regUp, uint* fSlot) {

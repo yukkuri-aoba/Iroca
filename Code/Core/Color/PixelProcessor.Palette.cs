@@ -324,8 +324,10 @@ namespace Iroca {
 
                 // 1) 画素ごとに表の位置(スロット)を求めて index に書く。隣の画素と同じ色が続くことが
                 //    多いので、直前の色と同じなら表を引かない。
-                Parallel.For(0, h, po, (y, state) => {
-                    if (Volatile.Read(ref overflow) != 0) { state.Stop(); return; }
+                RowLoop.For(0, h, po, y => {
+                    if (Volatile.Read(ref overflow) != 0) {
+                        return;
+                    }
                     int row = y * w;
                     uint lastKey = 0;
                     int lastSlot = -1;
@@ -345,7 +347,6 @@ namespace Iroca {
                                 if (prev == 0) {
                                     if (Interlocked.Increment(ref inserted) > maxColors) {
                                         Volatile.Write(ref overflow, 1);
-                                        state.Stop();
                                         return;
                                     }
                                     break;
@@ -399,7 +400,7 @@ namespace Iroca {
                 sub?.Mark(SpPaletteIds);
                 // 3) スロット番号を色番号へ置き換える。
                 var slotToIdL = slotToId;
-                Parallel.For(0, h, po, y => {
+                RowLoop.For(0, h, po, y => {
                     int row = y * w;
                     for (int x = 0; x < w; x++) {
                         index[row + x] = slotToIdL[index[row + x]];
@@ -425,9 +426,9 @@ namespace Iroca {
 
         /// <summary>色番号(と塗りの並びの番号。PaintList)[0,count) を固定幅のチャンクに分けて並列に処理する。</summary>
         private static void ForEachPaletteChunk(int count, ParallelOptions po, Action<int, int> body) {
-            const int Chunk = 4096;
+            const int Chunk = 256;
             int chunks = (count + Chunk - 1) / Chunk;
-            Parallel.For(0, chunks, po, c => {
+            RowLoop.For(0, chunks, po, c => {
                 int k0 = c * Chunk;
                 body(k0, Math.Min(count, k0 + Chunk));
             });

@@ -1,7 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Diagnostics;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -76,9 +75,9 @@ namespace Iroca {
                     var incLocal = zb.IncludedPx;
                     int incMinX = w, incMaxX = -1, incMinY = h, incMaxY = -1;
                     object incGate = new object();
-                    Parallel.For(0, h, po,
+                    RowLoop.For(0, h, po,
                         () => (minX: w, maxX: -1, minY: h, maxY: -1),
-                        (y, _, loc) => {
+                        (y, loc) => {
                             int rowOff = y * w;
                             int first = -1, last = -1;
                             for (int x = 0; x < w; x++) {

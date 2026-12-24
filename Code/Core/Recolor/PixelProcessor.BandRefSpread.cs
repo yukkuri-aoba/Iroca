@@ -1,7 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +10,8 @@ namespace Iroca {
     internal static unsafe partial class PixelProcessor {
         // 配る先の 1 画素ずつ、この距離(画素)までを輪で探す。見つからなかったものだけ、窓(余白はこの倍から倍々)で探す。結果には効かない。
         private const int SpreadFirstMargin = 16;
+        // 1 つのスレッドがまとめて受け持つ、配る先・列の数。結果には効かない。
+        private const int SpreadBlock = 64;
 
         /// <summary>
         /// 塗る帯の升の画素のうち地図に値が無いものへ、4 近傍の距離で最も近い地図のある画素の基準(mid・up の組)を配る。
@@ -41,8 +42,8 @@ namespace Iroca {
             float* gotMid = scratch.Float(count, clear: false), gotUp = scratch.Float(count, clear: false);
             bool* done = scratch.Bool(count, clear: true);
             // 地図は全部決まるまで書かないので、配る先どうしは独立(分け方で変わるのは、輪を始める距離だけ)。
-            Parallel.ForEach(Partitioner.Create(0, count), po, range =>
-                NearestRefsOnRings(boxMid, boxUp, w, bw, bh, targets, range.Item1, range.Item2, gotMid, gotUp, done));
+            RowLoop.For(0, (count + SpreadBlock - 1) / SpreadBlock, po, b =>
+                NearestRefsOnRings(boxMid, boxUp, w, bw, bh, targets, b * SpreadBlock, Math.Min(count, (b + 1) * SpreadBlock), gotMid, gotUp, done));
             int* open = scratch.Int(count, clear: false);
             int openCount = 0;
             for (int j = 0; j < count; j++) {
@@ -80,7 +81,7 @@ namespace Iroca {
                         Solve(t, buffers, po);
                     }
                 } else {
-                    Parallel.For(0, windowCount, po, () => new SpreadBuffers(largest), (t, _, buffers) => {
+                    RowLoop.For(0, windowCount, po, () => new SpreadBuffers(largest), (t, buffers) => {
                         Solve(t, buffers, null);
                         return buffers;
                     }, buffers => buffers.Dispose());
@@ -112,7 +113,7 @@ namespace Iroca {
             int words = (bw + 63) >> 6;
             ulong* marks = (ulong*)scratch.Long(checked(words * bh), clear: false);
             int* rowStart = scratch.Int(bh + 1, clear: true);
-            Parallel.For(0, bh, po, y => {
+            RowLoop.For(0, bh, po, y => {
                 rowStart[y + 1] = MarkSpreadTargets(strength, mid, band, (y + minY) * w + minX, bw, marks + (long)y * words);
             });
             for (int y = 0; y < bh; y++) {
@@ -123,7 +124,7 @@ namespace Iroca {
                 return null;
             }
             int* targets = scratch.Int(count, clear: false);
-            Parallel.For(0, bh, po, y => {
+            RowLoop.For(0, bh, po, y => {
                 int at = rowStart[y];
                 if (at == rowStart[y + 1]) {
                     return;
@@ -341,8 +342,8 @@ namespace Iroca {
                 }
                 Columns(0, ww);
             } else {
-                Parallel.For(0, wh, po, Row);
-                Parallel.ForEach(Partitioner.Create(0, ww), po, range => Columns(range.Item1, range.Item2));
+                RowLoop.For(0, wh, po, Row);
+                RowLoop.For(0, (ww + SpreadBlock - 1) / SpreadBlock, po, b => Columns(b * SpreadBlock, Math.Min(ww, (b + 1) * SpreadBlock)));
             }
         }
 

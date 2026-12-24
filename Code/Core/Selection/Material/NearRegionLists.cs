@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace Iroca {
     /// <summary>
@@ -96,7 +95,7 @@ namespace Iroca {
                 var made = new Made[chunks];
                 var listOf = new int[_regionCount + 1];     // 領域 → 塊の中の一覧の番号 + 1(0 = この回では作っていない)
                 var chunkOf = new int[_regionCount + 1];
-                Parallel.For(0, chunks, CoreParallelism.Options(), () => new Scratch(_regionCount), (c, state, scratch) => {
+                RowLoop.For(0, chunks, CoreParallelism.Options(), () => new Scratch(_regionCount), (c, scratch) => {
                     scratch.Length = 0;
                     var starts = new List<int>();
                     for (int k = chunkStart[c]; k < chunkStart[c + 1]; k++) {
@@ -256,7 +255,7 @@ namespace Iroca {
         /// <summary>印 from の付いた領域の一覧に載っている領域へ、印 into を付ける(from の一覧は <see cref="Ensure"/> 済み)。</summary>
         public void MarkListed(bool[] from, bool[] into) {
             // 書くのは true だけなので、同じ領域へ別の仕事が同時に書いてもよい。
-            Parallel.For(1, _regionCount + 1, CoreParallelism.Options(), o => {
+            RowLoop.For(1, _regionCount + 1, CoreParallelism.Options(), o => {
                 if (!from[o]) {
                     return;
                 }

@@ -156,7 +156,7 @@ namespace Iroca {
                 int nTgt = 0;
                 // 1) 印を消し、弱める候補を探す。候補は範囲のごく一部なので、強さと混色帯の被覆率だけで先にふるい、画素の色は
                 //    残ったものだけ読む(不透明・使えるの印を範囲の全部に付けると、画素の列を端から端まで読むことになる)。
-                Parallel.For(0, wH, po, ly => {
+                RowLoop.For(0, wH, po, ly => {
                     int y = wy0 + ly;
                     int liRow = ly * wW;
                     new Span<byte>(flag + liRow, wW).Clear();
@@ -231,7 +231,7 @@ namespace Iroca {
                 dist = s_bytePool.Rent(wLen);
                 float* seedTb = (float*)seedOf, seedEb = (float*)queue;
                 rowSeeds = s_intPool.Rent(wH);
-                Parallel.For(0, wH, po, ly => {
+                RowLoop.For(0, wH, po, ly => {
                     int y = wy0 + ly;
                     int liRow = ly * wW;
                     int* tileRow = tileDist + (ly / PaleTile) * tW;
@@ -276,7 +276,7 @@ namespace Iroca {
                 sT = s_floatPool.Rent(nSeed);
                 sE = s_floatPool.Rent(nSeed);
                 rowQ = s_intPool.Rent(wH);
-                Parallel.For(0, wH, po, ly => {
+                RowLoop.For(0, wH, po, ly => {
                     int id = rowSeeds[ly];
                     int idEnd = ly + 1 < wH ? rowSeeds[ly + 1] : nSeed;
                     int nq = 0;
@@ -308,7 +308,7 @@ namespace Iroca {
                     rowQ[ly] = nSeedQ;
                     nSeedQ += n;
                 }
-                Parallel.For(0, wH, po, ly => {
+                RowLoop.For(0, wH, po, ly => {
                     int k = rowQ[ly], kEnd = ly + 1 < wH ? rowQ[ly + 1] : nSeedQ;
                     if (k == kEnd) {
                         return;   // この行に積む種が無い
@@ -460,14 +460,14 @@ namespace Iroca {
                                 pushPass(0);
                                 next = chCnt[0];
                             } else {
-                                Parallel.For(0, nCh, po, claimPass);
-                                Parallel.For(0, nCh, po, countPass);
+                                RowLoop.For(0, nCh, po, claimPass);
+                                RowLoop.For(0, nCh, po, countPass);
                                 for (int ch = 0; ch < nCh; ch++) {
                                     int n = chCnt[ch];
                                     chCnt[ch] = next;
                                     next += n;
                                 }
-                                Parallel.For(0, nCh, po, pushPass);
+                                RowLoop.For(0, nCh, po, pushPass);
                             }
                             fa = lb;
                             fb = next;
@@ -521,7 +521,7 @@ namespace Iroca {
                 ulong* bits = res.Bits;
                 object bboxLock = new object();
                 using (var builder = new PaintListBuilder<MixPaint>()) {
-                    Parallel.For(0, wH, po, builder.NewChunk, (ly, _, chunk) => {
+                    RowLoop.For(0, wH, po, builder.NewChunk, (ly, chunk) => {
                         int y = wy0 + ly;
                         int rMinX = int.MaxValue, rMaxX = -1;
                         int* tileRow = tileDist + (ly / PaleTile) * tW;
@@ -1080,7 +1080,7 @@ namespace Iroca {
             int ox0 = memo.MixMinX, oy0 = memo.MixMinY, ox1 = memo.MixMaxX, oy1 = memo.MixMaxY;
             int nx0 = Mathf.Min(ox0, pg.MinX), ny0 = Mathf.Min(oy0, pg.MinY);
             int nx1 = Mathf.Max(ox1, pg.MaxX), ny1 = Mathf.Max(oy1, pg.MaxY);
-            Parallel.For(ny0, ny1 + 1, po, y => {
+            RowLoop.For(ny0, ny1 + 1, po, y => {
                 float* row = mixAlpha + (long)y * w;
                 bool inRows = y >= oy0 && y <= oy1;
                 for (int x = nx0; x <= nx1; x++) {

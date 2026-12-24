@@ -2,7 +2,6 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.Threading;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Iroca {
@@ -59,9 +58,9 @@ namespace Iroca {
             int sx0 = scan.MinX, sx1 = scan.MaxX;
             object gate = new object();
             var po = CoreParallelism.Options(ct);
-            Parallel.For(scan.MinY, scan.MaxY + 1, po,
+            RowLoop.For(scan.MinY, scan.MaxY + 1, po,
                 () => (minX: w, maxX: -1, minY: h, maxY: -1),
-                (y, _, loc) => {
+                (y, loc) => {
                     // 行の左端から最初の該当まで、右端から最後の該当までだけ読む(間は範囲に影響しない)。
                     // α を見るのは強度が該当した画素だけ(px が null なら見ない)。
                     int rb = y * w;
