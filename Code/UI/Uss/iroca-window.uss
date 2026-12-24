@@ -33,8 +33,10 @@
 .iroca-window__body {
     flex-direction: row;
     flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
+    /* 下限を元の大きさにして、縮めない。0 から伸ばす形(basis 0 と min-height)にすると、足りないときに上部が縮みすぎて、
+     * 書き出し欄の下に空きが出た(2022.3 で実測)。 */
+    flex-shrink: 0;
+    flex-basis: 120px;
     min-height: 120px;
 }
 
@@ -660,6 +662,8 @@
 
 /* 「ソロ」と × の押し間違いを減らす隙間。 */
 .iroca-zone-card__remove {
+    padding-left: 0;
+    padding-right: 0;
     width: 22px;
     flex-shrink: 0;
     margin-left: 8px;
@@ -725,6 +729,16 @@
 /* 字下げ(ほかの項目に従う項目・連続領域のシード)。 */
 .iroca-zone-card__indent {
     margin-left: 15px;
+}
+
+/* 標準の欄は左の余白 3px を持つので、字下げにも足す(足さないと、チェックの印がほかの行より約 3px 左に出た)。 */
+.iroca-zone-card__field.iroca-zone-card__indent {
+    margin-left: 18px;
+}
+
+/* シードのボタンの行も、ほかの欄の入力の左端にそろえる(標準の欄は、ラベルと入力の間に 2px 空く)。 */
+.iroca-zone-card__seed-buttons {
+    padding-left: 2px;
 }
 
 .iroca-zone-card__field-label {
