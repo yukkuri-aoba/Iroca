@@ -209,6 +209,9 @@ namespace Iroca {
         /// <summary>☰(並べ替えの取っ手)。</summary>
         public VisualElement Handle => _handle;
 
+        /// <summary>見出しの行(開くカードが替わるとき、ここを画面の同じ位置に留める)。</summary>
+        public VisualElement Header => _header;
+
         /// <summary>本文を畳んでいるか(畳んだ本文も、全部開いたときの高さを測れるように、隠して並べてある)。</summary>
         public bool Collapsed => _collapsed;
 
@@ -541,26 +544,33 @@ namespace Iroca {
             }
         }
 
-        private void OnCardPointerDown(PointerDownEvent e) => Pressed(e.target as VisualElement);
+        private void OnCardPointerDown(PointerDownEvent e) {
+            if (Pressed(e.target as VisualElement)) {
+                _section.BeginPress();
+            }
+        }
 
         /// <summary>
         /// カードのどこかを押した(<paramref name="target"/> = 押した要素。internal はテストも呼ぶため)。押したゾーンを直す対象に
         /// する。× は押したゾーンを消すだけで、直す対象を替えない(替えると、消した後に同じ位置の別のゾーンが直す対象になる)。
         /// 畳んだカードを押したら、ほかのカードの欄(色のウィンドウ・打ちかけの入力)を手放す: 押した人は次へ移った。手放さないと、使用中
         /// として畳む/開くの切り替えを待ち、押したカードが開かない(ZoneListSection.ZoneToExpand)。
+        /// 戻り値 = このカードを直す対象にした(× を押した・ゾーンが消えているなら false)。
         /// </summary>
-        internal void Pressed(VisualElement target) {
+        internal bool Pressed(VisualElement target) {
             if (target != null && (target == _remove || _remove.Contains(target))) {
-                return;
+                return false;
             }
             int index = _section.IndexOf(this);
             if (index < 0) {
-                return;
+                return false;
             }
             if (_collapsed) {
                 Host.ReleaseZoneFields();
             }
+            _section.NotePressed(this);
             Host.SetCurrentZoneIndex(index);
+            return true;
         }
 
         /// <summary>このカードの本文の入力欄(スライダーの数値欄を含む)に打っている途中か。</summary>

@@ -230,6 +230,7 @@ namespace Iroca {
             }
             SetCurrentZoneIndex(Editing.AddZoneFromSample(picked, uv));
             zonesFoldout = true;
+            ShowCurrentZoneCard();
             // 別ウィンドウ(プレビュー・マスク編集)も描き直す(新しいゾーンの見本・カーソル)。
             RequestRepaint();
         }
@@ -371,6 +372,7 @@ namespace Iroca {
             if (index >= 0) {
                 SetCurrentZoneIndex(index);
                 zonesFoldout = true;
+                ShowCurrentZoneCard();
             }
             RequestRepaint();
         }
@@ -420,6 +422,7 @@ namespace Iroca {
                 } else {
                     SetCurrentZoneIndex(Editing.AddZoneFromSample(pick.picked, pick.uv));
                     zonesFoldout = true;
+                    ShowCurrentZoneCard();
                 }
             });
             return repick;

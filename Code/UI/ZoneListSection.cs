@@ -44,7 +44,34 @@ namespace Iroca {
 
         // 使用中の欄のために畳む/開くの切り替えを待っている間、空いたかを時々見る(ZoneToExpand)。
         private IVisualElementScheduledItem _expandWait;
+        private bool _expandWaiting;
         private const long ExpandWaitMs = 250;
+
+        // カードを押してから離すまで(BeginPress)。イベントを受ける先(パネルの根)も覚える。
+        private bool _pressing;
+        private VisualElement _pressRoot;
+
+        // 押して直すゾーンを替えたカードの鍵(開くカードが替わるまで)。
+        private string _pressedKey;
+
+        // 開くカードが替わった後、画面の同じ位置に留めるカード(HoldCard)と、替わる前の見出しの位置(見える範囲の上端から)。
+        private ZoneCard _heldCard;
+        private float _heldAt;
+        private bool _heldPressed;
+
+        // 見える範囲に入れるカードの鍵(ShowCard)と、配置が落ち着くのを待つ予定。
+        private string _revealKey;
+        private IVisualElementScheduledItem _settle;
+        private bool _settling;
+        private const long SettleMs = 60;
+        // 開くカードを替えてから、まだ配置が決まっていないか(重い処理が挟まると、待つ時間が配置より先に過ぎる)。待ち直しは回数で切る。
+        private bool _awaitingLayout;
+        private int _settleTries;
+        private const int MaxSettleTries = 50;
+
+        // 前に写したときの、直しているゾーンとゾーンの並び(欄の外で直すゾーンを替えたかを見る。NoteCurrentZone)。
+        private string _notedCurrentKey;
+        private readonly List<string> _notedKeys = new List<string>();
 
         // 色の 2 行の色見本に残す幅(スポイトのボタンと並ぶサンプルカラーの色見本が潰れないように)と、カードの枠の余白＋ボタン間隔。
         private const float ColorSwatchMinWidth = 56f;
@@ -221,6 +248,7 @@ namespace Iroca {
                 if (!_byKey.TryGetValue(_keys[i], out var card)) {
                     card = new ZoneCard(this, _keys[i]);
                     card.Handle.AddManipulator(new ZoneDragManipulator(this, card));
+                    card.RegisterCallback<GeometryChangedEvent>(_ => KeepCardInPlace());
                     _byKey.Add(_keys[i], card);
                 }
                 if (_cards.IndexOf(card) != i) {
@@ -229,7 +257,10 @@ namespace Iroca {
                 }
             }
 
+            int current = Host.CurrentZoneIndex;
+            NoteCurrentZone(current);
             if (!open) {
+                StopMoving();
                 return;
             }
 
@@ -244,12 +275,27 @@ namespace Iroca {
                     contentW - CardChrome - IrocaUiConsts.Layout.EyedropperButtonWidth - ColorSwatchMinWidth))
                 : labelW;
 
-            int current = Host.CurrentZoneIndex;
             int expanded = ZoneToExpand(zones, current);
+            bool switching = false;
+            for (int i = 0; i < zones.Count; i++) {
+                switching |= _byKey[_keys[i]].Collapsed != (expanded >= 0 && i != expanded);
+            }
+            if (switching && current >= 0 && current < zones.Count) {
+                HoldCard(_byKey[_keys[current]], _keys[current] == _pressedKey);
+            }
             for (int i = 0; i < zones.Count; i++) {
                 var card = _byKey[_keys[i]];
                 card.ApplyLabelWidth(labelW, colorLabelW);
                 card.Refresh(zones[i], expanded >= 0 && i != expanded, zones.Count >= 2 && i == current);
+            }
+            if (!_pressing && !_expandWaiting) {
+                _pressedKey = null;
+            }
+            // 開くカードがまた替わったら待ち直す。替えるのを待っている間は、見せるのも待つ。
+            if (switching || (_revealKey != null && !_settling && !_expandWaiting)) {
+                _awaitingLayout |= switching;
+                _settleTries = 0;
+                StartSettle();
             }
         }
 
@@ -278,6 +324,7 @@ namespace Iroca {
         /// 変えない(掴んだカードの位置がずれる)。
         /// </summary>
         private int ZoneToExpand(List<ColorZone> zones, int current) {
+            _expandWaiting = false;
             if (zones.Count < 2 || current < 0 || current >= zones.Count) {
                 return -1;
             }
@@ -295,7 +342,8 @@ namespace Iroca {
             }
             int now = CurrentlyExpanded();
             int want = FitsWhenAllOpen(total, visible, now >= 0) ? -1 : current;
-            bool inUse = want != now && Host.ZoneFieldsInUse();
+            bool inUse = want != now && FieldsInUse();
+            _expandWaiting = inUse;
             if (inUse) {
                 WaitForFieldsToFree();
             } else {
@@ -322,10 +370,14 @@ namespace Iroca {
         /// </summary>
         internal static int ChooseExpanded(int want, int now, bool fieldsInUse) => fieldsInUse ? now : want;
 
+        // 開くカードを替えてはいけない間か。ウィンドウの側の「使用中」(IrocaWindow.ZoneFieldsInUse)に、カードを押してから離すまでを足す。
+        // 見出しの余白やカードの地を押したときは、ポインタを捕捉する要素が無いので PointerHeld では分からない。
+        internal bool FieldsInUse() => _pressing || Host.ZoneFieldsInUse();
+
         private void WaitForFieldsToFree() {
             if (_expandWait == null) {
                 _expandWait = schedule.Execute(() => {
-                    if (!Host.ZoneFieldsInUse()) {
+                    if (!FieldsInUse()) {
                         _expandWait.Pause();
                         Refresh();
                     }
@@ -367,6 +419,167 @@ namespace Iroca {
                 }
             }
             return anyCollapsed ? open : -1;
+        }
+
+        // ───────────── 押している間・開くカードが替わった後の位置 ─────────────
+
+        /// <summary>
+        /// カードを押した(<see cref="ZoneCard"/> から)。離すまで開くカードを替えない: 押した瞬間に替えると、上のカードの本文が消えた分だけ、
+        /// 押したカードがマウスの下から逃げる。直すゾーンの番号は押した時に替わっている。
+        /// </summary>
+        internal void BeginPress() {
+            EndPress();
+            _pressing = true;
+            // 離したことは根で先に受ける(TrickleDown)。どこで離しても届き、押した要素のクリックはその後にそのまま効く。
+            _pressRoot = panel?.visualTree;
+            _pressRoot?.RegisterCallback<PointerUpEvent>(OnPressUp, TrickleDown.TrickleDown);
+            _pressRoot?.RegisterCallback<PointerCancelEvent>(OnPressCancel, TrickleDown.TrickleDown);
+            _pressRoot?.RegisterCallback<PointerCaptureOutEvent>(OnPressCaptureOut, TrickleDown.TrickleDown);
+            _pressRoot?.RegisterCallback<PointerMoveEvent>(OnPressMove, TrickleDown.TrickleDown);
+        }
+
+        /// <summary>カードを押していた手を離した。</summary>
+        internal void EndPress() {
+            if (!_pressing) {
+                return;
+            }
+            _pressing = false;
+            _pressRoot?.UnregisterCallback<PointerUpEvent>(OnPressUp, TrickleDown.TrickleDown);
+            _pressRoot?.UnregisterCallback<PointerCancelEvent>(OnPressCancel, TrickleDown.TrickleDown);
+            _pressRoot?.UnregisterCallback<PointerCaptureOutEvent>(OnPressCaptureOut, TrickleDown.TrickleDown);
+            _pressRoot?.UnregisterCallback<PointerMoveEvent>(OnPressMove, TrickleDown.TrickleDown);
+            _pressRoot = null;
+            // 開くカードを替えるのは次のエディタの更新(いま届いているクリックの処理が済んでから)。
+            Host.RequestRepaint();
+        }
+
+        private void OnPressUp(PointerUpEvent e) => EndPress();
+
+        private void OnPressCancel(PointerCancelEvent e) => EndPress();
+
+        // ボタンやスライダーを押したときは、押した要素がポインタを捕捉し、離した知らせは根を通らないことがある。
+        private void OnPressCaptureOut(PointerCaptureOutEvent e) => EndPress();
+
+        // ウィンドウの外や、押して出た別のウィンドウの上で離すと、離した知らせが来ないことがある。ボタンを押していない移動が来たら離している。
+        private void OnPressMove(PointerMoveEvent e) {
+            if (e.pressedButtons == 0 || (e.imguiEvent != null && e.imguiEvent.rawType == EventType.MouseMove)) {
+                EndPress();
+            }
+        }
+
+        /// <summary>カードを押して直すゾーンを替える(ウィンドウへ書く前に呼ぶ)。替わった後、押したカードを画面の同じ位置に留める。</summary>
+        internal void NotePressed(ZoneCard card) {
+            _pressedKey = card.Key;
+        }
+
+        /// <summary>
+        /// ゾーンのカードを見える範囲に入れる(ゾーンを足した後に呼ぶ)。足したカードは一覧の末尾＝画面の外にできることがあり、次に決める
+        /// 「変更先カラー」がどこか分からなかった。動かすのは、開くカードが替わり終わって配置が落ち着いてから 1 回だけで、カードが全部
+        /// 見えていれば動かさない。
+        /// </summary>
+        internal void ShowCard(int index) {
+            var zones = Zones;
+            if (zones == null || index < 0 || index >= zones.Count) {
+                return;
+            }
+            zones[index]?.EnsureId();
+            _revealKey = KeyOf(zones[index], index);
+        }
+
+        // 直すゾーンが欄の外で替わった(プレビューの右クリックの「直すゾーンを変える」・マスク編集ウィンドウの編集対象)なら、そのカードを
+        // 見せる。カードを押したときは見えているので動かさない。ゾーンの並びも一緒に変わったとき(削除・Undo・並べ替え・テクスチャの
+        // 切り替え)は、直すゾーンを選んだのではないので動かさない。
+        private void NoteCurrentZone(int current) {
+            string key = current >= 0 && current < _keys.Count ? _keys[current] : null;
+            bool sameZones = _notedKeys.Count == _keys.Count;
+            for (int i = 0; sameZones && i < _keys.Count; i++) {
+                sameZones = _notedKeys[i] == _keys[i];
+            }
+            if (sameZones && key == _notedCurrentKey) {
+                return;
+            }
+            if (sameZones && key != null && key != _pressedKey) {
+                _revealKey = key;
+            }
+            _notedCurrentKey = key;
+            _notedKeys.Clear();
+            _notedKeys.AddRange(_keys);
+        }
+
+        // 開くカードを替える直前に、直しているカードの見出しの位置を覚える(覚えている間にまた替わったら、最初の位置のまま)。
+        // 押したのでなければ(ウィンドウの高さが変わったなど)、見出しが見えているときだけ留める。
+        private void HoldCard(ZoneCard card, bool pressed) {
+            if (_heldCard == card) {
+                _heldPressed |= pressed;
+                return;
+            }
+            _heldCard = null;
+            if (!Host.CanMoveSettingsScroll || !Host.TryGetSettingsSpan(card.Header, out float top, out float bottom)) {
+                return;
+            }
+            float at = top - Host.SettingsScrollY;
+            if (!pressed && (at < 0f || at + bottom - top > Host.SettingsVisibleHeight)) {
+                return;
+            }
+            _heldCard = card;
+            _heldAt = at;
+            _heldPressed = pressed;
+        }
+
+        /// <summary>
+        /// 開くカードが替わって配置が決まったら、留めているカードの見出しが替わる前と同じ高さに来るように設定列のスクロールを動かす
+        /// (カードと設定列の中身の大きさ・位置が変わるたびに呼ばれる)。先頭まで来ていて動かせない分は残る。動かす先は配置だけで決まり、
+        /// 今のスクロールの位置によらないので、配置の途中で何度呼ばれても行き過ぎない。
+        /// </summary>
+        internal void KeepCardInPlace() {
+            _awaitingLayout = false;
+            if (_heldCard == null || !Host.TryGetSettingsSpan(_heldCard.Header, out float top, out float bottom)) {
+                return;
+            }
+            float y = top - _heldAt;
+            // 押したカードの見出しは、必ず見える範囲に入れる。そうでなければ、位置を留めるだけ(見せるために寄せない)。
+            Host.MoveSettingsScroll(y, _heldPressed ? top : y, _heldPressed ? bottom : y);
+        }
+
+        /// <summary>カードを留める・見せるのをやめる(利用者が自分でスクロールした・欄をたたんだ)。</summary>
+        internal void StopMoving() {
+            _heldCard = null;
+            _revealKey = null;
+            _awaitingLayout = false;
+        }
+
+        // 配置が落ち着くのを待つ(待っている間に開くカードがまた替わったら、待ち直す)。
+        private void StartSettle() {
+            _settle?.Pause();
+            _settling = true;
+            _settle = schedule.Execute(EndSettle).StartingIn(SettleMs);
+        }
+
+        private void EndSettle() {
+            _settling = false;
+            if (_awaitingLayout && ++_settleTries < MaxSettleTries) {
+                StartSettle();
+                return;
+            }
+            _awaitingLayout = false;
+            _heldCard = null;
+            // 使用中の欄を待っている間は、開くカードが替わってから見せる。
+            if (_revealKey == null || _expandWaiting) {
+                return;
+            }
+            if (!_byKey.TryGetValue(_revealKey, out var card) || !Host.CanMoveSettingsScroll) {
+                _revealKey = null;
+                return;
+            }
+            bool placed = Host.TryGetSettingsSpan(card, out float top, out float bottom);
+            if (!placed && ++_settleTries < MaxSettleTries) {
+                StartSettle();   // 足したばかりで、まだ配置されていない
+                return;
+            }
+            _revealKey = null;
+            if (placed) {
+                Host.MoveSettingsScroll(Host.SettingsScrollY, top, bottom);
+            }
         }
 
         // ───────────── 並べ替え(☰ のドラッグ) ─────────────

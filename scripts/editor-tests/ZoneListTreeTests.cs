@@ -283,6 +283,69 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(1, _win.CurrentZoneIndex, "× を押したら直す対象が替わった");
         }
 
+        // カードを押してから離すまでは、開くカードを替えない(押した瞬間に替えると、上のカードの本文が消えた分だけ、押したカードがマウスの
+        // 下から逃げる)。余白を押したときも同じ(ポインタを捕捉する要素が無い)。直す対象は押した時に替わる。
+        [Test]
+        public void PressingACard_HoldsTheOpenCardsUntilRelease() {
+            AddZones("服", "靴", "帽子");
+            var card = Card(1);
+            Assert.IsTrue(card.Pressed(card), "カードの余白を押したのに、直す対象にしなかった");
+            Assert.IsFalse(card.Pressed(Q<Button>(card, "iroca-zone-remove")), "× を押したのに、直す対象にした");
+            Section.BeginPress();
+            Assert.IsTrue(Section.FieldsInUse(), "押している間に開くカードを替えうる");
+            Assert.AreEqual(1, _win.CurrentZoneIndex);
+            Section.EndPress();
+            Assert.IsFalse(Section.FieldsInUse(), "離した後も待ったまま");
+        }
+
+        // 足したゾーン・欄の外(プレビューの右クリックなど)で選んだゾーンのカードは見せる。押したカードは見えているので動かさない。
+        // 直すゾーンを選んだのではない変化(削除)でも動かさない。
+        [Test]
+        public void CardIsRevealed_OnlyWhenAddedOrChosenOutsideTheList() {
+            AddZones("服", "靴", "帽子");
+            _win.RefreshSections();
+            var field = typeof(ZoneListSection).GetField("_revealKey", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(field, "テストの前提: 見せるカードを持つ欄が無い");
+            string Reveal() {
+                _win.RefreshSections();
+                return (string)field.GetValue(Section);
+            }
+            Section.StopMoving();
+            Assert.IsNull(Reveal(), "何もしていないのにカードを見せようとした");
+
+            var card = Card(1);
+            card.Pressed(card);
+            Assert.IsNull(Reveal(), "押したカードを見せようとした");
+
+            _win._maskView.activeMaskTarget = 2;   // プレビューの右クリックの「直すゾーンを変える」と同じ
+            Assert.AreEqual(_win.Session.zones[2].id, Reveal(), "欄の外で選んだゾーンのカードを見せない");
+            Section.StopMoving();
+
+            _win.RemoveZoneFromCard(2);
+            Assert.IsNull(Reveal(), "消しただけで別のカードを見せようとした");
+
+            _win.AddEmptyZoneFromCard();
+            Assert.AreEqual(_win.Session.zones[_win.CurrentZoneIndex].id, Reveal(), "足したゾーンのカードを見せない");
+        }
+
+        // 設定列を動かす先: 全部見えていれば動かさず、外にあれば入るところまで寄せる。入りきらなければ上端を合わせる。同じ所からもう一度
+        // 決めても動かない(配置の途中で何度呼ばれても行き過ぎない)。
+        [Test]
+        public void ScrollTarget_ShowsTheCardAndStaysThere() {
+            const float visible = 300f, content = 1000f;
+            float To(float y, float top, float bottom) => IrocaWindow.ScrollYToShow(y, top, bottom, visible, content);
+            Assert.AreEqual(100f, To(100f, 120f, 380f), "全部見えているのに動かした");
+            Assert.AreEqual(280f, To(100f, 400f, 580f), "下にあるカードの下端まで見せない");
+            Assert.AreEqual(50f, To(100f, 50f, 200f), "上にあるカードの上端まで見せない");
+            Assert.AreEqual(400f, To(100f, 400f, 800f), "入りきらないカードの上端を合わせない");
+            Assert.AreEqual(700f, To(100f, 900f, 1000f), "動ける範囲を越えた");
+            Assert.AreEqual(0f, IrocaWindow.ScrollYToShow(-150f, 20f, 40f, visible, 200f), "中身が短いのに動かした");
+            foreach (var (top, bottom) in new[] { (120f, 380f), (400f, 580f), (400f, 800f), (50f, 200f), (900f, 1000f) }) {
+                float once = To(100f, top, bottom);
+                Assert.AreEqual(once, To(once, top, bottom), "もう一度決めたら動いた");
+            }
+        }
+
         // ウィンドウが掴んでいると言うのに欄が何も掴んでいない(掴んだ途中でスクリプトを読み直して欄が作り直された・捕捉を失った通知が
         // 来なかった)ときも、次に ☰ を押せば掴める。
         [Test]

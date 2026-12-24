@@ -14,6 +14,9 @@ namespace Iroca {
     // 戻すのは、中身が測られて戻す位置までスクロールできる高さになってから(作り直した直後は中身が短く、当てても 0 に切られる)。
     // 戻すまでの間に届く位置の変化(作り直しで 0 になるなど)は覚えない。利用者がホイールかスクロールバーを触ったら、そちらを
     // 優先して戻すのをやめる。中身が伸びないまま(ウィンドウを高くした・ゾーンを消した)待ち続けないよう、待つのは少しの間だけ。
+    //
+    // もう 1 つ、ゾーンの列が、開くカードを替えたときにカードを画面の同じ位置に留める・足したゾーンのカードを見せるために位置を動かす
+    // 入口もここに置く(MoveSettingsScroll ほか。いつ動かすかは ZoneListSection が決める)。
     public partial class IrocaWindow {
         // 設定列の縦のスクロールの位置(殻の ScrollView の scrollOffset.y)。
         [SerializeField] private float _settingsScrollY;
@@ -38,6 +41,9 @@ namespace Iroca {
                 sv.verticalScroller.valueChanged += OnSettingsScrolled;
                 sv.RegisterCallback<WheelEvent>(_ => OnSettingsScrollTouched(), TrickleDown.TrickleDown);
                 sv.verticalScroller.RegisterCallback<PointerDownEvent>(_ => OnSettingsScrollTouched(), TrickleDown.TrickleDown);
+                // 中身の高さが変わったら、ゾーンのカードを留める処理をもう一度合わせる。ScrollView 自身が同じ知らせで動ける範囲を直した後に
+                // 呼ばれる(範囲が古いうちは、当てた位置が前の範囲に切られる)。位置を動かしても配置の計算は走らないので、繰り返さない。
+                sv.contentContainer.RegisterCallback<GeometryChangedEvent>(_ => _zoneSection?.KeepCardInPlace());
             }
             if (!_settingsScrollRestoring) {
                 return;
@@ -59,6 +65,7 @@ namespace Iroca {
         private void OnSettingsScrollTouched() {
             _settingsScrollRestoring = false;
             _settingsScrollShiftUntil = 0;
+            _zoneSection?.StopMoving();
         }
 
         // ───────────── 縦並びと横並びが替わったとき ─────────────
@@ -110,6 +117,57 @@ namespace Iroca {
             if (Mathf.Abs(offset.y - _settingsScrollShiftTo) > 0.5f) {
                 _settingsScroll.scrollOffset = new Vector2(offset.x, _settingsScrollShiftTo);
             }
+        }
+
+        // ───────────── ゾーンのカードを留める・見せる ─────────────
+
+        /// <summary>
+        /// 設定列のスクロールを、こちらから動かしてよいか。再読み込みの後の位置を戻し終えるまでは動かさない(戻す処理が後から上書きする)。
+        /// </summary>
+        internal bool CanMoveSettingsScroll => _settingsScroll != null && _settingsScroll.panel != null
+            && ReferenceEquals(_settingsScroll, _settingsScrollTracked) && !_settingsScrollRestoring;
+
+        /// <summary>設定列の縦のスクロールの位置(殻を組む前は 0)。</summary>
+        internal float SettingsScrollY => _settingsScroll != null ? _settingsScroll.scrollOffset.y : 0f;
+
+        /// <summary>設定列の中の要素の上端と下端(スクロールの中の座標＝位置を動かしても変わらない)。まだ配置されていなければ false。</summary>
+        internal bool TryGetSettingsSpan(VisualElement e, out float top, out float bottom) {
+            top = bottom = 0f;
+            if (_settingsScroll == null || e?.panel == null || float.IsNaN(e.layout.height) || e.layout.height <= 1f) {
+                return false;
+            }
+            var r = e.ChangeCoordinatesTo(_settingsScroll.contentContainer, new Rect(0f, 0f, e.layout.width, e.layout.height));
+            if (float.IsNaN(r.yMin) || float.IsNaN(r.yMax)) {
+                return false;
+            }
+            top = r.yMin;
+            bottom = r.yMax;
+            return true;
+        }
+
+        /// <summary>
+        /// 設定列を <paramref name="y"/> へ動かす(動ける範囲に切る。前と同じなら触らない)。<paramref name="top"/>〜
+        /// <paramref name="bottom"/> が見える範囲から出るなら、入るところまで寄せる(<see cref="ScrollYToShow"/>)。
+        /// </summary>
+        internal void MoveSettingsScroll(float y, float top, float bottom) {
+            float content = _settingsScroll != null ? _settingsScroll.contentContainer.layout.height : float.NaN;
+            float visible = SettingsVisibleHeight;
+            if (!CanMoveSettingsScroll || float.IsNaN(content) || visible <= 0f) {
+                return;
+            }
+            y = ScrollYToShow(y, top, bottom, visible, content);
+            if (Mathf.Abs(y - SettingsScrollY) > 0.5f) {
+                _settingsScroll.scrollOffset = new Vector2(_settingsScroll.scrollOffset.x, y);
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="top"/>〜<paramref name="bottom"/> が見える、<paramref name="y"/> にいちばん近い位置。もう全部見えていれば
+        /// <paramref name="y"/> のまま。見える高さに入りきらないときは上端を合わせる(カードなら見出しと変更先の色が上にある)。
+        /// </summary>
+        internal static float ScrollYToShow(float y, float top, float bottom, float visible, float content) {
+            y = Mathf.Min(Mathf.Max(y, bottom - visible), top);
+            return Mathf.Clamp(y, 0f, Mathf.Max(0f, content - visible));
         }
 
         /// <summary>設定列のスクロールの見えている高さ(殻を組む前・測る前は 0)。</summary>

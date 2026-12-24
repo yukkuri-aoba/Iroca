@@ -59,6 +59,12 @@ namespace Iroca {
             RequestRepaint();
         }
 
+        /// <summary>
+        /// いま直しているゾーンのカードを、設定列の見える範囲に入れる(ゾーンを足した後に呼ぶ。動かすのは配置が落ち着いてから。
+        /// ZoneListSection.ShowCard)。
+        /// </summary>
+        private void ShowCurrentZoneCard() => _zoneSection?.ShowCard(CurrentZoneIndex);
+
         /// <summary>いま直しているゾーンの番号(全ゾーン共通・マスクの欄が無いときは -1)。</summary>
         internal int CurrentZoneIndex => _maskView != null ? _maskView.activeMaskTarget : -1;
 
@@ -151,6 +157,7 @@ namespace Iroca {
             ReleaseZoneFields();
             CancelZoneDrag();
             SetCurrentZoneIndex(Editing.AddZone());
+            ShowCurrentZoneCard();
             RequestRepaint();
         }
 
