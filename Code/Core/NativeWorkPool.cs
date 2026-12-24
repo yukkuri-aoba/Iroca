@@ -36,6 +36,10 @@ namespace Iroca {
         internal long FreeBytes, RentedBytes, PeakRentedBytes;
         // この置き場を使うプールの数(検証用の寝かせる数をプールの数に比例させる。Gate の中で読み書きする)。
         internal int PoolCount;
+        // 区分ごとに残す空きの数。空きは型をまたいで使い回すので、使うプールの上限のうち最大のもの 1 つで数える(Gate の中で読み書きする)。
+        // 返したプールの上限で数えると、float の空きが並んでいるところへ同じ大きさの Color32 を返すたびに捨て、次の手で作り直していた
+        // (2026-12-24。4096 の 64MB の塊 1 つで、初めて書くときのページの用意に数 ms)。
+        internal int MaxPerClass;
     }
 
     /// <summary>型によらない部分(置き場の塊の持ち主として数えるため)。</summary>
@@ -53,7 +57,8 @@ namespace Iroca {
     /// - 貸し出す長さは要求以上(区分の大きさに切り上げる)。中身は 0 にならない(前の持ち主の値が残る。
     ///   ArrayPool と同じ。借りた側が書いてから読む)。前の持ち主は別の型のプールのこともある。
     /// - 区分はバイト数を 2 のべき乗を 8 つに刻んだ大きさ(新しく確保するときの無駄は最大 1/8)。要求の約 2 倍までの区分の
-    ///   空きを、小さい方から使い回し、区分ごとに maxPerClass 個まで手元に残す。空きの塊は <see cref="NativeBlockStore"/> に置く。
+    ///   空きを、小さい方から使い回し、区分ごとに maxPerClass 個(置き場を共有するプールのうち最大のもの)まで手元に残す。
+    ///   空きの塊は <see cref="NativeBlockStore"/> に置く。
     /// - 貸し出し中の塊は解放しない(<see cref="ReleaseFree"/> は空きだけを解放する)。返されたときに残すか解放する。
     /// - 手元に持つ量(置き場の全体の貸し出し中 + 空き)は、直近の貸し出し中の最大量の <see cref="HoldFactor"/> 倍まで。
     ///   新しい塊を作るときに超えるなら、先に空きを大きい順に解放する(区分が合わずに使われない空きが溜まらないように)。
@@ -72,18 +77,17 @@ namespace Iroca {
 
         private readonly NativeBlockStore _store;
         private readonly object _gate;
-        private readonly int _maxPerClass;
         private readonly Dictionary<IntPtr, NativeBlockStore.Block> _rented = new Dictionary<IntPtr, NativeBlockStore.Block>();
         private long _rentedBytes, _peakRentedBytes;
 
         public NativeWorkPool(int maxPerClass) : this(maxPerClass, new NativeBlockStore()) { }
 
         public NativeWorkPool(int maxPerClass, NativeBlockStore store) {
-            _maxPerClass = maxPerClass;
             _store = store;
             _gate = store.Gate;
             lock (_gate) {
                 store.PoolCount++;
+                store.MaxPerClass = Math.Max(store.MaxPerClass, maxPerClass);
             }
         }
 
@@ -293,7 +297,7 @@ namespace Iroca {
                     if (!_store.Free.TryGetValue(b.Bytes, out var list)) {
                         _store.Free[b.Bytes] = list = new List<NativeBlockStore.Block>();
                     }
-                    if (list.Count < _maxPerClass) {
+                    if (list.Count < _store.MaxPerClass) {
                         list.Add(b);
                         PutToFree(b);
                         return;

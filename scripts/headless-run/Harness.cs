@@ -2183,6 +2183,21 @@ namespace Iroca {
                     Check(pool.FreeBytes == 1L * MB * sizeof(float) && pool.RentedBytes == 4L * MB * sizeof(float),
                         $"pool: the largest free block is released over the hold limit (free={pool.FreeBytes}, rented={pool.RentedBytes})");
                     pool.Return(c);
+
+                    // 置き場を共有するプールは、区分ごとに残す数も置き場で 1 つ(最大の上限)。2026-12-24 まで返したプールの上限で数えていて、
+                    // float の空きが並ぶところへ同じ大きさの Color32 を返すたびに捨て、次の処理で作り直していた。
+                    var store = new NativeBlockStore();
+                    var many = new NativeWorkPool<float>(maxPerClass: 3, store);
+                    var few = new NativeWorkPool<int>(maxPerClass: 1, store);
+                    float* m1 = many.Rent(MB), m2 = many.Rent(MB);
+                    int* f1 = few.Rent(MB);
+                    many.Return(m1);
+                    many.Return(m2);
+                    few.Return(f1);
+                    Check(many.FreeBytes + few.FreeBytes == 3L * MB * sizeof(float),
+                        $"pool: a shared store keeps blocks up to the largest limit (free={many.FreeBytes} + {few.FreeBytes})");
+                    many.ReleaseFree();
+                    few.ReleaseFree();
                 }
             }
             pool.ReleaseFree();
