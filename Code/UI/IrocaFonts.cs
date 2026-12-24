@@ -100,7 +100,7 @@ namespace Iroca {
                 return null;
             }
             var fallbacks = new List<FontAsset> { fallback };
-            // 先頭の候補(Meiryo UI)には、いろかの使う記号が全部ある。足すと、どちらの書体にも無い字の出方が変わり、
+            // 先頭の候補(Meiryo UI)には ☰ ▸ ▾ がある(無い ⟳ は、見出しでアイコンに替えている)。足すと、どちらの書体にも無い字の出方が変わり、
             // 使わないフォントの分だけメモリも増えるので、2 番目以降の候補になったときだけ足す。
             if (fallback.faceInfo.familyName != japanese[0].family) {
                 var symbols = CreateInstalled(Symbols);
