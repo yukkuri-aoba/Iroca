@@ -12,15 +12,16 @@ namespace Iroca {
         public double SelectedWeight;
         /// <summary>代表色(0〜255)。</summary>
         public float R, G, B;
-        private readonly float _pad;
+        /// <summary>この領域の画素の強さを決めるときの、核の幅 σ の 1 / (2σ²)(<see cref="MaterialMap.BandWidthOfSide"/>)。</summary>
+        public float InvWidth;
 
-        public SoftEdgeRegion(int area, float r, float g, float b, bool selected) {
+        public SoftEdgeRegion(int area, float r, float g, float b, bool selected, double width) {
             Weight = area;
             SelectedWeight = selected ? area : 0.0;
             R = r;
             G = g;
             B = b;
-            _pad = 0f;
+            InvWidth = (float)(1.0 / (2.0 * width * width));
         }
     }
 }

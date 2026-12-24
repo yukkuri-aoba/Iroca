@@ -16,8 +16,8 @@ namespace Iroca
     /// <item>(a, b) を明度で割り、半径だけ対数で縮めた平面で、領域の面積の分布の山に分ける。同じ素材の陰影は明度が変わっても
     ///   (a, b) / L があまり動かず、彩度の揺れは比で効くので、低彩度は細かく、高彩度は粗く見る平面になる。</item>
     /// <item>山の中を明度の分布の深い谷で分ける(白・灰・黒は同じ山に入る)。両側が輪郭の無い同じ面(<see cref="FaceMap"/>)の中で続いている所は、1 つの布の陰影なので分けない。</item>
-    /// <item>白に近い素材と、なだらかにつながる素材をまとめる。白い布の影は色づくので、白と影が別の山に分かれるが、
-    ///   グラデの続きは同じ素材(なだらかな接触は <see cref="RegionAdjacency.SoftContact"/>)。</item>
+    /// <item>白・灰・黒に近い素材と、なだらかにつながるその影をまとめる(<see cref="IsShade"/>)。白い布の影は色づくので、白と影が別の山に分かれる。
+    ///   色のある布が白へ消える所(影ではなく、色が薄れるだけ)はまとめず、画素ごとの色の濃さだけ塗る(<see cref="TintRegions"/>)。</item>
     /// </list>
     /// <para>
     /// 選んだ素材は、輪郭の無い布の途中で塗りが切れないよう、面ごとに過半でそろえる(<see cref="FaceMap"/>・<see cref="AlignWithinFaces"/>)。
@@ -52,12 +52,10 @@ namespace Iroca
         internal const double LightValleyRatio = 0.3;
         // 面だけの条件: 谷の間の画素が、両側の画素の少ない方のこの割合以上なら、ぼけた輪郭ではなく 1 つの階調なので分けない。
         internal const double LightGradientShare = 0.5;
-        // 白に近い素材のまとめ直し: なだらかな接触の長さ / 小さい方の素材の境界の長さ がこれ以上の組。
+        // 白・灰・黒に近い素材と、その影のまとめ直し: なだらかな接触の長さ / 小さい方の素材の境界の長さ がこれ以上の組。
         internal const double SoftMergeContact = 0.25;
         // 組のどちらかが、色の平面でこの半径以内(白に近い)のときだけ。色のある素材どうしはまとめない(肌と頬の赤みなど)。
         internal const double SoftMergeNeutralRadius = 0.75;
-        // 組の色の平面の距離の上限。
-        internal const double MergeDistance = 2.0;
         // ぼかしの窓の半径(幅の何倍まで見るか)。
         internal const double KernelTruncate = 4.0;
         // これより小さい領域(縁・点)をクリックしたら、色の近い隣の大きい領域へ移る。
@@ -84,12 +82,6 @@ namespace Iroca
         internal const double GlintSoftContact = 0.3;
         internal const double GlintChromaMargin = 0.02;
         internal const int GlintPasses = 3;
-        // 色の平面で近い組をまとめる条件(縞・市松の 2 トーン): 平面の距離、境界のうち相手との接触の割合、
-        // 接触の長さ(同じ面積の正方形の周の何倍か)、面積の釣り合い。
-        internal const double InterleaveDistance = 1.0;
-        internal const double InterleaveContact = 0.7;
-        internal const double InterleaveLength = 3.0;
-        internal const double InterleaveArea = 0.25;
         // 素材の内側を AI 提案の色で絞る管: 提案の中の領域の面積がこれ以上のときだけ。
         internal const double TubeMinEvidence = 64.0;
         // 管の線を引くときの、明度で分ける区間の数。
@@ -120,9 +112,13 @@ namespace Iroca
         // スポイト色がクリックの素材の色と言えるか(その素材のどこかの領域との OkLab の距離)。
         internal const double SampleOnMaterial = 0.03;
 
-        // つまみ(zone.tolerance / 既定)が 1 を超えたら、「白へ判定」の接触の敷居を SoftMergeContact / r に下げたときにクリックの素材とつながる素材(推移的)を足す。足した素材は管(ApplyTube・芯)の検定から外す。
-        private readonly List<(int a, int b, double ss)> _ladderEdges = new List<(int a, int b, double ss)>();
+        // つまみ(zone.tolerance / 既定)が 1 を超えたら、影をまとめる条件の敷居を 1 / r に下げたときにクリックの素材とつながる素材(推移的)を足す(LadderExtra)。足した素材は管(ApplyTube・芯)の検定から外す。
+        private readonly List<(int a, int b, double near)> _ladderEdges = new List<(int a, int b, double near)>();
         private int[] _rootOfSub;
+        // まとめる前の素材の番号 → 色の平面の山の番号。明度の谷で分けた素材どうしは同じ山。
+        private readonly List<int> _peakOfSub = new List<int> { -1 };
+        // まとめる前の素材が、白・灰・黒に近いか(色の平面の半径が SoftMergeNeutralRadius 以内)。
+        private bool[] _neutralSub;
 
         private readonly RegionMap _regions;
         private readonly double[] _lab;
@@ -273,9 +269,13 @@ namespace Iroca
                     MaterialOfRegion[r] = next + SegmentOf(cuts, LightBin(r));
                 }
                 next += cuts.Count + 1;
+                while (_peakOfSub.Count < next) {
+                    _peakOfSub.Add(key);
+                }
             }
             Count = next - 1;
             SubOfRegion = (int[])MaterialOfRegion.Clone();
+            _neutralSub = new bool[Count + 1];
             MergeMaterials(planeA, planeB);
         }
 
@@ -309,14 +309,13 @@ namespace Iroca
             }
         }
 
-        // 素材をまとめる(素材の番号は根の番号のまま。飛び番になる)。色の平面で近い組のうち、次のどちらかを満たすもの:
-        // - 白に近い素材と、なだらかにつながる素材(白飛びへ続くツヤやグラデの続き)
-        // - 互いの境界のほとんどが相手との接触で、接触が面積に比べて長く、面積も釣り合う組(縞・市松の 2 トーン。別の素材ならここまで入り組まない)
+        // 素材をまとめる(素材の番号は根の番号のまま。飛び番になる)。まとめるのは、白・灰・黒に近い素材と、なだらかにつながるその影。
+        // 明度の谷で分けた組(同じ色の山)は、ここでつなぎ直さない。
         /// <summary>素材をまとめる判定の記録(組ごと。追跡の表示用で、判定には使わない)。</summary>
         internal struct MergeRecord {
             public int A, B;
-            public double Distance, RadiusMin, SoftRatio, ContactShare, ContactLength, AreaRatio, WeightA, WeightB;
-            public bool SoftToWhite, Interleaved;
+            public double Distance, RadiusMin, SoftRatio, ContactShare, AreaRatio, WeightA, WeightB;
+            public bool Shade, Merged;
         }
 
         /// <summary>素材の組ごとの、まとめた・まとめなかったの記録(<see cref="MergeMaterials"/>)。</summary>
@@ -340,17 +339,19 @@ namespace Iroca
                 pairs.TryGetValue(key, out var v);
                 pairs[key] = (v.contact + e.Contact, v.soft + e.SoftContact);
             }
-            if (pairs.Count == 0) return;
-
             var weight = new double[m];
             var centerA = new double[m];
             var centerB = new double[m];
+            double[] red = new double[m], green = new double[m], blue = new double[m];
             for (int r = 1; r <= _regions.RegionCount; r++)
             {
                 int k = MaterialOfRegion[r];
                 weight[k] += table[r].Area;
                 centerA[k] += table[r].Area * planeA[r];
                 centerB[k] += table[r].Area * planeB[r];
+                red[k] += table[r].Area * (double)table[r].R;
+                green[k] += table[r].Area * (double)table[r].G;
+                blue[k] += table[r].Area * (double)table[r].B;
             }
             var radius = new double[m];
             for (int k = 0; k < m; k++)
@@ -358,7 +359,17 @@ namespace Iroca
                 double w = Math.Max(weight[k], 1e-6);
                 centerA[k] /= w;
                 centerB[k] /= w;
+                red[k] /= w;
+                green[k] /= w;
+                blue[k] /= w;
                 radius[k] = Math.Sqrt(centerA[k] * centerA[k] + centerB[k] * centerB[k]);
+            }
+
+            for (int k = 0; k < m; k++) {
+                _neutralSub[k] = radius[k] <= SoftMergeNeutralRadius;
+            }
+            if (pairs.Count == 0) {
+                return;
             }
 
             var root = new int[m];
@@ -381,23 +392,25 @@ namespace Iroca
                 double da = centerA[a] - centerA[b], db = centerB[a] - centerB[b];
                 double distance = Math.Sqrt(da * da + db * db);
                 double smaller = Math.Min(weight[a], weight[b]);
-                bool softToWhite = distance <= MergeDistance && Math.Min(radius[a], radius[b]) <= SoftMergeNeutralRadius
-                    && pairs[key].soft >= SoftMergeContact * Math.Max(1.0, Math.Min(border[a], border[b]));
-                bool interleaved = distance <= InterleaveDistance && smaller >= InterleaveArea * Math.Max(weight[a], weight[b])
-                    && pairs[key].contact >= InterleaveContact * Math.Max(border[a], border[b])
-                    && pairs[key].contact >= InterleaveLength * 4.0 * Math.Sqrt(smaller);
+                double soft = pairs[key].soft / Math.Max(1.0, Math.Min(border[a], border[b]));
+                double likeness = _peakOfSub[a] != _peakOfSub[b] && Math.Min(radius[a], radius[b]) <= SoftMergeNeutralRadius
+                    ? ShadeLikeness(red[a] - red[b], green[a] - green[b], blue[a] - blue[b]) : 0.0;
+                bool shade = likeness >= 1.0;
+                bool merged = shade && soft >= SoftMergeContact;
                 records.Add(new MergeRecord {
-                    A = a, B = b, Distance = distance, RadiusMin = Math.Min(radius[a], radius[b]),
-                    SoftRatio = pairs[key].soft / Math.Max(1.0, Math.Min(border[a], border[b])),
+                    A = a, B = b, Distance = distance, RadiusMin = Math.Min(radius[a], radius[b]), SoftRatio = soft,
                     ContactShare = pairs[key].contact / Math.Max(Math.Max(border[a], border[b]), 1e-9),
-                    ContactLength = pairs[key].contact / (4.0 * Math.Sqrt(Math.Max(smaller, 1e-9))),
                     AreaRatio = smaller / Math.Max(Math.Max(weight[a], weight[b]), 1e-9),
-                    WeightA = weight[a], WeightB = weight[b], SoftToWhite = softToWhite, Interleaved = interleaved,
+                    WeightA = weight[a], WeightB = weight[b], Shade = shade, Merged = merged,
                 });
-                if (!softToWhite && !interleaved && distance <= MergeDistance && Math.Min(radius[a], radius[b]) <= SoftMergeNeutralRadius) {
-                    _ladderEdges.Add((a, b, pairs[key].soft / Math.Max(1.0, Math.Min(border[a], border[b]))));
+                if (!merged) {
+                    // まとめる条件にどれだけ近いか(1 で届く)。影らしさと接触の両方が届いたときだけまとめるので、遠い方。
+                    double near = Math.Min(likeness, soft / SoftMergeContact);
+                    if (near > 0.0) {
+                        _ladderEdges.Add((a, b, near));
+                    }
+                    continue;
                 }
-                if (!softToWhite && !interleaved) continue;
                 int ra = Find(a), rb = Find(b);
                 if (ra != rb) root[rb] = ra;
             }
@@ -407,16 +420,28 @@ namespace Iroca
             for (int r = 1; r <= _regions.RegionCount; r++) MaterialOfRegion[r] = Find(MaterialOfRegion[r]);
         }
 
-        // つまみの倍率 r(> 1)で敷居を SoftMergeContact / r に下げたときに、wanted の素材とつながる素材(推移的。wanted に無いもの)。無ければ null。
+        // 色の差(2 つの素材の、色の成分ごとの差)が影の付き方か: 暗い方はどの成分も下がっていて、暗くなった分(いちばん下がらない成分)が、
+        // 色づいた分(成分の下がり方の差)以上。色のある布が白へ消える所や、白い布と別の色の部品がぼけて接する所では、どれかの成分がほとんど下がらない。
+        internal static bool IsShade(double red, double green, double blue) => ShadeLikeness(red, green, blue) >= 1.0;
+
+        // 影らしさ: 暗くなった分 / 色づいた分。1 以上なら影とみなす(IsShade)。どれかの成分が下がっていなければ 0 以下。
+        private static double ShadeLikeness(double red, double green, double blue) {
+            double sign = red + green + blue < 0.0 ? -1.0 : 1.0;
+            double least = Math.Min(sign * red, Math.Min(sign * green, sign * blue)), most = Math.Max(sign * red, Math.Max(sign * green, sign * blue));
+            return most > least ? least / (most - least) : double.PositiveInfinity;
+        }
+
+        // つまみの倍率 r(> 1)で、まとめる条件(影らしさと、なだらかな接触)の敷居をどちらも 1 / r に下げたときに、wanted の素材とつながる素材(推移的。
+        // wanted に無いもの)。無ければ null。条件から遠い組ほど大きな倍率が要るので、つまみをわずかに上げただけで一度に入ることは無い。
         private bool[] LadderExtra(bool[] wanted, double r) {
             if (_rootOfSub == null || _ladderEdges.Count == 0) return null;
-            double threshold = SoftMergeContact / r;
+            double threshold = 1.0 / r;
             var all = (bool[])wanted.Clone();
             bool any = false;
             for (bool changed = true; changed;) {
                 changed = false;
                 foreach (var e in _ladderEdges) {
-                    if (e.ss < threshold) continue;
+                    if (e.near < threshold) continue;
                     int ra = _rootOfSub[e.a], rb = _rootOfSub[e.b];
                     if (ra == rb || all[ra] == all[rb]) continue;
                     all[ra] = true; all[rb] = true;
@@ -671,7 +696,7 @@ namespace Iroca
         }
 
         /// <summary>
-        /// スポイト色の素材。スポイト位置があり、その素材がスポイト色を含むならそれ(同じ色の別の素材と迷わない)。
+        /// スポイト色の素材。スポイト位置があり、その場所の素材がスポイト色を含むならそれ(<see cref="RegionOfSample"/>。同じ色の別の素材と迷わない)。
         /// そうでなければ色がいちばん近い領域の素材(スポイト位置が無いゾーン、自動調整が地色へ置き換えたゾーン)。
         /// </summary>
         internal int MaterialOfColor(UnityEngine.Color color, bool hasUv, UnityEngine.Vector2 uv, int w, int h)
@@ -679,16 +704,34 @@ namespace Iroca
             OkLab.RgbToOklab(color.r, color.g, color.b, out float L, out float a, out float b);
             if (hasUv)
             {
-                int home = HomeRegionOfUv(uv, w, h);
-                if (home > 0)
-                {
-                    int byUv = MaterialOfRegion[AnchorRegion(home)];
-                    for (int r = 1; r <= _regions.RegionCount; r++)
-                        if (MaterialOfRegion[r] == byUv && DistanceTo(r, L, a, b) <= SampleOnMaterial) return byUv;
+                int at = RegionOfSample(HomeRegionOfUv(uv, w, h), L, a, b);
+                if (at > 0) {
+                    return MaterialOfRegion[at];
                 }
             }
             int nearest = NearestRegion(L, a, b);
             return nearest > 0 ? MaterialOfRegion[nearest] : 0;
+        }
+
+        // スポイトの位置 home が指す領域。縁や点なら、寄せた先(AnchorRegion)。寄せた先の素材にスポイト色が無ければ、押した領域そのもの(細い線・小さな点)。どちらの素材にも無ければ 0。
+        private int RegionOfSample(int home, double L, double a, double b) {
+            if (home <= 0) {
+                return 0;
+            }
+            int anchor = AnchorRegion(home);
+            if (HasColor(MaterialOfRegion[anchor], L, a, b)) {
+                return anchor;
+            }
+            return HasColor(MaterialOfRegion[home], L, a, b) ? home : 0;
+        }
+
+        private bool HasColor(int material, double L, double a, double b) {
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (MaterialOfRegion[r] == material && DistanceTo(r, L, a, b) <= SampleOnMaterial) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -698,9 +741,10 @@ namespace Iroca
         public bool[] SelectedRegions(ColorZone zone, int w, int h) => SelectedRegions(zone, w, h, out _);
 
         /// <summary>
-        /// 同じ。glintDecisive は、ツヤの足し方(<see cref="AddGlints"/>)で「淡い側の、ごく小さいことの免除が決め手で足した領域」の印(仮の選択 E。選んだ領域の部分集合)。
+        /// 同じ。glints(null 可。長さは領域の数 + 1)へは、ツヤとして足した領域と、その色と同じなので足した片の印を書く(塗るが、基準色には数えない)。
+        /// glintDecisive は、ツヤの足し方(<see cref="AddGlints"/>)で「淡い側の、ごく小さいことの免除が決め手で足した領域」の印(仮の選択 E。選んだ領域の部分集合)。
         /// </summary>
-        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null)
+        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null)
         {
             int n = _regions.RegionCount;
             var wanted = new bool[Count + 1];
@@ -745,27 +789,23 @@ namespace Iroca
             }
             if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
             glintDecisive = new bool[n + 1];
+            bool[] beforeGlints = glints != null ? (bool[])selected.Clone() : null;
             AddGlints(selected, glintDecisive, trace);
+            for (int r = 1; glints != null && r <= n; r++) {
+                glints[r] = selected[r] && !beforeGlints[r];
+            }
             bool[] beforeAlign = zone.tolerance > ToleranceStandard ? (bool[])selected.Clone() : null;
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace);
+            AddSameColorLeftovers(selected, trace, glints);
             if (beforeAlign != null) {
                 var aligned = (bool[])selected.Clone();
                 WidenInMaterial(selected, zone, wantedAll, trace, skipBackground);
-                RejoinWidened(selected, beforeAlign, aligned, unit, trace);
+                AlignWidened(selected, beforeAlign, aligned, unit, trace);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
                 int seed = HomeRegionOfUv(zone.seedUV, w, h);
-                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, trace);
-            }
-            // 余白(背景の面)は、クリックが背景の上でなければ選ばない(素材の統計は変えない。クリックの素材に余白の色が混ざって入っても、最後に外す)。クリックの場所が無いゾーンは従来どおり。
-            if (skipBackground != null && zone.HasSampleUV) {
-                for (int r = 1; r <= n; r++) {
-                    if (selected[r] && skipBackground[r]) {
-                        selected[r] = false;
-                        trace?.Reject(r, MaterialStage.Widen, MaterialReason.Background);
-                    }
-                }
+                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, skipBackground, trace);
             }
             if (trace != null) {
                 trace.Finish(selected);
@@ -797,8 +837,8 @@ namespace Iroca
                     refine[Faces.FaceOfRegion[r]] = false;
                 }
             }
-            int[] unit = Faces.RefineFaces(refine, out int units);
-            Vote(selected, clicked, unit, units, out share, out line);
+            int[] unit = Faces.RefineFaces(refine);
+            Vote(selected, clicked, unit, Faces.UnitCount, out share, out line);
             for (int r = 1; r < selected.Length; r++) {
                 int u = unit[r];
                 if (selected[r] == share[u] >= line[u]) {
@@ -815,20 +855,46 @@ namespace Iroca
             return unit;
         }
 
-        // つまみで広げて領域が入った単位では、面の段が外した領域も一緒に戻す。beforeAlign・aligned は、面の段の前と後の選択。
-        // 面の段が外すのは管の中(スポイト色に近い側)の領域で、管の外へ広げる段の候補にはならない。戻さないと、広げた布の中の、スポイト色に近い所だけが塗られずに残る。
-        private static void RejoinWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace) {
+        /// <summary>塗った色と同じ色なのに、柄の線などで布から切り離されて残っている片を足す(<see cref="FaceMap.SameColorLeftovers"/>)。</summary>
+        internal void AddSameColorLeftovers(bool[] selected, MaterialTrace trace, bool[] glints = null) {
+            bool[] ofGlint = glints != null ? Faces.MostlyMarked(glints, selected) : null;
+            float[] share = Faces.SameColorLeftovers(selected);
+            for (int r = 1; r < selected.Length; r++) {
+                if (share[r] > 0f) {
+                    selected[r] = true;
+                    trace?.Enter(r, MaterialStage.SameColor, MaterialReason.SameColorAdded, share[r], RegionMap.MajorityShare);
+                    if (glints != null) {
+                        glints[r] = ofGlint[r];
+                    }
+                }
+            }
+        }
+
+        // つまみで広げた後の塗る・塗らないを、面の段と同じ単位でそろえ直す。広げた領域が入った単位は、面の段の前に選ばれていた画素と広げて入った画素を合わせて過半なら丸ごと塗り、
+        // 過半に届かなければ、広げた分も塗らない。どの広さでも、布の途中に切れ目や、スポイト色に近い所だけの塗り残しができない。割合で決めるので、つまみをわずかに上げただけで、面の段が外した所が一度に戻ることも無い。
+        // beforeAlign は面の段の前、aligned は広げる段の前の選択。
+        private void AlignWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace) {
+            var filled = new bool[selected.Length];
             var widened = new HashSet<int>();
             for (int r = 1; r < selected.Length; r++) {
+                filled[r] = selected[r] || beforeAlign[r];
                 if (selected[r] && !aligned[r]) {
                     widened.Add(unit[r]);
                 }
             }
+            Vote(filled, Array.Empty<int>(), unit, Faces.UnitCount, out float[] share, out _);
             for (int r = 1; r < selected.Length; r++) {
-                if (beforeAlign[r] && !selected[r] && widened.Contains(unit[r])) {
-                    selected[r] = true;
-                    trace?.Rejoin(r);
+                int u = unit[r];
+                if (!widened.Contains(u) || aligned[r]) {
+                    continue;
                 }
+                bool paint = share[u] >= RegionMap.MajorityShare;
+                if (paint && !selected[r]) {
+                    trace?.Rejoin(r, share[u], RegionMap.MajorityShare);
+                } else if (!paint && selected[r]) {
+                    trace?.Drop(r, MaterialStage.Widen, MaterialReason.FaceDropped, share[u], RegionMap.MajorityShare);
+                }
+                selected[r] = paint;
             }
         }
 
@@ -883,8 +949,14 @@ namespace Iroca
             }
         }
 
-        private void KeepConnected(bool[] selected, int seed, MaterialTrace trace = null)
+        // margin(余白の印。null 可)は残さず、伝いもしない(布と同じ色の余白を伝うと、離れた部品が全部つながる)。シードが余白の上なら、余白もふつうの領域として扱う。
+        // 透明な所(RegionMap.Clear)は残すが、その先へは伝わらない。
+        private void KeepConnected(bool[] selected, int seed, bool[] margin, MaterialTrace trace = null)
         {
+            bool[] clear = _regions.Clear;
+            if (margin != null && margin[seed]) {
+                margin = null;
+            }
             var reached = new bool[selected.Length];
             var stack = new Stack<int>();
             reached[seed] = true;
@@ -892,10 +964,13 @@ namespace Iroca
             while (stack.Count > 0)
             {
                 int r = stack.Pop();
+                if (clear != null && clear[r] && !clear[seed]) {
+                    continue;
+                }
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++)
                 {
                     int nb = _neighbors[k];
-                    if (selected[nb] && !reached[nb])
+                    if (selected[nb] && !reached[nb] && (margin == null || !margin[nb]))
                     {
                         reached[nb] = true;
                         stack.Push(nb);
@@ -1125,8 +1200,9 @@ namespace Iroca
         /// 画素 p の強さは b = clamp01((p⊥·F⊥) / |F⊥|²)(⊥ は RGB の平均を引いた成分。白の無彩の陰は動かさない)で、画素の色だけで決まる(同じ色は同じ扱い。領域の割れ方・面積に依らない)。
         /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB(境の帯と同じ)。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
+        /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。
         /// </summary>
-        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null) {
+        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null, bool[] margin = null) {
             int n = selected.Length;
             // 仮の選択 E(ツヤの免除が決め手で足した淡い領域)は、島の材料として「選んでいない」ものに数える。升に採った島の E は最後に硬い選択から外す。
             bool[] hard = selected;
@@ -1168,7 +1244,9 @@ namespace Iroca
                     queue.Enqueue(r);
                 }
             }
-            if (queue.Count == 0) return null;
+            if (queue.Count == 0) {
+                return AddSoftTint(hard, null, trace, margin);
+            }
             while (queue.Count > 0) {
                 int r = queue.Dequeue();
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
@@ -1262,6 +1340,71 @@ namespace Iroca
                         result.R[r] = (float)fr; result.G[r] = (float)fg; result.B[r] = (float)fb;
                         result.Count++;
                         result.Area += table[r].Area;
+                    }
+                }
+            }
+            return AddSoftTint(hard, result, trace, margin);
+        }
+
+        // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
+        // 基準より暗くなく、彩度が基準以下)。白・灰に近い素材に限るのは、色のある淡い部品がぼけて接しているだけのとき、その部品へ広げないため。
+        // F は、その領域が接する選んだ領域の色(接していなければ、伝ってきた元の F)。境で強さが 1 から続き、白に近づくほど 0 へ下がる。
+        // 余白(margin)へは広げない: 余白を伝って、離れた別の部品まで升になる。
+        private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
+            int n = selected.Length;
+            RegionInfo* table = _regions.Regions;
+            var reference = new int[n];   // 伝ってきた元の番号(選んだ領域に接する領域は自分)
+            double[] light = new double[n], chroma = new double[n], red = new double[n], green = new double[n], blue = new double[n];   // 基準(F)の明度・彩度・色
+            var queue = new Queue<int>();
+            for (int r = 1; r < n; r++) {
+                if (selected[r] || (result != null && result.On[r])) {
+                    continue;
+                }
+                double contact = 0.0, soft = 0.0;
+                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                    int s = _neighbors[k];
+                    if (selected[s]) {
+                        contact += _neighborContact[k];
+                        double c = _neighborSoft[k];
+                        soft += c;
+                        light[r] += c * _lab[s * 3];
+                        chroma[r] += c * Chroma(s);
+                        red[r] += c * table[s].R;
+                        green[r] += c * table[s].G;
+                        blue[r] += c * table[s].B;
+                    }
+                }
+                if (soft > 0.0 && soft >= RegionMap.MajorityShare * contact) {
+                    light[r] /= soft;
+                    chroma[r] /= soft;
+                    red[r] /= soft;
+                    green[r] /= soft;
+                    blue[r] /= soft;
+                    double mean = (red[r] + green[r] + blue[r]) / 3.0, x = red[r] - mean, y = green[r] - mean, z = blue[r] - mean;
+                    if (x * x + y * y + z * z >= TintLengthMin * TintLengthMin && Fits(r, r)) {
+                        reference[r] = r;
+                        queue.Enqueue(r);
+                    }
+                }
+            }
+            bool Fits(int r, int from) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= light[from] && Chroma(r) <= chroma[from] && OnLine(table, r, red[from], green[from], blue[from], TintLineWidth);
+            while (queue.Count > 0) {
+                int r = queue.Dequeue(), from = reference[r];
+                if (result == null) {
+                    result = new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
+                }
+                result.On[r] = true;
+                result.R[r] = (float)red[from];
+                result.G[r] = (float)green[from];
+                result.B[r] = (float)blue[from];
+                result.Count++;
+                result.Area += table[r].Area;
+                trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
+                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                    int next = _neighbors[k];
+                    if (!selected[next] && reference[next] == 0 && !result.On[next] && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, from)) {
+                        reference[next] = from;
+                        queue.Enqueue(next);
                     }
                 }
             }
@@ -1371,35 +1514,31 @@ namespace Iroca
         /// スポイト色からの OkLab の距離の小さい順(同じなら領域番号順)に、候補の面積の累積が t × (候補の面積の合計)に届くまで
         /// (越える領域は足す)。t = (広さ - 既定) / (1 - 既定)。隣接は見ない。ほかの素材の領域は足さない。
         /// </summary>
-        /// <summary>
-        /// つまみで広げるとき(ラダー・<see cref="WidenInMaterial"/>)に候補と累積の分母から外す背景の領域の印。背景が無い・クリックが背景の上のとき(今の動きのまま)は null。
-        /// 位置の無いゾーン(クリックの場所が無い)は、背景を外す側に倒す。
-        /// </summary>
-        // クリックの領域が縁の細い領域なら、素材を決めるときと同じく隣の地の領域へ移して(AnchorRegion)背景かを見る。
-        private int AnchorOfHome(int home) => home > 0 ? AnchorRegion(home) : 0;
+        // 素材を決めるときと同じ領域(RegionOfSample)。決まらなければ、寄せた先。スポイトの位置が無ければ 0。
+        private int SampleRegion(ColorZone zone, int w, int h) {
+            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
+            if (home <= 0) {
+                return 0;
+            }
+            OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out float L, out float a, out float b);
+            int at = RegionOfSample(home, L, a, b);
+            return at > 0 ? at : AnchorRegion(home);
+        }
 
+        /// <summary>
+        /// 余白として扱う領域の印。クリックが余白の上のとき(余白そのものを塗る)と、余白が無い絵では null。位置の無いゾーンでは余白として扱う。
+        /// 選んだ素材と同じ色の余白は塗るが、再着色の統計に数えず(<see cref="SoftEdge.Uncounted"/>)、ひとつながりの所をたどるとき(連続領域・色移りの升)は伝わらない。
+        /// 違う色の余白は、つまみで広げるときの候補と累積の分母から外す(<see cref="WidenInMaterial"/>)。
+        /// 限界: 画像の 4 辺まで届く平らな服は、画素だけでは余白と見分けられず、余白とみなすことがある。塗り残しは出ないが、しわだけが統計に入るので、地が塗り先より明るく塗られうる。
+        /// </summary>
         internal bool[] BackgroundToSkip(ColorZone zone, int w, int h)
         {
             if (_background == null) {
                 return null;
             }
-            int home = zone.HasSampleUV ? AnchorOfHome(HomeRegionOfUv(zone.sampleUV, w, h)) : 0;
+            int home = SampleRegion(zone, w, h);
             if (home > 0 && _background[home]) {
                 return null;
-            }
-            // 背景の面の上の小さな部品(平らな地に載った細部)をクリックしたときは、背景が素材の本体なので外さない。
-            // 境が過半(MajorityShare)背景に接している領域は、背景の一部とみなす。
-            if (home > 0) {
-                double toBackground = 0, total = 0;
-                for (int k = _neighborStart[home]; k < _neighborStart[home + 1]; k++) {
-                    total += _neighborContact[k];
-                    if (_background[_neighbors[k]]) {
-                        toBackground += _neighborContact[k];
-                    }
-                }
-                if (total > 0 && toBackground >= RegionMap.MajorityShare * total) {
-                    return null;
-                }
             }
             return _background;
         }
@@ -1453,7 +1592,7 @@ namespace Iroca
         /// <summary>
         /// 広さを既定より上げたとき、管そのものを広げる(管が落とした理由と同じ向きに、管のすぐ外から順に入る)。選んだ素材の、まだ選ばれていない領域だけが対象。
         /// s = (広さ − 既定) / (1 − 既定)。明度の範囲の端を、管の端から対象の領域の明度の最小・最大へ s で内挿し、幅のしきいに対する比の上限を 1 から対象の領域の比の最大へ s で内挿する。
-        /// 対象は「管が落とした領域」(明度が管の範囲の外か、幅のしきいの外)だけ。管の中にあるのに芯・なだらかな接触の段(<see cref="KeepCoreAndSoftlyJoined"/>)で外れた領域は戻さない(戻すと、広さが既定をわずかでも超えた所で一度に入って飛ぶ)。面の段で外れた領域は、同じ面の続きが入ったときに一緒に戻る(<see cref="RejoinWidened"/>)。
+        /// 対象は「管が落とした領域」(明度が管の範囲の外か、幅のしきいの外)だけ。管の中にあるのに芯・なだらかな接触の段(<see cref="KeepCoreAndSoftlyJoined"/>)で外れた領域は戻さない(戻すと、広さが既定をわずかでも超えた所で一度に入って飛ぶ)。広げた後は、面の段と同じ単位でそろえ直す(<see cref="AlignWidened"/>)。
         /// 広さが 1 のとき、管が落とした領域の全部が入る。新しい定数は無い。
         /// </summary>
         private void WidenAlongTube(bool[] selected, float[] tube, bool[] wanted, double width, double standard, MaterialTrace trace = null, bool[] skipBackground = null)
@@ -1657,12 +1796,18 @@ namespace Iroca
             /// <summary>色移りの升(<see cref="TintRegions"/>)。領域ごとの On と選んだ側の色 F。無ければ null。</summary>
             public bool[] TintOn;
             public float[] TintR, TintG, TintB;
+            /// <summary>
+            /// 塗るが、再着色の統計(基準色・部品ごとの明るさ)には数えない領域。選んだ素材と同じ色の余白と、ツヤとして足した領域。余白は布の何倍も広いことが、
+            /// ツヤは白い柄の花びらのように数が多いことがあり、数えると布の濃淡の基準が余白や柄の色になる。部品どうしを 1 つにつなぐ働きは、ほかの選んだ領域と同じ。
+            /// 無ければ null。
+            /// </summary>
+            public bool[] Uncounted;
             /// <summary>クリックした色が選んだ側と少なくとも五分になる、選んだ側の票の倍率(1 以上。1 なら従来の式と 1 ビットも変わらない)。</summary>
             public double Lambda = 1.0;
 
             /// <summary>
             /// 帯の写し。一覧・帯の升の印・領域の表は読むだけなので共有し、書き足される升の印(InBand)と選んだ領域(Selected)は別の配列に写す。
-            /// 色移りの升・倍率は写さない(呼ぶ側が書く)。
+            /// 色移りの升・数えない領域・倍率は写さない(呼ぶ側が書く)。
             /// </summary>
             public SoftEdge Copy() {
                 return new SoftEdge {
@@ -1812,6 +1957,81 @@ namespace Iroca
             }
         }
 
+        // 面の片側(選んだ側・選んでいない側)の、色の平均と広がりを出すための和。
+        private struct FaceSide {
+            public double Area, R, G, B, RR, GG, BB, RG, GB, BR;
+
+            public void Add(in RegionInfo region) {
+                double area = region.Area, r = region.R, g = region.G, b = region.B;
+                Area += area;
+                R += area * r;
+                G += area * g;
+                B += area * b;
+                RR += area * r * r;
+                GG += area * g * g;
+                BB += area * b * b;
+                RG += area * r * g;
+                GB += area * g * b;
+                BR += area * b * r;
+            }
+
+            // 単位ベクトル (x, y, z) の向きの、色の標準偏差。
+            public double Deviation(double x, double y, double z) {
+                double mean = (R * x + G * y + B * z) / Area;
+                double square = (RR * x * x + GG * y * y + BB * z * z + 2.0 * (RG * x * y + GB * y * z + BR * z * x)) / Area;
+                return Math.Sqrt(Math.Max(0.0, square - mean * mean));
+            }
+        }
+
+        // 面の片側の番号(BandWidthOfSide の添字)。
+        private int SideOf(int region, bool[] selected) => 2 * Faces.FaceOfRegion[region] + (selected[region] ? 1 : 0);
+
+        /// <summary>
+        /// 面(<see cref="FaceMap"/>)の片側(選んだ側・選んでいない側)ごとの、境の帯の核の幅。上限は width。
+        /// 幅が一定だと、色の近い 2 つの平らな面(黒と濃紺など)が接する所で、選んでいない面の全体が薄く塗られる。向かいの面の票が、この面の平均の色で、
+        /// 選んでいない側なら塗らない強さ(<see cref="PixelProcessor.RecolorMinStrength"/>)に、選んだ側なら全部塗る強さに収まる、いちばん広い幅にする。
+        /// 向かいの面が小さければ票も小さいので、狭まらない。2 つの面の色の広がり(一様に広がっているとみた幅 = 標準偏差の √3 倍)が重なるなら、階調の続きなので狭めない(狭めると、階調の途中に境ができる)。
+        /// </summary>
+        internal double[] BandWidthOfSide(bool[] selected, double width) {
+            var sides = new FaceSide[2 * (Faces.Count + 1)];
+            var widthOfSide = new double[sides.Length];
+            for (int s = 0; s < sides.Length; s++) {
+                widthOfSide[s] = width;
+            }
+            for (int r = 1; r < selected.Length; r++) {
+                sides[SideOf(r, selected)].Add(_regions.Regions[r]);
+            }
+            // 強さは、選んだ票の割合 ρ の smoothstep(ρ / 過半) ≦ 3 (ρ / 過半)²。塗らない強さになる ρ と、選んでいない票に対する選んだ票の比。
+            double faint = Math.Sqrt(PixelProcessor.RecolorMinStrength / 3.0) * RegionMap.MajorityShare, odds = faint / (1.0 - faint);
+            for (int r = 1; r < selected.Length; r++) {
+                if (!selected[r]) {
+                    continue;
+                }
+                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                    int o = _neighbors[k];
+                    if (selected[o] || Faces.FaceOfRegion[r] == Faces.FaceOfRegion[o] || !SoftEdgeContact(k)) {
+                        continue;
+                    }
+                    int on = SideOf(r, selected), off = SideOf(o, selected);
+                    ref FaceSide a = ref sides[on], b = ref sides[off];
+                    double x = b.R / b.Area - a.R / a.Area, y = b.G / b.Area - a.G / a.Area, z = b.B / b.Area - a.B / a.Area;
+                    double distance = Math.Sqrt(x * x + y * y + z * z);
+                    if (!(distance > Math.Sqrt(3.0) * (a.Deviation(x / distance, y / distance, z / distance) + b.Deviation(x / distance, y / distance, z / distance)))) {
+                        continue;
+                    }
+                    // 両側に同じ幅を使う(違う幅だと、境で強さが一度に変わる)。幅は面の片側ごとに 1 つなので、色の近い面と遠い面の両方に接する面では、遠い面との境で両側の幅が違う。
+                    // 境ごとに幅を決めると、色の近い小さな面が並ぶ所で帯が細くなりすぎ、1 階調の揺れが塗る・塗らないに分かれる(試して不採用)。
+                    double limit = Math.Min(WidthFor(distance, b.Area / a.Area), WidthFor(distance, a.Area / b.Area / odds));
+                    widthOfSide[on] = Math.Min(widthOfSide[on], limit);
+                    widthOfSide[off] = Math.Min(widthOfSide[off], limit);
+                }
+            }
+            return widthOfSide;
+        }
+
+        // 距離 distance の色から入る票が、ratio 分の 1 に薄まる核の幅(ratio ≦ 1 なら、どの幅でもよい)。
+        private static double WidthFor(double distance, double ratio) => ratio > 1.0 ? distance / Math.Sqrt(2.0 * Math.Log(ratio)) : double.PositiveInfinity;
+
         private SoftEdge SoftEdgeBandCompute(bool[] selected, double width) {
             if (!(width > 0.0)) {
                 return null;
@@ -1843,15 +2063,16 @@ namespace Iroca
             lists.Ensure(inBand);
             var table = new SoftEdgeRegion[regionCount + 1];
             RegionInfo* infos = _regions.Regions;
+            double[] widthOfSide = BandWidthOfSide(selected, width);
             for (int r = 1; r <= regionCount; r++) {
-                table[r] = new SoftEdgeRegion(infos[r].Area, infos[r].R, infos[r].G, infos[r].B, selected[r]);
+                table[r] = new SoftEdgeRegion(infos[r].Area, infos[r].R, infos[r].G, infos[r].B, selected[r], widthOfSide[SideOf(r, selected)]);
             }
             return new SoftEdge { Lists = lists, Listed = inBand, Selected = (bool[])selected.Clone(), InBand = inBand, Table = table, Width = width };
         }
 
         /// <summary>
         /// 境の帯の強さ: 領域 region(帯の升)の画素(色 r, g, b。0〜255)について、近くの領域 r' の「重み × 代表色 m への近さ」
-        /// K = 面積 × exp(−|c − m|² / (2 width²))(RGB のユークリッド距離)の、選んだ領域の和 / 全部の和を ρ とする。
+        /// K = 面積 × exp(−|c − m|² / (2 σ²))(RGB のユークリッド距離。σ は region の側の核の幅 <see cref="BandWidthOfSide"/>)の、選んだ領域の和 / 全部の和を ρ とする。
         /// ρ は「なだらかにつながる近い色の画素のうち、選んだ画素の割合」で、面積で重みを掛けるので数画素の切れ端は広い面を動かさない。強さ = smoothstep(min(1, 2ρ))。ρ ≥ 0.5(近い色の画素の過半が選ばれている)なら 1 で、そこから外へだけ落ちる
         /// (0.5 は多数決の点)。分母が 0(下溢れ)のときは、region が選ばれていれば 1、いなければ 0。和は double で番号の昇順に取る。帯の外は 0。
         /// </summary>
@@ -1859,7 +2080,7 @@ namespace Iroca
             if (!edge.Listed[region]) {
                 return edge.Selected[region] ? 1f : 0f;
             }
-            double inv = 1.0 / (2.0 * edge.Width * edge.Width);
+            double inv = edge.Table[region].InvWidth;
             double num = 0.0, den = 0.0;
             byte[] page = edge.Lists.Page(region, out int at, out int count);
             fixed (byte* packed = page)
@@ -1892,7 +2113,7 @@ namespace Iroca
             if (region <= 0 || !edge.Listed[region]) {
                 return 1.0;
             }
-            double inv = 1.0 / (2.0 * edge.Width * edge.Width);
+            double inv = edge.Table[region].InvWidth;
             double sel = 0.0, un = 0.0;
             foreach (int near in edge.Lists.ToArray(region)) {
                 SoftEdgeRegion q = edge.Table[near];
@@ -1924,7 +2145,7 @@ namespace Iroca
                 fb = b;
                 return true;
             }
-            double inv = 1.0 / (2.0 * edge.Width * edge.Width);
+            double inv = edge.Table[region].InvWidth;
             SoftEdgeKernel.Sums sums = default;
             byte[] page = edge.Lists.Page(region, out int at, out int count);
             fixed (byte* packed = page)
@@ -2259,31 +2480,28 @@ namespace Iroca
             return false;
         }
 
+        // 選んだ素材のうち、色が管の幅から外れる領域と、管の上端より明るい領域を外す。暗い側では外さない: 影は色の比を保ったまま暗くなるので、同じ素材の暗い所は
+        // 同じ布の影(提案が見た明度から離れた領域は、次の段 KeepCoreAndSoftlyJoined が、なだらかにつながる分だけ残す)。明るい側は、白に近づくほど色の比が
+        // 決まらなくなり、紺と白い布が同じ素材に入ることがあるので、上端で切る。
         internal void ApplyTube(bool[] selected, float[] tube, MaterialTrace trace = null)
         {
             for (int r = 1; r < selected.Length; r++)
             {
                 if (!selected[r]) continue;
                 double L = _lab[r * 3];
-                double residual;
-                double chroma;
+                double residual, chroma;
                 if (trace != null) {
                     residual = TubeResidual(tube, L, _lab[r * 3 + 1], _lab[r * 3 + 2], out chroma, out double tangential);
                     trace.Tangential[r] = (float)tangential;
                 } else {
                     residual = TubeResidual(tube, L, _lab[r * 3 + 1], _lab[r * 3 + 2], out chroma);
                 }
-                if (L < tube[1] || L > tube[2] || !WithinWidth(tube, residual, chroma)) {
+                if (L > tube[2]) {
                     selected[r] = false;
-                    if (trace != null) {
-                        if (L < tube[1]) {
-                            trace.Drop(r, MaterialStage.Tube, MaterialReason.TubeLightLow, L, tube[1]);
-                        } else if (L > tube[2]) {
-                            trace.Drop(r, MaterialStage.Tube, MaterialReason.TubeLightHigh, L, tube[2]);
-                        } else {
-                            trace.Drop(r, MaterialStage.Tube, MaterialReason.TubeWidth, residual, TubeWidthLimit(tube, chroma));
-                        }
-                    }
+                    trace?.Drop(r, MaterialStage.Tube, MaterialReason.TubeLightHigh, L, tube[2]);
+                } else if (!WithinWidth(tube, residual, chroma)) {
+                    selected[r] = false;
+                    trace?.Drop(r, MaterialStage.Tube, MaterialReason.TubeWidth, residual, TubeWidthLimit(tube, chroma));
                 }
             }
         }
@@ -2318,6 +2536,53 @@ namespace Iroca
                 perRegion[0] = 0f;
             }
             int material = PickMaterial(home, perRegion);
+            UnityEngine.Color pressedColor = zone.sampleColor;
+            UnityEngine.Vector2 pressedUv = zone.sampleUV;
+            TuneToMaterial(zone, home, material, perRegion, w, h);
+            // 縁や点を押したら隣の大きな面や提案の素材へ寄せるが、寄せた先を塗っても押した所が塗られないなら、縁ではなく、それ自身の色の線や点。押した領域の素材に戻す。
+            if (MaterialOfRegion[home] != material && !IsPainted(SelectedRegions(zone, w, h), home)) {
+                zone.sampleColor = pressedColor;
+                zone.sampleUV = pressedUv;
+                TuneToMaterial(zone, home, MaterialOfRegion[home], perRegion, w, h);
+            }
+        }
+
+        // 押した領域 home が塗られるか: 選んだ領域か、選んだ領域とほかの領域の混色(縁。混色の帯が被覆率で塗る)。混色は、選んだ色が過半のときだけ塗られたとみる
+        // (白い布の黒い点を押すと、点の中の濃淡は「白が少しだけ混ざった黒」とも読めるが、塗られる強さはその少しだけで、押した所は元の色のまま残る)。
+        // ぼけた縁は何段もの領域に分かれるので、混色の両端は、home の隣ではなく、home の面の外側に接する領域から探す。
+        private bool IsPainted(bool[] selected, int home) {
+            if (selected[home]) {
+                return true;
+            }
+            int[] face = Faces.FaceOfRegion;
+            RegionInfo* table = _regions.Regions;
+            // 色(8 bit に丸めた代表色)ごとに 1 つだけ調べる(粗い布では、外側の領域が数万ある)。
+            Dictionary<int, int> on = new Dictionary<int, int>(), off = new Dictionary<int, int>();
+            for (int r = 1; r < selected.Length; r++) {
+                if (face[r] != face[home]) {
+                    continue;
+                }
+                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                    int o = _neighbors[k];
+                    if (face[o] != face[home]) {
+                        (selected[o] ? on : off).TryAdd(((int)Math.Round(table[o].R) << 16) | ((int)Math.Round(table[o].G) << 8) | (int)Math.Round(table[o].B), o);
+                    }
+                }
+            }
+            var pressed = new UnityEngine.Color32((byte)Math.Round(table[home].R), (byte)Math.Round(table[home].G), (byte)Math.Round(table[home].B), 255);
+            foreach (int a in on.Values) {
+                foreach (int b in off.Values) {
+                    if (RegionMap.OnMixtureSegment(pressed, table[a].R, table[a].G, table[a].B, table[b].R, table[b].G, table[b].B, out float share, out _) && share >= RegionMap.MajorityShare && share < 1f) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // ゾーンを素材に合わせる: 提案に見えた色で管と色の一覧を作り、クリックの色が素材の色でなければ、スポイト色と位置を素材の地色へ移す。
+        private void TuneToMaterial(ColorZone zone, int home, int material, float[] perRegion, int w, int h) {
+            int n = _regions.RegionCount;
             zone.materialTube = perRegion != null ? FitTube(material, perRegion) : null;
             zone.materialSeenColors = null;
             zone.materialSpreadColors = null;
@@ -2359,7 +2624,7 @@ namespace Iroca
                 return;
             }
             RegionInfo* table = _regions.Regions;
-            // 地色は、クリックの色の仲間(まとめる前の素材 = SubOfRegion)の中でいちばん大きい領域。素材は白へ続く色をまとめる(選ぶ範囲)が、
+            // 地色は、クリックの色の仲間(まとめる前の素材 = SubOfRegion)の中でいちばん大きい領域。素材は白とその影をまとめる(選ぶ範囲)が、
             // 地色まで素材の全体の最大にすると、同じ素材に入った純白の余白が地色になって、淡い色味の面の基準が白に乗ってしまう。
             int sub = GroundSub(home, material, perRegion);
             int largest = GroundRegion(material, sub);
@@ -2407,8 +2672,7 @@ namespace Iroca
             if (mine <= 0) {
                 return zone.sampleColor;
             }
-            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
-            int anchor = home > 0 ? AnchorRegion(home) : 0;
+            int anchor = SampleRegion(zone, w, h);
             int sub = anchor > 0 && MaterialOfRegion[anchor] == mine ? SubOfRegion[anchor] : 0;
             int largest = GroundRegion(mine, sub);
             if (largest == 0) {
@@ -2426,6 +2690,9 @@ namespace Iroca
             int anchor = AnchorRegion(home);
             if (MaterialOfRegion[anchor] == material) {
                 return SubOfRegion[anchor];
+            }
+            if (MaterialOfRegion[home] == material) {
+                return SubOfRegion[home];
             }
             if (perRegion == null) {
                 return 0;

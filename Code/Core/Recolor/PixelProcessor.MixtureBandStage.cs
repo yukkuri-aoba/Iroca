@@ -44,6 +44,9 @@ namespace Iroca {
             /// 帯が無い・旧い選択のゾーンではいつも真。再着色の段が強さを書き換える所は、必ずここで確かめる(source_checks が見張る)。
             /// </summary>
             public bool MayAdjust(int i) => !Active || !IsSettled(i);
+            /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.SoftEdge.Uncounted"/>)か。</summary>
+            public bool IsUncounted(int i) => HasUncounted && Edge.Uncounted[_labels[i]];
+            public bool HasUncounted => Edge != null && Edge.Uncounted != null;
             /// <summary>画素の領域が選ばれているか(帯があるときだけ。領域の数の表から引く)。</summary>
             public bool SelectedAt(int i) => Edge.Selected[_labels[i]];
         }
@@ -291,6 +294,33 @@ namespace Iroca {
                         MixtureStrengthRecorder.Record(run, zone, strengthForRecolor, mixAlpha,
                             rcMinX, rcMinY, rcMaxX, rcMaxY);
                     }
+                }
+                else if (z.MaterialSelected && run.UseDecontamination && rcMaxX >= 0) {
+                    // 新しい選択の、混色帯モードでないゾーン(白・灰の布など): 弱い強さの縁の画素を、近くの素材の色を差し替えて塗る(AnalyzeShareEdges)。
+                    var memo = z.Memo;
+                    float* mixAlpha = z.Buffers.MixAlphaOrRent(len);
+                    if (!memo.Ready) {
+                        bool* mixExcluded = null;
+                        if (commonMask != null || zoneMask != null) {
+                            mixExcluded = z.Buffers.MaskExcludedOrRent(len);
+                            FillExcludedRect(mixExcluded, w, Mathf.Max(0, rcMinX - decontaminationRadius), Mathf.Max(0, rcMinY - decontaminationRadius),
+                                Mathf.Min(w - 1, rcMaxX + decontaminationRadius), Mathf.Min(h - 1, rcMaxY + decontaminationRadius),
+                                maskColOf, maskRowBase, commonMask, zoneMask, po);
+                        }
+                        using (var builder = new PaintListBuilder<MixPaint>()) {
+                            AnalyzeShareEdges(originalPixels, strengthForRecolor, w, h, decontaminationRadius, zRegMidMap, zRegUpMap, zRegLmid, includedPx,
+                                builder, mixAlpha, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
+                            memo.Mix = builder.Build();
+                        }
+                        memo.MixMinX = rcMinX; memo.MixMinY = rcMinY; memo.MixMaxX = rcMaxX; memo.MixMaxY = rcMaxY;
+                    } else {
+                        if (memo.Mix == null) {
+                            throw new System.InvalidOperationException("段の控えに縁の並びが無い");
+                        }
+                        RestoreMixAlpha(memo, mixAlpha, w, po);
+                    }
+                    PaintMixtureBand(memo.Mix, originalPixels, decontaminatedPixels, in rcParams, zRegLmid, z.MaterialColor, CoreParallelism.Options(cancellationToken));
+                    mixAlphaLocal = mixAlpha;
                 }
                 _sub.Mark(SpMixBand);
 

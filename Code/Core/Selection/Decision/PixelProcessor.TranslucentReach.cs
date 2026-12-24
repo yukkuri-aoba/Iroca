@@ -7,6 +7,9 @@ using UnityEngine;
 
 namespace Iroca {
     internal static unsafe partial class PixelProcessor {
+        // 新しい選択で、つながっていなければ外す画素か。完全に透明な画素(α = 0)は外さない(MaterialStrengthRows.IsClear)。
+        private static bool IsFaint(Color32 c) => c.a != 0 && c.a < OpaqueAlphaMin;
+
         /// <summary>画像の半透明の画素(領域に入る、α &lt; OpaqueAlphaMin の画素)の、行ごとの数と左右の端。画像だけで決まる。</summary>
         internal sealed class TranslucentRows {
             /// <summary>行 y より前にある数(長さ 行数 + 1)。</summary>
@@ -21,15 +24,18 @@ namespace Iroca {
                 X1 = new int[h];
             }
 
-            /// <summary>半透明の画素を数える。1 つも無ければ null。labels は画素の領域の番号(0 = 透明)。</summary>
+            /// <summary>半透明の画素を数える。外すことがある画素(完全に透明でないもの)が 1 つも無ければ null。labels は画素の領域の番号(0 = 透明な塗りつぶし)。</summary>
             public static TranslucentRows Find(Color32* px, int* labels, int w, int h) {
                 var rows = new TranslucentRows(h);
+                int faint = 0;
                 RowLoop.For(0, h, CoreParallelism.Options(), y => {
                     Color32* p = px + (long)y * w;
                     int* label = labels + (long)y * w;
                     int count = 0, first = w, last = -1;
+                    bool hasFaint = false;
                     for (int x = 0; x < w; x++) {
                         if (p[x].a < OpaqueAlphaMin && label[x] > 0) {
+                            hasFaint |= p[x].a != 0;
                             first = Math.Min(first, x);
                             last = x;
                             count++;
@@ -38,11 +44,14 @@ namespace Iroca {
                     rows.First[y + 1] = count;
                     rows.X0[y] = first;
                     rows.X1[y] = last;
+                    if (hasFaint) {
+                        System.Threading.Volatile.Write(ref faint, 1);
+                    }
                 });
                 for (int y = 0; y < h; y++) {
                     rows.First[y + 1] += rows.First[y];
                 }
-                return rows.Count > 0 ? rows : null;
+                return faint != 0 ? rows : null;
             }
         }
 
@@ -284,6 +293,15 @@ namespace Iroca {
                         }
                     }
                 }
+
+                // 完全に透明な画素は、つながりに依らず残す(境 = 自分の階調)。
+                RowLoop.For(0, h, po, y => {
+                    for (int k = first[y]; k < first[y + 1]; k++) {
+                        if (open.IsClear(xs[k], y)) {
+                            least[k] = own[k];
+                        }
+                    }
+                });
 
                 // 境 at で残る画素の隣 k は、at と自分の階調の大きい方で残る。
                 void Lower(int k, int at) {

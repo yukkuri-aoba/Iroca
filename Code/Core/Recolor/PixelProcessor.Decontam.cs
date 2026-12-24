@@ -40,6 +40,9 @@ namespace Iroca {
         /// このメソッドは BG を局所近傍の strength=0 ピクセルから推定し、
         /// α を RGB 空間の射影で計算して、新色 target で再合成する。
         ///
+        /// shares は、弱い強さが「2 つの色の混ざりの割合」として決まっているか(新しい選択)。真なら、ぼけた縁の途中の画素は固めない(<see cref="IsEdgeShare"/>)。縁の塗りは混色の段(<see cref="AnalyzeShareEdges"/>)が
+        /// 受け持つので、solidifyOnly と一緒に使う。
+        ///
         /// 判定と塗りを分けてある(0.5.0 の E3)。ここは判定(塗り先を読まない): 強さを固める画素は strength に 1 を書き、
         /// α 分解する縁の画素は被覆率と背景の色を paints に積む。塗り(<see cref="PaintDecontamination"/>)が
         /// aaMask[i] = true と decontaminatedPixels[i] = α·塗り先 + (1−α)·背景 を書く。aaMask が立った画素は合成の段が
@@ -52,7 +55,7 @@ namespace Iroca {
             PaintListBuilder<EdgePaint> paints, bool hasMatch = true,
             CancellationToken ct = default, bool* maskExcluded = null,
             int boxMinX = 0, int boxMinY = 0, int boxMaxX = -1, int boxMaxY = -1,
-            bool solidifyOnly = false, BandPixels interiorMix = default) {
+            bool solidifyOnly = false, BandPixels interiorMix = default, bool shares = false) {
             // solidifyOnly(混色帯モード)では縁を分解しない(DecomposeAaPixel を呼ばない)ので、paints は null でよい。
             // そうでないときは要る。
             if (paints == null && !solidifyOnly) {
@@ -85,13 +88,13 @@ namespace Iroca {
             if (candCount * winSide * winSide <= costRatio * boxArea) {
                 DecontaminateAaDirect(originalPixels, strength, w, h, sampleColor, radius,
                     interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
-                    boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix);
+                    boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix, shares);
                 return;
             }
 
             DecontaminateAaBanded(originalPixels, strength, w, h, sampleColor, radius,
                 interiorThreshold, interiorBgDensityMin, paints, maskExcluded,
-                boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix);
+                boxMinX, boxMinY, boxMaxX, boxMaxY, solidifyOnly, decontamPo, interiorMix, shares);
         }
 
         /// <summary>
@@ -213,7 +216,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default, bool shares = false) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
@@ -249,7 +252,10 @@ namespace Iroca {
                     }
                     float density = cnt;
                     if (density < interiorBgDensityMin) {
-                        strength[i] = 1f;   // 背景が実質無い=選択の内部(矩形全体の経路と同じ)
+                        // 背景が実質無い=選択の内部(矩形全体の経路と同じ)
+                        if (!shares || !IsEdgeShare(originalPixels, strength, w, h, x, y, radius, maskExcluded)) {
+                            strength[i] = 1f;
+                        }
                         continue;
                     }
                     if (solidifyOnly) {
@@ -259,6 +265,52 @@ namespace Iroca {
                 }
                 return chunk;
             }, _ => { });
+        }
+
+        // 近くに塗らない画素が(ほとんど)無い弱い画素 (x, y) が、数画素かけてぼけた縁の途中か。上下左右のどれかへ、強さが増えずに下がっていく画素だけを伝って
+        // (ThinEdgeReach 画素まで)塗らない画素に着き、その着いた所のまわりの過半が塗らない画素なら、縁。着かないか、着いた先が点のように小さいなら、細かい線や質感の
+        // 間で割合を読み違えた画素なので、選択の内部として固める。
+        // 縁の置き換えは並列に固めながらこれを呼ぶが、伝う途中の画素は、同じ向きへ伝って同じ所に着くのでどれも縁で、固められない。固めた画素は強さ 1 で、そこから
+        // 先へは伝わない(固める前も着けなかった画素)。そのため、ほかのスレッドが固めている最中に読んでも結果は変わらない。固めても 1 に届かない段
+        // (SolidifyAchromaInterior)は、全部見終えてから書く。
+        internal static bool IsEdgeShare(Color32* px, float* strength, int w, int h, int x, int y, int radius, bool* maskExcluded) {
+            for (int d = 0; d < 4; d++) {
+                int dx = d == 0 ? 1 : d == 1 ? -1 : 0, dy = d == 2 ? 1 : d == 3 ? -1 : 0;
+                float last = strength[(long)y * w + x];
+                int xx = x, yy = y;
+                for (int k = 1; k <= ThinEdgeReach; k++) {
+                    xx += dx;
+                    yy += dy;
+                    if (xx < 0 || xx >= w || yy < 0 || yy >= h) {
+                        break;
+                    }
+                    float s = strength[(long)yy * w + xx];
+                    if (s <= 0f) {
+                        if (IsMostlyUnpainted(px, strength, w, h, xx, yy, radius, maskExcluded)) {
+                            return true;
+                        }
+                        break;
+                    }
+                    if (s > last || s >= DecontaminationInteriorThreshold) {
+                        break;
+                    }
+                    last = s;
+                }
+            }
+            return false;
+        }
+
+        // (x, y) の ±radius(画像の中だけ)の過半が、背景として使える塗らない画素か(条件は縁の置き換えの背景と同じ)。
+        private static bool IsMostlyUnpainted(Color32* px, float* strength, int w, int h, int x, int y, int radius, bool* maskExcluded) {
+            int x0 = Mathf.Max(0, x - radius), x1 = Mathf.Min(w - 1, x + radius), y0 = Mathf.Max(0, y - radius), y1 = Mathf.Min(h - 1, y + radius);
+            int count = 0;
+            for (int yy = y0; yy <= y1; yy++) {
+                for (int xx = x0; xx <= x1; xx++) {
+                    long j = (long)yy * w + xx;
+                    count += strength[j] <= 0f && px[j].a > 0 && (maskExcluded == null || !maskExcluded[j]) ? 1 : 0;
+                }
+            }
+            return count >= RegionMap.MajorityShare * ((x1 - x0 + 1) * (y1 - y0 + 1));
         }
 
         /// <summary>
@@ -337,7 +389,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default, bool shares = false) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
@@ -437,7 +489,10 @@ namespace Iroca {
                                 // 「実質無い」= 窓面積比 DecontamInteriorBgFrac 未満。点在ピンホール(偽ドナー)は
                                 // 内部扱いで固め、境界(背景に面し密度が高い縁)は従来どおり α 分解されるので
                                 // AA ソフトさは不変。
-                                strength[i] = 1f;
+                                // 新しい選択(shares)の弱い強さは、ぼけた縁の途中なら 2 つの色の混ざりの割合なので固めない(IsEdgeShare。塗るのは混色の段)。
+                                if (!shares || !IsEdgeShare(originalPixels, strength, w, h, x, y, radius, maskExcluded)) {
+                                    strength[i] = 1f;
+                                }
                                 continue;
                             }
                             if (solidifyOnly) {

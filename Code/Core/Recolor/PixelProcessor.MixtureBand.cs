@@ -943,11 +943,12 @@ namespace Iroca {
                                 }
 
                                 if (kind == MixMaterial) {
-                                    // 素材そのもの・素材の濃淡。弱く選択されているなら全強度で塗る(確かな選択は従来どおり)。
+                                    // 素材そのもの・素材の濃淡。弱く選択されているなら全強度で塗る(確かな選択は従来どおり)。新しい選択(orientFree)では、弱い強さは
+                                    // 2 つの色の混ざりの割合として決めた値なので、上書きしない(明るい髪と茶色のように、混ざりの色が素材の影の色に似る境で、全部塗ってしまう)。
                                     // 未選択でも、選択に囲まれた小さな穴(8 方向それぞれ B 以内に確かな選択がある)なら同じく
                                     // 全強度で塗る。色のばらつきで主マッチから漏れた素材の点・列を残さないため。囲まれている
                                     // ことを条件にするので選択の外側へは広がらない(境界の外の画素は外向きの方向に選択が無い)。
-                                    if (!isSolid && (st > 0f || (thinBits != null && (thinBits[y * wpr + kw] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
+                                    if (!isSolid && ((st > 0f && !orientFree) || (thinBits != null && (thinBits[y * wpr + kw] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
                                         mixAlpha[i] = MixAsMaterial;
                                         chunk.Add(new MixPaint { Index = i, Kind = MixPaintMaterial });
                                     }
@@ -965,38 +966,18 @@ namespace Iroca {
                                 if (kind != MixMixture) {
                                     continue;   // 説明できない画素は従来の経路(strength どおり)
                                 }
+                                // 新しい選択: 選ばれた領域の中の画素で、近くに塗らない画素が 1 つも無ければ、混ざる相手が居ない。素材の影らしい色なら、織り目や編み目の
+                                // 暗い糸(素材の濃淡)なので、混色として解かない(解くと、暗い糸の多い所だけ元の色が混ざって、まだらになる)。影らしくない色は別の色の点なので、今までどおり。
+                                if (orientFree && st >= MixSolidStrength
+                                    && (useLocal ? MaterialMap.IsShade(lfR - op.r, lfG - op.g, lfB - op.b) : MaterialMap.IsShade(zRb - op.r, zGb - op.g, zBb - op.b))
+                                    && !AnyUnpainted(unselL, strength, wpr, w, Mathf.Max(sx0, x - B), Mathf.Max(sy0, y - B), Mathf.Min(sx1, x + B), Mathf.Min(sy1, y + B))) {
+                                    continue;
+                                }
 
                                 // F' − F は塗り(PaintMixtureBand)で、素材色をパイプラインが内側を塗るのと同じ関数に通して求める。
                                 // ここでは素材色 F と、F' に要る領域の明るさ(塗り先に依らない)だけを並べる。
                                 if (useLocal) {
-                                    int fAt = setIdx[0];
-                                    if (orientFree && regMidMap != null) {
-                                        // 向きに依らない版は、素材色の画素の並びの先頭(走査の順で先の画素。上下を反転すると変わる)ではなく、
-                                        // 領域の地図の値(明るさ・上端)が最小の画素から引く。
-                                        int best = -1;
-                                        for (int k = 0; k < setN; k++) {
-                                            int j = setIdx[k];
-                                            if (!(regMidMap[j] >= 0f)) {
-                                                continue;
-                                            }
-                                            if (best < 0 || regMidMap[j] < regMidMap[best]
-                                                || (regMidMap[j] == regMidMap[best] && regUpMap != null && regUpMap[j] < regUpMap[best])) {
-                                                best = j;
-                                            }
-                                        }
-                                        if (best >= 0) {
-                                            fAt = best;
-                                        }
-                                    }
-                                    bool hasMapL = regMidMap != null && regMidMap[fAt] >= 0f;
-                                    chunk.Add(new MixPaint {
-                                        Index = i, Alpha = alpha, Kind = MixPaintLocal,
-                                        FR = (byte)Mathf.Clamp(Mathf.RoundToInt(lfR), 0, 255),
-                                        FG = (byte)Mathf.Clamp(Mathf.RoundToInt(lfG), 0, 255),
-                                        FB = (byte)Mathf.Clamp(Mathf.RoundToInt(lfB), 0, 255),
-                                        RegL = hasMapL ? regMidMap[fAt] : regLmid,
-                                        RegU = hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset,
-                                    });
+                                    chunk.Add(LocalMixPaint(i, alpha, lfR, lfG, lfB, setIdx, setN, regMidMap, regUpMap, regLmid, orientFree));
                                 } else {
                                     chunk.Add(new MixPaint { Index = i, Alpha = alpha, Kind = MixPaintZone, FR = zRb, FG = zGb, FB = zBb });
                                 }
@@ -1056,6 +1037,128 @@ namespace Iroca {
             if (k0 + c1 == wpr - 1) {
                 to[c1] &= ~0UL >> (63 - ((w - 1) & 63));
             }
+        }
+
+        /// <summary>
+        /// 新しい選択の、混色帯モードでないゾーン(白・灰・黒の布など。色度で被覆率を測れない)の縁。強さが 0 と 1 の間の画素 p を、近く(±radius)の全部塗る画素の
+        /// 色 F と塗らない画素の色 B の混ざりとみて、p が 2 色の混ざりと言えれば(<see cref="OnMixtureLine"/>)その割合を、言えなければ選択が決めた強さを α として、p + α·(F' − F) で塗る
+        /// (F' は F を素材の内側と同じに再着色した色)。素材の色も塗り先の色も近くから取るので、部品ごとに明るさの違う布でも、縁が内側と続く。
+        /// </summary>
+        private static void AnalyzeShareEdges(Color32* px, float* strength, int w, int h, int radius,
+            float* regMidMap, float* regUpMap, float regLmid, bool* includedPx,
+            PaintListBuilder<MixPaint> plan, float* mixAlpha, int minX, int minY, int maxX, int maxY, bool* maskExcluded, BandPixels interiorMix, ParallelOptions po) {
+            RowLoop.For(minY, maxY + 1, po, plan.NewChunk, (y, chunk) => {
+                int row = y * w;
+                new Span<float>(mixAlpha + row + minX, maxX - minX + 1).Fill(-1f);
+                int* solid = stackalloc int[Mathf.Max((2 * radius + 1) * (2 * radius + 1), 8 * ThinEdgeReach)];
+                for (int x = minX; x <= maxX; x++) {
+                    int i = row + x;
+                    float s = strength[i];
+                    if (!(s > 0f) || s >= DecontaminationInteriorThreshold || !interiorMix.MayAdjust(i) || (includedPx != null && includedPx[i])) {
+                        continue;
+                    }
+                    int solidN = 0, groundN = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+                    for (int yy = Mathf.Max(0, y - radius); yy <= Mathf.Min(h - 1, y + radius); yy++) {
+                        for (int xx = Mathf.Max(0, x - radius); xx <= Mathf.Min(w - 1, x + radius); xx++) {
+                            int j = yy * w + xx;
+                            Color32 c = px[j];
+                            if (strength[j] >= DecontaminationInteriorThreshold) {
+                                solid[solidN++] = j;
+                                fr += c.r; fg += c.g; fb += c.b;
+                            } else if (strength[j] <= 0f && c.a > 0 && (maskExcluded == null || !maskExcluded[j])) {
+                                groundN++;
+                                br += c.r; bg += c.g; bb += c.b;
+                            }
+                        }
+                    }
+                    // 数画素かけてぼけた縁の外寄りでは、全部塗る画素が窓の外にある。輪を 1 画素ずつ広げて、最初に見つかった輪から取る。
+                    for (int d = radius + 1; solidN == 0 && d <= ThinEdgeReach; d++) {
+                        for (int yy = Mathf.Max(0, y - d); yy <= Mathf.Min(h - 1, y + d); yy++) {
+                            int step = yy == y - d || yy == y + d ? 1 : 2 * d;     // 上下の端の行は全部、ほかの行は左右の端だけ
+                            for (int xx = x - d; xx <= x + d; xx += step) {
+                                if (xx < 0 || xx >= w || !(strength[yy * w + xx] >= DecontaminationInteriorThreshold)) {
+                                    continue;
+                                }
+                                Color32 c = px[yy * w + xx];
+                                solid[solidN++] = yy * w + xx;
+                                fr += c.r; fg += c.g; fb += c.b;
+                            }
+                        }
+                    }
+                    if (solidN == 0) {
+                        continue;   // 近くに全部塗る画素が無い(素材そのものが細い)。強さのぶんだけ、ふつうの経路で塗る
+                    }
+                    float fR = (float)fr / solidN, fG = (float)fg / solidN, fB = (float)fb / solidN, alpha = s;
+                    if (groundN > 0) {
+                        float bR = (float)br / groundN, bG = (float)bg / groundN, bB = (float)bb / groundN;
+                        if (OnMixtureLine(px[i], fR, fG, fB, bR, bG, bB, out float t)) {
+                            alpha = Mathf.Clamp01(t);
+                        }
+                    }
+                    chunk.Add(LocalMixPaint(i, alpha, fR, fG, fB, solid, solidN, regMidMap, regUpMap, regLmid, true));
+                    mixAlpha[i] = alpha;
+                }
+                return chunk;
+            }, _ => { });
+        }
+
+        // 色 p が、素材 f と背景 b を通る直線の上にあるか(ずれの許しと両端の差は RegionMap.OnMixtureSegment と同じ)。t は f の割合で、1 を超えるのは素材より背景から
+        // 遠い画素(素材そのもの。周りより明るい糸など)。
+        private static bool OnMixtureLine(Color32 p, float fr, float fg, float fb, float br, float bg, float bb, out float t) {
+            float dr = fr - br, dg = fg - bg, db = fb - bb;
+            t = 0f;
+            if (Mathf.Max(Mathf.Abs(dr), Mathf.Max(Mathf.Abs(dg), Mathf.Abs(db))) < RegionMap.MixtureEndsMin) {
+                return false;
+            }
+            t = ((p.r - br) * dr + (p.g - bg) * dg + (p.b - bb) * db) / (dr * dr + dg * dg + db * db);
+            return Mathf.Max(Mathf.Abs(p.r - (br + t * dr)), Mathf.Max(Mathf.Abs(p.g - (bg + t * dg)), Mathf.Abs(p.b - (bb + t * db)))) <= RegionMap.MixtureResidualMax;
+        }
+
+        // 近くの素材の色 (r, g, b)(setIdx の setN 画素の平均)を、割合 alpha だけ差し替える塗り。塗り先での色は、パイプラインが素材の内側を塗るのと同じ関数で
+        // 求める(PaintMixtureBand)ので、その関数に要る領域の明るさも一緒に持つ。
+        private static MixPaint LocalMixPaint(int i, float alpha, float r, float g, float b, int* setIdx, int setN,
+            float* regMidMap, float* regUpMap, float regLmid, bool orientFree) {
+            int fAt = setIdx[0];
+            if (orientFree && regMidMap != null) {
+                // 向きに依らない版は、素材色の画素の並びの先頭(走査の順で先の画素。上下を反転すると変わる)ではなく、
+                // 領域の地図の値(明るさ・上端)が最小の画素から引く。
+                int best = -1;
+                for (int k = 0; k < setN; k++) {
+                    int j = setIdx[k];
+                    if (!(regMidMap[j] >= 0f)) {
+                        continue;
+                    }
+                    if (best < 0 || regMidMap[j] < regMidMap[best]
+                        || (regMidMap[j] == regMidMap[best] && regUpMap != null && regUpMap[j] < regUpMap[best])) {
+                        best = j;
+                    }
+                }
+                if (best >= 0) {
+                    fAt = best;
+                }
+            }
+            bool hasMapL = regMidMap != null && regMidMap[fAt] >= 0f;
+            return new MixPaint {
+                Index = i, Alpha = alpha, Kind = MixPaintLocal,
+                FR = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                FG = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                FB = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                RegL = hasMapL ? regMidMap[fAt] : regLmid,
+                RegU = hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset,
+            };
+        }
+
+        // 矩形(両端を含む)の、bits の立っている画素の中に、強さが 0 の画素があるか。
+        private static bool AnyUnpainted(ulong* bits, float* strength, int wpr, int w, int x0, int y0, int x1, int y1) {
+            for (int y = y0; y <= y1; y++) {
+                ulong* row = bits + (long)y * wpr;
+                for (int x = Bits.Next(row, x0, x1); x <= x1; x = Bits.Next(row, x + 1, x1)) {
+                    if (!(strength[(long)y * w + x] > 0f)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>(x, y) の ±d(画像の中だけ)に、bits の立っている画素が無いか。</summary>

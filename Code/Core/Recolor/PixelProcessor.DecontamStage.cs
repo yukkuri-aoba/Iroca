@@ -63,14 +63,15 @@ namespace Iroca {
                 // 後段 bbox(ppMin/Max)を渡してデコンタミを実マッチ範囲に限定する。α 分解が
                 // 触るのは 0<strength<threshold の画素だけ=定義上この bbox 内なので出力ビット不変。
                 _sub.Mark(SpDecontamExcl);
-                using (var builder = zMixMode ? null : new PaintListBuilder<EdgePaint>()) {
+                // 新しい選択では、縁は混色の段が、部品ごとの明るさが決まった後に、近くの素材の色で塗る(AnalyzeShareEdges)。ここは内部を固めるだけ。
+                using (var builder = zMixMode || z.MaterialSelected ? null : new PaintListBuilder<EdgePaint>()) {
                     // 前景の色は素材の色(新しい選択では素材の地図の地色。旧の選択ではスポイト色。ZoneState.MaterialColor)。
                     DecontaminateAaBoundary(originalPixels, strength, w, h,
                         z.MaterialColor,
                         decontaminationRadius, effInteriorThreshold,
                         builder, hasPostBox, cancellationToken,
                         deconExcluded, ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        solidifyOnly: zMixMode, interiorMix: MaterialBandOf(run, z));
+                        solidifyOnly: zMixMode || z.MaterialSelected, interiorMix: MaterialBandOf(run, z), shares: z.MaterialSelected);
                     z.Memo.Decontam = builder?.Build();
                 }
                 _sub.Mark(SpDecontam);
@@ -93,7 +94,7 @@ namespace Iroca {
                     // 書いてから読む。混色帯モードでは印は 1 つも立たないので借りずに null(合成の段は「全部 false」と同じに
                     // 読む。4K で 16MB。性能の候補 K4)。デバッグの記録があるときだけは、記録の中身(全部 false の印)を
                     // 変えないよう従来どおり借りる。
-                    if (!zMixMode || debug != null) {
+                    if ((!zMixMode && !z.MaterialSelected) || debug != null) {
                         aaMask = z.Buffers.DecontamAaMask = s_boolPool.Rent(len);
                     }
                     decontaminatedPixels = z.Buffers.DecontamPixels = s_color32Pool.Rent(len);

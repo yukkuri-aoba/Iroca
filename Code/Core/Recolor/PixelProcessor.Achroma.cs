@@ -79,8 +79,8 @@ namespace Iroca {
         /// scan: マッチの画素がありうる範囲(<see cref="ZoneState.Scan"/>)。この外にマッチは無いので、印を作るのも
         /// 固めるのもこの周りだけで足りる(画像全体を走査したのと同じ結果)。
         /// </summary>
-        private static void SolidifyAchromaInterior(float* strength, int w, int h, float achromaWeight,
-            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default) {
+        internal static void SolidifyAchromaInterior(float* strength, int w, int h, float achromaWeight,
+            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default, Color32* edgePixels = null) {
             const float matchThr = ColorZone.MatchStrengthFloor;
             if (!scan.Has) {
                 return;   // マッチの画素が無い
@@ -110,7 +110,10 @@ namespace Iroca {
                 // 判定は印 m だけを読むので、同じパスで strength を書き換えてよい。
                 var mL = m;
                 var strengthL = strength;
-                RowLoop.For(ey0, ey1 + 1, po, y => {
+                // ぼけた縁の途中かを確かめる弱い画素だけは、全部の行を見終えてから書く。IsEdgeShare は近くの強さの下がり方を読むので、
+                // 途中で書くと(重みが 1 に届かないと、固めた後も弱いまま残る)、行の処理の順番で結果が変わる。
+                using var later = new PaintListBuilder<int>();
+                RowLoop.For(ey0, ey1 + 1, po, later.NewChunk, (y, raised) => {
                     int rowOff = y * w;
                     for (int x = ex0; x <= ex1; x++) {
                         int i = rowOff + x;
@@ -122,11 +125,27 @@ namespace Iroca {
                             && mL[i - 2] && mL[i + 2] && mL[i - 2 * w] && mL[i + 2 * w]
                             && mL[i - w - 1] && mL[i - w + 1] && mL[i + w - 1] && mL[i + w + 1];
                         // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
-                        if (interior && mix.MayAdjust(i)) {
+                        // 1 でない強さは 2 つの色の混ざりの割合なので、ぼけた縁の途中の画素も固めない(edgePixels = 元の色。旧い選択では null)。
+                        if (!interior || !mix.MayAdjust(i)) {
+                            continue;
+                        }
+                        if (edgePixels == null || strengthL[i] >= DecontaminationInteriorThreshold) {
                             strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
+                        } else if (!IsEdgeShare(edgePixels, strengthL, w, h, x, y, 2, null)) {
+                            raised.Add(i);
                         }
                     }
-                });
+                    return raised;
+                }, _ => { });
+                PaintList<int> raise = later.Build();
+                try {
+                    for (int k = 0; k < raise.Count; k++) {
+                        int i = raise.Items[k];
+                        strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
+                    }
+                } finally {
+                    raise.Release();
+                }
             } finally {
                 s_boolPool.Return(m);
             }
@@ -326,9 +345,15 @@ namespace Iroca {
                         // 1 つだけかも見る。そういう画素が無い成分(足した画素だけで成る)は、全画素で数える。
                         if (preMapL != null) {
                             counter.Count(compStartL[c], compStartL[c + 1], true, counts);
+                            if (counts.Total == 0) {
+                                counter.Count(compStartL[c], compStartL[c + 1], true, counts, all: true);
+                            }
                         }
                         if (counts.Total == 0) {
                             counter.Count(compStartL[c], compStartL[c + 1], false, counts);
+                        }
+                        if (counts.Total == 0) {
+                            counter.Count(compStartL[c], compStartL[c + 1], false, counts, all: true);
                         }
                         counts.Reference(refFromCore, out medL[c], out upL[c]);
                     }
@@ -339,9 +364,15 @@ namespace Iroca {
                         var counts = new ComponentCounts();
                         if (preMapL != null) {
                             counter.CountParallel(compStartL[c], compStartL[c + 1], true, counts, bboxPo);
+                            if (counts.Total == 0) {
+                                counter.CountParallel(compStartL[c], compStartL[c + 1], true, counts, bboxPo, all: true);
+                            }
                         }
                         if (counts.Total == 0) {
                             counter.CountParallel(compStartL[c], compStartL[c + 1], false, counts, bboxPo);
+                        }
+                        if (counts.Total == 0) {
+                            counter.CountParallel(compStartL[c], compStartL[c + 1], false, counts, bboxPo, all: true);
                         }
                         counts.Reference(refFromCore, out medL[c], out upL[c]);
                     }
@@ -574,13 +605,16 @@ namespace Iroca {
                 return n;
             }
 
-            /// <summary>並びの [from, to) の run の画素を into へ数え足す。preOnly なら、含める前から地図に値があった画素だけ。</summary>
-            public void Count(int from, int to, bool preOnly, ComponentCounts into) {
+            /// <summary>
+            /// 並びの [from, to) の run の画素を into へ数え足す。preOnly なら、含める前から地図に値があった画素だけ。
+            /// 選んだ素材と同じ色の余白(<see cref="BandPixels.IsUncounted"/>)は、all でなければ数えない(余白だけの成分は、呼ぶ側が all で数え直す)。
+            /// </summary>
+            public void Count(int from, int to, bool preOnly, ComponentCounts into, bool all = false) {
                 Color32* px = Px;
                 float* strength = Strength;
                 int* index = Index, binOf = BinOf;
                 BandPixels band = Band;
-                bool hasBand = band.Active;
+                bool hasBand = band.Active, skip = band.HasUncounted && !all;
                 int total = 0;
                 fixed (int* core = into.Core, inBand = into.Band, rest = into.Rest) {
                     for (int q = from; q < to; q++) {
@@ -588,6 +622,9 @@ namespace Iroca {
                         int row = (Y[r] + MinY) * W + MinX;
                         int end = row + X1[r];
                         for (int i = row + X0[r]; i <= end; i++) {
+                            if (skip && band.IsUncounted(i)) {
+                                continue;
+                            }
                             if (preOnly) {
                                 float pm = PreMid[i];
                                 if (pm < 0f) {
@@ -623,12 +660,12 @@ namespace Iroca {
             }
 
             /// <summary><see cref="Count"/> を run の束に分けて並列に回す(1 つの成分が画像の大半を占めるとき)。</summary>
-            public void CountParallel(int from, int to, bool preOnly, ComponentCounts into, ParallelOptions po) {
+            public void CountParallel(int from, int to, bool preOnly, ComponentCounts into, ParallelOptions po, bool all = false) {
                 // 1 つの成分の run は行の順に並んでいて数も多い(絵の細かさによる)ので、まとめて渡して数える。
                 int step = Math.Max(1, (to - from) / 512);
                 RowLoop.For(0, (to - from + step - 1) / step, po, ComponentCounts.OfThread, (k, local) => {
                     int q0 = from + k * step;
-                    Count(q0, Math.Min(to, q0 + step), preOnly, local);
+                    Count(q0, Math.Min(to, q0 + step), preOnly, local, all);
                     return local;
                 }, local => {
                     lock (into) {
@@ -682,6 +719,9 @@ namespace Iroca {
                         int rowOff = y * w;
                         for (int x = bbMinX; x <= bbMaxX; x++) {
                             int i = rowOff + x;
+                            if (mix.IsUncounted(i)) {
+                                continue;   // 選んだ素材と同じ色の余白
+                            }
                             if (mix.Active && mix.Is(i)) {
                                 // 境の帯の升は、強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。
                                 if (!(strength[i] > 0f) || !mix.SelectedAt(i) || px[i].a < OpaqueAlphaMin) {

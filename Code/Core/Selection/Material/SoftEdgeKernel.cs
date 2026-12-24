@@ -65,9 +65,9 @@ namespace Iroca {
         /// <summary>
         /// 組の控えの、まだ計算していない組(<see cref="SoftEdgePairMemo.IsUnset"/>。作った直後は全部)の強さと F を求めて書く。F は、強さが sourceMin より大きい組だけ(ほかは「まだ計算していない」のまま。使う所で要れば求める)。
         /// <para>
-        /// 和の項の大半は指数関数で、項は (画素の色, 近くの領域) だけで決まる。同じ色の画素は多くの領域にまたがるので、組を色ごとにまとめ、
+        /// 和の項の大半は指数関数で、項は (画素の色, 近くの領域, 核の幅) だけで決まる。同じ色の画素は多くの領域にまたがるので、組を色ごとにまとめ、
         /// 色ごとに 1 度求めた項を、その色の全部の組が使い回す(4096 の黒い布で 3.9 億回 → 1,450 万回)。足す順(領域の番号の昇順)は変えない。
-        /// 同じ色で、近くの領域の一覧も同じ組(<see cref="NearRegionLists.IdentityOf"/>)は、和も同じなので 1 度だけ求める(同じ布で 10 万組 → 3 万組)。
+        /// 同じ色・同じ幅で、近くの領域の一覧も同じ組(<see cref="NearRegionLists.IdentityOf"/>)は、和も同じなので 1 度だけ求める(同じ布で 10 万組 → 3 万組)。
         /// </para>
         /// </summary>
         public static void FillPairs(SoftEdgePairMemo memo, MaterialMap.SoftEdge edge, float sourceMin) {
@@ -133,6 +133,7 @@ namespace Iroca {
             private readonly int* _touched;     // いまの色で項を求めた領域(次の色の前に消す分だけ)
             private readonly Dictionary<long, int> _done = new Dictionary<long, int>();     // いまの色で求めた一覧 → 枠の番号
             private long[] _keys = new long[PairsPerBucket * 2];    // 区画の組。(色 << 32) | 枠の番号
+            private float[] _widths = Array.Empty<float>();         // 組の領域の核の幅(GroupByWidth の並べ替えの鍵。添字は _keys と同じ)
 
             public Worker(MaterialMap.SoftEdge edge, float sourceMin) {
                 _edge = edge;
@@ -162,9 +163,18 @@ namespace Iroca {
                         long color = _keys[k] >> 32;
                         int r = (int)(color >> 16) & 255, g = (int)(color >> 8) & 255, b = (int)color & 255;
                         int touched = 0;
+                        float inv = -1f;
                         _done.Clear();
+                        GroupByWidth(memo, table, k, count);
                         for (; k < count && _keys[k] >> 32 == color; k++) {
                             int slot = (int)_keys[k], region = (int)(memo.KeyAt(slot) >> 24);
+                            if (table[region].InvWidth != inv) {
+                                // 項は核の幅でも変わる。幅の違う領域に移ったら、求め直す(同じ幅の組は続けて並んでいる)。
+                                Forget(touched);
+                                touched = 0;
+                                _done.Clear();
+                                inv = table[region].InvWidth;
+                            }
                             long list = _edge.Lists.IdentityOf(region);
                             if (_done.TryGetValue(list, out int same)) {
                                 *memo.StrengthAt(slot) = *memo.StrengthAt(same);
@@ -176,16 +186,42 @@ namespace Iroca {
                                 _done.Add(list, slot);
                             }
                         }
-                        for (int t = 0; t < touched; t++) {
-                            _terms[_touched[t]].K = -1.0;
-                        }
+                        Forget(touched);
                     }
+                }
+            }
+
+            // from から始まる同じ色の組に、核の幅の違う領域が混ざっていれば、幅ごとに続くように並べ直す(交互に現れると、そのたびに項を求め直す)。
+            private void GroupByWidth(SoftEdgePairMemo memo, SoftEdgeRegion* table, int from, int count) {
+                long color = _keys[from] >> 32;
+                float first = table[(int)(memo.KeyAt((int)_keys[from]) >> 24)].InvWidth;
+                int to = from + 1;
+                bool mixed = false;
+                for (; to < count && _keys[to] >> 32 == color; to++) {
+                    mixed |= table[(int)(memo.KeyAt((int)_keys[to]) >> 24)].InvWidth != first;
+                }
+                if (!mixed) {
+                    return;
+                }
+                if (_widths.Length < _keys.Length) {
+                    _widths = new float[_keys.Length];
+                }
+                for (int k = from; k < to; k++) {
+                    _widths[k] = table[(int)(memo.KeyAt((int)_keys[k]) >> 24)].InvWidth;
+                }
+                // 同じ幅の中の順は、値に効かない(どの組も、項の和を領域の番号の昇順に取る)。
+                Array.Sort(_widths, _keys, from, to - from);
+            }
+
+            private void Forget(int touched) {
+                for (int t = 0; t < touched; t++) {
+                    _terms[_touched[t]].K = -1.0;
                 }
             }
 
             // 組 1 つを求める。shareable = 答えが (色, 一覧) だけで決まった(和が 0 で、領域が選ばれているかで決めた組は使い回さない)。
             private int Pair(SoftEdgePairMemo memo, int slot, int region, SoftEdgeRegion* table, int r, int g, int b, int touched, out bool shareable) {
-                double inv = 1.0 / (2.0 * _edge.Width * _edge.Width);
+                double inv = table[region].InvWidth;
                 Term* terms = _terms;
                 double num = 0.0, den = 0.0;
                 byte[] page = _edge.Lists.Page(region, out int at, out int count);

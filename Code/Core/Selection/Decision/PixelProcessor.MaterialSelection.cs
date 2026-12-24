@@ -155,9 +155,12 @@ namespace Iroca
             /// </summary>
             internal sealed class RegionChoice {
                 internal string Key;
+                internal bool[] Glints;         // ツヤとして足した領域
                 internal bool[] Glint;          // ツヤの足し方が決め手で足した領域(升の材料)
                 /// <summary>色移りの升に採る前の選択(階調の絞りが読む)と、採った後の選択。</summary>
                 public bool[] BeforeTint, Selected;
+                /// <summary>余白として扱う領域の印(<see cref="MaterialMap.BackgroundToSkip"/>)。</summary>
+                public bool[] Margin;
                 /// <summary>色移りの升(無ければ null)。</summary>
                 public MaterialMap.Tint Tint;
                 /// <summary>この選び方で最後に仕上げた境の帯(まだなら null)。書き換えず、作るたびに差し替える。</summary>
@@ -185,13 +188,15 @@ namespace Iroca
                         return held;
                     }
                 }
-                bool[] before = Materials.SelectedRegions(zone, Width, Height, out bool[] glint);
+                var glints = new bool[Materials.MaterialOfRegion.Length];
+                bool[] before = Materials.SelectedRegions(zone, Width, Height, out bool[] glint, null, glints);
+                bool[] margin = Materials.BackgroundToSkip(zone, Width, Height);
                 RegionChoice same;
                 lock (_choices) {
                     // 許容範囲が違っても、選んだ領域が同じなら、升は探し直さない。
-                    same = _choices.Find(c => c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint));
+                    same = _choices.Find(c => c.Margin == margin && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints));
                 }
-                var made = new RegionChoice { Key = key };
+                var made = new RegionChoice { Key = key, Margin = margin, Glints = glints };
                 if (same != null) {
                     made.BeforeTint = same.BeforeTint;
                     made.Glint = same.Glint;
@@ -202,7 +207,7 @@ namespace Iroca
                     made.BeforeTint = before;
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
-                    made.Tint = Materials.TintRegions(made.Selected, glint);
+                    made.Tint = Materials.TintRegions(made.Selected, glint, null, margin);
                 }
                 lock (_choices) {
                     _choices.Insert(0, made);
@@ -281,7 +286,7 @@ namespace Iroca
                 }
                 return (a.Table == b.Table || (a.Table.Length == 0 && b.Table.Length == 0)) && a.Width == b.Width && a.Lambda == b.Lambda
                     && a.TintOn.AsSpan().SequenceEqual(b.TintOn) && a.TintR.AsSpan().SequenceEqual(b.TintR)
-                    && a.TintG.AsSpan().SequenceEqual(b.TintG) && a.TintB.AsSpan().SequenceEqual(b.TintB);
+                    && a.TintG.AsSpan().SequenceEqual(b.TintG) && a.TintB.AsSpan().SequenceEqual(b.TintB) && a.Uncounted.AsSpan().SequenceEqual(b.Uncounted);
             }
         }
 
@@ -302,7 +307,7 @@ namespace Iroca
                     || band.ContactAny != DebugCaptureHooks.SoftEdgeAny || !scene.Materials.StillHeld(band.Edge)) {
                     choice.Band = band = new MaterialScene.FinishedBand {
                         SampleUv = zone.sampleUV, SeedUv = zone.seedUV, Width = width, ContactAny = DebugCaptureHooks.SoftEdgeAny,
-                        Edge = MaterialBandBuild(scene, zone, choice.Selected, choice.Tint, w, h, original),
+                        Edge = MaterialBandBuild(scene, zone, choice.Selected, choice.Tint, choice.Margin, choice.Glints, w, h, original),
                     };
                 }
                 return new MaterialDecision {
@@ -311,7 +316,8 @@ namespace Iroca
                     Edge = band.Edge,
                 };
             }
-            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace);
+            var glints = new bool[scene.Materials.MaterialOfRegion.Length];
+            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace, glints);
             int narrow = scene.Materials.NarrowLimit(selected, zone);
             // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
             if (zone.tolerance <= 0f) {
@@ -319,11 +325,21 @@ namespace Iroca
             }
             // 境の帯: 選択が、なだらかな接触の上で終わる所は、強さを近くの領域の色への近さの比で連続に決める(選んだ升の画素も対象)。
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace) : null;
+            bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
+            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin) : null;
             return new MaterialDecision {
                 Selected = selected,
                 Narrow = narrow,
-                Edge = MaterialBandBuild(scene, zone, selected, tint, w, h, original),
+                Edge = MaterialBandBuild(scene, zone, selected, tint, margin, glints, w, h, original),
+            };
+        }
+
+        // 升の無い帯(色移りの升・余白の印だけを載せる入れ物)。
+        private static MaterialMap.SoftEdge EmptyBand(bool[] selected) {
+            return new MaterialMap.SoftEdge {
+                Listed = new bool[selected.Length], Selected = (bool[])selected.Clone(), InBand = new bool[selected.Length],
+                Table = new SoftEdgeRegion[0],
+                Width = MaterialBandWidth(),
             };
         }
 
@@ -331,19 +347,12 @@ namespace Iroca
         /// 境の帯を作り、クリックした色(スポイト位置・シード位置の画素)が選んだ側と少なくとも五分になる倍率 λ を決める
         /// (<see cref="MaterialMap.SoftEdgeClickLambda"/>。位置が無い経路は λ = 1)。
         /// </summary>
-        private static MaterialMap.SoftEdge MaterialBandBuild(MaterialScene scene, ColorZone zone, bool[] selected, MaterialMap.Tint tint, int w, int h, Color32* original)
+        private static MaterialMap.SoftEdge MaterialBandBuild(MaterialScene scene, ColorZone zone, bool[] selected, MaterialMap.Tint tint, bool[] margin, bool[] glints, int w, int h, Color32* original)
         {
             MaterialMap.SoftEdge edge = scene.Materials.SoftEdgeBand(selected, MaterialBandWidth(), zone.id);
             // 色移りの升: 選んだ素材よりはっきり淡い領域は、選んだ色と白の混色として、画素ごとの割合で塗る。境の帯が無くても、空の帯(升なし)に載せる。
             if (tint != null) {
-                if (edge == null) {
-                    int regionCount = selected.Length - 1;
-                    edge = new MaterialMap.SoftEdge {
-                        Listed = new bool[regionCount + 1], Selected = (bool[])selected.Clone(), InBand = new bool[regionCount + 1],
-                        Table = new SoftEdgeRegion[0],
-                        Width = MaterialBandWidth(),
-                    };
-                }
+                edge ??= EmptyBand(selected);
                 edge.TintOn = tint.On; edge.TintR = tint.R; edge.TintG = tint.G; edge.TintB = tint.B;
                 for (int r = 1; r < tint.On.Length; r++) {
                     if (tint.On[r]) {
@@ -351,6 +360,15 @@ namespace Iroca
                     }
                 }
                 DebugCaptureHooks.SoftEdgeNote?.Invoke($"[tint] regions {tint.Count} area {tint.Area}");
+            }
+            // 選んだ素材と同じ色の余白: 布と地続きのことがあり(白い余白に描いた白い布)、画素だけでは見分けられないので、塗る(MaterialStrengthRows)。
+            // ただし広いので、基準色や部品ごとの明るさには数えない。ツヤとして足した領域も数えない(数の多い白い柄を足すと、押した地の色が基準から外れる)。
+            for (int r = 1; r < selected.Length; r++) {
+                if (selected[r] && (glints[r] || (margin != null && zone.HasSampleUV && margin[r]))) {
+                    edge ??= EmptyBand(selected);
+                    edge.Uncounted ??= new bool[selected.Length];
+                    edge.Uncounted[r] = true;
+                }
             }
             if (edge == null) {
                 return edge;
@@ -483,7 +501,7 @@ namespace Iroca
                 }
             }
             MaterialMap map = scene.Materials;
-            // 余白(背景の面)は、クリックが背景の上でなければ塗らない(境の帯・色移りの升にも載せない)。クリックの場所が無いゾーンは従来どおり。
+            // 選んでいない余白(背景の面)には、クリックが余白の上でなければ、境の帯・色移りの升を載せない。クリックの場所が無いゾーンは従来どおり。
             bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
             // 帯の強さは (帯・領域・画素の色) だけで決まるので、組((領域, 色))ごとに 1 度だけまとめて求めた控えから引く。同じ帯の間
@@ -517,12 +535,12 @@ namespace Iroca
             // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
-                CutBehindExclusion(strength, w, h, seedX, seedY, regions.Labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
+                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
             if (translucent != 0) {
-                DropDetachedTranslucent(strength, run.Original, w, h, keepX, keepY, run.Ct);
+                DropDetachedTranslucent(strength, run.Original, w, h, keepX, keepY, run.Ct, keepClear: true);
             }
 
             int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt(run.EdgeFeather * GaussianRadiusPerSigma) : 0;
@@ -554,13 +572,15 @@ namespace Iroca
         /// 塗るランと壁のランを 1 つの一覧に並べ、先に塗るランどうしだけをつなぎ(除外を避けたつながり)、続けて壁も通してつなぐ
         /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
         /// </summary>
-        private static void CutBehindExclusion(float* strength, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
+        private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
             MaterialMap.SoftEdge edge, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
             bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
             if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
                 || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
                 return;
             }
+            // 透明な所に続く色(RegionMap.Clear)は、見えない回り道になるので通らない。透明な所にシードを置いたときは通る。
+            bool skipClear = hasClear && px[seedY * w + seedX].a != 0;
             var runs = new RunForest(h);
             try {
                 RowLoop.For(0, h, po, y => {
@@ -611,7 +631,7 @@ namespace Iroca
                 int count = 0, width = w;
                 float* row = strength + (long)y * width;
                 hasWall = false;
-                if (!maskRows[maskRowBase[y] / maskW]) {
+                if (!skipClear && !maskRows[maskRowBase[y] / maskW]) {
                     // 除外の無い行(ほとんどの行): 塗る画素の連続だけ。同じ値の並び(0 か 1)は 2 画素ずつ読む。
                     int x = 0;
                     while (true) {
@@ -650,7 +670,7 @@ namespace Iroca
                         if (IsExcludedAt(colOf, rowBase, x, y, common, own)) {
                             here = Passable(rowLabels[x]) ? RunKind.Wall : RunKind.None;
                         } else {
-                            here = row[x] > 0f ? RunKind.Open : RunKind.None;
+                            here = row[x] > 0f && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
                         }
                     }
                     if (here == current) {

@@ -4,6 +4,7 @@
 // T5 の枝(b5ed3711)の Harness.cs から移したもの。
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -135,6 +136,9 @@ namespace Iroca {
                 if (sides != 15) {
                     continue;
                 }
+                if (DrawnToTheEdges(px, w, h, member)) {
+                    return null;
+                }
                 var count = new int[map.RegionCount + 1];
                 foreach (int i in member) {
                     count[map.Labels[i]]++;
@@ -146,6 +150,36 @@ namespace Iroca {
                 return background;
             }
             return null;
+        }
+
+        // 4 辺に届く面が、余白ではなく端まで描いた部品か。いちばん多い色から 2 階調以内の画素(塗りつぶしの地)の輪郭の過半が、同じ面のほかの画素へ続く。
+        private static bool DrawnToTheEdges(Color32[] px, int w, int h, List<int> member) {
+            var pixels = new SortedDictionary<int, int>();
+            foreach (int i in member) {
+                int color = px[i].r | (px[i].g << 8) | (px[i].b << 16);
+                pixels.TryGetValue(color, out int n);
+                pixels[color] = n + 1;
+            }
+            int most = pixels.Values.Max(), ground = pixels.First(p => p.Value == most).Key;
+            var kind = new int[px.Length];
+            foreach (int i in member) {
+                bool near = Math.Abs(px[i].r - (ground & 255)) <= 2 && Math.Abs(px[i].g - ((ground >> 8) & 255)) <= 2 && Math.Abs(px[i].b - (ground >> 16)) <= 2;
+                kind[i] = near ? 2 : 1;
+            }
+            int smooth = 0, visible = 0;
+            for (int i = 0; i < px.Length; i++) {
+                foreach (int j in new[] { i % w + 1 < w ? i + 1 : -1, i / w + 1 < h ? i + w : -1 }) {
+                    if (j < 0 || px[i].a == 0 || px[j].a == 0 || (kind[i] == 2) == (kind[j] == 2)) {
+                        continue;
+                    }
+                    if (kind[i] + kind[j] == 3) {
+                        smooth++;
+                    } else {
+                        visible++;
+                    }
+                }
+            }
+            return smooth + visible > 0 && smooth >= visible;
         }
 
         /// <summary>
@@ -234,6 +268,47 @@ namespace Iroca {
             {
                 Check(m.Labels[0] == 0, "透明は 0");
                 Check(m.RegionCount == 1 && m.Regions[1].Area == 4, "透明に囲まれた島は小さくても領域");
+            }
+
+            // 透明な所にも絵が続いている布(縁のにじみ止め・α を透明度に使わないテクスチャ)は、透明な所も同じ布として塗る。透明な塗りつぶしの色(過半の色)だけが領域に入らない。
+            for (int fill = 0; fill < 2; fill++) {
+                for (int i = 0; i < island.Length; i++) {
+                    int x = i % N, y = i / N, light = x / 4;
+                    bool cloth = fill == 0 || y < 24;
+                    island[i] = cloth ? new Color32((byte)(60 + light), (byte)(120 + light), (byte)(160 + light), (byte)(y < 16 ? 255 : 0)) : new Color32(0, 0, 0, 0);
+                }
+                using (var m = Build(island, N, N, s0)) {
+                    var clothZone = new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = new Color(67f / 255f, 127f / 255f, 167f / 255f, 1f), sampleUV = new Vector2(30.5f / N, 5.5f / N) };
+                    bool[] chosen = MaterialMap.Build(m, m.Background).SelectedRegions(clothZone, N, N);
+                    int left = 0, filled = 0;
+                    for (int i = 0; i < island.Length; i++) {
+                        left += island[i].r > 0 && !chosen[m.Labels[i]] ? 1 : 0;
+                        filled += island[i].r == 0 && m.Labels[i] != 0 ? 1 : 0;
+                    }
+                    Check(left == 0 && filled == 0, $"透明な所へ続く布は、塗りつぶし{(fill == 0 ? "が無くても" : "の手前まで")}塗る(塗り残し {left}・領域に入った塗りつぶし {filled})");
+                }
+            }
+            // 透明な塗りつぶしの色を、画素から直に数えた過半の色と比べる(過半ちょうど・無し・行ごとに色の偏りが違う絵)。
+            for (int seed = 0; seed < 12; seed++) {
+                var random = new System.Random(seed);
+                var count = new Dictionary<int, int>();
+                int clear = 0;
+                for (int i = 0; i < island.Length; i++) {
+                    int color = random.Next(100) < 30 + seed * 3 || i / N % 5 == seed % 5 ? 0 : 40 * random.Next(1, 4);
+                    island[i] = new Color32((byte)color, 7, 9, (byte)(random.Next(4) == 0 ? 255 : 0));
+                    if (island[i].a == 0) {
+                        clear++;
+                        count[color] = count.TryGetValue(color, out int c) ? c + 1 : 1;
+                    }
+                }
+                using (var m = Build(island, N, N, s0)) {
+                    int wrong = 0;
+                    for (int i = 0; i < island.Length; i++) {
+                        bool isFill = island[i].a == 0 && 2 * count[island[i].r] > clear;
+                        wrong += isFill != (m.Labels[i] == 0) ? 1 : 0;
+                    }
+                    Check(wrong == 0, $"透明な塗りつぶし: 過半の色の画素だけが領域に入らない(種 {seed}・食い違い {wrong})");
+                }
             }
 
             // 白の中の細い線(領域になる)と小さな点(周りへ入る)
@@ -328,7 +403,36 @@ namespace Iroca {
                 Check(same && ma[margin], "クリックが余白なら従来どおり");
             }
 
-            // 地図は並列の帯の分け方に依らず、背景の印は「1 階調以内でつながる画素の面のうち、4 辺すべてに届く面」を画素から直に求めたものと同じ。
+            // 純白の余白に、線で縁取られた白い布の裾だけが、線なしで接している。裾は余白とほとんど同じ色でも余白とは別の領域になり、布を押せば裾まで塗られ、余白は塗られない。
+            for (int i = 0; i < withMargin.Length; i++) {
+                int x = i % N, y = i / N;
+                withMargin[i] = x < 16 || x >= 48 || y < 16 || y >= 48 ? Rgb(255, 255, 255) : y < 24 ? Rgb(251, 251, 251) : x < 18 || x >= 46 || y >= 46 ? Rgb(40, 40, 40) : Rgb(236, 236, 236);
+            }
+            using (var m = Build(withMargin, N, N, s0)) {
+                int margin = m.Labels[0], cloth = m.Labels[35 * N + 30], hem = m.Labels[18 * N + 30];
+                Check(margin != hem && m.Background != null && m.Background[margin] && !m.Background[hem], "余白: 余白とほとんど同じ色の裾も、余白とは別の領域になる");
+                var clothZone = new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = new Color(236f / 255f, 236f / 255f, 236f / 255f, 1f), sampleUV = new Vector2(30.5f / N, 35.5f / N) };
+                bool[] chosen = MaterialMap.Build(m, m.Background).SelectedRegions(clothZone, N, N);
+                Check(chosen[cloth] && chosen[hem], $"余白: 布を押すと、余白に接する裾まで塗る(布 {chosen[cloth]}・裾 {chosen[hem]})");
+            }
+
+            // 端まで描いた体(下地で塗りつぶした上に、ぼかして陰影を描く)は余白ではない。線で囲まれた、体と同じ色の別の板を押しても、体は塗られる。
+            for (int i = 0; i < withMargin.Length; i++) {
+                int x = i % N, y = i / N, light = Math.Clamp(Math.Abs((x + y) % 40 - 20) - 4, 0, 12);
+                bool frame = x >= 20 && x < 44 && y >= 20 && y < 44, panel = x >= 23 && x < 41 && y >= 23 && y < 41;
+                withMargin[i] = panel ? Rgb(200, 110, 100) : frame ? Rgb(40, 30, 30) : Rgb(200 + light, 110 + light, 100 + light);
+            }
+            using (var m = Build(withMargin, N, N, s0)) {
+                var panelZone = new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = new Color(200f / 255f, 110f / 255f, 100f / 255f, 1f), sampleUV = new Vector2(30.5f / N, 30.5f / N) };
+                bool[] chosen = MaterialMap.Build(m, m.Background).SelectedRegions(panelZone, N, N);
+                int left = 0;
+                for (int i = 0; i < withMargin.Length; i++) {
+                    left += withMargin[i].r >= 200 && !chosen[m.Labels[i]] ? 1 : 0;
+                }
+                Check(m.Background == null && left == 0, $"余白: 端までぼかして描いた体は余白とみなさず、同じ色の板を押せば体も塗る(背景 {(m.Background != null ? "あり" : "なし")}・塗り残し {left})");
+            }
+
+            // 地図は並列の帯の分け方に依らず、背景の印は「1 階調以内でつながる画素の面のうち、4 辺すべてに届く面(端まで描いた部品を除く)」を画素から直に求めたものと同じ。
             int backgrounds = 0;
             for (int seed = 0; seed < 6; seed++) {
                 const int RW = 150, RH = 200;
@@ -625,20 +729,25 @@ namespace Iroca {
                 const int Q = 1024;
                 var img = new Color32[Q * Q];
                 // 左 640 列は濃い青から明るい青へのなだらかな傾き(同じ色みで線形の明るさを 2.5 倍まで。明度の分布に谷が無く、同じ素材になる)。右は灰。
-                // 灰の中の明るい青の島(x が 900 以上・下の 200 行)は、傾きの明るい端と同じ色で、硬い輪郭で離れた別の面(管の段が決めたとおりに残る)。
+                // 灰の中の明るい青の島(x が 900 以上・下の 200 行)は、傾きの明るい端と同じ色で、硬い輪郭で離れた別の面。まわりの黒い線を背景とみなせば
+                // 余白で離れた別の部品(管の段が決めたとおりに残る)、みなさなければ、線で囲まれた同じ布の柄の地。
                 static byte Enc(double lin) => (byte)Mathf.Clamp(Mathf.RoundToInt((float)(255.0 * (lin <= 0.0031308 ? 12.92 * lin : 1.055 * Math.Pow(lin, 1.0 / 2.4) - 0.055))), 0, 255);
                 for (int y = 0; y < Q; y++) {
                     for (int x = 0; x < Q; x++) {
                         if (x < 700 || (x >= 900 && y < 200)) {
                             double s = 1.0 + 1.5 * Math.Min(x, 639) / 639.0;
                             img[y * Q + x] = new Color32(Enc(0.02 * s), Enc(0.02 * s), Enc(0.35 * s), 255);
+                        } else if (x >= 892 && y < 208) {
+                            img[y * Q + x] = Rgb(0, 0, 0);
                         } else {
                             img[y * Q + x] = Rgb(200, 200, 200);
                         }
                     }
                 }
                 using (var m = Build(img, Q, Q, s0)) {
-                    var map = MaterialMap.Build(m);
+                    var ring = new bool[m.RegionCount + 1];
+                    ring[m.Labels[10 * Q + 896]] = true;
+                    var map = MaterialMap.Build(m, ring);
                     int rDeep = m.Labels[10 * Q + 3], rEnd = m.Labels[10 * Q + 636], rBright = m.Labels[10 * Q + 960], rGray = m.Labels[10 * Q + 800];
                     Check(map.MaterialOfRegion[rDeep] == map.MaterialOfRegion[rBright] && map.MaterialOfRegion[rDeep] != map.MaterialOfRegion[rGray], "追跡の場面: 濃い青と明るい青は同じ素材・灰は別の素材");
                     Check(map.Faces.FaceOfRegion[rDeep] == map.Faces.FaceOfRegion[rEnd] && map.Faces.FaceOfRegion[rBright] != map.Faces.FaceOfRegion[rEnd], "追跡の場面: 傾きの両端は同じ面・島は別の面");
@@ -659,6 +768,11 @@ namespace Iroca {
                     Check(traced[rEnd] && tr.DropStage[rEnd] == (byte)MaterialStage.Tube && tr.ReasonStage[rEnd] == (byte)MaterialStage.Face && tr.Reason[rEnd] == (byte)MaterialReason.FaceAdded,
                         "追跡: 同じ面の続きの明るい端は、管の段で外れ、面の中でそろえる段で入る");
                     Check(tr.Reason[rDeep] == (byte)MaterialReason.MaterialPicked && (tr.Flags[rDeep] & MaterialTrace.FlagFinal) != 0, "追跡: 管の芯の中の領域は選ばれたまま");
+                    // 線を背景とみなさなければ、島は傾きと同じ布の中。塗った色と同じ色の片なので足す
+                    var trs = new MaterialTrace(m.RegionCount + 1);
+                    bool[] together = MaterialMap.Build(m).SelectedRegions(z, Q, Q, out _, trs);
+                    Check(together[rBright] && !together[rGray] && trs.DropStage[rBright] == (byte)MaterialStage.Tube && trs.ReasonStage[rBright] == (byte)MaterialStage.SameColor
+                        && trs.Reason[rBright] == (byte)MaterialReason.SameColorAdded, "追跡: 線で囲まれた、塗った色と同じ色の片は、管の段で外れ、同じ色の片を足す段で入る");
                     // 広さを上げる(x2): 管が落とした同じ素材の領域が、広げる段で入る
                     var zw = z.Clone();
                     zw.tolerance = 1f;
@@ -752,13 +866,13 @@ namespace Iroca {
                 }
             }
 
-            // 色の近い明度違いの組: 入り組んだ縞は 1 つの素材、接しているだけの 2 パーツは別の素材
+            // 色の近い明度違いの組は、入り組んだ縞でも、接しているだけの 2 パーツでも、別の素材(押した方だけを塗る)
             const int Margin = Big / 8, StripeHeight = Big / 16;
             using (var stripes = Build(TwoTones(interleaved: true), Big, Big, s0))
             {
                 var map = MaterialMap.Build(stripes);
                 int dark = stripes.Labels[(Margin + 1) * Big + Big / 2], light = stripes.Labels[(Margin + StripeHeight + 1) * Big + Big / 2];
-                Check(dark != light && map.MaterialOfRegion[dark] == map.MaterialOfRegion[light], "入り組んだ 2 トーンの縞は同じ素材");
+                Check(dark != light && map.MaterialOfRegion[dark] != map.MaterialOfRegion[light], "明度の違う 2 トーンの縞は別の素材");
             }
             using (var parts = Build(TwoTones(interleaved: false), Big, Big, s0))
             {
@@ -951,7 +1065,10 @@ namespace Iroca {
                     for (int pass = 0; pass < 2; pass++) {
                         bool withIsland = pass == 1;
                         using (var m = Build(RampScene(drift, withIsland ? islandColor : (Color32?)null), Big, Big, rampSettings)) {
-                            var map = MaterialMap.Build(m);
+                            // 右の赤い所は背景とみなす(島は、余白で離れた別の部品)
+                            var margin = new bool[m.RegionCount + 1];
+                            margin[m.Labels[Big - 1]] = true;
+                            var map = MaterialMap.Build(m, margin);
                             var votes = new bool[Big * Big];
                             for (int y = 0; y < VoteRows; y++) {
                                 for (int x = 0; x < Big / 2; x++) {
@@ -1022,13 +1139,13 @@ namespace Iroca {
                                 joinedKept &= kept[r];
                             }
                             foreach (int r in beyond) {
-                                beyondRejoined &= keptTrace.DropStage[r] == (byte)MaterialStage.Tube && kept[r] && keptTrace.Reason[r] == (byte)MaterialReason.FaceAdded;
+                                beyondRejoined &= keptTrace.DropStage[r] == (byte)MaterialStage.KeepCore && kept[r] && keptTrace.Reason[r] == (byte)MaterialReason.SoftJoined;
                             }
                             Check(coreKept, $"{tag}: 芯の領域は選ぶ");
                             Check(joinedKept, $"{tag}: 芯の外でも、選んだ所となだらかに接していれば残る(陰影・グラデーションの続き)");
-                            Check(!kept[islandRegion], $"{tag}: 同じ色でも、選んだ所となだらかに接していない島は、芯の外なら外れる(はっきりした境で離れた領域)");
+                            Check(!kept[islandRegion], $"{tag}: 同じ色でも、余白で離れた島は、芯の外なら外れる");
                             if (!drift) {
-                                Check(beyond.Count > 0 && beyondRejoined, $"{tag}: 外側の管の外({beyond.Count} 領域)は、管の段では外れ、面の中でそろえる段で戻る(輪郭の無い続きの途中で切らない)");
+                                Check(beyond.Count > 0 && beyondRejoined, $"{tag}: 提案が見た明度よりずっと暗い所({beyond.Count} 領域)も、同じ素材で、なだらかに続いていれば残る(影は色の比を保ったまま暗くなる)");
                             }
                         }
                     }
@@ -1759,7 +1876,7 @@ namespace Iroca {
                                 for (int i = 0; i < full.Length; i++) {
                                     joined += px[i].a < 128 && f[i] > 0f ? 1 : 0;
                                 }
-                                PixelProcessor.DropDetachedTranslucent(f, px, W, H, keepX, keepY, default);
+                                PixelProcessor.DropDetachedTranslucent(f, px, W, H, keepX, keepY, default, keepClear: true);
                                 for (int i = 0; i < full.Length; i++) {
                                     dropped += px[i].a < 128 && f[i] > 0f ? 1 : 0;
                                 }

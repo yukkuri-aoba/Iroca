@@ -16,8 +16,9 @@ namespace Iroca {
                 // 強度でなく recolor の achroma レンジリマップ(gain≤1)で表現すべきなので、マッチ領域の
                 // 内部を full strength に固め、AA 縁(侵食で除いた帯)の taper だけ残す。有彩ターゲット
                 // (achromaWeight≈0)では no-op = byte 不変。
+                // 新しい選択では、ぼけた縁の途中の画素(IsEdgeShare)は固めない: 数画素かけてぼけた縁の内側の列だけが全部塗られて、縁の途中に線ができる。
                 if (z.AchromaWeight > AchromaWeightActiveMin) {
-                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct, MaterialBandOf(run, z));
+                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct, MaterialBandOf(run, z), z.MaterialSelected ? run.Original : null);
                     run.Debug?.RecordStage(z.Zone.id, DebugStages.AchromaSolidify, ToManaged(z.Strength, run.Len), run.W, run.H);
                 }
 

@@ -36,9 +36,14 @@ namespace Iroca {
         // 面の中を、色の平面の分布の山と明度の分布の谷の、浅い物でも分けて、さらに離れた所どうしを別にした部分の番号(1〜_partCount。面をまたがない)。
         private readonly int[] _partOfRegion;
         private readonly int _partCount;
+        /// <summary><see cref="RefineFaces"/> の番号の上限。</summary>
+        internal int UnitCount => Count + _partCount;
         // 同じ色とみなす升(色の平面と明度を、素材を分ける段のぼかしの幅で区切る)と面の組。背景の領域は組 0(数えない)。
         private readonly int[] _pairOfRegion, _faceOfPair, _colorOfPair;
         private readonly long[] _areaOfPair, _areaOfColor;
+        // 島(背景で区切られた、ひとつながりの領域。UV の 1 枚の布など。透明な所に続く色も伝う)と、同じ色とみなす升の組。背景の領域は組 0(数えない)。
+        private readonly int[] _islandColorOfRegion;
+        private readonly long[] _areaOfIslandColor;
 
         /// <summary>
         /// colorCell は領域ごとの色の平面のマスの番号(1 辺 side マス)、colorKernel はマスを単位にしたぼかしの重み(標準偏差 colorSigma マス)、
@@ -46,18 +51,21 @@ namespace Iroca {
         /// </summary>
         internal FaceMap(RegionMap regions, bool[] background, int[] colorCell, int side, double colorSigma, int[] lightBin, long[] colorOfRegion) {
             _regions = regions;
-            int[] face = Join(regions, background, null, out int count);
+            int[] face = Join(regions, background, null, RegionMap.MajorityShare, out int count);
             face = Split(face, ref count, SplitByColor(face, count, colorCell, side, colorSigma, ColorValleyRatio));
             face = Split(face, ref count, SplitByLight(face, count, lightBin, false));
             FaceOfRegion = face;
             Count = count;
             int[] part = Split(face, ref count, SplitByColor(face, count, colorCell, side, colorSigma, FineValleyRatio));
             part = Split(part, ref count, SplitByLight(part, count, lightBin, true));
-            _partOfRegion = Join(regions, background, part, out _partCount);
+            _partOfRegion = Join(regions, background, part, RegionMap.MajorityShare, out _partCount);
+            int[] island = Join(regions, background, null, 0.0, out _);
 
             _pairOfRegion = new int[face.Length];
+            _islandColorOfRegion = new int[face.Length];
             var colors = new Dictionary<long, int>();
             var pairs = new Dictionary<long, int>();
+            var islandColors = new Dictionary<long, int>();
             var faceOfPair = new List<int> { 0 };
             var colorOfPair = new List<int> { 0 };
             for (int r = 1; r < face.Length; r++) {
@@ -74,11 +82,44 @@ namespace Iroca {
                     colorOfPair.Add(color);
                 }
                 _pairOfRegion[r] = pair;
+                key = ((long)island[r] << 32) | (uint)color;
+                if (!islandColors.TryGetValue(key, out int islandColor)) {
+                    islandColors.Add(key, islandColor = islandColors.Count + 1);
+                }
+                _islandColorOfRegion[r] = islandColor;
             }
             _faceOfPair = faceOfPair.ToArray();
             _colorOfPair = colorOfPair.ToArray();
             _areaOfPair = PairArea(null);
             _areaOfColor = ColorArea(_areaOfPair, colors.Count);
+            _areaOfIslandColor = IslandColorArea(null, islandColors.Count);
+        }
+
+        // 島と色の組ごとの、選ばれた画素の数(selected が null なら全部)。
+        private long[] IslandColorArea(bool[] selected, int count) {
+            var area = new long[count + 1];
+            for (int r = 1; r < _islandColorOfRegion.Length; r++) {
+                if (_islandColorOfRegion[r] > 0 && (selected == null || selected[r])) {
+                    area[_islandColorOfRegion[r]] += _regions.Regions[r].Area;
+                }
+            }
+            return area;
+        }
+
+        // 領域ごとに、同じ島の同じ色の選ばれた画素の過半に印があるか。
+        internal bool[] MostlyMarked(bool[] marked, bool[] selected) {
+            int count = _areaOfIslandColor.Length - 1;
+            var both = new bool[selected.Length];
+            for (int r = 1; r < both.Length; r++) {
+                both[r] = marked[r] && selected[r];
+            }
+            long[] of = IslandColorArea(both, count), all = IslandColorArea(selected, count);
+            var mostly = new bool[selected.Length];
+            for (int r = 1; r < mostly.Length; r++) {
+                int color = _islandColorOfRegion[r];
+                mostly[r] = color > 0 && of[color] > RegionMap.MajorityShare * all[color];
+            }
+            return mostly;
         }
 
         // 組ごとの、選ばれた画素の数(selected が null なら全部)。
@@ -139,12 +180,11 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 領域ごとの、塗る・塗らないをそろえる単位の番号(1〜count。使わない番号もある)。refine(面の番号 → 印)の付いた面は、
+        /// 領域ごとの、塗る・塗らないをそろえる単位の番号(1〜<see cref="UnitCount"/>。使わない番号もあり、領域の数を超えることもある)。refine(面の番号 → 印)の付いた面は、
         /// 中を、色と明度の分布の浅い谷(<see cref="FineValleyRatio"/>)でも分け、なだらかにつながっていない所どうしも別にした部分を 1 つずつの単位にし、ほかは面のまま。
         /// 離れた所を別にするのは、同じ部分に入っていても、色の少し違う離れた部品を巻き込まないため(そろえて消える切れ目も、間には無い)。
         /// </summary>
-        internal int[] RefineFaces(bool[] refine, out int count) {
-            count = Count + _partCount;
+        internal int[] RefineFaces(bool[] refine) {
             var unit = new int[FaceOfRegion.Length];
             for (int r = 1; r < unit.Length; r++) {
                 unit[r] = refine[FaceOfRegion[r]] ? Count + _partOfRegion[r] : FaceOfRegion[r];
@@ -152,8 +192,82 @@ namespace Iroca {
             return unit;
         }
 
-        // 接する境の過半がなだらかな領域を全部つなぐ。within を渡すと、その番号が同じ領域どうしだけをつなぐ。戻り値は領域ごとの番号(1〜count。入る領域の番号の最小の順)。
-        private static int[] Join(RegionMap regions, bool[] background, int[] within, out int count) {
+        /// <summary>
+        /// 塗った色と同じ色なのに残っている片を探す(柄の線に囲まれて、布から切り離された地の色など)。
+        /// 片は、選ばれていない領域のうち、同じ面の中でなだらかにつながったもの。次の 2 つを満たす片を、丸ごと足してよい片とする:
+        /// <list type="bullet">
+        /// <item>片の画素の過半が、同じ島(背景で区切られたひとつながり)の中でその色の画素の過半が選ばれている色。</item>
+        /// <item>足して消えるまだら(同じ色の画素 − 違う色の画素)が、増える切れ目より重い(<see cref="CutWidthShare"/>。切れ目が減るなら、いつも満たす)。</item>
+        /// </list>
+        /// 島をまたがないので、余白で離れた別の部品へは広がらない。戻り値は領域ごとの、足してよい片の中の同じ色の画素の割合(足さない領域は 0)。
+        /// </summary>
+        internal float[] SameColorLeftovers(bool[] selected) {
+            int n = _regions.RegionCount;
+            var parent = new int[n + 1];
+            for (int r = 0; r <= n; r++) {
+                parent[r] = r;
+            }
+            bool Left(int r) => !selected[r] && _islandColorOfRegion[r] > 0;
+            RegionAdjacency* pairs = _regions.Adjacency;
+            for (int k = 0; k < _regions.AdjacencyCount; k++) {
+                int a = pairs[k].A, b = pairs[k].B;
+                if (pairs[k].SoftContact >= MaterialMap.SoftEdgesMin && Left(a) && Left(b) && FaceOfRegion[a] == FaceOfRegion[b]) {
+                    a = Find(parent, a);
+                    b = Find(parent, b);
+                    parent[Math.Max(a, b)] = Math.Min(a, b);
+                }
+            }
+            // 片の番号(根の領域の番号。片でない領域は 0)。
+            var piece = new int[n + 1];
+            for (int r = 1; r <= n; r++) {
+                piece[r] = Left(r) ? Find(parent, r) : 0;
+            }
+            long[] area = new long[n + 1], same = new long[n + 1];
+            long[] on = IslandColorArea(selected, _areaOfIslandColor.Length - 1);
+            for (int r = 1; r <= n; r++) {
+                int color = _islandColorOfRegion[r];
+                if (piece[r] > 0) {
+                    area[piece[r]] += _regions.Regions[r].Area;
+                    same[piece[r]] += on[color] > RegionMap.MajorityShare * _areaOfIslandColor[color] ? _regions.Regions[r].Area : 0;
+                }
+            }
+            // 足す片どうしの境には切れ目ができないので、色の条件を満たす片を全部足したとして数え、切れ目に見合わない片を外す。外れる片が無くなるまで繰り返す(外す順に依らない)。
+            var add = new bool[n + 1];
+            for (int p = 1; p <= n; p++) {
+                add[p] = 2 * same[p] > area[p];
+            }
+            double width = CutWidthShare * Math.Max(_regions.Width, _regions.Height);
+            var cut = new long[n + 1];
+            for (bool changed = true; changed;) {
+                Array.Clear(cut, 0, cut.Length);
+                for (int k = 0; k < _regions.AdjacencyCount; k++) {
+                    int a = pairs[k].A, b = pairs[k].B, pieceA = piece[a], pieceB = piece[b];
+                    if (_islandColorOfRegion[a] == 0 || _islandColorOfRegion[b] == 0 || pieceA == pieceB) {
+                        continue;
+                    }
+                    // 塗る側との切れ目は消え、塗らない側との間には新しくできる。
+                    cut[pieceA] += selected[b] || add[pieceB] ? -pairs[k].SoftContact : pairs[k].SoftContact;
+                    cut[pieceB] += selected[a] || add[pieceA] ? -pairs[k].SoftContact : pairs[k].SoftContact;
+                }
+                changed = false;
+                for (int p = 1; p <= n; p++) {
+                    if (add[p] && 2 * same[p] - area[p] < width * cut[p]) {
+                        add[p] = false;
+                        changed = true;
+                    }
+                }
+            }
+            var share = new float[n + 1];
+            for (int r = 1; r <= n; r++) {
+                if (add[piece[r]]) {
+                    share[r] = (float)(same[piece[r]] / (double)area[piece[r]]);
+                }
+            }
+            return share;
+        }
+
+        // 接する境のうち、なだらかな割合が softShare 以上の領域を全部つなぐ(0 なら、接していればつなぐ)。within を渡すと、その番号が同じ領域どうしだけをつなぐ。戻り値は領域ごとの番号(1〜count。入る領域の番号の最小の順)。
+        private static int[] Join(RegionMap regions, bool[] background, int[] within, double softShare, out int count) {
             int n = regions.RegionCount;
             var parent = new int[n + 1];
             for (int r = 0; r <= n; r++) {
@@ -162,7 +276,7 @@ namespace Iroca {
             RegionAdjacency* pairs = regions.Adjacency;
             for (int k = 0; k < regions.AdjacencyCount; k++) {
                 int a = pairs[k].A, b = pairs[k].B;
-                if (pairs[k].SoftContact < RegionMap.MajorityShare * pairs[k].Contact || (background != null && (background[a] || background[b])) || (within != null && within[a] != within[b])) {
+                if (pairs[k].SoftContact < softShare * pairs[k].Contact || (background != null && (background[a] || background[b])) || (within != null && within[a] != within[b])) {
                     continue;
                 }
                 a = Find(parent, a);

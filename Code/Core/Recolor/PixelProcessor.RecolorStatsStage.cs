@@ -321,7 +321,7 @@ namespace Iroca {
                     sampS, zTR, zTG, zTB, zWR, zWG, zWB, zWV,
                     zApplyWash, zAchromaWeight, zChromaSampleW,
                     ComputeAchromaLightWeight(ComputeAchromaSampleWeight(zone.sampleColor), zone.targetColor), zOsat, zHasRegL,
-                    zClickGain, zResidRho);
+                    zClickGain, zResidRho, z.MaterialSelected ? GateOpen(zGateC, zSL) : 0f);
                 z.Params = rcParams;
                 z.RegLmid = zRegLmid;
                 z.RegMidMap = zRegMidMap;

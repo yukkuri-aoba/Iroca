@@ -200,9 +200,9 @@ namespace Iroca {
         // 含めるマスクの画素は、ここを読んだ後で強さ 1 になる(ApplyInclude)ので、含める前の強さで判定される。
         // mix(新しい選択の境の帯の画素。旧い選択・帯が無いときは無効)があるときは、帯の升の画素(混色の画素を除く)で 0 < 強さ < 1 のものを数えない
         // (帯の有無で、選んだ領域の中の再着色が変わらないように)。帯の升の画素(混色の画素を除く)は
-        // 強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。
+        // 強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。選んだ素材と同じ色の余白(IsUncounted)も数えない。
         private static bool IsAnchorCore(Color32* px, float* strength, float* claimed, int i, BandPixels mix = default)
-            => px[i].a >= OpaqueAlphaMin
+            => px[i].a >= OpaqueAlphaMin && !mix.IsUncounted(i)
                && (claimed == null || 1f - claimed[i] >= AnchorStrengthMin)
                && ((mix.Active && mix.Is(i))
                    ? (strength[i] > 0f && mix.SelectedAt(i))
@@ -557,6 +557,7 @@ namespace Iroca {
             public readonly float okGa, okGb;
             public readonly float okSL, okTL, okSC;
             public readonly float okGateC;        // 明度の彩度ゲートの基準(地色の彩度。okSC は塗る範囲の中央値まで上がるが、こちらは上げない。上げると無彩に近い布で画素ごとの彩度の揺れが明度へ写り、織り目が強く出る)
+            public readonly float okGateOpen;     // 明度の彩度ゲートの開き具合の下限(0〜1。0 で無効。GateOpen のコメント)
             public readonly bool okSplitChroma;  // 彩度を予想できる分と残りに分けて写すか(osat·tC > sC)
             public readonly float okInvTC;        // 1 / tC(okSplitChroma のときだけ使う)
             public readonly float valueBlend, shadowDesaturation;
@@ -573,7 +574,7 @@ namespace Iroca {
                 float valueBlend, float shadowDesaturation, float sS, float tR, float tG, float tB,
                 float washR, float washG, float washB, float washV, bool applyHighlightWash,
                 float achromaWeight, float achromaSampleWeight, float achromaLightWeight, float osat, bool hasRegL,
-                float okClickGain, float okResidRho) {
+                float okClickGain, float okResidRho, float okGateOpen) {
                 this.okMagScale = okMagScale; this.okTa = okTa; this.okTb = okTb;
                 this.okGray = okGray; this.okGa = okGa; this.okGb = okGb;
                 this.okSL = okSL; this.okTL = okTL; this.okSC = okSC; this.okGateC = okGateC;
@@ -585,7 +586,31 @@ namespace Iroca {
                 this.achromaWeight = achromaWeight; this.achromaSampleWeight = achromaSampleWeight; this.achromaLightWeight = achromaLightWeight; this.osat = osat;
                 this.hasRegL = hasRegL;
                 this.okClickGain = okClickGain; this.okResidRho = okResidRho;
+                this.okGateOpen = okGateOpen;
             }
+        }
+
+        // 明度の彩度ゲートが閉から開へ移る幅の、8 bit の階調の数の下限(GateOpen)。
+        private const float GateStepsMin = 8f;
+
+        /// <summary>
+        /// 明度の彩度ゲートの開き具合の下限(0〜1)。ゲートは、彩度が 0 から gateC·<see cref="OklabRemapFullChromaFrac"/> までの間で閉→開へ移る。
+        /// 白・灰・黒の布では gateC がごく小さく、移る幅が 8 bit の数階調ぶんしかないと、1 階調の色の揺れが出力の明るさを大きく動かす(完全な灰色の画素だけが明るい線になる)。
+        /// 移る幅が <see cref="GateStepsMin"/> 階調ぶんより狭いとき、足りない割合だけゲートを開けておき、残りの割合だけを彩度で動かす。すると、1 階調で動く開き具合は、幅に依らず 1 / GateStepsMin 以下になる。
+        /// L は基準の明度(1 階調ぶんの彩度は、暗いほど大きい)。
+        /// </summary>
+        internal static float GateOpen(float gateC, float L) {
+            OkLab.OklabToRgb(L, 0f, 0f, out float gray, out _, out _);
+            gray = Mathf.Clamp(gray, 1f / 255f, 1f);
+            OkLab.RgbToOklab(gray, gray - 1f / 255f, gray, out _, out float a, out float b);
+            float steps = gateC * OklabRemapFullChromaFrac / Mathf.Sqrt(a * a + b * b);
+            return Mathf.Clamp01(1f - steps / GateStepsMin);
+        }
+
+        /// <summary>明度の彩度ゲートの開き具合(0〜1)。彩度 0 で open、彩度 gateC·<see cref="OklabRemapFullChromaFrac"/> で 1。</summary>
+        internal static float GateFraction(float chroma, float gateC, float open) {
+            float frac = Mathf.Clamp01(chroma / (gateC * OklabRemapFullChromaFrac));
+            return open > 0f ? open + (1f - open) * frac : frac;
         }
 
         // 正の残りの揺れを ρ·tanh(r/ρ) で頭打ちにする(ResidualSoftLimitFrac のコメント)。ρ ≤ 0 と負の残りは素通し。
@@ -677,7 +702,7 @@ namespace Iroca {
             // sample 無彩(okGray)時は従来どおり一律 remap。
             float effRemapL = remapL;
             if (!okGray && p.okGateC > 1e-4f) {
-                float chromaFrac = Mathf.Clamp01(oC / (p.okGateC * OklabRemapFullChromaFrac));
+                float chromaFrac = GateFraction(oC, p.okGateC, p.okGateOpen);
                 effRemapL = oL + (remapL - oL) * chromaFrac;
             }
             // valueBlend を下げるほど target のフラットな明度へ寄せる。

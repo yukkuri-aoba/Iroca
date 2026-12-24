@@ -20,7 +20,7 @@ RECOLOR = Path(__file__).resolve().parents[2] / "Code" / "Core" / "Recolor"
 
 # ファイル → 強さの配列へ書く文の数。
 WRITES = {
-    "PixelProcessor.Achroma.cs": 1,   # 無彩の内部固め(SolidifyAchromaInterior)
+    "PixelProcessor.Achroma.cs": 2,   # 無彩の内部固め(SolidifyAchromaInterior。その場で書く画素と、全部の行を見終えてから書く弱い画素)
     "PixelProcessor.Decontam.cs": 3,  # 背景の無い弱い画素(まばら・密の 2 経路)と、サンプルを越えた画素(DecomposeAaPixel)
 }
 SCENE_OWNER = "PixelProcessor.MixtureBandStage.cs"

@@ -12,7 +12,7 @@ namespace Iroca {
         /// 同じゾーンの前の帯の控え previous から、帯 edge の控えを作る(前の帯と、一覧・幅が同じこと。listedBefore は前の帯の升の領域)。中身は <see cref="TryBuild"/> と同じ組で、
         /// 前と同じ値になる組には値を写し、ほかの組は「まだ計算していない」印のまま返す。
         /// <para>
-        /// 組の値は、近くの領域の一覧に載る領域を選んだか・倍率・画素の色だけで決まる。だから、倍率が同じで、一覧に「選んだかが変わった領域」が
+        /// 組の値は、近くの領域の一覧に載る領域を選んだか・領域の核の幅・倍率・画素の色だけで決まる。だから、倍率が同じで、一覧に「選んだかか幅が変わった領域」が
         /// 1 つも載っていない領域の組は、前の値のまま。画素から集め直すのは、新しく帯に入った領域の組だけ。
         /// </para>
         /// </summary>
@@ -25,7 +25,7 @@ namespace Iroca {
             var box = new Box { MinX = w, MinY = h, MaxX = -1, MaxY = -1 };
             long addedPixels = 0;
             for (int r = 1; r <= n; r++) {
-                changed[r] = table[r].SelectedWeight != before[r].SelectedWeight;
+                changed[r] = table[r].SelectedWeight != before[r].SelectedWeight || table[r].InvWidth != before[r].InvWidth;
                 if (listed[r] && !listedBefore[r]) {
                     added[r] = true;
                     RegionInfo info = regions.Regions[r];

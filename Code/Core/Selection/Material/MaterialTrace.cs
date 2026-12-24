@@ -8,7 +8,7 @@ namespace Iroca {
         None = 0,
         /// <summary>素材で選ぶ(スポイトの素材と同じ素材の領域)。</summary>
         Material = 1,
-        /// <summary>管(明度の範囲と色の幅)で落とす。</summary>
+        /// <summary>管(色の幅と、明度の上端)で落とす。</summary>
         Tube = 2,
         /// <summary>管の芯と、なだらかなつながり。</summary>
         KeepCore = 3,
@@ -28,6 +28,8 @@ namespace Iroca {
         EdgeBand = 10,
         /// <summary>面ごとに過半でそろえる(<see cref="FaceMap"/>)。</summary>
         Face = 11,
+        /// <summary>塗った色と同じ色なのに残っている片を足す(<see cref="FaceMap.SameColorLeftovers"/>)。</summary>
+        SameColor = 12,
     }
 
     /// <summary>判定の理由の種類。量(Value)としきい(Limit)の意味はそれぞれのコメントに書く。</summary>
@@ -37,8 +39,6 @@ namespace Iroca {
         MaterialPicked = 1,
         /// <summary>入らなかった: 別の素材。Value = 領域の素材の番号・Limit = クリックの素材の番号。</summary>
         OtherMaterial = 2,
-        /// <summary>管の下端より暗い。Value = 領域の明度 L・Limit = 管の下端。</summary>
-        TubeLightLow = 3,
         /// <summary>管の上端より明るい。Value = 領域の明度 L・Limit = 管の上端。</summary>
         TubeLightHigh = 4,
         /// <summary>管の幅の外。Value = 管の線からの残差・Limit = 幅。</summary>
@@ -95,10 +95,14 @@ namespace Iroca {
         Background = 33,
         /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれているので足した。Value = 選ばれた割合・Limit = そのしきい(過半。押した領域のある面は、その割合まで下がる)。</summary>
         FaceAdded = 34,
-        /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれていないので外した。Value = 選ばれた割合・Limit = 過半。</summary>
+        /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれていないので外した(段が Widen なら、つまみで広げた分)。Value = 選ばれた割合・Limit = 過半。</summary>
         FaceDropped = 35,
-        /// <summary>面の段で外した領域を、つまみで広げて同じ面の続きが入ったので、一緒に戻した。量・しきいは無い。</summary>
+        /// <summary>つまみで広げて、同じ面の画素の過半が入ったので、面の残りも足した。Value = 入った割合・Limit = 過半。</summary>
         WidenRejoined = 36,
+        /// <summary>同じ島の中で塗った色と同じ色の片なので足した。Value = 片の中の、同じ色の画素の割合・Limit = 過半。</summary>
+        SameColorAdded = 37,
+        /// <summary>選んだ領域からなだらかに続く淡い所なので、色移りの升にした(<see cref="MaterialMap.TintRegions"/>)。量・しきいは無い。</summary>
+        TintSoft = 38,
     }
 
     /// <summary>
@@ -211,10 +215,10 @@ namespace Iroca {
             Reject(r, MaterialStage.Widen, MaterialReason.WidenKeptOut, value, limit);
         }
 
-        /// <summary>面の段で外した領域を、つまみで広げた続きと一緒に戻した(広げても戻さなかった印は消す)。</summary>
-        public void Rejoin(int r) {
+        /// <summary>つまみで広げて過半が入った面の、残りの領域を足した(広げても戻さなかった印は消す)。</summary>
+        public void Rejoin(int r, double value, double limit) {
             Flags[r] = (byte)(Flags[r] & ~FlagKeptOut);
-            Enter(r, MaterialStage.Widen, MaterialReason.WidenRejoined);
+            Enter(r, MaterialStage.Widen, MaterialReason.WidenRejoined, value, limit);
         }
 
         /// <summary>選んだ領域の最終の状態(硬い選択)を旗にする。</summary>

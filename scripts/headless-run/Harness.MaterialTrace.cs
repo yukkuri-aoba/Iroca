@@ -60,14 +60,14 @@ namespace Iroca {
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
             // 素材をまとめる判定の記録(組ごと)と、領域ごとのまとめる前の素材。
             var mg = new StringBuilder();
-            mg.Append("pair\ta\tb\tdistance\tradius_min\tsoft_ratio\tcontact_share\tcontact_length\tarea_ratio\tweight_a\tweight_b\tsoft_to_white\tinterleaved\n");
+            mg.Append("pair\ta\tb\tdistance\tradius_min\tsoft_ratio\tcontact_share\tarea_ratio\tweight_a\tweight_b\tshade\tmerged\n");
             if (tr.Merges != null) {
                 for (int k = 0; k < tr.Merges.Length; k++) {
                     var m = tr.Merges[k];
                     mg.Append("P\t").Append(m.A).Append('\t').Append(m.B).Append('\t').Append(m.Distance.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.RadiusMin.ToString("G6", CultureInfo.InvariantCulture)).Append('\t')
-                        .Append(m.SoftRatio.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.ContactShare.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.ContactLength.ToString("G6", CultureInfo.InvariantCulture)).Append('\t')
+                        .Append(m.SoftRatio.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.ContactShare.ToString("G6", CultureInfo.InvariantCulture)).Append('\t')
                         .Append(m.AreaRatio.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.WeightA.ToString("G6", CultureInfo.InvariantCulture)).Append('\t').Append(m.WeightB.ToString("G6", CultureInfo.InvariantCulture)).Append('\t')
-                        .Append(m.SoftToWhite ? 1 : 0).Append('\t').Append(m.Interleaved ? 1 : 0).Append('\n');
+                        .Append(m.Shade ? 1 : 0).Append('\t').Append(m.Merged ? 1 : 0).Append('\n');
                 }
             }
             if (tr.SubMaterial != null) {

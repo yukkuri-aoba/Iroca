@@ -332,8 +332,9 @@ namespace Iroca {
         /// 丸ごと塗っていた(2026-10-20、ワンショット p50: 過検出 922 万のうち 49.5 万、肌の過検出の 58%・瞳の 77%)。
         /// 部位の縁の AA や、残した部位に重なる半透明の層は地続きなので残る。
         /// </summary>
+        // keepClear なら、完全に透明な画素(α = 0)は外さない(つながりを伝うのは、ほかの半透明と同じ)。見えないので害が無く、α を透明度に使わないテクスチャでは絵がある。
         internal static void DropDetachedTranslucent(float* strength, Color32* px, int w, int h,
-            int keepX, int keepY, CancellationToken ct) {
+            int keepX, int keepY, CancellationToken ct, bool keepClear = false) {
             int len = w * h;
             var po = CoreParallelism.Options(ct);
             // 半透明の選択画素を行並列で数え、番地の一覧にする。以降の段(種・広げる・外す)はこの一覧と
@@ -445,7 +446,7 @@ namespace Iroca {
                 Parallel.For(0, h, po, y => {
                     for (int k = rowT[y], kEnd = rowT[y + 1]; k < kEnd; k++) {
                         int i = tIdxL[k];
-                        if ((reachedL[i >> 6] & (1UL << (i & 63))) == 0) {
+                        if ((reachedL[i >> 6] & (1UL << (i & 63))) == 0 && !(keepClear && px[i].a == 0)) {
                             strength[i] = 0f;
                         }
                     }

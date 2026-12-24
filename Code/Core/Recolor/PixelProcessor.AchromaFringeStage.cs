@@ -52,14 +52,13 @@ namespace Iroca {
                 var strengthForRecolor = z.Strength;
                 var claimedLocal = rb.Claimed;
                 int rcMinX = z.RcMinX, rcMinY = z.RcMinY, rcMaxX = z.RcMaxX, rcMaxY = z.RcMaxY;
-                float* mixAlphaLocal = z.MixAlpha;
 
                 // 無彩(白↔黒)再着色のエッジに残る「地色の残り」フチ消し。マッチ境界の外側 2px に残る
                 // 背景より明るい混色画素を α 分解で背景へ寄せ、暗い再着色色に対する明るいフチを消す。
                 // 有彩(zAchromaWeight≈0)では呼ばれず完全 no-op。共有のマッチ/合成経路は変更しない。
                 // 混色帯の解析が走ったゾーン(有彩サンプル)では、外側の縁もそちらが合成の式で塗り終えている。
                 // ゾーンの設定で決まる条件は AchromaFringeMayRun(占有の印を借りるかと同じ判定)。
-                if (AchromaFringeMayRun(zAchromaWeight, z.MixMode) && rcMaxX >= 0 && mixAlphaLocal == null) {
+                if (AchromaFringeMayRun(zAchromaWeight, z.MixMode) && rcMaxX >= 0) {
                     // 除外マスク画素の位置をフチ消しへ渡す。渡さないとフチ消しは
                     //   (a) 除外画素を BG ドナーに数えて BG 推定をサンプル色で汚染し
                     //   (b) 除外画素そのものへ target 混色を書き込む(マスク契約違反)
