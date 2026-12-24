@@ -964,7 +964,8 @@ namespace Iroca {
             Editing.CommitMaskEdit();
             EnsureAllZoneIds();
 
-            _previewView?.InvalidateSourceCache();
+            // 原本の画素は変わっていないので捨てない(捨てると、読み直す間プレビューの絵が消えて戻る)。作り直しは次の合図で走る
+            // (Undo・Redo でゾーンが全部替わるときと同じ)。
             Editing.NotifyChanged(EditChange.Replaced);
             Repaint();
         }
