@@ -2786,6 +2786,49 @@ namespace Iroca.UnitRun {
             }
         }
 
+        public static void SelectionCacheScene_WaiterFromBeforeTheClearDoesNotKeepItsScene() {
+            using (var c = new SelectionCache()) {
+                var g = new GatedBuild();
+                Check.True(c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作り始める");
+                FakeScene got = null, own = null;
+                var t = new System.Threading.Thread(() => got = c.AcquireScene(4, 3, () => own = new FakeScene(4, 3)));
+                t.Start();
+                System.Threading.Thread.Sleep(50);
+                c.Clear();   // 作りかけを待っている間に、原本が替わった
+                g.Gate.Set();
+                t.Join();
+                Check.True(own != null && ReferenceEquals(got, own), "古い計算は、自分の画素で作った地図を使う");
+                Check.True(!c.HasScene(4, 3), "その地図を新しい原本のものとして持たない");
+                got.Dispose();
+                Check.True(own.Disposed, "使い終わったら手放される");
+            }
+        }
+
+        public static void SelectionCacheScene_CancelledRunNeitherKeepsNorWaits() {
+            using (var c = new SelectionCache())
+            using (var cts = new System.Threading.CancellationTokenSource()) {
+                // 取り消し → Clear の後で、古い計算が地図を取りに来た(世代では見分けられない)。
+                cts.Cancel();
+                c.Clear();
+                var late = c.AcquireScene(4, 3, () => new FakeScene(4, 3), cts.Token);
+                Check.True(!c.HasScene(4, 3), "取り消した計算の地図は持たない");
+                late.Dispose();
+                Check.True(late.Disposed, "使い終わったら手放される");
+
+                var g = new GatedBuild();
+                Check.True(c.BeginSceneBuild(4, 3, () => g.Build(4, 3)), "作り始める");
+                bool stopped = false;
+                try {
+                    c.AcquireScene(4, 3, () => new FakeScene(4, 3), cts.Token);
+                } catch (OperationCanceledException) {
+                    stopped = true;
+                }
+                Check.True(stopped, "取り消した計算は、作りかけを待たない");
+                g.Gate.Set();
+                WaitUntil(() => c.HasScene(4, 3), "先読みは続き、出来た地図を持つ");
+            }
+        }
+
         public static void SelectionCacheScene_DisposeDuringBuildReleasesTheScene() {
             var c = new SelectionCache();
             var g = new GatedBuild();

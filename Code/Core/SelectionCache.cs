@@ -657,8 +657,10 @@ namespace Iroca {
         /// <summary>
         /// 新しい選択(T5)の領域と素材の地図を、原本が替わるまで使い回す。無ければ build で作る。返した物の参照は呼び出し側が持つ
         /// (使い終わったら Dispose)。Clear の前に始まった計算の地図は保存しない(Clear の前の画素で作ったものなので)。
+        /// 見分けは 2 つ: ここへ来た後の Clear は世代で、来る前の Clear は ct で分かる(<see cref="StoreFrom"/> と同じ。呼び出し側は
+        /// 「取り消し → Clear」の順)。ct が取り消されたら、作りかけを待つのもやめる(OperationCanceledException)。
         /// </summary>
-        internal T AcquireScene<T>(int w, int h, Func<T> build) where T : class, ISharedScene {
+        internal T AcquireScene<T>(int w, int h, Func<T> build, CancellationToken ct = default) where T : class, ISharedScene {
             int epoch;
             PendingScene wait = null;
             SelectionCache lentDonor = null;
@@ -667,6 +669,8 @@ namespace Iroca {
                     held.AddRef();
                     return held;
                 }
+                // 待つ前に読む。待っている間に Clear されたら、この後に自分で作る地図は古い画素のもの。
+                epoch = _epoch;
                 if (_pending != null && _pending.W == w && _pending.H == h) {
                     wait = _pending;
                 } else if (_lentPending != null && _lentPending.W == w && _lentPending.H == h) {
@@ -676,7 +680,7 @@ namespace Iroca {
             }
             if (wait != null) {
                 // 背景で作っている途中の地図を、重複して作らずに待って使う(作るのは数秒。待つのは呼び出し側のワーカーのスレッド)。
-                wait.Done.Wait();
+                wait.Done.Wait(ct);
                 if (lentDonor != null) {
                     ShareSceneFrom(lentDonor, w, h);
                 }
@@ -686,15 +690,15 @@ namespace Iroca {
                     _lentPending = null;
                     _lentDonor = null;
                 }
-                if (_scene is T held2 && held2.Width == w && held2.Height == h) {
+                // 世代が替わっていれば、持っている地図は新しい原本のもの(こちらの画素とは別)なので使わない。
+                if (epoch == _epoch && _scene is T held2 && held2.Width == w && held2.Height == h) {
                     held2.AddRef();
                     return held2;
                 }
-                epoch = _epoch;
             }
             T built = build();
             lock (_gate) {
-                if (_disposed || epoch != _epoch) {
+                if (_disposed || epoch != _epoch || ct.IsCancellationRequested) {
                     return built;
                 }
                 ReleaseScene();

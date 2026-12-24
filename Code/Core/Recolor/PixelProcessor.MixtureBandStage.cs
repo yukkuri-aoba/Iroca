@@ -64,7 +64,7 @@ namespace Iroca {
                 return MaterialBandFromFull(run, z, needSources);
             }
             var scene = run.Materials ??= run.SelectionCache != null
-                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
+                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
                 : new MaterialScene(original, w, h);
             if (!zb.BandKnown) {
                 if (!scene.HeldBandOf(zb.Kept, out zb.Band)) {
@@ -160,7 +160,7 @@ namespace Iroca {
                 var fs = run.FullSource;
                 Color32* full = fs.Pixels;
                 int fw = fs.W, fh = fs.H;
-                var scene = run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh));
+                var scene = run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh), run.Ct);
                 if (!zb.BandKnown) {
                     zb.Band = DecideMaterialRegions(scene, z.Zone, fw, fh, full).Edge;
                     zb.BandKnown = true;
@@ -248,7 +248,7 @@ namespace Iroca {
                         ThinLeftover thin = default;
                         if (z.MaterialSelected) {
                             var materialScene = run.Materials ??= run.SelectionCache != null
-                                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(originalPixels, w, h))
+                                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(originalPixels, w, h), run.Ct)
                                 : new MaterialScene(originalPixels, w, h);
                             thin = ThinLeftoverOf(materialScene, originalPixels);
                         }

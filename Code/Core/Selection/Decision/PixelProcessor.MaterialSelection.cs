@@ -233,7 +233,7 @@ namespace Iroca
             int w = run.W, h = run.H;
             Color32* original = run.Original;
             var scene = run.Materials ??= run.SelectionCache != null
-                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
+                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
                 : new MaterialScene(original, w, h);
             return scene.Materials.GroundColor(zone, w, h);
         }
@@ -409,7 +409,7 @@ namespace Iroca
                 SelectionCache.MaskReuseCheck exclusionUnchanged = (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask);
                 // 縮小後の強さを写し側が控えていれば、ここで止まる(元の解像度の取り出し・縮小をしない)。
                 if (probe != null) {
-                    run.Materials ??= selectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h));
+                    run.Materials ??= selectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct);
                     if (probe.TryServe(run.Materials, selKey)) {
                         return new SelectionResult { Served = true };
                     }
@@ -444,7 +444,7 @@ namespace Iroca
                 }
             }
             var scene = run.Materials ??= run.SelectionCache != null
-                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h))
+                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
                 : new MaterialScene(original, w, h);
             RegionMap regions = scene.Regions;
             // 追跡(新しい選択の領域ごとの理由)は、デバッグの記録があるときだけ作る。無ければ null で、段は何も記録しない。
