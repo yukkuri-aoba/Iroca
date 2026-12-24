@@ -352,7 +352,7 @@ namespace Iroca {
             if (unreadable && _boundUnreadable.text != Localization.BoundRecipeUnreadable) {
                 _boundUnreadable.text = Localization.BoundRecipeUnreadable;
             }
-            _host.RefreshShadowMatchToggle(_shadowMatchToggle);
+            _host.RefreshShadowMatchToggle(_shadowMatchToggle, _blockedReason);
             // 以前書き出した画像をマテリアルに差していると非破壊が効かないので、登録で戻せることを知らせる。
             int exportUsers = ExportUsersCount();
             NoticeView.SetDisplay(_exportUsersHint, exportUsers > 0);

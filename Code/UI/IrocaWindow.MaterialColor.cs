@@ -481,9 +481,10 @@ namespace Iroca {
         /// 「Iroca Recolor」のインスペクタ。設定は「Iroca Recolor」が持つ(登録前はウィンドウの保留。登録したら書き移す)。テクスチャ欄の下の
         /// 案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、合わせた後に外したいときもここで切り替えられる。
         /// 対象があるかは変更先カラーの選び方で変わるので、同じテクスチャで一度出したら行を残し、対象が無い間は押せなくして理由を出す
-        /// (色を替えるたびに行が出入りすると、設定列とプレビューが後から上下に動く)。
+        /// (色を替えるたびに行が出入りすると、設定列とプレビューが後から上下に動く)。<paramref name="blockedReason"/> は欄ごと押せない間
+        /// (ジョブ中)の理由で、あるときはツールチップにこれを出す。
         /// </summary>
-        internal void RefreshShadowMatchToggle(Toggle toggle) {
+        internal void RefreshShadowMatchToggle(Toggle toggle, string blockedReason) {
             bool usable = HasShadowMatchToggle();
             var source = SourceTexture;
             if (usable) {
@@ -504,8 +505,9 @@ namespace Iroca {
                 if (toggle.text != Localization.ShadowMatchHeader) {
                     toggle.text = Localization.ShadowMatchHeader;
                 }
-                if (toggle.tooltip != Localization.ShadowMatchWindowNoTargetTooltip) {
-                    toggle.tooltip = Localization.ShadowMatchWindowNoTargetTooltip;
+                string reason = blockedReason ?? Localization.ShadowMatchWindowNoTargetTooltip;
+                if (toggle.tooltip != reason) {
+                    toggle.tooltip = reason;
                 }
                 return;
             }
@@ -523,8 +525,9 @@ namespace Iroca {
             if (toggle.text != Localization.ShadowMatchHeader) {
                 toggle.text = Localization.ShadowMatchHeader;
             }
-            if (toggle.tooltip != _shadowToggleTooltip) {
-                toggle.tooltip = _shadowToggleTooltip;
+            string tooltip = blockedReason ?? _shadowToggleTooltip;
+            if (toggle.tooltip != tooltip) {
+                toggle.tooltip = tooltip;
             }
             bool all = _shadowMatchedCount >= eligible.Count;
             bool mixed = _shadowMatchedCount > 0 && !all;

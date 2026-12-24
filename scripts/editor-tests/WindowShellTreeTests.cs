@@ -238,6 +238,8 @@ namespace Iroca.EditorTests {
             var export = Q<VisualElement>("iroca-export");
             var field = Q<TextField>("iroca-export-file-name");
             var row = Q<Label>("iroca-export-saved-name");
+            // NDMF があると欄は折りたたみの中なので、開いておく(畳んだままだと、欄にフォーカスを置けない版がある)。
+            _win._exportView.textureExportFoldout = true;
             _win._exportView.saveAsNewFile = true;
             _win._exportView.newFileName = "name";
             _win.RefreshSections();
