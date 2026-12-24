@@ -140,9 +140,12 @@ namespace Iroca {
                 }
             };
 
-            // 次の一手(手順が済めば消える)。
+            // 次の一手(手順が済めば文が無くなる。RefreshNextStep)。
             _nextStepLabel = new Label { name = "iroca-next-step" };
             _nextStepLabel.AddToClassList("iroca-next-step");
+            NoticeView.SetDisplay(_nextStepLabel, false);
+            _nextStepBlank = false;
+            _nextStepReserve = 0f;
             _topSection.Add(_nextStepLabel);
 
             // AI が動かない状態の知らせ(導入直後の再起動の勧め・Burst の失敗)。何も無ければ高さ 0。
@@ -284,20 +287,109 @@ namespace Iroca {
             RefreshMaterialColorNotice();
             RefreshShadowColorNotice();
 
-            // 次の一手。スライダーのドラッグ中は前の文面のまま据え置く(案内が消えると、つまんでいるスライダーごと設定列がずれる)。
-            if (!PointerHeld) {
-                string next = NextStepHint();
-                NoticeView.SetDisplay(_nextStepLabel, !string.IsNullOrEmpty(next));
-                if (!string.IsNullOrEmpty(next)) {
-                    SetText(_nextStepLabel, next);
-                }
-            }
+            RefreshNextStep();
 
             // AI が動かない状態の知らせ。手で置いたモデルもここで検出する(導入の案内を出すかを決める前)。
             _aiAlerts.Refresh();
             RefreshClosableNotices();
             AlignNoticeButtonColumns();
         }
+
+        // ───────────── 次の一手の行 ─────────────
+
+        // 行を出したときの条件(テクスチャ・言語・並び・ウィンドウの大きさ)。どれかが変わったら、空けておいた場所を詰める。
+        [System.NonSerialized] private Texture2D _nextStepTexture;
+        [System.NonSerialized] private LanguageMode _nextStepLang = (LanguageMode)(-1);
+        [System.NonSerialized] private bool _nextStepStacked;
+        [System.NonSerialized] private Vector2 _nextStepSize;
+        // 空けておく高さ(同じ条件の間に出した行のうち、いちばん高いもの)と、文が無くて場所だけ空けているか。
+        [System.NonSerialized] private float _nextStepReserve;
+        [System.NonSerialized] private bool _nextStepBlank;
+
+        /// <summary>
+        /// 「次の手順」の行を写す。手順が進む・済むのは、ちょうど設定列の欄を操作しているときなので、文が短くなる・無くなるたびに
+        /// 行を詰めると、設定列とプレビュー全体が 1 行分(約 16px)跳ね、続けてつかもうとしたスライダーがカーソルの下から外れた
+        /// (利用者の指摘)。そこで、一度出した行の高さは空けたままにし、詰めるのは、どのみち並びが変わるとき(テクスチャを替えた・
+        /// 閉じた、ウィンドウの大きさか並びが変わった、言語を替えた)だけにする。まだ一度も出していなければ場所を取らない。
+        /// </summary>
+        private void RefreshNextStep() {
+            if (_nextStepLabel == null) {
+                return;
+            }
+            var tex = SourceTexture;
+            var lang = Localization.CurrentLanguage;
+            var size = ShellSize;
+            bool replaced = !ReferenceEquals(_nextStepTexture, tex) || _nextStepLang != lang;
+            bool relaid = replaced || _nextStepStacked != _stacked || _nextStepSize != size;
+            if (relaid) {
+                _nextStepTexture = tex;
+                _nextStepLang = lang;
+                _nextStepStacked = _stacked;
+                _nextStepSize = size;
+                _nextStepReserve = 0f;
+                _nextStepLabel.style.minHeight = StyleKeyword.Null;
+                if (_nextStepBlank) {
+                    HideNextStep();
+                }
+            }
+            // スライダーのドラッグ中・名前や数値を打っている途中は、前の文面のまま据え置く(文が替わって行数が変わると、触っている欄ごと
+            // 設定列がずれる)。テクスチャか言語が替わったときは据え置かない(前のゾーン名・前の言語が残る)。
+            if (!replaced && (PointerHeld || TypingInWindow)) {
+                return;
+            }
+            string next = NextStepHint(out string full);
+            bool shown = _nextStepLabel.style.display != DisplayStyle.None;
+            if (string.IsNullOrEmpty(next)) {
+                if (!shown || _nextStepBlank) {
+                    return;
+                }
+                if (relaid) {
+                    HideNextStep();
+                    return;
+                }
+                ReserveNextStepHeight();
+                _nextStepBlank = true;
+                _nextStepLabel.style.visibility = Visibility.Hidden;
+                return;
+            }
+            if (shown && !relaid && _nextStepLabel.text != next) {
+                ReserveNextStepHeight();
+            }
+            _nextStepBlank = false;
+            NoticeView.SetDisplay(_nextStepLabel, true);
+            if (_nextStepLabel.style.visibility != Visibility.Visible) {
+                _nextStepLabel.style.visibility = Visibility.Visible;
+            }
+            SetText(_nextStepLabel, next);
+            // 名前を切ったときだけ、全文をツールチップに出す。
+            SetTooltip(_nextStepLabel, full ?? "");
+        }
+
+        private void HideNextStep() {
+            _nextStepBlank = false;
+            NoticeView.SetDisplay(_nextStepLabel, false);
+        }
+
+        // 今の行の高さを、この先の下限にする(文が短くなっても詰めない)。まだ配置されていなければ何もしない。
+        private void ReserveNextStepHeight() {
+            float h = _nextStepLabel.layout.height;
+            if (float.IsNaN(h) || h <= _nextStepReserve + 0.5f) {
+                return;
+            }
+            _nextStepReserve = h;
+            _nextStepLabel.style.minHeight = h;
+        }
+
+        // 殻の大きさ(まだ配置されていなければ 0)。
+        private Vector2 ShellSize {
+            get {
+                var size = rootVisualElement.layout.size;
+                return float.IsNaN(size.x) || float.IsNaN(size.y) ? Vector2.zero : size;
+            }
+        }
+
+        // このウィンドウの文字の欄(ゾーン名・数値・ファイル名など)に打っている途中か。ほかのウィンドウへ移った後は数えない。
+        private bool TypingInWindow => focusedWindow == this && UitkTextInputFocused(this);
 
         private void RefreshClosableNotices() {
             bool translation = Localization.ShowEnglishTranslationNotice;

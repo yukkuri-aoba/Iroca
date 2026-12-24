@@ -364,18 +364,20 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 「次に何をすればよいか」の 1 行案内。色を選ぶ → 変更先カラーを選ぶ → 自動調整（任意）の順に進み、
-        /// 済んだら消える（常設の帯でプレビューの高さを奪い続けないため）。
-        /// 自動調整は変更先の明るさも入力に取る（模様保持の導出）ので、変更先の後に案内する。
-        /// null なら何も描かない。
-        /// </summary>
-        /// <summary>
         /// マスクを戻せない版まで Undo して、ゾーンと設定だけが戻り、マスクは新しいままか(ウィンドウの帯で知らせる)。
         /// internal は WindowUndoTests が見るため。
         /// </summary>
         internal bool MaskUndoTooOld => _editing != null && _editing.MasksNewerThanDocument;
 
-        private string NextStepHint() {
+        /// <summary>
+        /// 「次に何をすればよいか」の 1 行案内。色を選ぶ → 変更先カラーを選ぶ → 自動調整（任意）の順に進み、
+        /// 済んだら文は無くなる（null）。文が無くなっても、一度出した行の場所はその場では詰めない（詰めるのはテクスチャや
+        /// ウィンドウの大きさが変わったとき。理由は <see cref="RefreshNextStep"/>）。
+        /// 自動調整は変更先の明るさも入力に取る（模様保持の導出）ので、変更先の後に案内する。
+        /// 文に入れるゾーン名は短く切る（長い名前で何行にも折り返さないように）。切ったときだけ、全文を <paramref name="full"/> に返す。
+        /// </summary>
+        private string NextStepHint(out string full) {
+            full = null;
             if (!StepTextureDone) {
                 return null;               // テクスチャ欄の HelpBox が案内済み
             }
@@ -392,17 +394,36 @@ namespace Iroca {
                     continue;
                 }
                 string name = string.IsNullOrEmpty(z.name) ? Localization.UnnamedZone : z.name;
-                if (!z.HasSampleColor) {
-                    return string.Format(Localization.NextStepPickColorFormat, name);
+                string format = !z.HasSampleColor ? Localization.NextStepPickColorFormat
+                    : !z.HasTargetColor ? Localization.NextStepPickTargetFormat
+                    : IsUntunedNewZone(z) ? Localization.NextStepAutoTuneFormat
+                    : null;
+                if (format == null) {
+                    continue;
                 }
-                if (!z.HasTargetColor) {
-                    return string.Format(Localization.NextStepPickTargetFormat, name);
+                string shown = ShortZoneName(name);
+                if (shown != name) {
+                    full = string.Format(format, name);
                 }
-                if (IsUntunedNewZone(z)) {
-                    return string.Format(Localization.NextStepAutoTuneFormat, name);
-                }
+                return string.Format(format, shown);
             }
             return null;
+        }
+
+        // 「次の手順」の文に入れるゾーン名の長さの上限(「…」を含む文字数)。
+        private const int NextStepNameLength = 16;
+
+        /// <summary>長いゾーン名を「…」で切る。internal はテストが見るため。</summary>
+        internal static string ShortZoneName(string name) {
+            if (name == null || name.Length <= NextStepNameLength) {
+                return name;
+            }
+            int cut = NextStepNameLength - 1;
+            // 絵文字などの 2 文字で 1 字になるものを、途中で切らない。
+            if (char.IsHighSurrogate(name[cut - 1])) {
+                cut--;
+            }
+            return name.Substring(0, cut) + "…";
         }
 
         /// <summary>

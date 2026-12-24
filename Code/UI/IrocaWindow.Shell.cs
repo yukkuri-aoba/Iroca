@@ -175,6 +175,10 @@ namespace Iroca {
                 return;
             }
             RefreshShell();
+            // ウィンドウの大きさが変わったら、「次の手順」の行に空けておいた場所をその場で詰める。
+            if (_nextStepSize != ShellSize) {
+                RefreshNextStep();
+            }
             // 上部と中ほどで分ける高さ(閉じられるお知らせをまとめるかの判断に使う)。変わったら判断し直す。
             float h = rootVisualElement.layout.height - _exportSection.layout.height;
             if (!float.IsNaN(h) && Mathf.Abs(h - _topAndMiddleH) > 0.5f) {
