@@ -778,8 +778,14 @@
     margin-bottom: 0;
 }
 
+/* 左右の余白を詰めて、メッシュの名前に幅を回す。高さは隣の欄と同じ(文字が小さいボタンは、標準だと約 3px 低い)。 */
 .iroca-mesh__research {
+    height: 18px;
     flex-shrink: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-left: 2px;
+    padding-right: 2px;
     font-size: 10px;
 }
 

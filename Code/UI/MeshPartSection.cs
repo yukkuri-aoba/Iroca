@@ -25,6 +25,9 @@ namespace Iroca {
         private const int MaxListedMeshes = 20;
         // メッシュ欄(ラベルを除く)の最小幅。ピッカーのボタンと名前の先頭が見える程度。
         private const float MinObjectFieldWidth = 30f;
+        // メッシュ欄(ラベルを除く)に確保したい幅。いちばん長い決まった表示「None (Game Object)」(約 115px)とアイコン・ピッカーの
+        // ボタンが入る。設定列が狭くて足りないときは、この行だけラベルの幅を文字なりまで縮める。
+        private const float ObjectFieldWidth = 160f;
 
         /// <summary>
         /// プレビューに UV の島の輪郭を重ねるか(ユーザーごとの表示設定)。プレビューの描画のたびに読むので、値は覚えておく
@@ -41,6 +44,7 @@ namespace Iroca {
 
         private readonly IrocaWindow _host;
         private readonly MaskPaintView _maskView;
+        private readonly VisualElement _row;
         private readonly ObjectField _field;
         private readonly Button _research;
         private readonly Label _status;
@@ -49,7 +53,12 @@ namespace Iroca {
         // 開発者向けの UV の詳しい表示(UvDetailOverlay)。島の表示が ON のときだけ効くので、その下に字下げして置く。
         private readonly List<(Toggle toggle, System.Func<bool> get, System.Func<string> label, System.Func<string> tooltip)> _uvDetails =
             new List<(Toggle, System.Func<bool>, System.Func<string>, System.Func<string>)>();
+        // 設定列のほかの欄と同じラベルの幅と、この行に当てたラベルの幅(狭い列では縮める。FitLabelWidth)。
+        private float _columnLabelWidth;
         private float _appliedLabelWidth = -1f;
+
+        // 探している間、状態の文の高さを保っているか(HoldStatusHeight)。
+        private bool _statusHeld;
 
         // 状態の文言とメッシュの一覧のツールチップを作ったときの条件(探した結果・指定の有無・言語が同じなら作り直さない)。
         private MeshUvLocator.Result _textFor;
@@ -62,8 +71,8 @@ namespace Iroca {
             name = "iroca-mesh";
             AddToClassList(UssClass);
 
-            var row = new VisualElement { name = "iroca-mesh-row" };
-            row.AddToClassList(UssClass + "__row");
+            _row = new VisualElement { name = "iroca-mesh-row" };
+            _row.AddToClassList(UssClass + "__row");
             _field = new ObjectField("-") { name = "iroca-mesh-field", objectType = typeof(GameObject), allowSceneObjects = true };
             _field.AddToClassList(UssClass + "__field");
             _field.RegisterValueChangedCallback(e => {
@@ -71,11 +80,15 @@ namespace Iroca {
                     Pick(e.newValue as GameObject);
                 }
             });
-            row.Add(_field);
+            _row.Add(_field);
             _research = new Button(Rescan) { name = "iroca-mesh-research" };
             _research.AddToClassList(UssClass + "__research");
-            row.Add(_research);
-            Add(row);
+            _row.Add(_research);
+            Add(_row);
+            // 行の幅(＝設定列の幅)かボタンの幅が変わったら、ラベルの幅を決め直す。どちらの幅もラベルの幅では変わらない(行は列いっぱい、
+            // ボタンは文字なりで縮まない)ので、決め直しが次の決め直しを呼ぶことは無い。
+            _row.RegisterCallback<GeometryChangedEvent>(_ => FitLabelWidth());
+            _research.RegisterCallback<GeometryChangedEvent>(_ => FitLabelWidth());
 
             // 折り返す: 見つからない・読めないときの案内は設定列の幅に 1 行で入らない。
             _status = new Label { name = "iroca-mesh-status" };
@@ -120,19 +133,74 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅)。欄は狭くてもアイコンと名前の先頭・ピッカーが見えれば使えるので、
-        /// 最小幅はラベル＋<see cref="MinObjectFieldWidth"/>(右の「探し直す」と合わせて設定列より広くならないように)。
+        /// メッシュの欄のラベルの幅を合わせる(設定列のほかの欄と同じ幅。列が狭いときは <see cref="FitLabelWidth"/> が縮める)。欄は
+        /// 狭くてもアイコンと名前の先頭・ピッカーが見えれば使えるので、最小幅はラベル＋<see cref="MinObjectFieldWidth"/>
+        /// (右の「探し直す」と合わせて設定列より広くならないように)。
         /// </summary>
         public void ApplyLabelWidth(float labelWidth) {
-            if (Mathf.Approximately(labelWidth, _appliedLabelWidth)) {
+            _columnLabelWidth = labelWidth;
+            FitLabelWidth();
+        }
+
+        // 列が狭くて「None (Game Object)」やメッシュの名前が切れるときは、この行だけラベルを縮めて欄を広げる(前と同じなら触らない)。
+        private void FitLabelWidth() {
+            if (_columnLabelWidth <= 0f) {
                 return;
             }
-            _appliedLabelWidth = labelWidth;
+            float w = RowLabelWidth(_columnLabelWidth, RoomForLabel(), TextLabelWidth());
+            if (Mathf.Approximately(w, _appliedLabelWidth)) {
+                return;
+            }
+            _appliedLabelWidth = w;
             var label = _field.labelElement;
-            label.style.width = labelWidth;
-            label.style.minWidth = labelWidth;
-            label.style.maxWidth = labelWidth;
-            _field.style.minWidth = labelWidth + MinObjectFieldWidth;
+            label.style.width = w;
+            label.style.minWidth = w;
+            label.style.maxWidth = w;
+            _field.style.minWidth = w + MinObjectFieldWidth;
+        }
+
+        /// <summary>
+        /// この行のラベルの幅。ふつうは設定列のほかの欄と同じ(<paramref name="column"/>)。欄に要る幅を引いた残り
+        /// (<paramref name="room"/>)がそれより狭ければ残りに合わせ、ラベルの文字の幅(<paramref name="text"/>)より狭くはしない。
+        /// </summary>
+        internal static float RowLabelWidth(float column, float room, float text)
+            => Mathf.Min(column, Mathf.Max(room, text));
+
+        // 行の幅から、欄に確保したい幅と右のボタンを引いた残り(まだ配置されていなければ限りなし＝縮めない)。
+        private float RoomForLabel() {
+            float row = _row.layout.width, research = _research.layout.width;
+            if (float.IsNaN(row) || float.IsNaN(research) || row <= 1f) {
+                return float.PositiveInfinity;
+            }
+            float margins = _field.resolvedStyle.marginLeft + _field.resolvedStyle.marginRight
+                + _field.labelElement.resolvedStyle.marginLeft + _field.labelElement.resolvedStyle.marginRight
+                + _research.resolvedStyle.marginLeft + _research.resolvedStyle.marginRight;
+            return Mathf.Floor(row - research - margins - ObjectFieldWidth);
+        }
+
+        // ラベルの文字がちょうど入る幅(まだ測れなければ設定列のラベルの幅＝縮めない)。
+        private float TextLabelWidth() {
+            var label = _field.labelElement;
+            if (label.panel == null || string.IsNullOrEmpty(label.text)) {
+                return _columnLabelWidth;
+            }
+            float text = label.MeasureTextSize(label.text, 0f, MeasureMode.Undefined, 0f, MeasureMode.Undefined).x;
+            float w = Mathf.Ceil(text + label.resolvedStyle.paddingLeft + label.resolvedStyle.paddingRight) + LabelGap;
+            return float.IsNaN(w) ? _columnLabelWidth : w;
+        }
+
+        // ラベルの文字と欄の間に空ける幅。
+        private const float LabelGap = 4f;
+
+        // 探している間の文は 1 行なので、前の文が 2 行以上だと下の欄がいったん上がって戻る。探している間だけ前の高さを保つ(終われば外す
+        // ので、縦の幅はふだん取らない)。
+        private void HoldStatusHeight(bool searching) {
+            if (searching == _statusHeld) {
+                return;
+            }
+            _statusHeld = searching;
+            float h = _status.layout.height;
+            _status.style.minHeight = searching && h > 0f ? new StyleLength(h) : new StyleLength(StyleKeyword.Null);
         }
 
         /// <summary>状態を写す(マスク欄を開いている間だけ呼ぶ。前と同じなら触らない)。</summary>
@@ -151,9 +219,13 @@ namespace Iroca {
                 _field.SetValueWithoutNotify(current);
             }
             SetLabel(_field, Localization.MeshSource);
-            ZoneCard.SetTooltip(_field, Localization.MeshSourceTooltip);
+            // 欄が狭いと名前の後ろが切れるので、指している物の名前を先頭に出す。
+            ZoneCard.SetTooltip(_field, ZoneCard.TooltipWithName(current != null ? current.name : null, Localization.MeshSourceTooltip));
             ZoneCard.SetText(_research, Localization.MeshResearch);
             ZoneCard.SetTooltip(_research, Localization.MeshResearchTooltip);
+            // 言語の切り替えでラベルの文字が変わることがある。
+            FitLabelWidth();
+            HoldStatusHeight(searching);
 
             bool manual = parts.IsManual;
             if (_textFor != found || _textSearching != searching || _textManual != manual || _textLang != Localization.CurrentLanguage) {

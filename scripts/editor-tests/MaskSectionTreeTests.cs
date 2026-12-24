@@ -192,6 +192,17 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(DisplayStyle.None, developer.style.display.value, "開発者向けの設定を隠しても UV の詳しい表示が残る");
         }
 
+        // メッシュの行のラベルは、設定列が広ければほかの欄と同じ幅、狭ければ欄に幅を譲る。譲る境で幅が飛ばず、文字は欠けさせない。
+        [Test]
+        public void MeshRow_LabelGivesWayOnlyWhenTheColumnIsNarrow() {
+            Assert.AreEqual(150f, MeshPartSection.RowLabelWidth(150f, float.PositiveInfinity, 48f), "測る前に縮めた");
+            Assert.AreEqual(150f, MeshPartSection.RowLabelWidth(150f, 224f, 48f), "広い列で、ほかの欄とラベルの幅がそろわない");
+            Assert.AreEqual(150f, MeshPartSection.RowLabelWidth(150f, 150f, 48f), "境でラベルの幅が飛ぶ");
+            Assert.AreEqual(93f, MeshPartSection.RowLabelWidth(138f, 93f, 48f), "狭い列で欄に幅を譲らない");
+            Assert.AreEqual(48f, MeshPartSection.RowLabelWidth(138f, -20f, 48f), "ラベルの文字が入る幅より縮めた");
+            Assert.AreEqual(40f, MeshPartSection.RowLabelWidth(40f, -20f, 48f), "ほかの欄のラベルより広げた");
+        }
+
         // 要素を通る経路: 見出しを押すとウィンドウの開閉の状態に写る(保存する内容ではないので Undo には載せない)。
         [Test]
         public void FoldingTheElement_WritesTheMaskViewState() {
