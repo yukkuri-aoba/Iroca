@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -11,8 +12,8 @@ namespace Iroca {
     /// 地図・打ち切りの幅・接触の判定だけで決まり、選択・許容範囲・ゾーンに依らない。そこで素材の地図(<see cref="MaterialMap.NearRegions"/>)が 1 つ持ち、
     /// 領域ごとに、初めて要ったときに 1 度だけ作る(<see cref="Ensure"/>)。全部のゾーンの境の帯が同じ一覧を読む。
     /// <para>
-    /// 一覧の合計は領域の数のほぼ 2 乗で増える(4096 で 2,000 万項目を超える)ので、番号の差分を可変長(7 ビットずつ。差が 128 未満なら 1 バイト)で詰める。
-    /// 詰めた並びは、作った回の塊ごとに 1 本(ページ)。ページは作った後に書き換えないので、読む側は lock しない。
+    /// 一覧の合計は領域の数のほぼ 2 乗で増えうるので、番号の差分を可変長(7 ビットずつ。差が 128 未満なら 1 バイト)で詰め、中身が同じ一覧は 1 つだけ持つ。
+    /// 詰めた並びは、作った回ごとに 1 本(ページ)。ページは作った後に書き換えないので、読む側は lock しない。
     /// </para>
     /// 寿命は素材の地図と同じ。管理ヒープに置くのは、地図を手放した後も、使っている途中の帯(<see cref="MaterialMap.SoftEdge"/>)が読むため。
     /// </summary>
@@ -53,7 +54,15 @@ namespace Iroca {
             }
         }
 
-        /// <summary>印の付いた領域(長さは領域の数 + 1)の一覧を、無いものだけ作る。読む前に必ず呼ぶ。</summary>
+        /// <summary>
+        /// 印の付いた領域(長さは領域の数 + 1)の一覧を、無いものだけ作る。読む前に必ず呼ぶ。
+        /// <para>
+        /// 「届く範囲」(色の箱を隙間の上限だけ広げたもの)が同じ領域どうしは、片方の一覧にもう片方が載っていれば、一覧の中身も同じになる
+        /// (一覧 = 範囲に掛かる領域だけを伝って届く集まりで、範囲が同じなら、同じ集まりの中のどこから始めても同じ)。そこで範囲ごとにまとめ、
+        /// 探索は集まりごとに 1 回だけ回す。範囲が違っても中身が同じ一覧は多いので、同じ並びは 1 つだけ持つ
+        /// (4096 の黒い布で、3.5 万の領域の一覧が 555 種類・2,200 万項目が 150 万項目)。
+        /// </para>
+        /// </summary>
         public void Ensure(bool[] wanted) {
             lock (_gate) {
                 int missing = 0;
@@ -66,37 +75,128 @@ namespace Iroca {
                     return;
                 }
                 var todo = new int[missing];
+                var ranges = new long[missing];
                 for (int r = 1, k = 0; r <= _regionCount; r++) {
                     if (wanted[r] && _at[r] < 0L) {
-                        todo[k++] = r;
+                        todo[k] = r;
+                        ranges[k++] = _graph.RangeOf(r);
                     }
                 }
-                // 領域ごとの探索は互いに独立なので、塊ごとに並列に回す(探索の作業用の並びは並列の仕事ごと)。どう分けても一覧の中身は同じ。
+                Array.Sort(ranges, todo);
+                // 範囲が同じ領域は同じ塊に入れる(塊の境は、範囲の変わり目まで後ろへずらす)。塊どうしは独立なので並列に回す。
                 int chunkSize = Math.Max(16, missing / (Math.Max(1, Environment.ProcessorCount) * 8));
-                int chunks = (missing + chunkSize - 1) / chunkSize;
-                var made = new byte[chunks][];
-                var position = new int[missing];
+                var chunkStart = new List<int> { 0 };
+                for (int k = chunkSize; k < missing; k++) {
+                    if (k - chunkStart[chunkStart.Count - 1] >= chunkSize && ranges[k] != ranges[k - 1]) {
+                        chunkStart.Add(k);
+                    }
+                }
+                int chunks = chunkStart.Count;
+                chunkStart.Add(missing);
+                var made = new Made[chunks];
+                var listOf = new int[_regionCount + 1];     // 領域 → 塊の中の一覧の番号 + 1(0 = この回では作っていない)
+                var chunkOf = new int[_regionCount + 1];
                 Parallel.For(0, chunks, CoreParallelism.Options(), () => new Scratch(_regionCount), (c, state, scratch) => {
                     scratch.Length = 0;
-                    int end = Math.Min(missing, (c + 1) * chunkSize);
-                    for (int k = c * chunkSize; k < end; k++) {
+                    var starts = new List<int>();
+                    for (int k = chunkStart[c]; k < chunkStart[c + 1]; k++) {
+                        if (listOf[todo[k]] != 0) {
+                            continue;       // 同じ範囲の前の領域の探索で届いた
+                        }
                         _graph.Reach(todo[k], scratch);
-                        position[k] = scratch.Length;
+                        starts.Add(scratch.Length);
                         scratch.AppendFound();
+                        // 書くのは範囲が同じ領域だけなので、ほかの塊の仕事とは重ならない。
+                        for (int f = 0; f < scratch.Count; f++) {
+                            int found = scratch.Found[f];
+                            if (_graph.RangeOf(found) == ranges[k]) {
+                                listOf[found] = starts.Count;
+                                chunkOf[found] = c;
+                            }
+                        }
                     }
-                    made[c] = scratch.Packed.AsSpan(0, scratch.Length).ToArray();
+                    starts.Add(scratch.Length);
+                    made[c] = new Made { Packed = scratch.Packed.AsSpan(0, scratch.Length).ToArray(), Starts = starts };
                     return scratch;
                 }, scratch => { });
-                int first = _pages.Length;
-                var pages = new byte[first + chunks][];
-                Array.Copy(_pages, pages, first);
-                Array.Copy(made, 0, pages, first, chunks);
-                Volatile.Write(ref _pages, pages);
-                for (int k = 0; k < missing; k++) {
-                    _at[todo[k]] = ((long)(first + k / chunkSize) << 32) | (uint)position[k];
+                // 中身が同じ一覧をまとめ、新しいものだけを 1 本のページに並べる。
+                int page = _pages.Length, length = 0;
+                var fresh = new List<(int chunk, int from, int bytes)>();
+                var place = new long[chunks][];
+                for (int c = 0; c < chunks; c++) {
+                    place[c] = new long[made[c].Starts.Count - 1];
+                    for (int k = 0; k < place[c].Length; k++) {
+                        int from = made[c].Starts[k], bytes = made[c].Starts[k + 1] - from;
+                        ReadOnlySpan<byte> packed = made[c].Packed.AsSpan(from, bytes);
+                        ulong hash = HashOf(packed);
+                        if (_known.TryGetValue(hash, out Known known) && known.Bytes == bytes && BytesAt(known, page, fresh, made).SequenceEqual(packed)) {
+                            place[c][k] = known.At;
+                            continue;
+                        }
+                        long at = ((long)page << 32) | (uint)length;
+                        // ハッシュだけが同じ別の一覧(まず無い)は、まとめずに両方を持つ。覚えるのは先のもの。
+                        if (known.Bytes == 0) {
+                            _known.Add(hash, new Known { At = at, Bytes = bytes, Fresh = fresh.Count });
+                        }
+                        fresh.Add((c, from, bytes));
+                        place[c][k] = at;
+                        length = checked(length + bytes);
+                    }
+                }
+                if (length > 0) {
+                    var joined = new byte[length];
+                    int to = 0;
+                    foreach ((int chunk, int from, int bytes) in fresh) {
+                        Buffer.BlockCopy(made[chunk].Packed, from, joined, to, bytes);
+                        to += bytes;
+                    }
+                    var pages = new byte[page + 1][];
+                    Array.Copy(_pages, pages, page);
+                    pages[page] = joined;
+                    Volatile.Write(ref _pages, pages);
+                }
+                for (int r = 1; r <= _regionCount; r++) {
+                    if (listOf[r] != 0 && _at[r] < 0L) {
+                        _at[r] = place[chunkOf[r]][listOf[r] - 1];
+                    }
                 }
             }
         }
+
+        // 塊 1 つが作った一覧(詰めた並びと、一覧ごとの始まり。最後に終わりを足してある)。
+        private struct Made {
+            public byte[] Packed;
+            public List<int> Starts;
+        }
+
+        // 持っている一覧の控え: 詰めた並びのハッシュ → 置き場・長さ・(作っている途中のページにあるときの)順番。
+        private struct Known {
+            public long At;
+            public int Bytes;
+            public int Fresh;
+        }
+
+        private readonly Dictionary<ulong, Known> _known = new Dictionary<ulong, Known>();
+
+        private ReadOnlySpan<byte> BytesAt(Known known, int buildingPage, List<(int chunk, int from, int bytes)> fresh, Made[] made) {
+            int page = (int)(known.At >> 32);
+            return page == buildingPage
+                ? made[fresh[known.Fresh].chunk].Packed.AsSpan(fresh[known.Fresh].from, known.Bytes)
+                : _pages[page].AsSpan((int)known.At, known.Bytes);
+        }
+
+        private static ulong HashOf(ReadOnlySpan<byte> bytes) {
+            ulong hash = 14695981039346656037UL;
+            foreach (byte b in bytes) {
+                hash = (hash ^ b) * 1099511628211UL;
+            }
+            return hash;
+        }
+
+        /// <summary>
+        /// 領域 region の一覧の見分け(<see cref="Ensure"/> した領域だけ)。同じ値なら、一覧の中身も同じ。
+        /// </summary>
+        public long IdentityOf(int region) => _at[region];
 
         /// <summary>
         /// 領域 region の一覧の置き場(<see cref="Ensure"/> した領域だけ)。戻り値の at バイト目から、番号の差分が count 個並ぶ(最初の 1 つは番号そのもの)。
@@ -187,6 +287,7 @@ namespace Iroca {
             private readonly int[] _start;
             private readonly int[] _neighbors;
             private readonly ulong[] _low, _high;
+            private readonly long[] _range;     // 届く範囲(箱を隙間の上限だけ広げたもの。下 24 ビットが下限・その上が上限の RGB)
             private readonly int _gapMax;
 
             public Graph(int n, Func<int, (int min, int max)> boxOf, int[] neighborStart, int[] neighbors, Func<int, bool> isSoft, double reach) {
@@ -216,7 +317,20 @@ namespace Iroca {
                 }
                 // 隙間は整数なので、「隙間 < reach」は「隙間 <= reach より小さい最大の整数」と同じ。0 未満(重なり)はいつも届く。
                 _gapMax = (int)Math.Min(255.0, Math.Ceiling(reach) - 1.0);
+                _range = new long[n + 1];
+                for (int r = 1; r <= n; r++) {
+                    (int min, int max) = boxOf(r);
+                    long range = 0L;
+                    for (int shift = 0; shift < 24; shift += 8) {
+                        range |= (long)Math.Max(0, ((min >> shift) & 255) - _gapMax) << shift;
+                        range |= (long)Math.Min(255, ((max >> shift) & 255) + _gapMax) << (shift + 24);
+                    }
+                    _range[r] = range;
+                }
             }
+
+            /// <summary>領域の「届く範囲」。範囲が同じ領域どうしは、つながっていれば一覧も同じ。</summary>
+            public long RangeOf(int region) => _range[region];
 
             /// <summary>
             /// origin の一覧を求める(origin 自身を含む)。結果は scratch.Found の先頭 scratch.Count 個に、番号の昇順で入る
@@ -261,16 +375,10 @@ namespace Iroca {
                 scratch.Count = count;
             }
 
-            // 起点の箱を隙間の上限だけ広げた範囲(Within に渡す)。
+            // 起点の届く範囲を、Within に渡す形(成分ごとに 16 ビットの枠)にしたもの。
             private void Range(int origin, out ulong low, out ulong high) {
-                low = 0UL;
-                high = 0UL;
-                for (int shift = 0; shift < 48; shift += 16) {
-                    int lo = (int)((_low[origin] >> shift) & 255UL), hi = (int)((_high[origin] >> shift) & 255UL);
-                    low |= (ulong)(uint)Math.Max(0, lo - _gapMax) << shift;
-                    high |= (ulong)(uint)Math.Min(255, hi + _gapMax) << shift;
-                }
-                high |= Guard;
+                low = Spread((int)(_range[origin] & 0xFFFFFFL));
+                high = Spread((int)(_range[origin] >> 24)) | Guard;
             }
 
             // 領域 r の箱が、3 成分とも範囲に掛かるか。箱どうしの隙間(RGB の各成分の隙間の最大。重なる成分は 0)が打ち切りの幅より小さいことと同じ。

@@ -2840,7 +2840,8 @@ namespace Iroca.UnitRun {
                 links[r] = new List<(int, bool)>();
                 for (int shift = 0; shift < 24; shift += 8) {
                     // 半分は番号に沿ってなだらかに変わる色(長い一覧ができる)、半分は散らばった色。
-                    int c = r % 2 == 0 ? 40 + (r * 60 / n) : rng.Next(256), d = rng.Next(6);
+                    // 4 つに 1 つは、色の箱が番号の近いものと同じ(中身が同じ一覧ができる)。
+                    int c = r % 2 == 0 ? 40 + (r * 60 / n) : rng.Next(256), d = r % 4 == 0 ? 2 : rng.Next(6);
                     min[r] |= Math.Max(0, c - d) << shift;
                     max[r] |= Math.Min(255, c + d) << shift;
                 }
@@ -2928,6 +2929,21 @@ namespace Iroca.UnitRun {
                         }
                     }
                     Check.True(expected.SequenceEqual(marked), $"並列度 {degree}: 一覧に載っている領域の印");
+                    // 中身が同じ一覧は 1 つだけ持つ(見分けが同じ ⇔ 中身が同じ)。
+                    var byContent = new Dictionary<string, long>();
+                    int made = 0;
+                    for (int r = 1; r <= N; r++) {
+                        if (more[r]) {
+                            made++;
+                            string content = string.Join(",", lists.ToArray(r));
+                            if (!byContent.TryGetValue(content, out long identity)) {
+                                byContent.Add(content, identity = lists.IdentityOf(r));
+                            }
+                            Check.Equal(identity, lists.IdentityOf(r), $"並列度 {degree}: 領域 {r} の一覧は、同じ中身のものと同じ置き場");
+                        }
+                    }
+                    Check.Equal(byContent.Count, byContent.Values.Distinct().Count(), "中身が違う一覧は、見分けも違う");
+                    Check.True(byContent.Count < made, $"テストの前提: 同じ中身の一覧がある({made} 領域で {byContent.Count} 種類)");
                 } finally {
                     CoreParallelism.Override = saved;
                 }
@@ -3025,6 +3041,15 @@ namespace Iroca.UnitRun {
             Check.True(none.IsEmpty, "帯の升が無ければ空の控え");
             Check.Equal(0, SoftEdgePairMemo.MaxPairsFor(16), "表が 2 枠に満たなければ作らない");
             Check.True(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes * 4) * (long)SoftEdgePairMemo.BytesPerSlot * 2 <= SoftEdgePairMemo.MaxTableBytes, "組の上限は表の上限に収まる");
+        }
+
+        public static void PairMemo_CollectsAgainWhenManyPairs() {
+            // 最初に試す大きさ(26 万組)を超える帯は、上限の大きさで集め直す。
+            PairImage(17, 900, 1500, 3000, out var listed, out var labels, out var rgba, out var inKeys, out _);
+            Check.True(inKeys.Count > 1 << 18, $"テストの前提: 組が最初の大きさを超える({inKeys.Count})");
+            using var m = BuildPairs(listed, labels, rgba, 900, 1500, inKeys.Count);
+            Check.Equal(inKeys.Count, m.Count, "集め直した組の数");
+            Check.True(inKeys.All(key => m.Find(key) >= 0), "集めた鍵が全部引ける");
         }
 
         public static void PairMemo_ConcurrentSameWritesAreWhole() {
