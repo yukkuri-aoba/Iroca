@@ -234,7 +234,7 @@ namespace Iroca {
             NoticeView.SetDisplay(_emptyState, noTexture);
             if (noTexture) {
                 SetText(_emptyTitle, Localization.EmptyStateTitle);
-                SetText(_emptySteps, Localization.WorkflowHint);
+                SetText(_emptySteps, JapaneseWrap.Apply(Localization.WorkflowHint));
             }
 
             // 保存と読み込みの失敗は Console だけでは気づけないので、直るまで出す。

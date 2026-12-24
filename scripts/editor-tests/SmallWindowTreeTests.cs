@@ -221,7 +221,7 @@ namespace Iroca.EditorTests {
             var second = Q<VisualElement>(root, "iroca-recolor-recipe-1");
             var status = Q<HelpBox>(second, "iroca-recolor-recipe-status");
             Assert.IsTrue(Shown(status));
-            Assert.AreEqual(Localization.RecolorNoSource, status.text, "元テクスチャが無いことを知らせない");
+            Assert.AreEqual(WrappedText.Of(Localization.RecolorNoSource), status.text, "元テクスチャが無いことを知らせない");
             var open = Q<Button>(second, "iroca-recolor-recipe-open");
             Assert.IsFalse(open.enabledSelf, "元テクスチャが無いのに「いろかで開く」が押せる");
             Assert.AreEqual(Localization.OpenInIrocaDisabledNoSource, open.tooltip);

@@ -233,7 +233,7 @@ namespace Iroca {
                 _textSearching = searching;
                 _textManual = manual;
                 _textLang = Localization.CurrentLanguage;
-                ZoneCard.SetText(_status, searching ? Localization.MeshStatusSearching : StatusText(manual, found));
+                ZoneCard.SetText(_status, JapaneseWrap.Apply(searching ? Localization.MeshStatusSearching : StatusText(manual, found)));
                 ZoneCard.SetTooltip(_status, MeshListTooltip(found));
             }
 

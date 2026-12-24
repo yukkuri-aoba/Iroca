@@ -589,8 +589,9 @@ namespace Iroca {
         }
 
         private static void SetHelp(HelpBox e, string text) {
-            if (e.text != text) {
-                e.text = text;
+            string wrapped = JapaneseWrap.Apply(text);
+            if (e.text != wrapped) {
+                e.text = wrapped;
             }
         }
 

@@ -43,7 +43,7 @@ namespace Iroca {
         public void Set(string text, MessageType type, params (string label, string tooltip)[] buttons) {
             if (_text != text) {
                 _text = text;
-                _box.text = text;
+                _box.text = JapaneseWrap.Apply(text);
             }
             var t = ToHelpBoxType(type);
             if (_type != t) {

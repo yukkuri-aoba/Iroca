@@ -436,7 +436,7 @@ namespace Iroca {
                 }
                 NoticeView.SetDisplay(_note, note != null);
                 if (note != null) {
-                    InspectorUi.SetText(_note, note);
+                    InspectorUi.SetText(_note, JapaneseWrap.Apply(note));
                 }
                 // 影色テクスチャが別に描かれていると、影の色を合わせても影の部分はそのテクスチャの色のまま。
                 var separate = MaterialShadowColors.SeparateShadowTextures(m, source);
@@ -580,8 +580,12 @@ namespace Iroca {
         /// <summary>HelpBox を出す・隠す。出すときは本文を写す。</summary>
         public static void ShowHelp(HelpBox box, bool shown, string text) {
             NoticeView.SetDisplay(box, shown);
-            if (shown && box.text != text) {
-                box.text = text;
+            if (!shown) {
+                return;
+            }
+            string wrapped = JapaneseWrap.Apply(text);
+            if (box.text != wrapped) {
+                box.text = wrapped;
             }
         }
 

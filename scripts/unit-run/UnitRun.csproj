@@ -76,6 +76,8 @@
     <Compile Include="..\..\Code\Core\MaskSnapshot.cs" />
     <!-- 文言の中のキー操作の書き方(Mac では Ctrl を Cmd にする)。 -->
     <Compile Include="..\..\Code\Text\ShortcutText.cs" />
+    <!-- 折り返す日本語の文の行頭・行末の体裁(禁則)。 -->
+    <Compile Include="..\..\Code\UI\JapaneseWrap.cs" />
     <!-- 境の帯の組の控え((領域, 色) → (強さ, F)。MaterialMap に依らない部品)。 -->
     <Compile Include="..\..\Code\Core\Selection\Material\SoftEdgePairMemo.cs" />
     <Compile Include="..\..\Code\Core\Selection\Material\SoftEdgeRegion.cs" />

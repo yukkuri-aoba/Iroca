@@ -118,6 +118,51 @@ namespace Iroca.UnitRun {
             Check.Equal("Cmd+scroll to zoom", ShortcutText.For("Ctrl+scroll to zoom", true), "zoom");
         }
 
+        // ─── JapaneseWrap（折り返す日本語の文の行頭・行末の体裁） ───
+
+        // 期待する囲みは [ ] で書く。
+        private static void Wrapped(string expected, string what) {
+            string text = expected.Replace("[", "").Replace("]", "");
+            Check.Equal(expected.Replace("[", "<nobr>").Replace("]", "</nobr>"), JapaneseWrap.Apply(text), what);
+        }
+
+        public static void JapaneseWrap_KeepsPunctuationWithNeighbour() {
+            Wrapped("使えま[す。]次", "句点は前の 1 字と");
+            Wrapped("色[（赤]と青", "括弧の始まりは次の 1 字と");
+            Wrapped("名前[「袖」]です", "1 字の括弧はひとまとまり");
+            Wrapped("色[（陰]影も含[む）。]次", "続く約物は 1 つの囲み");
+        }
+
+        public static void JapaneseWrap_KeepsSmallKanaAndLongMark() {
+            Wrapped("[チェッ]ク", "小書きの仮名は続けて 1 つの囲み");
+            Wrapped("[ゾー]ン", "長音は前の 1 字と");
+        }
+
+        public static void JapaneseWrap_LeavesOtherTextAlone() {
+            foreach (string s in new[] { null, "", "日本語の文字", "Loading the image…", "名前 <b> です。", "1 行目\n・2 行目", "A ・B" }) {
+                Check.True(ReferenceEquals(s, JapaneseWrap.Apply(s)), "そのまま返す: " + s);
+            }
+        }
+
+        public static void JapaneseWrap_DoesNotSplitSurrogatePairs() =>
+            Wrapped("印[\U0001F600。]次", "絵文字を割らない");
+
+        // 印を外すと、どの文も元に戻る(字を落とさない・並べ替えない)。
+        public static void JapaneseWrap_OnlyAddsTags() {
+            foreach (string s in new[] { "（「」）。、", "。", "（", "あ（い）う「え」お。\nか、き（", "50％です！？", "……", "ー\nー" }) {
+                Check.Equal(s, JapaneseWrap.Apply(s).Replace("<nobr>", "").Replace("</nobr>", ""), "字");
+            }
+        }
+
+        public static void JapaneseWrap_CacheIsReusedAndBounded() {
+            const string text = "覚える。";
+            Check.True(ReferenceEquals(JapaneseWrap.Apply(text), JapaneseWrap.Apply(text)), "同じ文は作り直さない");
+            for (int i = 0; i < JapaneseWrap.CacheLimit * 2 + 3; i++) {
+                JapaneseWrap.Apply("名前" + i + "です。");
+            }
+            Check.True(JapaneseWrap.CacheCount <= JapaneseWrap.CacheLimit, "覚える数の上限");
+        }
+
         // ─── PathUtils.ToAssetsRelativeOrNull（出力先が Assets 配下かの判定） ───
 
         private static readonly string ProjectRoot =

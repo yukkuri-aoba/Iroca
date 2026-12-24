@@ -177,7 +177,7 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(parts.HasMesh, "テストの前提: テスト用のテクスチャを使うメッシュは無い");
             _win.RefreshSections();
             var section = Section;
-            Assert.AreEqual(Localization.MeshStatusNone, Q<Label>(section, "iroca-mesh-status").text);
+            Assert.AreEqual(WrappedText.Of(Localization.MeshStatusNone), Q<Label>(section, "iroca-mesh-status").text);
             var islands = Q<Toggle>(section, "iroca-mesh-islands");
             Assert.IsFalse(islands.enabledSelf, "メッシュが無いのに島の表示が押せる");
             Assert.AreEqual(Localization.MeshShowIslandsNoMeshTooltip, islands.tooltip);
