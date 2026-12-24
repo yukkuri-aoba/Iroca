@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
@@ -20,6 +21,7 @@ namespace Iroca {
     /// Unity の内蔵のフォントは書き換えない(エディタ全体の表示が変わる)。
     ///
     /// 作ったフォントは OS のフォントを読むだけで、アセットには保存しない。ウィンドウをまたいで使い回し、スクリプトの再読み込みの前に捨てる。
+    /// シーンを開く・作る・再生するときに中身が片付けられないよう、中のテクスチャとマテリアルにも「残す」印を付ける(Protect)。
     /// </summary>
     internal static class IrocaFonts {
         // 字形を作る大きさ。Unity の内蔵の設定(Inter・Yu Gothic UI とも 90)に合わせる。
@@ -65,7 +67,11 @@ namespace Iroca {
 
         private static void EnsureBuilt() {
             if (s_built) {
-                return;
+                if (s_regular == null || HasAtlas(s_regular)) {
+                    return;
+                }
+                // 守りきれずに文字の画が消えていたら、作り直す(消えたままだと、文字を描くたびに例外になる)。
+                Release();
             }
             s_built = true;
             if (Application.platform != RuntimePlatform.WindowsEditor) {
@@ -73,6 +79,13 @@ namespace Iroca {
             }
             AssemblyReloadEvents.beforeAssemblyReload -= Release;
             AssemblyReloadEvents.beforeAssemblyReload += Release;
+            // 文字の画は使う字が増えると後から足されるので、シーンの物が片付けられる前に、そのつど印を付け直す。
+            EditorSceneManager.sceneClosing -= OnSceneClosing;
+            EditorSceneManager.sceneClosing += OnSceneClosing;
+            EditorSceneManager.sceneOpening -= OnSceneOpening;
+            EditorSceneManager.sceneOpening += OnSceneOpening;
+            EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeChanged;
             try {
                 var regular = Build("UIPackageResources/Fonts/Inter/Inter-Regular.ttf", JapaneseRegular);
                 var bold = Build("UIPackageResources/Fonts/Inter/Inter-SemiBold.ttf", JapaneseBold);
@@ -135,12 +148,56 @@ namespace Iroca {
                 asset.name = "Iroca " + asset.faceInfo.familyName + " " + asset.faceInfo.styleName;
                 asset.hideFlags = HideFlags.HideAndDontSave;
                 s_created.Add(asset);
+                Protect(asset);
             }
             return asset;
         }
 
+        // 文字の画(アトラスのテクスチャ)とマテリアルにも、FontAsset と同じ「残す」印を付ける。FontAsset だけに付けていると、シーンを開く・
+        // 新しく作るだけで Unity が中のテクスチャを片付け、いろかのウィンドウの文字が全部消えて例外が続いた(2022.3 で再現。
+        // 起動時に開いているウィンドウも、その後にシーンが開くので当たる)。
+        private static void Protect(FontAsset asset) {
+            if (asset == null) {
+                return;
+            }
+            if (asset.material != null) {
+                asset.material.hideFlags = HideFlags.HideAndDontSave;
+            }
+            if (asset.atlasTextures == null) {
+                return;
+            }
+            foreach (var texture in asset.atlasTextures) {
+                if (texture != null) {
+                    texture.hideFlags = HideFlags.HideAndDontSave;
+                }
+            }
+        }
+
+        private static void ProtectAll() {
+            foreach (var asset in s_created) {
+                Protect(asset);
+            }
+        }
+
+        private static void OnSceneClosing(UnityEngine.SceneManagement.Scene scene, bool removingScene) => ProtectAll();
+
+        private static void OnSceneOpening(string path, OpenSceneMode mode) => ProtectAll();
+
+        private static void OnPlayModeChanged(PlayModeStateChange change) => ProtectAll();
+
+        // 文字の画が残っているか(テストも見る)。
+        internal static bool HasAtlas(FontAsset asset) =>
+            asset != null && asset.material != null && asset.atlasTextures != null && asset.atlasTextures.Length > 0
+            && asset.atlasTextures[0] != null;
+
+        /// <summary>作ったフォント(テストが見る。替えない環境では空)。</summary>
+        internal static IReadOnlyList<FontAsset> Created => s_created;
+
         private static void Release() {
             AssemblyReloadEvents.beforeAssemblyReload -= Release;
+            EditorSceneManager.sceneClosing -= OnSceneClosing;
+            EditorSceneManager.sceneOpening -= OnSceneOpening;
+            EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             DestroyCreated();
             s_built = false;
         }
