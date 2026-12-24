@@ -174,29 +174,16 @@ namespace Iroca {
                 ApplyShellMode(force: false);
             }
             bool blocking = IsJobBlockingUI;
-            _jobGui.EnableInClassList("iroca-window__job--shown", blocking);
+            // 帯と灰色は少し待ってから出す(短いジョブで、ウィンドウ全体が一瞬だけ灰色になって戻らないように。JobBlock)。
+            bool pending = JobBlock.Pending(this);
+            _jobGui.EnableInClassList("iroca-window__job--shown", JobVisualsShown);
             // ジョブ中は UI Toolkit の欄を止める(ツールバーは止めない。言語の切り替え・クレジットはジョブ中でも安全。リセットは
             // RefreshToolbar が止める)。
-            if (_topSection.enabledSelf == blocking) {
-                _topSection.SetEnabled(!blocking);
+            foreach (var section in new VisualElement[] { _topSection, _exportSection, _zoneSection, _processingSection, _maskSection,
+                         _presetsSection, _previewDetachedStacked, _previewDetachedColumn }) {
+                JobBlock.Apply(section, !blocking, pending);
             }
-            if (_exportSection.enabledSelf == blocking) {
-                _exportSection.SetEnabled(!blocking);
-            }
-            EnableUnlessBlocking(_zoneSection, blocking);
-            EnableUnlessBlocking(_processingSection, blocking);
-            EnableUnlessBlocking(_maskSection, blocking);
-            EnableUnlessBlocking(_presetsSection, blocking);
-            EnableUnlessBlocking(_previewDetachedStacked, blocking);
-            EnableUnlessBlocking(_previewDetachedColumn, blocking);
             ApplySettingsColumnWidth();
-        }
-
-        // ジョブの間は欄ごと押せなくする(変わるときだけ書く)。
-        private static void EnableUnlessBlocking(VisualElement section, bool blocking) {
-            if (section.enabledSelf == blocking) {
-                section.SetEnabled(!blocking);
-            }
         }
 
         private void ApplyShellMode(bool force) {

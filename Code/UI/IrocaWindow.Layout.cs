@@ -37,6 +37,20 @@ namespace Iroca {
             // 途中でゾーンを触られると待ち中の入力と食い違う）。
             || _autoTune != null;
 
+        // ジョブが始まってから、見た目(灰色・下端の帯)を出すまでの待ち(秒)。同じ画像の 2 回目からの自動調整は 0.3 秒もかからずに
+        // 終わることがあり、すぐ出すとウィンドウ全体が一瞬だけ灰色になって戻る(2026-12-24 に 0.24 秒を実測)。操作は待たずに止める。
+        private const double JobVisualDelaySeconds = 0.3;
+
+        // 今のジョブを最初に見た時刻(EditorApplication.timeSinceStartup。ジョブ中でなければ 0。TickRepaintWatch が入れる)。
+        [System.NonSerialized] private double _jobSeenAt;
+
+        /// <summary>
+        /// ジョブの見た目(欄の灰色・下端の帯)を出すか。<see cref="IsJobBlockingUI"/>(操作を止める判断)より少し遅れて true になる。
+        /// 短いジョブでは最後まで false のまま。
+        /// </summary>
+        internal bool JobVisualsShown =>
+            IsJobBlockingUI && _jobSeenAt > 0 && EditorApplication.timeSinceStartup - _jobSeenAt >= JobVisualDelaySeconds;
+
         /// <summary>
         /// 設定とプレビューを横に並べるか(狭いウィンドウは縦に並べ、本体にプレビューを描かない)。ウィンドウの殻(IrocaWindow.Shell)を
         /// 組んだ後は、殻が実際に並べている形を返す(幅が変わった直後の 1 回も、描く中身と並びを食い違わせない)。

@@ -149,7 +149,7 @@ namespace Iroca {
             // リセットが使えないときは、なぜ使えないか・どうすれば使えるかをツールチップで出す(無効の要素にもツールチップは出る)。
             bool noTexture = SourceTexture == null;
             bool job = IsJobBlockingUI;
-            _resetButton.SetEnabled(!noTexture && !job);
+            JobBlock.Apply(_resetButton, !noTexture && !job, !noTexture && JobBlock.Pending(this));
             string tip = noTexture ? Localization.ResetSessionDisabledNoTexture
                 : job ? Localization.DisabledDuringJob
                 : Localization.ResetSessionTooltip;

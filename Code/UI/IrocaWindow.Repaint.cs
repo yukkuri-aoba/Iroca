@@ -14,6 +14,7 @@ namespace Iroca {
         [System.NonSerialized] private double _repaintDueAt;
         // ジョブの帯(進捗バーとキャンセル)を最後に描いたときの、ジョブ中か・書き出しの進み(%。-1 = 書き出していない)。
         [System.NonSerialized] private bool _jobShownBlocking;
+        [System.NonSerialized] private bool _jobShownVisuals;
         [System.NonSerialized] private int _exportShownPct = -1;
 
         /// <summary>
@@ -51,6 +52,8 @@ namespace Iroca {
         private void InstallRepaintWatch() {
             _repaintDueAt = 0;
             _jobShownBlocking = false;
+            _jobShownVisuals = false;
+            _jobSeenAt = 0;
             _exportShownPct = -1;
             EditorApplication.update -= TickRepaintWatch;
             EditorApplication.update += TickRepaintWatch;
@@ -71,6 +74,17 @@ namespace Iroca {
             // ジョブの始まり・終わり(完了・取り消し・失敗・破棄のどの経路でも)と、書き出しの進捗バーの値の変化。
             // 自動調整の進みは TickAutoTune が見ている。
             bool blocking = IsJobBlockingUI;
+            if (!blocking) {
+                _jobSeenAt = 0;
+            } else if (_jobSeenAt <= 0) {
+                _jobSeenAt = EditorApplication.timeSinceStartup;
+            }
+            // 待ってから出すジョブの見た目(灰色・帯)が出る・消えるときも、殻と別ウィンドウを合わせる。
+            bool visuals = JobVisualsShown;
+            if (visuals != _jobShownVisuals) {
+                _jobShownVisuals = visuals;
+                RequestRepaint();
+            }
             int exportPct = _exportView != null && _exportView.IsExporting ? _exportView.ProgressPercent : -1;
             if (blocking != _jobShownBlocking || exportPct != _exportShownPct) {
                 _jobShownBlocking = blocking;

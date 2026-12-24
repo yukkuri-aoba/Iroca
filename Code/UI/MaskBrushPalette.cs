@@ -294,13 +294,13 @@ namespace Iroca {
             // エクスポート中・手動の自動調整中は本体・別ウィンドウのプレビューと同じく操作を止める(IrocaPreviewWindow と同条件)。
             // ここで操作を止めないと、ジョブの適用待ちの最中に「元に戻す」= Undo.PerformUndo だけが通り、apply と競合する。
             bool blocking = host.IsJobBlockingUI;
-            NoticeView.SetDisplay(_jobNotice, blocking);
-            if (blocking) {
+            // 案内と灰色は、本体の下端の帯と同じく少し待ってから出す(JobBlock)。
+            bool visuals = host.JobVisualsShown;
+            NoticeView.SetDisplay(_jobNotice, visuals);
+            if (visuals) {
                 SetHelp(_jobNotice, Localization.DisabledDuringJob);
             }
-            if (_content.enabledSelf == blocking) {
-                _content.SetEnabled(!blocking);
-            }
+            JobBlock.Apply(_content, !blocking, blocking && !visuals);
 
             var mv = host._maskView;
             mv.EnsureLayerConsistency();

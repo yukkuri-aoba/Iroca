@@ -156,10 +156,7 @@ namespace Iroca {
             if (!shown) {
                 return;
             }
-            bool enabled = !host.IsJobBlockingUI;
-            if (enabledSelf != enabled) {
-                SetEnabled(enabled);
-            }
+            JobBlock.Apply(this, !host.IsJobBlockingUI, JobBlock.Pending(host));
             ZoneCard.SetText(_title, Localization.StepPrefixPreview + Localization.Preview);
 
             bool controls = view.HeaderShowsControls;
