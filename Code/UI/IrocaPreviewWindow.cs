@@ -64,6 +64,16 @@ namespace Iroca {
             return _instance;
         }
 
+        /// <summary>本体 <paramref name="host"/> のプレビューを出していて、見えている(裏のタブでない)ウィンドウ。無ければ null。</summary>
+        internal static IrocaPreviewWindow ShownFor(IrocaWindow host) {
+            var win = FindInstance();
+            return win != null && win._shown && win._host == host ? win : null;
+        }
+
+        /// <summary>このウィンドウに知らせを出す(折り返しはこのウィンドウの幅で)。呼ぶのは <see cref="IrocaWindow.ShowNotification(GUIContent, double)"/> だけ。</summary>
+        internal void Notify(GUIContent notification, double seconds) =>
+            ShowNotification(NotificationText.Wrap(notification, position.width), seconds);
+
         internal static void Open(IrocaWindow host) {
             var win = GetWindow<IrocaPreviewWindow>(
                 utility: false, title: Localization.PreviewWindowTitle, focus: true);

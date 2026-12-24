@@ -34,6 +34,23 @@ namespace Iroca {
         // この文字の前で折るのがよい。
         const string BreakBefore = "（「";
 
+        // 出しておく長さ。短い知らせは Unity の既定と同じ 4 秒。長い知らせは 1 秒に 10 文字(半角は半分)で読める長さにする。プレビューの上に
+        // 重なるので、上限を置く。
+        internal const double MinReadSeconds = 4.0;
+        internal const double MaxReadSeconds = 9.0;
+        const float ReadUnitsPerSecond = 10f;
+        // 読む長さとして数えるときの、半角 1 文字(英語は同じ内容で文字数が約 2 倍になる)。
+        const float ReadHalfWidthUnits = 0.5f;
+
+        /// <summary>通知の文を読むのに要る長さ(秒)。折り返す前の文で数える。</summary>
+        internal static double ReadSeconds(string text) {
+            float units = 0f;
+            foreach (char c in text ?? "") {
+                units += c < 0x80 ? ReadHalfWidthUnits : Units(c);
+            }
+            return System.Math.Min(MaxReadSeconds, System.Math.Max(MinReadSeconds, units / ReadUnitsPerSecond));
+        }
+
         /// <summary>幅 <paramref name="windowWidth"/> のウィンドウで、縮んでも読める大きさ(<see cref="MinReadablePx"/>)で出る 1 行の長さ(全角の文字数)。</summary>
         internal static float LineUnits(float windowWidth) {
             float units = Mathf.Floor((windowWidth - FramePx - SlackPx) / MinReadablePx);

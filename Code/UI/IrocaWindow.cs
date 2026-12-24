@@ -560,11 +560,31 @@ namespace Iroca {
 
         /// <summary>
         /// 通知を出す。Unity の通知は長い行に合わせて文字を縮める(狭いウィンドウでは読めない)ので、ウィンドウの幅で折り返してから出す。
-        /// ウィンドウの中も、ビュー(_host.ShowNotification)からも、通知は全部ここを通す。
+        /// ウィンドウの中も、ビュー(_host.ShowNotification)からも、通知は全部ここを通す。出しておく長さは文の長さで決める。
         /// </summary>
-        internal new void ShowNotification(GUIContent notification) {
-            base.ShowNotification(NotificationText.Wrap(notification, position.width));
+        internal new void ShowNotification(GUIContent notification) =>
+            ShowNotification(notification, NotificationText.ReadSeconds(notification?.text));
+
+        /// <summary>
+        /// 出しておく長さ(秒)を決めて通知を出す。プレビューを別ウィンドウで見ているときは、そちらに出す(本体に出すと、右クリックの
+        /// 結果などが見ている所に出ず、押しても何も起きないように見える)。同じ文が 2 つ並ばないよう、出すのはどちらか片方。
+        /// </summary>
+        internal new void ShowNotification(GUIContent notification, double fadeoutWait) {
+            var preview = IrocaPreviewWindow.ShownFor(this);
+            bool mainInUse = focusedWindow == this || focusedWindow is MaskBrushWindow;
+            if (preview != null && NotifiesInPreviewWindow(_windowShown, mainInUse)) {
+                preview.Notify(notification, fadeoutWait);
+                return;
+            }
+            base.ShowNotification(NotificationText.Wrap(notification, position.width), fadeoutWait);
         }
+
+        /// <summary>
+        /// プレビューの別ウィンドウが見えているとき、通知をそちらに出すか。結果は数秒後に届くことがあり、その間にほかのウィンドウへ
+        /// 移っていることもあるので、「プレビューを操作中」ではなく「本体かマスク編集を操作中でない」で決める。本体が裏のタブなら、
+        /// 本体に出しても見えない。
+        /// </summary>
+        internal static bool NotifiesInPreviewWindow(bool mainShown, bool mainInUse) => !mainShown || !mainInUse;
 
         /// <summary>プレビューの別ウィンドウの下端に、本体の下端と同じジョブの帯を描く(押したときの処理も同じ)。</summary>
         internal void DrawJobOverlayInPreviewWindow() => DrawJobOverlay();

@@ -1662,6 +1662,25 @@ namespace Iroca.EditorTests {
             Assert.AreEqual((float)NotificationText.MaxLineUnits, NotificationText.LineUnits(3000f));
         }
 
+        // 出しておく長さ: 短い知らせは 4 秒のまま、長い知らせは文の長さで延ばし、上限で止める。英語(半角)は半分に数える。
+        [Test]
+        public void NotificationSeconds_GrowWithTheText() {
+            Assert.AreEqual(NotificationText.MinReadSeconds, NotificationText.ReadSeconds(null));
+            Assert.AreEqual(NotificationText.MinReadSeconds, NotificationText.ReadSeconds("塗りました（Ctrl+Z で戻せます）"));
+            Assert.AreEqual(6.0, NotificationText.ReadSeconds(new string('あ', 60)), 1e-6);
+            Assert.AreEqual(6.0, NotificationText.ReadSeconds(new string('a', 120)), 1e-6);
+            Assert.AreEqual(NotificationText.MaxReadSeconds, NotificationText.ReadSeconds(new string('あ', 400)));
+        }
+
+        // プレビューの別ウィンドウが見えているとき、知らせは見ている方に 1 つだけ出す: 本体・マスク編集を操作していればこれまでどおり本体、
+        // そうでないか本体が裏のタブならプレビュー。
+        [Test]
+        public void Notification_GoesToTheWindowInUse() {
+            Assert.IsFalse(IrocaWindow.NotifiesInPreviewWindow(mainShown: true, mainInUse: true));
+            Assert.IsTrue(IrocaWindow.NotifiesInPreviewWindow(mainShown: true, mainInUse: false));
+            Assert.IsTrue(IrocaWindow.NotifiesInPreviewWindow(mainShown: false, mainInUse: true), "見えていない本体に出す");
+        }
+
         // 収まる文はそのまま。元の改行は残す。
         [Test]
         public void NotificationWrap_KeepsShortLinesAndNewlines() {

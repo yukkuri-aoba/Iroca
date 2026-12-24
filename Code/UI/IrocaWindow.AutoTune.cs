@@ -674,11 +674,19 @@ namespace Iroca {
             if (MaskSuggestPerf.Enabled && run.LeakDiag.Length > 0) {
                 MaskSuggestPerf.Log($"自動調整の漏れの確かめ: {run.LeakDiag}");
             }
-            bool leakWritten = leakApplied && leakResult.changed > 0;
-            ShowNotification(new GUIContent(AutoTuneDoneMessage(run.UsedEvidence, leakWritten ? run.LeakExcludedParts : 0,
-                linesChanged > 0)));
+            int excluded = leakApplied && leakResult.changed > 0 ? run.LeakExcludedParts : 0;
+            var done = new GUIContent(AutoTuneDoneMessage(run.UsedEvidence, excluded, linesChanged > 0));
+            if (excluded > 0 || linesChanged > 0) {
+                ShowNotification(done);
+            } else {
+                ShowNotification(done, AutoTuneDoneSeconds);
+            }
             Repaint();
         }
+
+        // 完了だけを伝える知らせを出しておく長さ(秒)。スポイトのクリックのたびに出て、確かめたい結果の上に重なるので短くする(白い布で
+        // 変更先も白いときなど、見た目が変わらないことがあるので、出さないことにはしない)。
+        private const double AutoTuneDoneSeconds = 1.5;
 
         // 自動調整の完了の知らせの文。excludedParts = 「塗らない」を書いた部品の数(書かなければ 0)、linesChanged = 線の段の
         // 「ここも塗る」を書いたか。「塗らない」を書かずに線だけを入れたとき(外した部品に塗る選択がほとんど入らない)は、前の行を
