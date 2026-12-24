@@ -518,6 +518,10 @@ namespace Iroca {
                 return;
             }
             _heldCard = null;
+            // 先頭まで戻してあるなら、押したのでない限り先頭のままにする(狭いウィンドウでは、先頭に入ったテクスチャ欄が隠れてしまう)。
+            if (!pressed && Host.SettingsScrollY <= 0.5f) {
+                return;
+            }
             if (!Host.CanMoveSettingsScroll || !Host.TryGetSettingsSpan(card.Header, out float top, out float bottom)) {
                 return;
             }

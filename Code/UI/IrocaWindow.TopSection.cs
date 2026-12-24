@@ -390,6 +390,28 @@ namespace Iroca {
         // このウィンドウの文字の欄(ゾーン名・数値・ファイル名など)に打っている途中か。ほかのウィンドウへ移った後は数えない。
         private bool TypingInWindow => focusedWindow == this && UitkTextInputFocused(this);
 
+        /// <summary>
+        /// 利用者が閉じるまで出続けるお知らせ(英語の翻訳・AI の導入・更新)が使っている高さ(まとめた行だけのときは、その行)。
+        /// 設定列の幅を決めるときに引く: 何日も出たままになりうるので、無いものとして幅を決めると、その間ずっと設定列が狭く、
+        /// プレビューの左右に余白が残る。閉じたときだけ幅が変わるが、押した操作の結果なので跳ねには見えない。テクスチャごとの案内
+        /// (大きい画像・PNG のガンマ)と失敗の帯は、切り替えや操作の途中で出入りするので引かない。
+        /// </summary>
+        private float StandingNoticesHeight() {
+            if (_closableRow == null || _closableList == null) {
+                return 0f;
+            }
+            float row = _closableRow.style.display != DisplayStyle.None ? NoticeView.OuterHeight(_closableRow) : 0f;
+            if (_closableList.ClassListContains("iroca-notices__list--measure")) {
+                return row;
+            }
+            foreach (var e in new VisualElement[] { _nTranslation, _aiSetup, _nUpdate }) {
+                if (e != null && e.style.display != DisplayStyle.None) {
+                    row += NoticeView.OuterHeight(e);
+                }
+            }
+            return row;
+        }
+
         private void RefreshClosableNotices() {
             bool translation = Localization.ShowEnglishTranslationNotice;
             string largeText = LargeSourceNoticeText();

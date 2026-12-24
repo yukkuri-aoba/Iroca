@@ -495,7 +495,8 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 出入りするものが 1 つも無いときの、中ほどの領域の高さ(ウィンドウの高さから、いつもある行だけを引く。まだ配置されていなければ 0)。
+        /// 操作の途中で出入りするものが 1 つも無いときの、中ほどの領域の高さ(ウィンドウの高さから、いつもある行と、利用者が閉じるまで
+        /// 出続けるお知らせだけを引く。まだ配置されていなければ 0)。
         /// 出ているものを足し戻すのと同じ値で、写し直しの途中(出し入れしたが、まだ配置されていない間)に読んでも変わらない。
         /// </summary>
         private float SteadyBodyHeight(float windowHeight) {
@@ -506,7 +507,7 @@ namespace Iroca {
                 return 0f;
             }
             float top = row + _topSection.resolvedStyle.paddingTop + _topSection.resolvedStyle.paddingBottom;
-            float h = windowHeight - toolbar - top - export;
+            float h = windowHeight - toolbar - top - StandingNoticesHeight() - export;
             return float.IsNaN(h) ? 0f : h;
         }
 
