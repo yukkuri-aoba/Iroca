@@ -835,6 +835,7 @@
 .iroca-presets__save {
     width: 48px;
     flex-shrink: 0;
+    margin-top: 0;
     margin-bottom: 2px;
 }
 
@@ -845,15 +846,21 @@
     flex-shrink: 1;
 }
 
-/* 文字は IMGUI の小さいボタン(miniButton)と同じ大きさ(狭い列でも「全プロジェクト共通」が入る)。 */
+/* 文字は IMGUI の小さいボタン(miniButton)と同じ大きさ。幅は等分せず、字の長い方へ多く配る(等分すると、狭い列で「全プロジェクト共通」の
+   端が欠けた)。それでも入らないときは省略する(全文と説明はツールチップ)。高さはほかの欄と同じ 1 行。 */
 .iroca-presets__segment {
+    height: 18px;
     flex-grow: 1;
-    flex-basis: 0;
-    margin-left: 0;
-    margin-right: 0;
+    flex-shrink: 1;
+    flex-basis: auto;
+    min-width: 0;
+    margin: 0;
     padding-left: 2px;
     padding-right: 2px;
     font-size: 10px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .iroca-presets__segment.iroca-presets__segment--on {

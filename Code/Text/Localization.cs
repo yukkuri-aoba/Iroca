@@ -784,6 +784,8 @@ namespace Iroca {
 
         public static string PresetSaved => IsJapanese ? "プリセットを保存しました" : "Preset saved";
         public static string PresetSaveFailed => IsJapanese ? "プリセットの保存に失敗しました" : "Failed to save preset";
+        public static string PresetJsonExportedFormat => IsJapanese ? "JSON を書き出しました: {0}" : "Exported JSON: {0}";
+        public static string PresetJsonExportFailed => IsJapanese ? "JSON の書き出しに失敗しました" : "Failed to export JSON";
         public static string PresetLoaded => Keys(IsJapanese ? "プリセットを読み込みました（Ctrl+Z で戻せます）" : "Preset loaded (Ctrl+Z to undo)");
         public static string NotifyZoneRemovedFormat => Keys(IsJapanese
             ? "ゾーン「{0}」を消しました（Ctrl+Z で戻せます）" : "Removed zone \"{0}\" (Ctrl+Z to undo)");

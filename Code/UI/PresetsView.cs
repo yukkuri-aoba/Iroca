@@ -151,7 +151,9 @@ namespace Iroca {
             _autoOpen = DecideAutoOpen();
         }
 
-        /// <summary>欄の高さを覚える(欄の大きさが変わったときに欄が呼ぶ。<paramref name="open"/> = 開いて見せていたか)。</summary>
+        /// <summary>
+        /// 欄の高さ(下の余白を含む)を覚える(欄の大きさが変わったときに欄が呼ぶ。<paramref name="open"/> = 開いて見せていたか)。
+        /// </summary>
         internal void NoteHeight(float height, bool open) {
             if (float.IsNaN(height) || height <= 0f) {
                 return;
@@ -366,7 +368,8 @@ namespace Iroca {
             var data = BuildPresetData(Path.GetFileNameWithoutExtension(path));
             bool ok = PresetStore.SaveToPath(path, data);
             InvalidatePresetList();   // 書き出し先がプリセットのフォルダのこともある
-            Notify(ok ? Localization.PresetSaved : Localization.PresetSaveFailed);
+            // 「プリセットを保存しました」とは出さない(一覧に増えないので、保存に失敗したように見えた)。
+            Notify(ok ? string.Format(Localization.PresetJsonExportedFormat, Path.GetFileName(path)) : Localization.PresetJsonExportFailed);
         }
 
         internal void ImportPresetJson() {

@@ -125,9 +125,11 @@ namespace Iroca {
             _userGroup = new Group(this, "iroca-presets-user");
             body.Add(_userGroup);
 
-            // 欄の高さが変わったら覚え(ゾーンが無いときに自動で開いて見せるかの判断に使う)、判断し直す。
+            // 欄の高さが変わったら覚え(ゾーンが無いときに自動で開いて見せるかの判断に使う)、判断し直す。下の余白は開いている間だけ
+            // 付くので(--open)、高さに含める。含めないと、設定列の中身の下端から引いた残りが開閉で余白の分だけ食い違い、境の
+            // 高さで「収まる」「収まらない」の答えが開閉のたびに逆になって、開閉を繰り返した。
             RegisterCallback<GeometryChangedEvent>(_ => {
-                View?.NoteHeight(layout.height, _foldout.value);
+                View?.NoteHeight(layout.height + resolvedStyle.marginBottom, _foldout.value);
                 Refresh();
             });
         }
