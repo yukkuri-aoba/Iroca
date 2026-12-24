@@ -26,6 +26,8 @@ namespace Iroca {
         Tint = 9,
         /// <summary>境の帯。</summary>
         EdgeBand = 10,
+        /// <summary>面ごとに過半でそろえる(<see cref="FaceMap"/>)。</summary>
+        Face = 11,
     }
 
     /// <summary>判定の理由の種類。量(Value)としきい(Limit)の意味はそれぞれのコメントに書く。</summary>
@@ -91,6 +93,12 @@ namespace Iroca {
         InBand = 30,
         /// <summary>つまみで広げるとき、背景(余白)の領域は候補にしない(クリックが背景の上のときは除く)。量・しきいは無い。</summary>
         Background = 33,
+        /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれているので足した。Value = 選ばれた割合・Limit = そのしきい(過半。押した領域のある面は、その割合まで下がる)。</summary>
+        FaceAdded = 34,
+        /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれていないので外した。Value = 選ばれた割合・Limit = 過半。</summary>
+        FaceDropped = 35,
+        /// <summary>面の段で外した領域を、つまみで広げて同じ面の続きが入ったので、一緒に戻した。量・しきいは無い。</summary>
+        WidenRejoined = 36,
     }
 
     /// <summary>
@@ -201,6 +209,12 @@ namespace Iroca {
         public void MarkKeptOut(int r, double value, double limit) {
             Flags[r] |= FlagKeptOut;
             Reject(r, MaterialStage.Widen, MaterialReason.WidenKeptOut, value, limit);
+        }
+
+        /// <summary>面の段で外した領域を、つまみで広げた続きと一緒に戻した(広げても戻さなかった印は消す)。</summary>
+        public void Rejoin(int r) {
+            Flags[r] = (byte)(Flags[r] & ~FlagKeptOut);
+            Enter(r, MaterialStage.Widen, MaterialReason.WidenRejoined);
         }
 
         /// <summary>選んだ領域の最終の状態(硬い選択)を旗にする。</summary>

@@ -77,6 +77,8 @@
     <!-- 領域の表の書き出し(regiontable のモードと、ワンショットの IROCA_REGIONTABLE_ZONE)。選択の決め方を机上で試すため。 -->
     <Compile Include="Harness.RegionTable.cs" />
     <Compile Include="Harness.FlipTest.cs" />
+    <!-- 面の地図(FaceMap)と、面の中でそろえる段の契約(regionselftest の一部)。 -->
+    <Compile Include="Harness.Faces.cs" />
   </ItemGroup>
 
   <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。バージョンは dev_safe の Python の onnxruntime と同じにそろえる

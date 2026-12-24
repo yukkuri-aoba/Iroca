@@ -94,7 +94,7 @@ namespace Iroca
         /// <summary><see cref="Mix"/> の値の下限: 128 以上は、割り当てた領域の被覆率(値 / 255)。128 未満は <see cref="MixInterior"/>・<see cref="MixThin"/> などの印。</summary>
         internal const byte MixCoverageMin = 128;
 
-        /// <summary>過半: 半分以上を「多数の側」と見る。混色の画素をどちらの領域へ割り当てるか(被覆率)・領域の半分以上が AI 提案の中か・近くの色の票の過半(境の帯の強さが 1 になる所)で使う。</summary>
+        /// <summary>過半: 半分以上を「多数の側」と見る。混色の画素をどちらの領域へ割り当てるか(被覆率)・領域の半分以上が AI 提案の中か・近くの色の票の過半(境の帯の強さが 1 になる所)・面(<see cref="FaceMap"/>)をつなぐ境の過半と、面の中でそろえる側で使う。</summary>
         internal const float MajorityShare = 0.5f;
 
         private const int MaxMixtureCandidates = 4;

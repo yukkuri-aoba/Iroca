@@ -494,6 +494,8 @@ namespace Iroca {
                     "追跡: 色移りの升に採った仮の選択 E は、入った段 Glint・外した段 Tint・理由 TintTakesGlint");
             }
 
+            CheckFaces(Check);
+
             // 帯の画素の地色基準: 塗る帯の画素は、ゾーン全体の基準でなく近い部品の基準で塗る(暗く塗れるときだけ。明るい輪を作らない向き)。
             {
                 const int BW = 9, BH = 5, Len = BW * BH;
@@ -623,10 +625,11 @@ namespace Iroca {
                 const int Q = 1024;
                 var img = new Color32[Q * Q];
                 // 左 640 列は濃い青から明るい青へのなだらかな傾き(同じ色みで線形の明るさを 2.5 倍まで。明度の分布に谷が無く、同じ素材になる)。右は灰。
+                // 灰の中の明るい青の島(x が 900 以上・下の 200 行)は、傾きの明るい端と同じ色で、硬い輪郭で離れた別の面(管の段が決めたとおりに残る)。
                 static byte Enc(double lin) => (byte)Mathf.Clamp(Mathf.RoundToInt((float)(255.0 * (lin <= 0.0031308 ? 12.92 * lin : 1.055 * Math.Pow(lin, 1.0 / 2.4) - 0.055))), 0, 255);
                 for (int y = 0; y < Q; y++) {
                     for (int x = 0; x < Q; x++) {
-                        if (x < 700) {
+                        if (x < 700 || (x >= 900 && y < 200)) {
                             double s = 1.0 + 1.5 * Math.Min(x, 639) / 639.0;
                             img[y * Q + x] = new Color32(Enc(0.02 * s), Enc(0.02 * s), Enc(0.35 * s), 255);
                         } else {
@@ -636,8 +639,9 @@ namespace Iroca {
                 }
                 using (var m = Build(img, Q, Q, s0)) {
                     var map = MaterialMap.Build(m);
-                    int rDeep = m.Labels[10 * Q + 3], rBright = m.Labels[10 * Q + 636], rGray = m.Labels[10 * Q + 900];
+                    int rDeep = m.Labels[10 * Q + 3], rEnd = m.Labels[10 * Q + 636], rBright = m.Labels[10 * Q + 960], rGray = m.Labels[10 * Q + 800];
                     Check(map.MaterialOfRegion[rDeep] == map.MaterialOfRegion[rBright] && map.MaterialOfRegion[rDeep] != map.MaterialOfRegion[rGray], "追跡の場面: 濃い青と明るい青は同じ素材・灰は別の素材");
+                    Check(map.Faces.FaceOfRegion[rDeep] == map.Faces.FaceOfRegion[rEnd] && map.Faces.FaceOfRegion[rBright] != map.Faces.FaceOfRegion[rEnd], "追跡の場面: 傾きの両端は同じ面・島は別の面");
                     Color32 deepColor = img[10 * Q + 3], brightColor = img[10 * Q + 636];
                     OkLab.RgbToOklab(deepColor.r / 255f, deepColor.g / 255f, deepColor.b / 255f, out float L1, out float a1, out float b1);
                     OkLab.RgbToOklab(brightColor.r / 255f, brightColor.g / 255f, brightColor.b / 255f, out float L2, out _, out _);
@@ -652,6 +656,8 @@ namespace Iroca {
                     Check(tr.EnterStage[rBright] == (byte)MaterialStage.Material && tr.DropStage[rBright] == (byte)MaterialStage.Tube
                         && tr.Reason[rBright] == (byte)MaterialReason.TubeLightHigh && tr.Value[rBright] > tr.Limit[rBright] && (tr.Flags[rBright] & MaterialTrace.FlagFinal) == 0,
                         "追跡: 明度の端で落ちた領域は、入った段 Material・外した段 Tube・理由 TubeLightHigh(明度 > 管の上端)");
+                    Check(traced[rEnd] && tr.DropStage[rEnd] == (byte)MaterialStage.Tube && tr.ReasonStage[rEnd] == (byte)MaterialStage.Face && tr.Reason[rEnd] == (byte)MaterialReason.FaceAdded,
+                        "追跡: 同じ面の続きの明るい端は、管の段で外れ、面の中でそろえる段で入る");
                     Check(tr.Reason[rDeep] == (byte)MaterialReason.MaterialPicked && (tr.Flags[rDeep] & MaterialTrace.FlagFinal) != 0, "追跡: 管の芯の中の領域は選ばれたまま");
                     // 広さを上げる(x2): 管が落とした同じ素材の領域が、広げる段で入る
                     var zw = z.Clone();
@@ -1006,8 +1012,9 @@ namespace Iroca {
                             }
                             int islandRegion = m.Labels[(IslandY + IslandSize / 2) * Big + IslandX + IslandSize / 2];
                             Check(!seenLabels.Contains(islandRegion) && map.MaterialOfRegion[islandRegion] == map.MaterialOfRegion[ramp[0]], $"{tag}: 島はグラデーションと別の領域で、同じ素材");
-                            var kept = map.SelectedRegions(tuned, Big, Big);
-                            bool coreKept = true, joinedKept = true, beyondDropped = true;
+                            var keptTrace = new MaterialTrace(m.RegionCount + 1);
+                            var kept = map.SelectedRegions(tuned, Big, Big, out _, keptTrace);
+                            bool coreKept = true, joinedKept = true, beyondRejoined = true;
                             foreach (int r in coreRegions) {
                                 coreKept &= kept[r];
                             }
@@ -1015,13 +1022,13 @@ namespace Iroca {
                                 joinedKept &= kept[r];
                             }
                             foreach (int r in beyond) {
-                                beyondDropped &= !kept[r];
+                                beyondRejoined &= keptTrace.DropStage[r] == (byte)MaterialStage.Tube && kept[r] && keptTrace.Reason[r] == (byte)MaterialReason.FaceAdded;
                             }
                             Check(coreKept, $"{tag}: 芯の領域は選ぶ");
                             Check(joinedKept, $"{tag}: 芯の外でも、選んだ所となだらかに接していれば残る(陰影・グラデーションの続き)");
                             Check(!kept[islandRegion], $"{tag}: 同じ色でも、選んだ所となだらかに接していない島は、芯の外なら外れる(はっきりした境で離れた領域)");
                             if (!drift) {
-                                Check(beyond.Count > 0 && beyondDropped, $"{tag}: 外側の管の外({beyond.Count} 領域)は、つながっていても外れる");
+                                Check(beyond.Count > 0 && beyondRejoined, $"{tag}: 外側の管の外({beyond.Count} 領域)は、管の段では外れ、面の中でそろえる段で戻る(輪郭の無い続きの途中で切らない)");
                             }
                         }
                     }

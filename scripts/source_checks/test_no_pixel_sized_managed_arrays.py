@@ -49,10 +49,18 @@ _PIXEL_NAMES = re.compile(r"\blen\b|\bnWords\b|\bLength\b")
 
 # 見分け方が検出するが画素数の大きさでないもの。(ファイル, 式) → 理由。**理由を必ず書くこと。**
 NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new double[size * size]"):
-        "色の平面のマス(181 x 181)の分布。画像の大きさに依らない",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new int[size * size]"):
-        "色の平面のマス(181 x 181)の峰の番号。画像の大きさに依らない",
+    ("Code/Core/Selection/Material/FaceMap.cs", "new int[groupOfRegion.Length - 1]"):
+        "領域の数の大きさ(面ごとの領域の一覧)",
+    ("Code/Core/Selection/Material/FaceMap.cs", "new long[_faceOfPair.Length]"):
+        "面と色の組の数の大きさ(組ごとの画素の数)",
+    ("Code/Core/Selection/Material/FaceMap.cs", "new int[FaceOfRegion.Length]"):
+        "領域の数の大きさ(領域ごとの、そろえる単位の番号)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new long[planeA.Length]"):
+        "領域の数の大きさ(領域ごとの、同じ色とみなす升の番号)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[share.Length]"):
+        "面の数の大きさ(面ごとの、塗るか)",
+    ("Code/Core/Selection/Material/FaceMap.cs", "new int[face.Length]"):
+        "領域の数の大きさ(領域ごとの、面の番号・面の中の部分の番号)",
     ("Code/Core/Selection/Material/SoftEdgeKernel.cs", "new long[Math.Max(count, _keys.Length * 2)]"):
         "1 つの区画の (領域, 色) の組の数(ふつう 64 前後。1 色を多くの領域が使う絵でも、領域の数まで)。画素数ではない",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[selected.Length]"):

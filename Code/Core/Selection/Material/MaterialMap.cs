@@ -16,10 +16,13 @@ namespace Iroca
     /// <list type="number">
     /// <item>(a, b) を明度で割り、半径だけ対数で縮めた平面で、領域の面積の分布の山に分ける。同じ素材の陰影は明度が変わっても
     ///   (a, b) / L があまり動かず、彩度の揺れは比で効くので、低彩度は細かく、高彩度は粗く見る平面になる。</item>
-    /// <item>山の中を明度の分布の深い谷で分ける(白・灰・黒は同じ山に入る)。</item>
+    /// <item>山の中を明度の分布の深い谷で分ける(白・灰・黒は同じ山に入る)。両側が輪郭の無い同じ面(<see cref="FaceMap"/>)の中で続いている所は、1 つの布の陰影なので分けない。</item>
     /// <item>白に近い素材と、なだらかにつながる素材をまとめる。白い布の影は色づくので、白と影が別の山に分かれるが、
     ///   グラデの続きは同じ素材(なだらかな接触は <see cref="RegionAdjacency.SoftContact"/>)。</item>
     /// </list>
+    /// <para>
+    /// 選んだ素材は、輪郭の無い布の途中で塗りが切れないよう、面ごとに過半でそろえる(<see cref="FaceMap"/>・<see cref="AlignWithinFaces"/>)。
+    /// </para>
     /// <para>
     /// 選択が「なだらかな接触」(接触の辺が全部なだらかな組)の上で終わる所(入力に境が無い勾配の途中)は、領域の升目をそのまま境にせず、
     /// 境の帯(<see cref="SoftEdgeBand"/>)の画素の強さを「近くの領域の色への近さの比」で決める。領域の面積で重みを掛けた、選んだ領域の核の和 / 全部の和が、
@@ -46,8 +49,10 @@ namespace Iroca
         // 明度の分布のマスの数とぼかしの幅(明度 0〜1 に対する幅)。
         internal const int LightBins = 128;
         internal const double LightBandwidth = 0.03;
-        // 谷の深さ: 谷が両隣の山の低い方のこの割合より低いときだけ、素材を分ける。
+        // 谷の深さ: 谷の浅い方から順に山をつなぎ、谷が両側の(つないだ後の)山の低い方のこの割合より低い所だけで分ける。素材と面(FaceMap)の両方で使う。
         internal const double LightValleyRatio = 0.3;
+        // 面だけの条件: 谷の間の画素が、両側の画素の少ない方のこの割合以上なら、ぼけた輪郭ではなく 1 つの階調なので分けない。
+        internal const double LightGradientShare = 0.5;
         // 白に近い素材のまとめ直し: なだらかな接触の長さ / 小さい方の素材の境界の長さ がこれ以上の組。
         internal const double SoftMergeContact = 0.25;
         // 組のどちらかが、色の平面でこの半径以内(白に近い)のときだけ。色のある素材どうしはまとめない(肌と頬の赤みなど)。
@@ -137,6 +142,9 @@ namespace Iroca
         /// <summary>まとめる前(<see cref="MergeMaterials"/> の前)の素材の番号。読むだけ(ハーネスの領域の表の書き出し)。</summary>
         internal int[] SubOfRegion { get; private set; }
 
+        /// <summary>面の地図(<see cref="AlignWithinFaces"/> が使う)。</summary>
+        internal FaceMap Faces { get; private set; }
+
         private MaterialMap(RegionMap regions, bool[] background)
         {
             _regions = regions;
@@ -183,36 +191,62 @@ namespace Iroca
         public static MaterialMap Build(RegionMap regions, bool[] background = null)
         {
             var map = new MaterialMap(regions, background);
-            map.Divide();
+            var lightBin = new int[regions.RegionCount + 1];
+            for (int r = 1; r < lightBin.Length; r++) {
+                lightBin[r] = map.LightBin(r);
+            }
+            double[] planeA = new double[regions.RegionCount + 1], planeB = new double[regions.RegionCount + 1];
+            int[] planeCell = map.PlaceOnPlane(planeA, planeB);
+            map.Faces = new FaceMap(regions, background, planeCell, PlaneSide, PlaneBandwidth / PlaneCell, lightBin, map.SameColorCells(planeA, planeB));
+            map.Divide(planeA, planeB, planeCell);
             return map;
         }
 
-        private void Divide()
-        {
-            int n = _regions.RegionCount;
-            RegionInfo* table = _regions.Regions;
-            int size = (int)(PlaneExtent * 2.0 / PlaneCell) + 1;
+        // 領域ごとの、同じ色とみなす升の番号。升の幅は、山と谷を見るときのぼかしの幅。
+        private long[] SameColorCells(double[] planeA, double[] planeB) {
+            var cell = new long[planeA.Length];
+            for (int r = 1; r < cell.Length; r++) {
+                long a = (long)Math.Floor((planeA[r] + PlaneExtent) / PlaneBandwidth), b = (long)Math.Floor((planeB[r] + PlaneExtent) / PlaneBandwidth);
+                cell[r] = (((a << 20) | b) << 20) | (long)Math.Floor(_lab[r * 3] / LightBandwidth);
+            }
+            return cell;
+        }
 
-            // (1) 色の平面の山
+        // 色の平面のマスの、1 辺の数。
+        private const int PlaneSide = (int)(PlaneExtent * 2.0 / PlaneCell) + 1;
+
+        // 領域ごとの、色の平面の座標(planeA・planeB へ書く)とマスの番号(戻り値)。
+        private int[] PlaceOnPlane(double[] planeA, double[] planeB) {
+            int n = _regions.RegionCount;
             var cellOfRegion = new int[n + 1];
-            var planeA = new double[n + 1];
-            var planeB = new double[n + 1];
-            var hist = new double[size * size];
-            for (int r = 1; r <= n; r++)
-            {
+            for (int r = 1; r <= n; r++) {
                 double light = Math.Max(_lab[r * 3], PlaneLightFloor);
                 double a = _lab[r * 3 + 1] / light, b = _lab[r * 3 + 2] / light;
                 double radius = Math.Sqrt(a * a + b * b);
                 double scale = Math.Log(1.0 + radius / PlaneChromaScale) / Math.Max(radius, 1e-9);
                 planeA[r] = a * scale;
                 planeB[r] = b * scale;
-                int ix = Clamp((int)((planeA[r] + PlaneExtent) / PlaneCell), size);
-                int iy = Clamp((int)((planeB[r] + PlaneExtent) / PlaneCell), size);
-                cellOfRegion[r] = iy * size + ix;
+                int ix = Clamp((int)((planeA[r] + PlaneExtent) / PlaneCell), PlaneSide);
+                int iy = Clamp((int)((planeB[r] + PlaneExtent) / PlaneCell), PlaneSide);
+                cellOfRegion[r] = iy * PlaneSide + ix;
+            }
+            return cellOfRegion;
+        }
+
+        private void Divide(double[] planeA, double[] planeB, int[] cellOfRegion)
+        {
+            int n = _regions.RegionCount, cells = PlaneSide * PlaneSide;
+            RegionInfo* table = _regions.Regions;
+
+            // (1) 色の平面の山
+            var hist = new double[cells];
+            for (int r = 1; r <= n; r++) {
                 hist[cellOfRegion[r]] += table[r].Area;
             }
-            double[] density = Blur2D(hist, size, PlaneBandwidth / PlaneCell);
-            int[] peak = ClimbToPeak(density, size);
+            var density = new double[cells];
+            Blur2D(hist, PlaneSide, PlaneSide, GaussianKernel(PlaneBandwidth / PlaneCell), new double[PlaneSide], density);
+            var peak = new int[cells];
+            ClimbToPeak(density, PlaneSide, PlaneSide, peak);
 
             // (2) 山ごとに、明度の分布の谷で分ける
             var byPeak = new Dictionary<int, List<int>>();
@@ -234,17 +268,46 @@ namespace Iroca
                 foreach (int r in regions) light1[LightBin(r)] += table[r].Area;
                 double[] d = Blur1D(light1, LightBins, kernel);
                 List<int> cuts = ValleyCuts(d);
+                JoinWithinFaces(cuts, regions);
                 foreach (int r in regions)
                 {
-                    int bin = LightBin(r), segment = 0;
-                    while (segment < cuts.Count && cuts[segment] <= bin) segment++;
-                    MaterialOfRegion[r] = next + segment;
+                    MaterialOfRegion[r] = next + SegmentOf(cuts, LightBin(r));
                 }
                 next += cuts.Count + 1;
             }
             Count = next - 1;
             SubOfRegion = (int[])MaterialOfRegion.Clone();
             MergeMaterials(planeA, planeB);
+        }
+
+        // 明度の谷のうち、両側が同じ面の中で続いている所(少ない方の画素の過半が、同じ面の中で反対側の同じ数の画素と一緒にある)を外す。
+        // 輪郭の無い 1 枚の布の、明るい所と暗い所。regions は同じ色の山の領域。
+        // 面はぼけた輪郭では分かれているので(FaceMap)、白い布と黒い部品のように境のある 2 つは、つながらない。
+        private void JoinWithinFaces(List<int> cuts, List<int> regions) {
+            if (cuts.Count == 0) {
+                return;
+            }
+            var total = new double[cuts.Count + 1];
+            var inFace = new Dictionary<long, double>();   // (面, 谷の何番目の間か) → 画素数
+            foreach (int r in regions) {
+                int segment = SegmentOf(cuts, LightBin(r));
+                long key = (long)Faces.FaceOfRegion[r] * LightBins + segment;
+                inFace.TryGetValue(key, out double area);
+                inFace[key] = area + _regions.Regions[r].Area;
+                total[segment] += _regions.Regions[r].Area;
+            }
+            var shared = new double[cuts.Count];   // 谷ごとの、同じ面の中で反対側と釣り合う画素
+            foreach (KeyValuePair<long, double> part in inFace) {
+                int segment = (int)(part.Key % LightBins);
+                if (segment < cuts.Count && inFace.TryGetValue(part.Key + 1, out double above)) {
+                    shared[segment] += Math.Min(part.Value, above);
+                }
+            }
+            for (int i = cuts.Count - 1; i >= 0; i--) {
+                if (shared[i] >= RegionMap.MajorityShare * Math.Min(total[i], total[i + 1])) {
+                    cuts.RemoveAt(i);
+                }
+            }
         }
 
         // 素材をまとめる(素材の番号は根の番号のまま。飛び番になる)。色の平面で近い組のうち、次のどちらかを満たすもの:
@@ -371,30 +434,93 @@ namespace Iroca
 
         private static int Clamp(int v, int size) => v < 0 ? 0 : v >= size ? size - 1 : v;
 
-        // 山と山の間の谷のうち、十分に深いものの位置(明度のマス)。
-        private static List<int> ValleyCuts(double[] d)
-        {
-            var cuts = new List<int>();
-            int last = -1;
-            for (int j = 0; j < d.Length; j++)
-            {
-                if (d[j] <= 0.0) continue;
-                bool rising = j == 0 || d[j] >= d[j - 1];
-                bool falling = j == d.Length - 1 || d[j] > d[j + 1];
-                if (!rising || !falling) continue;
-                if (last >= 0)
-                {
-                    int valley = last;
-                    for (int v = last; v <= j; v++)
-                        if (d[v] < d[valley]) valley = v;
-                    if (d[valley] < LightValleyRatio * Math.Min(d[last], d[j])) cuts.Add(valley);
-                }
-                last = j;
+        // 明度のマスが、谷(昇順)の何番目の間に入るか。
+        internal static int SegmentOf(List<int> cuts, int bin) {
+            int segment = 0;
+            while (segment < cuts.Count && cuts[segment] <= bin) {
+                segment++;
             }
+            return segment;
+        }
+
+        // 山と山の間の谷のうち、十分に深いものの位置(明度のマス。昇順)。
+        // 隣り合う山を、間の谷の浅い方から順につなぐ。谷が、両側の(つないだ後の)山の低い方の LightValleyRatio 倍以上なら同じ山で、つながらずに残った谷で分ける。
+        // 隣り合う山どうしを 1 度比べるだけだと、大きな 2 つの山の間の低い裾に小さな山があるとき、小さい山を基準にした浅い谷ばかりになり、2 つの山が分かれない。
+        // area(ぼかす前の画素数)を渡すと、谷が深くても、谷の間の画素が両側の少ない方の LightGradientShare 倍以上ある所はつなぐ(IsGradient)。
+        // ratio は LightValleyRatio の代わりの値(大きいほど浅い谷でも分ける)。area を渡すときは LightValleyRatio のまま使う(IsGradient の数え方と合わせるため)。
+        internal static List<int> ValleyCuts(double[] d, double[] area = null, double ratio = LightValleyRatio) {
+            var peaks = new List<int>();
+            for (int j = 0; j < d.Length; j++) {
+                if (d[j] > 0.0 && (j == 0 || d[j] >= d[j - 1]) && (j == d.Length - 1 || d[j] > d[j + 1])) {
+                    peaks.Add(j);
+                }
+            }
+            // valleys[i] は、山 i と山 i + 1 の間のいちばん低いマス。
+            var valleys = new List<int>();
+            for (int i = 0; i + 1 < peaks.Count; i++) {
+                int valley = peaks[i];
+                for (int v = peaks[i]; v <= peaks[i + 1]; v++) {
+                    if (d[v] < d[valley]) {
+                        valley = v;
+                    }
+                }
+                valleys.Add(valley);
+            }
+            var shallowFirst = new List<int>();
+            for (int i = 0; i < valleys.Count; i++) {
+                shallowFirst.Add(i);
+            }
+            shallowFirst.Sort((x, y) => d[valleys[x]] != d[valleys[y]] ? d[valleys[y]].CompareTo(d[valleys[x]]) : x.CompareTo(y));
+            // つないだ山のまとまりは、山の並びの中の一続き。高さはまとまりの両端の山の欄にだけ持つ。
+            var height = new double[peaks.Count];
+            var other = new int[peaks.Count];   // まとまりの端の山 → 反対の端の山
+            for (int i = 0; i < peaks.Count; i++) {
+                height[i] = d[peaks[i]];
+                other[i] = i;
+            }
+            var cuts = new List<int>();
+            foreach (int i in shallowFirst) {
+                int left = other[i], right = other[i + 1];
+                double lower = Math.Min(height[i], height[i + 1]);
+                if (d[valleys[i]] < ratio * lower
+                    && (area == null || !IsGradient(d, area, valleys[i], left == 0 ? 0 : valleys[left - 1], right == peaks.Count - 1 ? d.Length : valleys[right], lower))) {
+                    cuts.Add(valleys[i]);
+                    continue;
+                }
+                height[left] = height[right] = Math.Max(height[i], height[i + 1]);
+                other[left] = right;
+                other[right] = left;
+            }
+            cuts.Sort();
             return cuts;
         }
 
-        private static double[] GaussianKernel(double sigma)
+        // 谷の間の画素が、両側の画素の少ない方の LightGradientShare 倍以上か。両側は from 以上・to 未満のマスの残り。
+        // 谷の間は、valley から左右へ、分布の高さが「谷の底から低い方の山 lower までの LightValleyRatio」に届かない続き。
+        // 高さを底から測るのは、谷の深さが分ける境ぎりぎりのときに、谷の間が 0 マスになって、なだらかな階調を分けないように。
+        private static bool IsGradient(double[] d, double[] area, int valley, int from, int to, double lower) {
+            double floor = d[valley] + LightValleyRatio * (lower - d[valley]);
+            int first = valley, last = valley;
+            while (first > from && d[first - 1] < floor) {
+                first--;
+            }
+            while (last < to - 1 && d[last + 1] < floor) {
+                last++;
+            }
+            double below = 0.0, between = 0.0, above = 0.0;
+            for (int j = from; j < to; j++) {
+                if (j < first) {
+                    below += area[j];
+                } else if (j <= last) {
+                    between += area[j];
+                } else {
+                    above += area[j];
+                }
+            }
+            return between >= LightGradientShare * Math.Min(below, above);
+        }
+
+        internal static double[] GaussianKernel(double sigma)
         {
             int radius = (int)(KernelTruncate * sigma + 0.5);
             var kernel = new double[radius * 2 + 1];
@@ -408,7 +534,7 @@ namespace Iroca
             return kernel;
         }
 
-        private static double[] Blur1D(double[] src, int size, double[] kernel)
+        internal static double[] Blur1D(double[] src, int size, double[] kernel)
         {
             int radius = kernel.Length / 2;
             var dst = new double[size];
@@ -422,78 +548,68 @@ namespace Iroca
             return dst;
         }
 
-        private static double[] Blur2D(double[] src, int size, double sigma)
-        {
-            double[] kernel = GaussianKernel(sigma);
+        // 幅 w・高さ h のマスの分布 src を縦横にぼかして dst へ書く(先頭の w × h を使う)。row は 1 行ぶんの作業用。中身の無い行は飛ばす。
+        internal static void Blur2D(double[] src, int w, int h, double[] kernel, double[] row, double[] dst) {
             int radius = kernel.Length / 2;
-            var rows = new double[size * size];
-            var dst = new double[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    double value = src[y * size + x];
-                    if (value == 0.0) continue;
-                    int k0 = Math.Max(-radius, -x), k1 = Math.Min(radius, size - 1 - x);
-                    for (int k = k0; k <= k1; k++) rows[y * size + x + k] += value * kernel[k + radius];
+            Array.Clear(dst, 0, w * h);
+            for (int y = 0; y < h; y++) {
+                bool empty = true;
+                for (int x = 0; x < w; x++) {
+                    double value = src[y * w + x];
+                    if (value == 0.0) {
+                        continue;
+                    }
+                    if (empty) {
+                        Array.Clear(row, 0, w);
+                        empty = false;
+                    }
+                    int k0 = Math.Max(-radius, -x), k1 = Math.Min(radius, w - 1 - x);
+                    for (int k = k0; k <= k1; k++) {
+                        row[x + k] += value * kernel[k + radius];
+                    }
+                }
+                if (empty) {
+                    continue;
+                }
+                int up = Math.Max(-radius, -y), down = Math.Min(radius, h - 1 - y);
+                for (int k = up; k <= down; k++) {
+                    double weight = kernel[k + radius];
+                    int to = (y + k) * w;
+                    for (int x = 0; x < w; x++) {
+                        dst[to + x] += row[x] * weight;
+                    }
                 }
             }
-            for (int y = 0; y < size; y++)
-            {
-                int k0 = Math.Max(-radius, -y), k1 = Math.Min(radius, size - 1 - y);
-                for (int k = k0; k <= k1; k++)
-                {
-                    double w = kernel[k + radius];
-                    int from = y * size, to = (y + k) * size;
-                    for (int x = 0; x < size; x++) dst[to + x] += rows[from + x] * w;
-                }
-            }
-            return dst;
         }
 
-        // 各マスから、周り 8 マスでいちばん高いマスへ登り、着いた峰のマスの番号を返す。
-        private static int[] ClimbToPeak(double[] density, int size)
-        {
-            var parent = new int[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    int here = y * size + x, best = here;
+        // 各マスから、周り 8 マスでいちばん高いマスへ登り、着いた峰のマスの番号を parent へ書く(幅 w・高さ h。先頭の w × h を使う)。
+        internal static void ClimbToPeak(double[] density, int w, int h, int[] parent) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int here = y * w + x, best = here;
                     double bestValue = density[here];
-                    for (int dy = -1; dy <= 1; dy++)
-                    {
-                        int ny = y + dy;
-                        if (ny < 0 || ny >= size) continue;
-                        for (int dx = -1; dx <= 1; dx++)
-                        {
-                            int nx = x + dx;
-                            if (nx < 0 || nx >= size) continue;
-                            double v = density[ny * size + nx];
-                            if (v > bestValue)
-                            {
+                    for (int ny = Math.Max(0, y - 1); ny <= Math.Min(h - 1, y + 1); ny++) {
+                        for (int nx = Math.Max(0, x - 1); nx <= Math.Min(w - 1, x + 1); nx++) {
+                            double v = density[ny * w + nx];
+                            if (v > bestValue) {
                                 bestValue = v;
-                                best = ny * size + nx;
+                                best = ny * w + nx;
                             }
                         }
                     }
                     parent[here] = best;
                 }
             }
-            for (bool changed = true; changed;)
-            {
+            for (bool changed = true; changed;) {
                 changed = false;
-                for (int i = 0; i < parent.Length; i++)
-                {
+                for (int i = 0; i < w * h; i++) {
                     int up = parent[parent[i]];
-                    if (up != parent[i])
-                    {
+                    if (up != parent[i]) {
                         parent[i] = up;
                         changed = true;
                     }
                 }
             }
-            return parent;
         }
 
         /// <summary>小さな領域(縁・点)をクリックしたら、色の近い隣のいちばん大きい領域へ移す(地色への正規化)。</summary>
@@ -577,7 +693,7 @@ namespace Iroca
         }
 
         /// <summary>
-        /// ゾーンが選ぶ領域(添字は領域の番号)。スポイト色と内部サンプルの素材を全部選ぶ。場所は見ない(同じ色の別部品は同じ素材)。
+        /// ゾーンが選ぶ領域(添字は領域の番号)。スポイト色と内部サンプルの素材を全部選ぶ(同じ色の別部品は同じ素材)。場所を見るのは、素材を決めるときと、押した面をそろえるとき(<see cref="AlignWithinFaces"/>)だけ。
         /// シード(Shift+クリック)があるときだけ、シードの領域からつながる領域に絞る。
         /// </summary>
         public bool[] SelectedRegions(ColorZone zone, int w, int h) => SelectedRegions(zone, w, h, out _);
@@ -631,7 +747,13 @@ namespace Iroca
             if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
             glintDecisive = new bool[n + 1];
             AddGlints(selected, glintDecisive, trace);
-            WidenInMaterial(selected, zone, wantedAll, trace, skipBackground);
+            bool[] beforeAlign = zone.tolerance > ToleranceStandard ? (bool[])selected.Clone() : null;
+            int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace);
+            if (beforeAlign != null) {
+                var aligned = (bool[])selected.Clone();
+                WidenInMaterial(selected, zone, wantedAll, trace, skipBackground);
+                RejoinWidened(selected, beforeAlign, aligned, unit, trace);
+            }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
                 int seed = HomeRegionOfUv(zone.seedUV, w, h);
@@ -655,6 +777,111 @@ namespace Iroca
                 }
             }
             return selected;
+        }
+
+        /// <summary>
+        /// 塗る・塗らないを、面(<see cref="FaceMap"/>)ごとに、選ばれた画素の過半でそろえる。外した領域は仮の選択 E(glintDecisive)からも外す(E は選んだ領域の部分集合)。
+        /// clicked(押した領域。0 は無し)のうち、ここまでに選ばれている物の面は、過半でなくても塗る側にそろえる(選ばれた押した所を、この段で外さない)。
+        /// そろえるとかえってまだらになる面(<see cref="FaceMap.CausesMottle"/>)は、中を色と明度の浅い谷でも分け、つながっていない所どうしも別にした部分ごとにそろえる(<see cref="FaceMap.RefineFaces"/>)。
+        /// 押した所のある面は、まだらになっても分けない(押した布の途中に切れ目を残さない)。
+        /// 戻り値は、領域ごとの、そろえた単位の番号。
+        /// </summary>
+        internal int[] AlignWithinFaces(bool[] selected, bool[] glintDecisive, int[] clicked, MaterialTrace trace) {
+            Vote(selected, clicked, Faces.FaceOfRegion, Faces.Count, out float[] share, out float[] line);
+            var paint = new bool[share.Length];
+            for (int f = 1; f < paint.Length; f++) {
+                paint[f] = share[f] >= line[f];
+            }
+            bool[] refine = Faces.CausesMottle(selected, paint);
+            foreach (int r in clicked) {
+                if (r > 0 && selected[r]) {
+                    refine[Faces.FaceOfRegion[r]] = false;
+                }
+            }
+            int[] unit = Faces.RefineFaces(refine, out int units);
+            Vote(selected, clicked, unit, units, out share, out line);
+            for (int r = 1; r < selected.Length; r++) {
+                int u = unit[r];
+                if (selected[r] == share[u] >= line[u]) {
+                    continue;
+                }
+                selected[r] = !selected[r];
+                if (selected[r]) {
+                    trace?.Enter(r, MaterialStage.Face, MaterialReason.FaceAdded, share[u], line[u]);
+                } else {
+                    glintDecisive[r] = false;
+                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, share[u], line[u]);
+                }
+            }
+            return unit;
+        }
+
+        // つまみで広げて領域が入った単位では、面の段が外した領域も一緒に戻す。beforeAlign・aligned は、面の段の前と後の選択。
+        // 面の段が外すのは管の中(スポイト色に近い側)の領域で、管の外へ広げる段の候補にはならない。戻さないと、広げた布の中の、スポイト色に近い所だけが塗られずに残る。
+        private static void RejoinWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace) {
+            var widened = new HashSet<int>();
+            for (int r = 1; r < selected.Length; r++) {
+                if (selected[r] && !aligned[r]) {
+                    widened.Add(unit[r]);
+                }
+            }
+            for (int r = 1; r < selected.Length; r++) {
+                if (beforeAlign[r] && !selected[r] && widened.Contains(unit[r])) {
+                    selected[r] = true;
+                    trace?.Rejoin(r);
+                }
+            }
+        }
+
+        // 単位(領域ごとの番号 unit。1〜count)ごとの、選ばれた画素の割合 share と、塗る側にそろえる割合の下限 line(過半。押した所が選ばれている単位は、その割合まで下げる)。
+        private void Vote(bool[] selected, int[] clicked, int[] unit, int count, out float[] share, out float[] line) {
+            long[] on = new long[count + 1], area = new long[count + 1];
+            for (int r = 1; r < unit.Length; r++) {
+                area[unit[r]] += _regions.Regions[r].Area;
+                on[unit[r]] += selected[r] ? _regions.Regions[r].Area : 0;
+            }
+            share = new float[count + 1];
+            line = new float[count + 1];
+            for (int u = 1; u <= count; u++) {
+                share[u] = (float)(on[u] / (double)Math.Max(area[u], 1));
+                line[u] = RegionMap.MajorityShare;
+            }
+            foreach (int r in clicked) {
+                if (r > 0 && selected[r]) {
+                    line[unit[r]] = Math.Min(share[unit[r]], line[unit[r]]);
+                }
+            }
+        }
+
+        // 押した領域: スポイトの位置の領域と、縁や点なら移した先(AnchorRegion)、Shift+クリックのシードの領域。場所を持たないスポイト色(追加の色も)は、色のいちばん近い領域の全部。0 は無し。
+        private int[] ClickedRegions(ColorZone zone, int w, int h) {
+            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
+            int seed = zone.useFloodFill && zone.seedUV.x >= 0f ? HomeRegionOfUv(zone.seedUV, w, h) : 0;
+            var clicked = new List<int> { home, home > 0 ? AnchorRegion(home) : 0, seed };
+            if (home <= 0) {
+                AddNearest(clicked, zone.sampleColor);
+            }
+            if (zone.extraSamples != null) {
+                foreach (UnityEngine.Color extra in zone.extraSamples) {
+                    AddNearest(clicked, extra);
+                }
+            }
+            return clicked.ToArray();
+        }
+
+        // 色のいちばん近い領域と、同じ色の領域の全部(離れた平塗りの部品など。1 つに決めると、領域の番号の付き方で結果が変わる)。
+        private void AddNearest(List<int> clicked, UnityEngine.Color color) {
+            OkLab.RgbToOklab(color.r, color.g, color.b, out float L, out float a, out float b);
+            int nearest = NearestRegion(L, a, b);
+            if (nearest <= 0) {
+                return;
+            }
+            double distance = DistanceTo(nearest, L, a, b);
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (DistanceTo(r, L, a, b) == distance) {
+                    clicked.Add(r);
+                }
+            }
         }
 
         private void KeepConnected(bool[] selected, int seed, MaterialTrace trace = null)
@@ -1227,7 +1454,7 @@ namespace Iroca
         /// <summary>
         /// 広さを既定より上げたとき、管そのものを広げる(管が落とした理由と同じ向きに、管のすぐ外から順に入る)。選んだ素材の、まだ選ばれていない領域だけが対象。
         /// s = (広さ − 既定) / (1 − 既定)。明度の範囲の端を、管の端から対象の領域の明度の最小・最大へ s で内挿し、幅のしきいに対する比の上限を 1 から対象の領域の比の最大へ s で内挿する。
-        /// 対象は「管が落とした領域」(明度が管の範囲の外か、幅のしきいの外)だけ。管の中にあるのに芯・なだらかな接触の段(<see cref="KeepCoreAndSoftlyJoined"/>)で外れた領域は戻さない(戻すと、広さが既定をわずかでも超えた所で一度に入って飛ぶ)。
+        /// 対象は「管が落とした領域」(明度が管の範囲の外か、幅のしきいの外)だけ。管の中にあるのに芯・なだらかな接触の段(<see cref="KeepCoreAndSoftlyJoined"/>)で外れた領域は戻さない(戻すと、広さが既定をわずかでも超えた所で一度に入って飛ぶ)。面の段で外れた領域は、同じ面の続きが入ったときに一緒に戻る(<see cref="RejoinWidened"/>)。
         /// 広さが 1 のとき、管が落とした領域の全部が入る。新しい定数は無い。
         /// </summary>
         private void WidenAlongTube(bool[] selected, float[] tube, bool[] wanted, double width, double standard, MaterialTrace trace = null, bool[] skipBackground = null)
