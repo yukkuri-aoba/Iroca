@@ -35,7 +35,7 @@ namespace Iroca {
                 case EventType.ScrollWheel:
                     // 受けるのは枠の見えている範囲(縮小した画像の左右の余白も含む)。画像の上だけにすると、枠の端で縮小したときに
                     // 画像がカーソルから離れ、そのまま逆へ回しても効かなかった。
-                    if (_previewFrameScreenRect.width > 0f ? InPreviewFrame(e.mousePosition) : previewRect.Contains(e.mousePosition)) {
+                    if (_previewFrameSize.x > 0f ? InPreviewFrame(e.mousePosition) : previewRect.Contains(e.mousePosition)) {
                         ZoomByScroll(e, previewRect, e.mousePosition, maxZoom);
                     }
                     break;
@@ -150,15 +150,15 @@ namespace Iroca {
 
         // カーソルがプレビューの枠の見えている範囲にあるか(枠をまだ測っていない初回は、あるとみなす)。拡大中は画像が枠より大きく、枠の
         // 外でも座標はスクロールの中へ写されるので、画像の矩形だけでは見えていない所と区別できない。
-        private bool InPreviewFrame(Vector2 mouse) =>
-            _previewFrameScreenRect.width <= 0f || _previewFrameScreenRect.Contains(GUIUtility.GUIToScreenPoint(mouse));
+        private bool InPreviewFrame(Vector2 mouse) => _previewFrameSize.x <= 0f || PreviewFrameInGui().Contains(mouse);
 
         // カーソルが画像の見えている所の上にあるか。
         private bool OverVisibleImage(Rect imageRect, Vector2 mouse) => imageRect.Contains(mouse) && InPreviewFrame(mouse);
 
-        // プレビューの枠の見えている範囲(今の GUI の座標。まだ測っていなければ幅 0)。
-        private Rect PreviewFrameInGui() =>
-            _previewFrameScreenRect.width > 0f ? GUIUtility.ScreenToGUIRect(_previewFrameScreenRect) : default;
+        // プレビューの枠の見えている範囲(枠のスクロールビューの中の座標。まだ測っていなければ幅 0)。スクロールの中の座標では、見えているのは
+        // スクロール位置から枠の大きさの分。画面の座標で覚えると、ウィンドウを動かした後、次に描くまで前の場所のままで、枠の上なのに
+        // ズーム・右クリック・見本が効かない(マウスの移動でも描き直しを頼まないので、そのまま戻らないことがある)。
+        private Rect PreviewFrameInGui() => new Rect(_previewScrollPos, _previewFrameSize);
 
         /// <summary>
         /// プレビューの表示位置を掴んで動かす。
@@ -527,12 +527,12 @@ namespace Iroca {
         private void DrawEyedropperSwatch(Vector2 mouse, Color color) {
             float s = EyedropperSwatchSize, off = EyedropperSwatchOffset;
             var r = new Rect(mouse.x + off, mouse.y + off, s, s);
-            if (_previewFrameScreenRect.width > 0f) {
-                Vector2 screenMax = GUIUtility.GUIToScreenPoint(new Vector2(r.xMax, r.yMax));
-                if (screenMax.x > _previewFrameScreenRect.xMax) {
+            var frame = PreviewFrameInGui();
+            if (frame.width > 0f) {
+                if (r.xMax > frame.xMax) {
                     r.x = mouse.x - off - s;
                 }
-                if (screenMax.y > _previewFrameScreenRect.yMax) {
+                if (r.yMax > frame.yMax) {
                     r.y = mouse.y - off - s;
                 }
             }

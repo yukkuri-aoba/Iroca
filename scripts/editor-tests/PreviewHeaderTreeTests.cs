@@ -369,6 +369,22 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(new Vector2(0f, 80f), PreviewView.ZoomAnchor(one, new Vector2(5f, 300f), panel, 1), "画像の外で近い縁へ丸めない");
         }
 
+        // 枠の見えている範囲は、スクロールの中の座標で「スクロール位置から枠の大きさの分」。画面の座標を覚えて比べないので、ウィンドウを
+        // 動かした後も、描き直しを待たずに枠の上のズーム・右クリック・見本が効く。
+        [Test]
+        public void PreviewFrame_IsTheScrolledPartOfTheContent() {
+            var inFrame = typeof(PreviewView).GetMethod("InPreviewFrame", Bf);
+            Assert.IsNotNull(inFrame, "テストの前提: 枠の中かの判定が無い");
+            bool In(float x, float y) => (bool)inFrame.Invoke(View, new object[] { new Vector2(x, y) });
+            Assert.IsTrue(In(5000f, 5000f), "枠を測る前は、画像の矩形だけで決める");
+            typeof(PreviewView).GetField("_previewFrameSize", Bf).SetValue(View, new Vector2(200f, 100f));
+            typeof(PreviewView).GetField("_previewScrollPos", Bf).SetValue(View, new Vector2(300f, 50f));
+            Assert.IsTrue(In(310f, 60f), "見えている左上の近く");
+            Assert.IsTrue(In(490f, 140f), "見えている右下の近く");
+            Assert.IsFalse(In(290f, 60f), "スクロールで左へ隠れた所");
+            Assert.IsFalse(In(310f, 160f), "枠の下");
+        }
+
         // スポイトの見本の札は、カーソルが枠のどこにあっても枠の中に収まり、下へ回せないときもカーソルの点を隠さない。
         [Test]
         public void SwatchLabel_StaysInsideTheFrame() {

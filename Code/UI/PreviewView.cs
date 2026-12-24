@@ -294,7 +294,8 @@ namespace Iroca {
         [System.NonSerialized] private Vector2 _previewScrollPos;
         // スクロールの上限(Draw が枠と内容の大きさから求める。パンがこの先へ書かないように)。
         [System.NonSerialized] private Vector2 _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
-        // 前の描画で測ったプレビューの枠の大きさ(スクロールの上限を、レイアウトが丸めた実際の枠で求めるため)。
+        // 前の描画で測ったプレビューの枠の大きさ(スクロールの上限を、レイアウトが丸めた実際の枠で求めるため。枠の見えている範囲は
+        // PreviewFrameInGui)。
         [System.NonSerialized] private Vector2 _previewFrameSize;
 
         /// <summary>
@@ -844,9 +845,7 @@ namespace Iroca {
 
             EditorGUILayout.EndScrollView();
             if (Event.current.type == EventType.Repaint) {
-                var frame = GUILayoutUtility.GetLastRect();
-                _previewFrameScreenRect = new Rect(GUIUtility.GUIToScreenPoint(frame.position), frame.size);
-                _previewFrameSize = frame.size;
+                _previewFrameSize = GUILayoutUtility.GetLastRect().size;
             }
             if (!held) {
                 HandleZoomOutsideFrame(zoomHitRect, maxZoom);

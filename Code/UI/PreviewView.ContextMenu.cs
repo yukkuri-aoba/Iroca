@@ -27,9 +27,6 @@ namespace Iroca {
             e.Use();
         }
 
-        // プレビューの枠の見えている範囲(画面座標。前の Repaint のもの)。
-        [System.NonSerialized] private Rect _previewFrameScreenRect;
-
         private const string ContextMenuUsedPrefKey = IrocaPrefs.ContextMenuUsed;
 
         /// <summary>
