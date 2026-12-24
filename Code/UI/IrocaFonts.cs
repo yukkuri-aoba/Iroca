@@ -33,6 +33,9 @@ namespace Iroca {
             ("Meiryo UI", "Bold"), ("Yu Gothic UI", "Bold"),
         };
 
+        // Meiryo UI が無いときだけ、代替のいちばん後ろに足す記号の書体。☰ ▸ ▾ は Inter と Yu Gothic UI に無い。
+        private static readonly (string family, string style)[] Symbols = { ("Segoe UI Symbol", "Regular") };
+
         private static readonly List<FontAsset> s_created = new List<FontAsset>();
         private static FontAsset s_regular, s_bold;
         private static bool s_built;
@@ -96,9 +99,18 @@ namespace Iroca {
             if (fallback == null) {
                 return null;
             }
+            var fallbacks = new List<FontAsset> { fallback };
+            // 先頭の候補(Meiryo UI)には、いろかの使う記号が全部ある。足すと、どちらの書体にも無い字の出方が変わり、
+            // 使わないフォントの分だけメモリも増えるので、2 番目以降の候補になったときだけ足す。
+            if (fallback.faceInfo.familyName != japanese[0].family) {
+                var symbols = CreateInstalled(Symbols);
+                if (symbols != null) {
+                    fallbacks.Add(symbols);
+                }
+            }
             var main = Keep(FontAsset.CreateFontAsset(latin));
             if (main != null) {
-                main.fallbackFontAssetTable = new List<FontAsset> { fallback };
+                main.fallbackFontAssetTable = fallbacks;
             }
             return main;
         }
