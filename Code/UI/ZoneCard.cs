@@ -155,9 +155,13 @@ namespace Iroca {
             autoTune.AddToClassList(UssClass + "__wide-button");
             _body.Add(autoTune);
             _refreshers.Add(z => {
-                bool canTune = Host.CanSampleSource && z.mode == SelectionMode.ColorPick && z.HasSampleColor;
+                bool canSource = Host.CanSampleSource;
+                bool byColor = z.mode == SelectionMode.ColorPick;
+                bool canTune = canSource && byColor && z.HasSampleColor;
                 SetText(autoTune, Localization.AutoTune);
-                SetTooltip(autoTune, canTune ? Localization.AutoTuneTooltip : Localization.AutoTuneDisabledTooltip);
+                // 矩形で選ぶゾーンの理由はスポイトと同じ順で出し分ける(使えない条件の一覧には当てはまる項目が無い)。
+                SetTooltip(autoTune, canTune ? Localization.AutoTuneTooltip
+                    : canSource && !byColor ? Localization.AutoTuneDisabledRectMode : Localization.AutoTuneDisabledTooltip);
                 SetEnabled(autoTune, canTune);
             });
 

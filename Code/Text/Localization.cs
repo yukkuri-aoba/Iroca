@@ -714,8 +714,8 @@ namespace Iroca {
             ? "ドラッグで並べ替えます。重なった所は、上にあるゾーンだけが色替えします。"
             : "Drag to reorder. Where zones overlap, only the upper one recolors.";
         public static string ZoneHeaderSwatchTooltip => IsJapanese
-            ? "左が変えたい色（サンプルカラー）、右が変更先の色です。枠だけのときはまだ決めていません。\nゾーンが 2 つ以上あるときは、いま直しているゾーンのカードだけを開きます。ほかのカードはどこかを押すと開きます。"
-            : "Left: the color to change (Sample Color). Right: the Target Color. An empty frame means it is not set yet.\nWith two or more zones, only the card of the zone you are working on is expanded. Click anywhere on another card to expand it.";
+            ? "左が変えたい色（サンプルカラー）、右が変更先の色です。枠だけのときはまだ決めていません。\nカードが設定列に収まらないときは、いま直しているゾーンのカードだけを開きます。ほかのカードはどこかを押すと開きます。"
+            : "Left: the color to change (Sample Color). Right: the Target Color. An empty frame means it is not set yet.\nWhen the cards do not fit in this column, only the card of the zone you are working on is expanded. Click anywhere on another card to expand it.";
         public static string ZoomHint => Keys(IsJapanese
             ? "Ctrl+スクロールで拡大・縮小します。100% はテクスチャ全体が枠に収まる大きさで、1 画素が見えるところまで拡大できます。"
             : "Ctrl+scroll to zoom. 100% fits the whole texture in the frame; you can zoom in until single pixels are visible.");
@@ -1360,6 +1360,9 @@ namespace Iroca {
         public static string AutoTuneDisabledTooltip => IsJapanese
             ? "次のときは使えません:\n・元テクスチャを選んでいない\n・テクスチャを読めない（Read/Write の警告が出ているとき）\n・サンプルカラーをまだ選んでいない"
             : "Disabled when:\n- No source texture is selected\n- The texture cannot be read (the Read/Write warning is shown)\n- No sample color has been picked yet";
+        public static string AutoTuneDisabledRectMode => IsJapanese
+            ? "このゾーンは古いプリセットの「UV の矩形で選ぶ」ゾーンなので、自動調整は使えません。色で選ぶときは、スポイトで新しいゾーンを足してください。"
+            : "This zone selects a UV rectangle (from an old preset), so auto-tune does not apply. To select by color, add a new zone with the eyedropper.";
         public static string AutoTuneConfirmTitle => IsJapanese ? "自動調整の確認" : "Confirm Auto-tune";
         // 自動調整が上書きする項目の名前(上書きの確認に並べる)。項目は Core の ZoneAutoTuner.TunedSetting。
         internal static string TunedSettingLabel(ZoneAutoTuner.TunedSetting setting) {

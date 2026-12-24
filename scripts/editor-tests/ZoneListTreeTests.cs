@@ -221,6 +221,12 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.FloodFillClearTooltip, clear.tooltip);
             Assert.IsTrue(band.enabledSelf);
             Assert.AreEqual(Localization.HighlightBandExpandTooltip, band.tooltip);
+
+            // 古いプリセットの、矩形で選ぶゾーン。元の色があっても自動調整は使えず、その理由を出す。
+            zone.mode = SelectionMode.Rect;
+            card = Card(0);
+            Assert.IsFalse(autoTune.enabledSelf, "矩形で選ぶゾーンなのに自動調整が押せる");
+            Assert.AreEqual(Localization.AutoTuneDisabledRectMode, autoTune.tooltip);
         }
 
         // 名前の欄は狭く、長い名前は後ろが欠けるので、ツールチップの 1 行目に全文を出す。名前が無ければ説明だけ。
