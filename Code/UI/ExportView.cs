@@ -117,6 +117,8 @@ namespace Iroca {
             if (asset == null) {
                 // 保存後に消された／移動された。導線を残しておくと押しても無反応になるので消す。
                 _lastSavedAssetPath = null;
+                _host.ShowNotification(new GUIContent(Localization.RevealInProjectMissing));
+                _host.RequestRepaint();
                 return;
             }
             Selection.activeObject = asset;
@@ -337,6 +339,8 @@ namespace Iroca {
             var input = RecolorInput.FromEditing(session,
                 RecolorInput.CountEnabled(session.zones) > 0 ? _host.BuildMaskSnapshot() : null);
             bool inheritFlag = inheritImportSettings;
+            // ソロ表示のまま押したか(見えていたゾーンだけでなく全部を適用したことを、済んだ知らせに添える)。
+            bool soloAtStart = _host.SoloZone != null;
             // 書き出しの寸法が編集の作業解像度と同じなら、書き出しが使う作業配列はプレビューが温めていたものと
             // 同じ大きさなので、終わっても手放さない(次の 1 手が作業配列と色の表を作り直さずに済む)。
             // 違う寸法(取り込み後の寸法で編集して元の解像度で書き出す)なら、その解像度の作業配列
@@ -426,8 +430,11 @@ namespace Iroca {
                             relativePath != null ? AssetDatabase.LoadMainAssetAtPath(relativePath) : null);
                         // 非モーダル通知: ファイル名とかかった時間だけをウィンドウ右下に短時間表示。詳細パスは Debug.Log。
                         // 時間は一般向けの唯一の計測の表示(プレビューの ms は開発用の PerfView にだけ出す)。
-                        _host?.ShowNotification(new GUIContent(
-                            Localization.ExportCompleteWithTime(Path.GetFileName(payload.outputPath), seconds)));
+                        string done = Localization.ExportCompleteWithTime(Path.GetFileName(payload.outputPath), seconds);
+                        if (soloAtStart) {
+                            done += "\n" + Localization.ExportCompleteSolo;
+                        }
+                        _host?.ShowNotification(new GUIContent(done));
                     } catch (System.Exception ex) {
                         ReportExportFailure(ex);
                     } finally {

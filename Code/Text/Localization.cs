@@ -669,6 +669,8 @@ namespace Iroca {
             ? $"「{fileName}」は元のテクスチャと同じ名前なので、保存しませんでした。元を残すなら別の名前にしてください。元を上書きするなら「新規ファイルとして保存」を外してください。"
             : $"\"{fileName}\" is the same name as the source texture, so nothing was saved. To keep the original, use another name. To overwrite the original, turn off \"Save as New File\".";
         public static string ApplyAndSave => IsJapanese ? "適用して保存" : "Apply & Save";
+        // ソロ表示の間のボタン。見えているゾーンだけでなく、全部のゾーンが保存される。
+        public static string ApplyAndSaveAllZones => IsJapanese ? "適用して保存（全ゾーン）" : "Apply & Save (All Zones)";
         public static string ExportPngEncodeEmpty => IsJapanese
             ? "PNG への変換結果が空でした" : "PNG encoding returned no data";
         public static string OpenFolder => IsJapanese ? "フォルダを開く" : "Open Folder";
@@ -678,6 +680,10 @@ namespace Iroca {
         public static string ExportCompleteWithTime(string fileName, double seconds) => IsJapanese
             ? $"完了: {fileName}（{seconds:F1} 秒）"
             : $"Complete: {fileName} ({seconds:F1} s)";
+        // 上の知らせの続き(ソロ表示のまま書き出したとき)。
+        public static string ExportCompleteSolo => IsJapanese
+            ? "ソロ表示中でしたが、有効なすべてのゾーンを適用しました。"
+            : "A zone was soloed for preview, but every enabled zone was applied.";
         public static string OK => "OK";
         public static string Overwrite => IsJapanese ? "上書き" : "Overwrite";
         public static string Cancel => IsJapanese ? "キャンセル" : "Cancel";
@@ -828,8 +834,8 @@ namespace Iroca {
             ? "テクスチャを開いていないので、戻す設定がありません。テクスチャを選ぶと使えます。"
             : "No texture is open, so there is nothing to reset. Pick a texture to use this.";
         public static string DisabledDuringJob => IsJapanese
-            ? "処理の途中なので使えません。終わるまで待つか、下の帯の「キャンセル」で止めてください。"
-            : "Not available while processing. Wait until it finishes, or stop it with \"Cancel\" in the bar at the bottom.";
+            ? "処理の途中なので使えません。終わるまで待つか、下の帯のボタンで止めてください。"
+            : "Not available while processing. Wait until it finishes, or stop it with the button in the bar at the bottom.";
         public static string ExportDisabledNoTexture => IsJapanese
             ? "テクスチャを開いていないので使えません。上の「元テクスチャ」でテクスチャを選んでください。"
             : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
@@ -837,8 +843,12 @@ namespace Iroca {
             ? "「新規ファイルとして保存」がオフなので、元のテクスチャに上書きします。名前を付けて保存するときは、左のチェックを入れてください。"
             : "\"Save as New File\" is off, so the original texture is overwritten. To save under a name, turn on the checkbox on the left.";
         public static string RevealInProjectDisabledTooltip => IsJapanese
-            ? "まだ保存していないので、表示するテクスチャがありません。「適用して保存」で保存すると使えます。"
-            : "Nothing has been saved yet, so there is no texture to show. Save with \"Apply & Save\" to use this.";
+            ? "表示できる保存済みのテクスチャがありません。「適用して保存」で保存すると使えます。"
+            : "There is no saved texture to show. Save with \"Apply & Save\" to use this.";
+        // 「Project で表示」を押したが、書き出したファイルが無くなっていたとき。
+        public static string RevealInProjectMissing => IsJapanese
+            ? "書き出したファイルが見つかりません（消したか、移動した可能性があります）"
+            : "The exported file was not found (it may have been deleted or moved).";
         // テクスチャを開く前のウィンドウの見出し(その下に WorkflowHint の手順を出す)。
         public static string EmptyStateTitle => IsJapanese
             ? "いろかは、アバターのテクスチャの色を、塗った陰影を残したまま替えます。まず、色を替えたいテクスチャを選んでください。"
@@ -1644,6 +1654,8 @@ namespace Iroca {
         // 非破壊(NDMF)
         // ─────────────────────────────────────────────────────────────
         public static string RegisterNonDestructive => IsJapanese ? "アバターに非破壊で登録" : "Register to Avatar (Non-Destructive)";
+        // 狭いウィンドウのボタン用(英語は全文が入らない。全文はツールチップの 1 行目に出す)。
+        public static string RegisterNonDestructiveShort => IsJapanese ? RegisterNonDestructive : "Register (Non-Destructive)";
         public static string ApplyToAvatar => IsJapanese ? "アバターに反映" : "Apply to Avatar";
         public static string ExportAsTexture => IsJapanese ? "テクスチャとして書き出す" : "Export as a Texture";
         public static string ExportAsTextureTooltip => IsJapanese

@@ -221,11 +221,12 @@
     -unity-text-align: middle-left;
 }
 
-/* 左の列(見出し・トグル)。設定行のラベルの列と同じ幅にそろえる。 */
+/* 左の列(見出し・トグル)。設定行のラベルの列と同じ幅にそろえる。左の余白は、上部のテクスチャ欄(標準の欄の余白 3px)とそろえ、
+ * その分だけ列を狭くして、右の欄の左端は動かさない。 */
 .iroca-export__label-column {
-    width: 150px;
+    width: 147px;
     flex-shrink: 0;
-    margin-left: 0;
+    margin-left: 3px;
 }
 
 .iroca-export__grow {
@@ -239,9 +240,31 @@
     height: 22px;
 }
 
+/* 狭いウィンドウで字が入りきらないボタン。はみ出させずに省略する(全文はツールチップの 1 行目に出す)。 */
+.iroca-export__elided-button {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* 1 行に 2 つ並ぶボタン。最小の幅(340)でも字が入るよう、左右の余白を詰める。 */
+.iroca-export__tight-button {
+    padding-left: 3px;
+    padding-right: 3px;
+}
+
 .iroca-export__saved-name {
     font-size: 10px;
     margin-left: 150px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* 折りたたみの中身。標準の字下げを外し、上の主のボタンの行と左端をそろえる。 */
+.iroca-export__content {
+    margin-left: 0;
 }
 
 /* ───── マスク編集ウィンドウ(MaskBrushWindow・MaskBrushPalette) ───── */

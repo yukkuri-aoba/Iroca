@@ -30,6 +30,7 @@ namespace Iroca {
         [System.NonSerialized] private AiSetupView _aiSetup;
         [System.NonSerialized] private Button _closableRow;
         [System.NonSerialized] private VisualElement _closableList;
+        [System.NonSerialized] private readonly PathTooltip _textureTip = new PathTooltip();
         // 帯の右のボタンの列の幅をそろえた言語(替わったら測り直す)。
         [System.NonSerialized] private LanguageMode _noticeColumnLang = (LanguageMode)(-1);
         // 影の色の案内の「影の色も合わせる」で合わせるマテリアル(写したときのもの)。
@@ -227,7 +228,8 @@ namespace Iroca {
             if (_textureField.label != heading) {
                 _textureField.label = heading;
             }
-            SetTooltip(_textureField, Localization.TextureTooltip);
+            // 狭いウィンドウでは長い名前が欄の中で切れるので、パスの全文をツールチップの 1 行目に出す。
+            SetTooltip(_textureField, _textureTip.Text(shownTex, Localization.TextureTooltip));
             NoticeView.SetDisplay(_closeTextureButton, shownTex != null);
             SetText(_closeTextureButton, Localization.CloseTexture);
             SetTooltip(_closeTextureButton, Localization.CloseTextureTooltip);
@@ -539,6 +541,24 @@ namespace Iroca {
                 RefreshTopSection();
             }
             AlignNoticeButtonColumns();
+        }
+
+        /// <summary>
+        /// オブジェクトの欄のツールチップ: 1 行目に開いている物のパス、続けて欄の説明。文字列を作り直すのは、パス(名前を変えた・動かした
+        /// ときも替わる)か説明(言語)が変わったときだけ。
+        /// </summary>
+        internal sealed class PathTooltip {
+            private string _path, _description, _text;
+
+            public string Text(Object target, string description) {
+                string path = target != null ? AssetDatabase.GetAssetPath(target) : null;
+                if (_text == null || _path != path || _description != description) {
+                    _path = path;
+                    _description = description;
+                    _text = string.IsNullOrEmpty(path) ? description : path + "\n" + description;
+                }
+                return _text;
+            }
         }
 
         private static void SetText(TextElement e, string text) {

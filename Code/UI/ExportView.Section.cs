@@ -25,9 +25,12 @@ namespace Iroca {
         [System.NonSerialized] private TextField _fileNameField;
         [System.NonSerialized] private Label _savedNameLabel;
         [System.NonSerialized] private Button _openFolderButton, _revealButton;
-        [System.NonSerialized] private HelpBox _soloWarning, _boundUnreadable, _exportUsersHint;
+        [System.NonSerialized] private HelpBox _boundUnreadable, _exportUsersHint;
         [System.NonSerialized] private ObjectField _boundRecipeField;
         [System.NonSerialized] private NoticeView _ndmfNotice, _errorNotice;
+        // 欄ごと押せない理由(テクスチャが無い・ジョブ中)。押せるときは null。写すときに入れ、どの要素のツールチップにもこれを出す。
+        [System.NonSerialized] private string _blockedReason;
+        [System.NonSerialized] private readonly IrocaWindow.PathTooltip _boundRecipeTip = new IrocaWindow.PathTooltip();
 
         /// <summary>欄の要素の木を組む(ウィンドウの殻の CreateGUI から)。状態は <see cref="RefreshSection"/> で写す。</summary>
         internal VisualElement BuildSection() {
@@ -48,6 +51,7 @@ namespace Iroca {
             primaryRow.Add(_heading);
             _primary = new Button(OnPrimaryClicked) { name = "iroca-export-primary" };
             _primary.AddToClassList("iroca-export__primary");
+            ElideText(_primary);
             primaryRow.Add(_primary);
             _mainGroup.Add(primaryRow);
             _steadyRows.Clear();
@@ -58,6 +62,7 @@ namespace Iroca {
             // テクスチャへの書き出しは、配布する衣装や NDMF を使わない場面のために畳んで残す。
             AddRegisterDetails(_mainGroup);
             _textureFoldout = new Foldout { name = "iroca-export-texture-foldout" };
+            _textureFoldout.contentContainer.AddToClassList("iroca-export__content");
             _textureFoldout.RegisterValueChangedCallback(e => {
                 if (e.target == _textureFoldout) {
                     textureExportFoldout = e.newValue;
@@ -65,6 +70,7 @@ namespace Iroca {
             });
             AddTextureExportOptions(_textureFoldout);
             _applyAndSaveInFoldout = new Button(ApplyRecolor) { name = "iroca-export-apply" };
+            ElideText(_applyAndSaveInFoldout);
             _textureFoldout.Add(_applyAndSaveInFoldout);
             _mainGroup.Add(_textureFoldout);
             _steadyRows.Add(_textureFoldout.Q<Toggle>(className: Foldout.toggleUssClassName));
@@ -122,6 +128,12 @@ namespace Iroca {
             return row;
         }
 
+        // 入りきらない字を省略にする。省略したときに Unity がツールチップを文字の全文へ差し替えるのは止める(操作の説明や、無効の理由が消える)。
+        private static void ElideText(Button b) {
+            b.AddToClassList("iroca-export__elided-button");
+            b.displayTooltipWhenElided = false;
+        }
+
         private void OnPrimaryClicked() {
 #if IROCA_NDMF_PRESENT
             _host.RegisterToAvatar();
@@ -150,8 +162,9 @@ namespace Iroca {
             row1.Add(_fileNameField);
             parent.Add(row1);
 
-            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す。
-            _savedNameLabel = new Label { name = "iroca-export-saved-name" };
+            // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す(RefreshSavedName)。
+            _savedNameLabel = new Label { name = "iroca-export-saved-name", displayTooltipWhenElided = false };
+            NoticeView.SetDisplay(_savedNameLabel, false);
             _savedNameLabel.AddToClassList("iroca-export__saved-name");
             parent.Add(_savedNameLabel);
 
@@ -167,16 +180,16 @@ namespace Iroca {
                 }
             }) { name = "iroca-export-open-folder" };
             _openFolderButton.AddToClassList("iroca-export__grow");
+            _openFolderButton.AddToClassList("iroca-export__tight-button");
+            ElideText(_openFolderButton);
             row2.Add(_openFolderButton);
             // 保存後に Unity 内で書き出し先へ辿り着く導線(「フォルダを開く」は OS のファイルマネージャを開くだけ)。
             _revealButton = new Button(RevealLastSavedInProject) { name = "iroca-export-reveal" };
             _revealButton.AddToClassList("iroca-export__grow");
+            _revealButton.AddToClassList("iroca-export__tight-button");
+            ElideText(_revealButton);
             row2.Add(_revealButton);
             parent.Add(row2);
-
-            // ソロ表示はプレビュー専用。保存すると全ゾーンが適用されるので、「見えているもの＝保存されるもの」でないことを明示する。
-            _soloWarning = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-export-solo" };
-            parent.Add(_soloWarning);
         }
 
         // 非破壊(NDMF)の登録の付属: 保存先のレシピ・影の色の設定・書き出した画像を使うマテリアルの案内。
@@ -205,27 +218,42 @@ namespace Iroca {
             if (_mainGroup.enabledSelf == noTexture) {
                 _mainGroup.SetEnabled(!noTexture);
             }
+            _blockedReason = noTexture ? Localization.ExportDisabledNoTexture
+                : _host.IsJobBlockingUI ? Localization.DisabledDuringJob
+                : null;
+            // 縦並び(狭いウィンドウ)では、長い字のボタンを短い字にする(英語の全文が入らない)。
+            bool compact = !_host.IsSideBySideLayout;
+            string register = compact ? Localization.RegisterNonDestructiveShort : Localization.RegisterNonDestructive;
+            string registerTip = register != Localization.RegisterNonDestructive
+                ? Localization.RegisterNonDestructive + "\n" + Localization.RegisterNonDestructiveTooltip
+                : Localization.RegisterNonDestructiveTooltip;
+            // ソロ表示はプレビュー専用で、保存すると全ゾーンが適用される。「見えているもの＝保存されるもの」でないことを、保存のボタンの
+            // 字とツールチップで示す(案内の枠を出し入れすると、ソロを押すたびに欄の高さとプレビューの倍率が変わり、前後を見比べられない)。
+            bool solo = _host.SoloZone != null;
+            string apply = solo ? Localization.ApplyAndSaveAllZones : Localization.ApplyAndSave;
+            string applyTip = solo
+                ? Localization.ExportSoloWarning + "\n" + Localization.ApplyAndSaveTooltip
+                : Localization.ApplyAndSaveTooltip;
 
 #if IROCA_NDMF_PRESENT
             SetText(_heading, Localization.StepPrefixExport + Localization.ApplyToAvatar);
-            SetText(_primary, Localization.RegisterNonDestructive);
-            SetTooltip(_primary, noTexture ? Localization.ExportDisabledNoTexture : Localization.RegisterNonDestructiveTooltip);
+            SetText(_primary, register);
+            SetTooltip(_primary, Tip(registerTip));
             SetText(_textureFoldout, Localization.ExportAsTexture);
-            SetTooltip(_textureFoldout, Localization.ExportAsTextureTooltip);
+            SetTooltip(_textureFoldout, Tip(Localization.ExportAsTextureTooltip));
             if (_textureFoldout.value != textureExportFoldout) {
                 _textureFoldout.SetValueWithoutNotify(textureExportFoldout);
             }
-            SetText(_applyAndSaveInFoldout, Localization.ApplyAndSave);
-            SetTooltip(_applyAndSaveInFoldout, noTexture ? Localization.ExportDisabledNoTexture : Localization.ApplyAndSaveTooltip);
+            SetText(_applyAndSaveInFoldout, apply);
+            SetTooltip(_applyAndSaveInFoldout, Tip(applyTip));
 #else
             SetText(_heading, Localization.StepPrefixExport + Localization.Export);
-            SetText(_primary, Localization.ApplyAndSave);
-            SetTooltip(_primary, noTexture ? Localization.ExportDisabledNoTexture : Localization.ApplyAndSaveTooltip);
+            SetText(_primary, apply);
+            SetTooltip(_primary, Tip(applyTip));
             // 狭いウィンドウ(縦並び)では、本文を短い文にしてボタンを下に置く(右に置くと本文が何行にも折り返す)。全文はツールチップと、
             // 「アバターに非破壊で登録」を押したときに出す。
-            bool compact = !_host.IsSideBySideLayout;
             _ndmfNotice.Set(compact ? Localization.NdmfUnavailableShort : NdmfUnavailableText, MessageType.Warning,
-                (Localization.RegisterNonDestructive, Localization.RegisterNonDestructiveTooltip));
+                (register, Tip(registerTip)));
             _ndmfNotice.SetStacked(compact, compact ? NdmfUnavailableText : null);
 #endif
             RefreshTextureExportOptions();
@@ -238,9 +266,44 @@ namespace Iroca {
             }
         }
 
+        // 押せる間は normal、欄ごと押せない間はその理由。
+        private string Tip(string normal) => _blockedReason ?? normal;
+
+        // 字を省略することがあるボタンのツールチップ。狭いウィンドウ(縦並び)でだけ、ボタンの字の全文を 1 行目に出す。
+        private string TipWithLabel(string label, string normal) =>
+            _blockedReason ?? (_host.IsSideBySideLayout ? normal : label + "\n" + normal);
+
+        // 「保存される名前」の行。ファイル名を打っている途中・マウスを押している間は、出し入れしない(出ていれば文だけ替える)。1 文字ごとに
+        // 出し入れすると、打っている欄・設定列・プレビューがそのたびに上下し、欄を抜けて主のボタンを押した瞬間に出し入れすると、
+        // ボタンが動いてクリックが外れる。欄を抜けて指を離した後の写し直し(PollShellVersion)で合わせる。
+        private void RefreshSavedName() {
+            string savedName = SavedNameHint();
+            bool shown = _savedNameLabel.style.display != DisplayStyle.None;
+            if (shown != (savedName != null)) {
+                if (!_host.PointerHeld && !HasFocus(_fileNameField)) {
+                    shown = savedName != null;
+                    NoticeView.SetDisplay(_savedNameLabel, shown);
+                } else if (shown && saveAsNewFile) {
+                    // 行を残している間は、打った名前のとおりでも、保存される名前を書いておく。
+                    savedName = ExportPipeline.NewFileName(newFileName);
+                }
+            }
+            if (shown && savedName != null) {
+                string text = Localization.SavedFileName(savedName);
+                SetText(_savedNameLabel, text);
+                // 長い名前は末尾が省略になる(替わった拡張子など、見せたい所が隠れる)ので、全文を出す。
+                SetTooltip(_savedNameLabel, text);
+            }
+        }
+
+        private static bool HasFocus(VisualElement field) {
+            var focused = field.focusController?.focusedElement as VisualElement;
+            return focused != null && (focused == field || field.Contains(focused));
+        }
+
         private void RefreshTextureExportOptions() {
             SetText(_saveAsNewToggle, Localization.SaveAsNewFile);
-            SetTooltip(_saveAsNewToggle, Localization.SaveAsNewFileTooltip);
+            SetTooltip(_saveAsNewToggle, Tip(Localization.SaveAsNewFileTooltip));
             if (_saveAsNewToggle.value != saveAsNewFile) {
                 _saveAsNewToggle.SetValueWithoutNotify(saveAsNewFile);
             }
@@ -251,31 +314,22 @@ namespace Iroca {
                 _fileNameField.SetEnabled(saveAsNewFile);
             }
             // 欄の名前(「ファイル名」)は書かず、説明はツールチップで出す。無効のときは理由と使い方を出す。
-            SetTooltip(_fileNameField, saveAsNewFile ? Localization.FileNameTooltip : Localization.FileNameDisabledTooltip);
-            string savedName = SavedNameHint();
-            NoticeView.SetDisplay(_savedNameLabel, savedName != null);
-            if (savedName != null) {
-                SetText(_savedNameLabel, Localization.SavedFileName(savedName));
-            }
+            SetTooltip(_fileNameField, Tip(saveAsNewFile ? Localization.FileNameTooltip : Localization.FileNameDisabledTooltip));
+            RefreshSavedName();
 
             SetText(_inheritToggle, Localization.InheritImportSettings);
-            SetTooltip(_inheritToggle, Localization.InheritImportSettingsTooltip);
+            SetTooltip(_inheritToggle, Tip(Localization.InheritImportSettingsTooltip));
             if (_inheritToggle.value != inheritImportSettings) {
                 _inheritToggle.SetValueWithoutNotify(inheritImportSettings);
             }
             SetText(_openFolderButton, Localization.OpenFolder);
-            SetTooltip(_openFolderButton, Localization.OpenFolderTooltip);
+            SetTooltip(_openFolderButton, TipWithLabel(Localization.OpenFolder, Localization.OpenFolderTooltip));
             bool saved = !string.IsNullOrEmpty(_lastSavedAssetPath);
             SetText(_revealButton, Localization.RevealInProject);
-            SetTooltip(_revealButton, saved ? Localization.RevealInProjectTooltip : Localization.RevealInProjectDisabledTooltip);
+            SetTooltip(_revealButton, TipWithLabel(Localization.RevealInProject,
+                saved ? Localization.RevealInProjectTooltip : Localization.RevealInProjectDisabledTooltip));
             if (_revealButton.enabledSelf != saved) {
                 _revealButton.SetEnabled(saved);
-            }
-
-            bool solo = _host.SoloZone != null;
-            NoticeView.SetDisplay(_soloWarning, solo);
-            if (solo && _soloWarning.text != Localization.ExportSoloWarning) {
-                _soloWarning.text = Localization.ExportSoloWarning;
             }
         }
 
@@ -289,7 +343,8 @@ namespace Iroca {
                 if (_boundRecipeField.label != Localization.BoundRecipe) {
                     _boundRecipeField.label = Localization.BoundRecipe;
                 }
-                SetTooltip(_boundRecipeField, Localization.BoundRecipeTooltip);
+                // 欄は表示だけで押せないので、どのレシピかの全文(パス)はツールチップの 1 行目で見せる。
+                SetTooltip(_boundRecipeField, _boundRecipeTip.Text(bound, Localization.BoundRecipeTooltip));
             }
             // 読めないレシピ(新しい版のいろかで作られた・壊れた)には保存も登録もしないので、そう知らせる。
             bool unreadable = bound != null && BoundRecipeUnreadable(bound);
