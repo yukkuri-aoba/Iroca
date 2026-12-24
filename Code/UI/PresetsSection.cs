@@ -191,8 +191,11 @@ namespace Iroca {
             view.GetLists(out var projectFiles, out var projectForTexture, out var userFiles, out var userForTexture);
             bool none = projectFiles.Length == 0 && userFiles.Length == 0;
             NoticeView.SetDisplay(_noPresets, none);
-            if (none && _noPresets.text != Localization.NoPresets) {
-                _noPresets.text = Localization.NoPresets;
+            if (none) {
+                string noneText = JapaneseWrap.Apply(Localization.NoPresets);
+                if (_noPresets.text != noneText) {
+                    _noPresets.text = noneText;
+                }
             }
             NoticeView.SetDisplay(_projectGroup, !none);
             NoticeView.SetDisplay(_userGroup, !none);

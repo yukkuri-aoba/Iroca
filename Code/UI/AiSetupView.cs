@@ -179,6 +179,7 @@ namespace Iroca {
 
         private static void ShowBox(HelpBox box, bool shown, string text) {
             NoticeView.SetDisplay(box, shown);
+            text = JapaneseWrap.Apply(text);
             if (shown && box.text != text) {
                 box.text = text;
             }

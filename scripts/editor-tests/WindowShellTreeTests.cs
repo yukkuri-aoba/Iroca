@@ -174,8 +174,8 @@ namespace Iroca.EditorTests {
             AddZone(longName, done: false);
             _win.RefreshSections();
             var row = Q<Label>("iroca-next-step");
-            StringAssert.DoesNotContain(longName, row.text, "長いゾーン名がそのまま文に入っている");
-            StringAssert.Contains(IrocaWindow.ShortZoneName(longName), row.text);
+            StringAssert.DoesNotContain(longName, WrappedText.Plain(row.text), "長いゾーン名がそのまま文に入っている");
+            StringAssert.Contains(IrocaWindow.ShortZoneName(longName), WrappedText.Plain(row.text));
             StringAssert.Contains(longName, row.tooltip, "切った名前の全文がツールチップに無い");
 
             Assert.AreEqual("ゾーン 1", IrocaWindow.ShortZoneName("ゾーン 1"), "短い名前まで切っている");

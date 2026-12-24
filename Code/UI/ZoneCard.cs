@@ -145,7 +145,7 @@ namespace Iroca {
                 bool shown = z.HasSampleColor && !z.HasSampleUV;
                 NoticeView.SetDisplay(uvMissing, shown);
                 if (shown) {
-                    SetText(uvMissing, Localization.SampleUvMissing);
+                    SetText(uvMissing, JapaneseWrap.Apply(Localization.SampleUvMissing));
                     SetTooltip(uvMissing, Localization.SampleUvTooltip);
                 }
             });

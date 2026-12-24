@@ -349,15 +349,18 @@ namespace Iroca {
             // 読めないレシピ(新しい版のいろかで作られた・壊れた)には保存も登録もしないので、そう知らせる。
             bool unreadable = bound != null && BoundRecipeUnreadable(bound);
             NoticeView.SetDisplay(_boundUnreadable, unreadable);
-            if (unreadable && _boundUnreadable.text != Localization.BoundRecipeUnreadable) {
-                _boundUnreadable.text = Localization.BoundRecipeUnreadable;
+            if (unreadable) {
+                string unreadableText = JapaneseWrap.Apply(Localization.BoundRecipeUnreadable);
+                if (_boundUnreadable.text != unreadableText) {
+                    _boundUnreadable.text = unreadableText;
+                }
             }
             _host.RefreshShadowMatchToggle(_shadowMatchToggle, _blockedReason);
             // 以前書き出した画像をマテリアルに差していると非破壊が効かないので、登録で戻せることを知らせる。
             int exportUsers = ExportUsersCount();
             NoticeView.SetDisplay(_exportUsersHint, exportUsers > 0);
             if (exportUsers > 0) {
-                string text = string.Format(Localization.ExportUsersHintFormat, exportUsers);
+                string text = JapaneseWrap.Apply(string.Format(Localization.ExportUsersHintFormat, exportUsers));
                 if (_exportUsersHint.text != text) {
                     _exportUsersHint.text = text;
                 }

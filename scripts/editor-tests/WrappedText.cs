@@ -7,5 +7,8 @@ namespace Iroca.EditorTests {
     /// </summary>
     internal static class WrappedText {
         public static string Of(string text) => JapaneseWrap.Apply(text);
+
+        /// <summary>画面に出す字から、体裁の印を外した文(文の一部を探すとき)。</summary>
+        public static string Plain(string shown) => shown?.Replace("<nobr>", "").Replace("</nobr>", "");
     }
 }

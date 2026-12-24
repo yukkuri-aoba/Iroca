@@ -336,7 +336,7 @@ namespace Iroca {
             if (!replaced && (PointerHeld || TypingInWindow)) {
                 return;
             }
-            string next = NextStepHint(out string full);
+            string next = JapaneseWrap.Apply(NextStepHint(out string full));
             bool shown = _nextStepLabel.style.display != DisplayStyle.None;
             if (string.IsNullOrEmpty(next)) {
                 if (!shown || _nextStepBlank) {
