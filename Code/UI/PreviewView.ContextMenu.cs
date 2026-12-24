@@ -15,12 +15,8 @@ namespace Iroca {
         // 右ボタンは他のどの操作も使っていないので、左ドラッグのパン・ブラシとは干渉しない。
         private void HandlePreviewContextMenu(Rect previewRect) {
             var e = Event.current;
-            if (e.type != EventType.ContextClick || !previewRect.Contains(e.mousePosition)) {
-                return;
-            }
-            // 拡大中は画像が枠より大きい。枠の外でも座標はスクロールの中へ写されるので、見えていない場所のメニューを開かないようにする。
-            if (_previewFrameScreenRect.width > 0f
-                && !_previewFrameScreenRect.Contains(GUIUtility.GUIToScreenPoint(e.mousePosition))) {
+            // 拡大中は画像が枠より大きいので、見えていない場所のメニューを開かないようにする。
+            if (e.type != EventType.ContextClick || !OverVisibleImage(previewRect, e.mousePosition)) {
                 return;
             }
             // 書き出し・自動調整は始めたときの編集内容で動いていて、途中のマスクの変更は結果に入らない。

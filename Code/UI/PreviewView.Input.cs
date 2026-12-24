@@ -15,7 +15,6 @@ namespace Iroca {
                 return;
             }
 
-            bool isInRect = previewRect.Contains(e.mousePosition);
             int controlId = GUIUtility.GetControlID(FocusType.Passive);
 
             // Esc でプレビュー上の一時モード（スポイト／シード指定／マスクのブラシ／AI 提案）を
@@ -34,77 +33,132 @@ namespace Iroca {
 
             switch (e.GetTypeForControl(controlId)) {
                 case EventType.ScrollWheel:
-                    // Mac は Cmd でも受ける(actionKey。案内の文言は Cmd)。Control+スクロールは OS の画面拡大に取られることがある。
-                    if (isInRect && (e.control || EditorGUI.actionKey) && Mathf.Abs(e.delta.y) > ZoomEpsilon) {
-                        // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
-                        // 拡大↔縮小で向きが変わったら蓄積をリセットし、逆方向の繰り越しが
-                        // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。
-                        if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum)) {
-                            _zoomScrollAccum = 0f;
-                        }
-                        _zoomScrollAccum += e.delta.y;
-
-                        // 閾値を超えたぶんのストップ数。端数は次イベントへ繰り越す。
-                        int steps = (int)(_zoomScrollAccum / ZoomScrollStepThreshold);
-                        if (steps != 0) {
-                            _zoomScrollAccum -= steps * ZoomScrollStepThreshold;
-
-                            float oldZoom = previewZoom;
-                            // 上スクロール(delta.y<0 ⇒ steps<0)で拡大。
-                            bool zoomIn = steps < 0;
-                            int count = Mathf.Abs(steps);
-                            float newZoom = oldZoom;
-                            for (int i = 0; i < count; i++) {
-                                newZoom = StepZoom(newZoom, zoomIn, maxZoom);
-                            }
-
-                            if (previewTexture != null && Mathf.Abs(newZoom - oldZoom) > 0.0001f) {
-                                // 全体表示(100%)以下でも、枠の下限高で止まる低いウィンドウでは
-                                // ビューポートが画像より小さいことがある。画像が収まるときだけ
-                                // スクロールを原点へ戻す(アンカー補正の残差が残ると枠からずれたまま
-                                // 直せない)。収まらないときはスクロール位置が正当なのでアンカー補正で
-                                // 追従させる(その間はパンも 100% 以下で有効になる)。
-                                int panels = PanelCount;
-                                float dispW = previewTexture.width * newZoom * _fitScale * panels
-                                    + (panels - 1) * IrocaConsts.Preview.PanelSpacing;
-                                float dispH = previewTexture.height * newZoom * _fitScale;
-                                bool fitsViewport = newZoom <= 1f + ZoomEpsilon &&
-                                    dispW <= DetailView.lastViewportW + 1f &&
-                                    dispH <= DetailView.lastViewportH + 1f;
-                                if (fitsViewport) {
-                                    _previewScrollPos = Vector2.zero;
-                                } else {
-                                    // カーソルの下の点を動かさない。画像は枠の左右中央に置くので
-                                    // (Draw 参照)、枠より狭いあいだは左の余白もズームで変わる。
-                                    // その差も足さないと、全体表示から拡大した瞬間に余白の分だけ横へ飛ぶ。
-                                    var pad = GUI.skin.scrollView.padding;
-                                    float oldOffsetX = previewRect.x - pad.left;
-                                    float newOffsetX = Mathf.Max(0f,
-                                        (DetailView.lastViewportW - pad.horizontal - dispW) * 0.5f);
-                                    Vector2 mouseInImage = e.mousePosition - new Vector2(previewRect.x, previewRect.y);
-                                    _previewScrollPos += mouseInImage * (newZoom / oldZoom - 1f);
-                                    _previewScrollPos.x += newOffsetX - oldOffsetX;
-                                    _previewScrollPos.x = Mathf.Max(0f, _previewScrollPos.x);
-                                    _previewScrollPos.y = Mathf.Max(0f, _previewScrollPos.y);
-                                }
-                            }
-
-                            previewZoom = newZoom;
-                            // 見えている範囲と倍率が変わるので拡大表示を作り直させる。できるまでは前の切り出しを
-                            // 新しい倍率で(元の画像の座標の位置に)描き続ける。
-                            DetailView.OnViewMoved();
-                            // 倍率の表示もプレビューの見出し行にあるので、プレビューを描いているウィンドウだけを描き直す。
-                            _host.RequestPreviewRepaint();
-                        }
-
-                        // ストップが動かなくてもイベントは消費し、外側スクロールビューが
-                        // 動かないようにする（蓄積中も含め Ctrl+スクロールはここで完結）。
-                        e.Use();
+                    // 受けるのは枠の見えている範囲(縮小した画像の左右の余白も含む)。画像の上だけにすると、枠の端で縮小したときに
+                    // 画像がカーソルから離れ、そのまま逆へ回しても効かなかった。
+                    if (_previewFrameScreenRect.width > 0f ? InPreviewFrame(e.mousePosition) : previewRect.Contains(e.mousePosition)) {
+                        ZoomByScroll(e, previewRect, e.mousePosition, maxZoom);
                     }
                     break;
 
             }
         }
+
+        /// <summary>
+        /// Ctrl+スクロールのズーム。<paramref name="previewRect"/> は画像の矩形(前後比較では 2 枚をまたぐ)、
+        /// <paramref name="mouse"/> はそれと同じ座標のカーソルの位置(画像の外なら、いちばん近い縁を基準にする)。
+        /// </summary>
+        private void ZoomByScroll(Event e, Rect previewRect, Vector2 mouse, float maxZoom) {
+            // Mac は Cmd でも受ける(actionKey。案内の文言は Cmd)。Control+スクロールは OS の画面拡大に取られることがある。
+            if (!(e.control || EditorGUI.actionKey) || Mathf.Abs(e.delta.y) <= ZoomEpsilon) {
+                return;
+            }
+            // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
+            // 拡大↔縮小で向きが変わったら蓄積をリセットし、逆方向の繰り越しが
+            // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。
+            if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum)) {
+                _zoomScrollAccum = 0f;
+            }
+            _zoomScrollAccum += e.delta.y;
+
+            // 閾値を超えたぶんのストップ数。端数は次イベントへ繰り越す。
+            int steps = (int)(_zoomScrollAccum / ZoomScrollStepThreshold);
+            if (steps != 0) {
+                _zoomScrollAccum -= steps * ZoomScrollStepThreshold;
+
+                float oldZoom = previewZoom;
+                // 上スクロール(delta.y<0 ⇒ steps<0)で拡大。
+                bool zoomIn = steps < 0;
+                int count = Mathf.Abs(steps);
+                float newZoom = oldZoom;
+                for (int i = 0; i < count; i++) {
+                    newZoom = StepZoom(newZoom, zoomIn, maxZoom);
+                }
+
+                if (previewTexture != null && Mathf.Abs(newZoom - oldZoom) > 0.0001f) {
+                    // 全体表示(100%)以下でも、枠の下限高で止まる低いウィンドウでは
+                    // ビューポートが画像より小さいことがある。画像が収まるときだけ
+                    // スクロールを原点へ戻す(アンカー補正の残差が残ると枠からずれたまま
+                    // 直せない)。収まらないときはスクロール位置が正当なのでアンカー補正で
+                    // 追従させる(その間はパンも 100% 以下で有効になる)。
+                    int panels = PanelCount;
+                    float dispW = previewTexture.width * newZoom * _fitScale * panels
+                        + (panels - 1) * IrocaConsts.Preview.PanelSpacing;
+                    float dispH = previewTexture.height * newZoom * _fitScale;
+                    bool fitsViewport = newZoom <= 1f + ZoomEpsilon &&
+                        dispW <= DetailView.lastViewportW + 1f &&
+                        dispH <= DetailView.lastViewportH + 1f;
+                    if (fitsViewport) {
+                        _previewScrollPos = Vector2.zero;
+                    } else {
+                        // カーソルの下の点を動かさない。画像は枠の左右中央に置くので
+                        // (Draw 参照)、枠より狭いあいだは左の余白もズームで変わる。
+                        // その差も足さないと、全体表示から拡大した瞬間に余白の分だけ横へ飛ぶ。
+                        var pad = GUI.skin.scrollView.padding;
+                        float oldOffsetX = previewRect.x - pad.left;
+                        float newOffsetX = Mathf.Max(0f,
+                            (DetailView.lastViewportW - pad.horizontal - dispW) * 0.5f);
+                        Vector2 mouseInImage = ZoomAnchor(previewRect, mouse, previewTexture.width * oldZoom * _fitScale, panels);
+                        _previewScrollPos += mouseInImage * (newZoom / oldZoom - 1f);
+                        _previewScrollPos.x += newOffsetX - oldOffsetX;
+                        _previewScrollPos.x = Mathf.Max(0f, _previewScrollPos.x);
+                        _previewScrollPos.y = Mathf.Max(0f, _previewScrollPos.y);
+                    }
+                }
+
+                previewZoom = newZoom;
+                // 見えている範囲と倍率が変わるので拡大表示を作り直させる。できるまでは前の切り出しを
+                // 新しい倍率で(元の画像の座標の位置に)描き続ける。
+                DetailView.OnViewMoved();
+                // 倍率の表示もプレビューの見出し行にあるので、プレビューを描いているウィンドウだけを描き直す。
+                _host.RequestPreviewRepaint();
+            }
+
+            // ストップが動かなくてもイベントは消費し、外側スクロールビューが
+            // 動かないようにする（蓄積中も含め Ctrl+スクロールはここで完結）。
+            e.Use();
+        }
+
+        /// <summary>
+        /// ズームで動かさない点の、画像の左上からの距離のうち倍率で伸びる分。画像の外のカーソルは近い縁へ丸める。前後比較の 2 枚の間の
+        /// 間隔は倍率で伸びないので除く(除かないと、2 枚目の上で拡大するたびに見ていた点がカーソルから離れていく)。
+        /// </summary>
+        /// <param name="panelWidth">1 枚の画像の今の幅。</param>
+        internal static Vector2 ZoomAnchor(Rect imageRect, Vector2 mouse, float panelWidth, int panels) {
+            var p = new Vector2(Mathf.Clamp(mouse.x - imageRect.x, 0f, imageRect.width),
+                                Mathf.Clamp(mouse.y - imageRect.y, 0f, imageRect.height));
+            if (panels > 1) {
+                p.x -= Mathf.Clamp(p.x - panelWidth, 0f, IrocaConsts.Preview.PanelSpacing);
+            }
+            return p;
+        }
+
+        /// <summary>
+        /// 枠の外(縮小すると枠も画像の高さまで縮むので、その下に空いた所)の Ctrl+スクロール。枠のスクロールビューの中では、枠の外の
+        /// 入力は届かない(切り抜きの外になる)ので、閉じた後に受ける。Ctrl なしのスクロールは使わない(列のスクロールへ渡す)。
+        /// </summary>
+        private void HandleZoomOutsideFrame(Rect previewRect, float maxZoom) {
+            var e = Event.current;
+            if (e.type != EventType.ScrollWheel || !GUI.enabled) {
+                return;
+            }
+            var frame = GUILayoutUtility.GetLastRect();
+            if (frame.Contains(e.mousePosition)) {
+                return;
+            }
+            ZoomByScroll(e, previewRect, e.mousePosition - frame.position + _previewScrollPos, maxZoom);
+        }
+
+        // カーソルがプレビューの枠の見えている範囲にあるか(枠をまだ測っていない初回は、あるとみなす)。拡大中は画像が枠より大きく、枠の
+        // 外でも座標はスクロールの中へ写されるので、画像の矩形だけでは見えていない所と区別できない。
+        private bool InPreviewFrame(Vector2 mouse) =>
+            _previewFrameScreenRect.width <= 0f || _previewFrameScreenRect.Contains(GUIUtility.GUIToScreenPoint(mouse));
+
+        // カーソルが画像の見えている所の上にあるか。
+        private bool OverVisibleImage(Rect imageRect, Vector2 mouse) => imageRect.Contains(mouse) && InPreviewFrame(mouse);
+
+        // プレビューの枠の見えている範囲(今の GUI の座標。まだ測っていなければ幅 0)。
+        private Rect PreviewFrameInGui() =>
+            _previewFrameScreenRect.width > 0f ? GUIUtility.ScreenToGUIRect(_previewFrameScreenRect) : default;
 
         /// <summary>
         /// プレビューの表示位置を掴んで動かす。
@@ -248,7 +302,7 @@ namespace Iroca {
                 case EventType.Repaint:
                     // 押す前(マウスを乗せただけ)も出す。塗り始める前に、どこまで塗るかを確かめられるように。
                     // マウスに付いて動くのは HandleHoverRepaint が描き直しを頼むから。
-                    if (isInRect) {
+                    if (OverVisibleImage(previewRect, e.mousePosition)) {
                         // 実際に塗られる円の直径は、全体表示で (2*brushSize+1) 格子セル。拡大するとその倍率だけ
                         // 小さく塗る(MaskPaintView.BrushRadiusPx)ので、画面上の大きさは拡大率に関係なく一定:
                         // 1 セルの画面上のサイズ(EffectiveZoom)÷ 拡大率(previewZoom)。
@@ -443,7 +497,7 @@ namespace Iroca {
                     break;
 
                 case EventType.Repaint:
-                    if (isInRect) {
+                    if (OverVisibleImage(previewRect, e.mousePosition)) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
                         // クリックしたら取れる色の見本。スポイトは 1 画素だけを取るので、縁のなじませた画素や
                         // 線の上をクリックすると狙いと違う色になる。押す前に確かめられるようにする。
@@ -499,24 +553,36 @@ namespace Iroca {
             }
             var content = TempContent.Of(Localization.EyedropperSwatchLabel, Localization.EyedropperSwatchTooltip);
             Vector2 size = s_eyedropperLabelStyle.CalcSize(content);
-            bool swatchRight = swatch.x > mouse.x;
-            float y = swatch.center.y - size.y * 0.5f;
-            var label = swatchRight
-                ? new Rect(swatch.xMax + EyedropperLabelGap, y, size.x, size.y)
-                : new Rect(swatch.x - EyedropperLabelGap - size.x, y, size.x, size.y);
-            // 枠の横からはみ出すなら、見本の下(見本がカーソルの上にあれば上)へ、カーソルの側へ伸ばして置く(見本は枠の中にあるので、
-            // 見本の外側の端にそろえれば枠の中に収まる)。
-            if (_previewFrameScreenRect.width > 0f) {
-                Vector2 min = GUIUtility.GUIToScreenPoint(label.position);
-                if (min.x < _previewFrameScreenRect.xMin || min.x + size.x > _previewFrameScreenRect.xMax) {
-                    bool swatchBelow = swatch.y > mouse.y;
-                    label = new Rect(swatchRight ? swatch.xMax + 2f - size.x : swatch.x - 2f,
-                        swatchBelow ? swatch.yMax + EyedropperLabelGap : swatch.y - EyedropperLabelGap - size.y,
-                        size.x, size.y);
-                }
-            }
+            var label = SwatchLabelRect(mouse, swatch, size, PreviewFrameInGui());
             EditorGUI.DrawRect(label, new Color(0f, 0f, 0f, 0.75f));
             GUI.Label(label, content, s_eyedropperLabelStyle);
+        }
+
+        /// <summary>
+        /// 見本に添える札の位置。見本の横(カーソルと反対の側)に置き、枠(<paramref name="frame"/>。幅 0 なら分からない)の横から
+        /// はみ出すなら、見本の下(見本がカーソルの上にあれば上)へ、カーソルの側へ伸ばして置く。下に置くと枠の下で字が切れるときは、
+        /// カーソルの上へ回す(見本のすぐ上だと、見本より長い札がカーソルの下の点を隠す)。
+        /// </summary>
+        internal static Rect SwatchLabelRect(Vector2 mouse, Rect swatch, Vector2 size, Rect frame) {
+            bool swatchRight = swatch.x > mouse.x;
+            var label = new Rect(swatchRight ? swatch.xMax + EyedropperLabelGap : swatch.x - EyedropperLabelGap - size.x,
+                swatch.center.y - size.y * 0.5f, size.x, size.y);
+            if (frame.width <= 0f || (label.xMin >= frame.xMin && label.xMax <= frame.xMax)) {
+                return label;
+            }
+            label.x = swatchRight ? swatch.xMax + 2f - size.x : swatch.x - 2f;
+            if (swatch.y > mouse.y) {
+                label.y = swatch.yMax + EyedropperLabelGap;
+                if (label.yMax > frame.yMax) {
+                    label.y = mouse.y - EyedropperLabelGap - size.y;
+                }
+            } else {
+                label.y = swatch.y - EyedropperLabelGap - size.y;
+            }
+            // どちらにも入らない小さい枠では、枠の中へ寄せる(字が切れるより、見本に少し重なる方がよい)。
+            label.x = Mathf.Clamp(label.x, frame.xMin, Mathf.Max(frame.xMin, frame.xMax - size.x));
+            label.y = Mathf.Clamp(label.y, frame.yMin, Mathf.Max(frame.yMin, frame.yMax - size.y));
+            return label;
         }
 
         // カーソルが前の描画でプレビューの上にあったか(出たときに 1 回だけ描き直して、見本・カーソルを消す)。
@@ -533,7 +599,7 @@ namespace Iroca {
                 return;
             }
             if (e.type == EventType.MouseMove) {
-                bool inside = previewRect.Contains(e.mousePosition);
+                bool inside = OverVisibleImage(previewRect, e.mousePosition);
                 if (inside || _hoverInside) {
                     _host.RequestPreviewRepaint();
                 }

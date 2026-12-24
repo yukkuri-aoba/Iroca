@@ -162,8 +162,10 @@ namespace Iroca {
         }
 
         /// <summary>カーソルの下の島の情報を、カーソルのそばに出す。Repaint のときに、ほかの目印の後で呼ぶ。</summary>
-        public void DrawHoverInfo(Rect previewRect, MeshUvLocator.Result found, Vector2 mouse) {
-            if (!HoverActive || _shown == null || found == null || !previewRect.Contains(mouse)) {
+        /// <param name="previewRect">画像の矩形(拡大中は枠より大きい)。</param>
+        /// <param name="visible">枠の見えている範囲(札をこの中に収める)。</param>
+        public void DrawHoverInfo(Rect previewRect, Rect visible, MeshUvLocator.Result found, Vector2 mouse) {
+            if (!HoverActive || _shown == null || found == null || !previewRect.Contains(mouse) || !visible.Contains(mouse)) {
                 return;
             }
             var uv = PreviewCoords.ScreenToUv(mouse, previewRect);
@@ -182,13 +184,13 @@ namespace Iroca {
             var content = TempContent.Of(text);
             var style = EditorStyles.helpBox;
             var size = style.CalcSize(content);
-            // カーソルの右下に置き、枠からはみ出すなら左・上へ回す。
+            // カーソルの右下に置き、枠からはみ出すなら左・上へ回す(長いメッシュ名で左にも入らなければ、枠の左端から)。
             var r = new Rect(mouse.x + 14f, mouse.y + 14f, size.x, size.y);
-            if (r.xMax > previewRect.xMax) {
-                r.x = mouse.x - 14f - size.x;
+            if (r.xMax > visible.xMax) {
+                r.x = Mathf.Max(visible.xMin, mouse.x - 14f - size.x);
             }
-            if (r.yMax > previewRect.yMax) {
-                r.y = mouse.y - 14f - size.y;
+            if (r.yMax > visible.yMax) {
+                r.y = Mathf.Max(visible.yMin, mouse.y - 14f - size.y);
             }
             EditorGUI.DrawRect(r, IrocaColors.WindowBackground);
             GUI.Label(r, content, style);

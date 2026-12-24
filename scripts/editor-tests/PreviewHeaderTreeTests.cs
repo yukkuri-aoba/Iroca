@@ -233,6 +233,39 @@ namespace Iroca.EditorTests {
             Assert.AreNotEqual(jaZoom, Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの文言が切り替わらない");
         }
 
+        // 前後比較の 2 枚目の上でのズームは、2 枚の間の間隔(倍率で伸びない)を数えない。画像の外のカーソルは近い縁へ丸める。
+        [Test]
+        public void ZoomAnchor_SkipsTheGapAndClampsToTheImage() {
+            const float panel = 100f;
+            float gap = IrocaConsts.Preview.PanelSpacing;
+            var both = new Rect(20f, 10f, panel * 2f + gap, 80f);
+            Assert.AreEqual(new Vector2(30f, 40f), PreviewView.ZoomAnchor(both, new Vector2(50f, 50f), panel, 2));
+            Assert.AreEqual(new Vector2(130f, 40f), PreviewView.ZoomAnchor(both, new Vector2(20f + panel + gap + 30f, 50f), panel, 2),
+                "2 枚目の上で間隔の分まで伸びるものとして数えた");
+            Assert.AreEqual(panel, PreviewView.ZoomAnchor(both, new Vector2(20f + panel + gap * 0.5f, 50f), panel, 2).x, 1e-3f,
+                "間隔の上で 1 枚目の右端を基準にしていない");
+            var one = new Rect(20f, 10f, panel, 80f);
+            Assert.AreEqual(new Vector2(0f, 80f), PreviewView.ZoomAnchor(one, new Vector2(5f, 300f), panel, 1), "画像の外で近い縁へ丸めない");
+        }
+
+        // スポイトの見本の札は、カーソルが枠のどこにあっても枠の中に収まり、下へ回せないときもカーソルの点を隠さない。
+        [Test]
+        public void SwatchLabel_StaysInsideTheFrame() {
+            var frame = new Rect(0f, 0f, 300f, 300f);
+            var size = new Vector2(90f, 16f);
+            for (float y = 5f; y <= 295f; y += 10f) {
+                for (float x = 5f; x <= 295f; x += 10f) {
+                    var mouse = new Vector2(x, y);
+                    // 見本は、右・下にはみ出すならカーソルの反対側(DrawEyedropperSwatch と同じ置き方)。
+                    var swatch = new Rect(x + 16f + 28f > frame.xMax ? x - 44f : x + 16f, y + 16f + 28f > frame.yMax ? y - 44f : y + 16f, 28f, 28f);
+                    var label = PreviewView.SwatchLabelRect(mouse, swatch, size, frame);
+                    Assert.IsTrue(label.xMin >= frame.xMin && label.xMax <= frame.xMax && label.yMin >= frame.yMin && label.yMax <= frame.yMax,
+                        $"カーソル {mouse} で札が枠からはみ出す: {label}");
+                    Assert.IsFalse(label.Contains(mouse), $"カーソル {mouse} の点を札が隠す: {label}");
+                }
+            }
+        }
+
         // 枠より上の高さ(見出しの欄)がまだ配置されていない間は、設定列の幅を比率で分ける(0 を返す)。配置された後の幅は
         // GUI.skin を読むので描画の中でしか求められない(呼び元は列の Layout)。そちらは撮影と入力のシナリオで見る。
         [Test]
