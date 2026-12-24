@@ -299,8 +299,8 @@ namespace Iroca {
             public SelectionCache.PostBox Box;
 
             /// <summary>
-            /// 選択キャッシュから復元したときの、使った項目の番号(<c>SelectionCache.TryCopy</c>)。
-            /// 計算し直したとき・キャッシュが無いときは 0。段の控え(<see cref="StageMemo"/>)を取り出す・戻すのに使う。
+            /// 選択キャッシュから復元したときは使った項目、計算し直したときは保存した項目の番号(<c>SelectionCache.TryCopy</c>・<c>StoreFrom</c>)。
+            /// 保存しなかったとき・キャッシュが無いときは 0。段の控え(<see cref="StageMemo"/>)を取り出す・戻すのに使う。
             /// </summary>
             public long CacheEntryId;
 

@@ -381,11 +381,11 @@ namespace Iroca
                 FillMaterialTrace(trace, scene, strength, w, h);
                 run.Debug.RecordMaterialTrace(zone.id, trace);
             }
-            if (selKey != null)
-            {
-                selectionCache.StoreFrom(zone.id, selKey, strength, box, run.CommonMask, zoneMaskLayer, maskW, maskH, w, h, run.Ct);
-            }
-            return new SelectionResult { Strength = strength, Box = box };
+            // 計算し直した手でも項目の番号を返す。この手で終わった段の控えが項目に添うので、次に色だけ変えた手から判定を飛ばせる。
+            long entryId = selKey != null
+                ? selectionCache.StoreFrom(zone.id, selKey, strength, box, run.CommonMask, zoneMaskLayer, maskW, maskH, w, h, run.Ct)
+                : 0;
+            return new SelectionResult { Strength = strength, Box = box, CacheEntryId = entryId };
         }
 
         /// <summary>

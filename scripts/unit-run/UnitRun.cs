@@ -2467,6 +2467,44 @@ namespace Iroca.UnitRun {
             Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
         }
 
+        // ─────────────── 保存した項目の番号(SelectionCache.StoreFrom の戻り値) ───────────────
+        // 選択を計算し直した手でも、終わった段の控えを項目に添えられるように、保存は項目の番号を返す。取り出しが返す番号と同じこと、
+        // 保存しなかったとき(取り消し・破棄の後・ゾーンの id が無い)と標本だけの作りでは 0 を返すことを見る。
+
+        private static unsafe long StoreForId(SelectionCache c, string zoneId, string key, System.Threading.CancellationToken ct = default) {
+            var s = AdoptStrength(11);
+            fixed (float* p = s) {
+                return c.StoreFrom(zoneId, key, p, s_adoptBox, null, null, 0, 0, AdoptW, AdoptH, ct);
+            }
+        }
+
+        private static unsafe long ReadId(SelectionCache c, string zoneId, string key) {
+            var dst = new float[AdoptW * AdoptH];
+            fixed (float* p = dst) {
+                return c.TryCopy(zoneId, key, AdoptW, AdoptH, p, null, null, null, out _, out long id) ? id : -1;
+            }
+        }
+
+        public static void SelectionCacheStore_ReturnsTheEntryIdThatReadsReturn() {
+            using (var c = new SelectionCache()) {
+                long a = StoreForId(c, "z", "k");
+                Check.True(a != 0, "保存すれば番号を返す");
+                Check.Equal(a, ReadId(c, "z", "k"), "取り出しが返す番号と同じ");
+                long b = StoreForId(c, "z", "k");
+                Check.True(b != 0 && b != a, "同じ鍵でも、保存し直せば別の項目");
+                Check.Equal(b, ReadId(c, "z", "k"), "今の項目の番号");
+                Check.Equal(0L, StoreForId(c, "", "k"), "ゾーンの id が無ければ保存しない");
+                Check.Equal(0L, StoreForId(c, "z", "k2", new System.Threading.CancellationToken(true)), "取り消した計算は保存しない");
+                Check.Equal(b, ReadId(c, "z", "k"), "保存しなければ前の項目が残る");
+            }
+            using (var sampled = SelectionCache.ForSamples(new[] { 0, 1 })) {
+                Check.Equal(0L, StoreForId(sampled, "z", "k"), "標本だけの作りは番号を返さない(取り出せないので控えを添えない)");
+            }
+            var gone = new SelectionCache();
+            gone.Dispose();
+            Check.Equal(0L, StoreForId(gone, "z", "k"), "破棄した後は保存しない");
+        }
+
         // ─────────────── 領域と素材の地図の先読み(SelectionCache.BeginSceneBuild・AcquireScene・ShareSceneFrom) ───────────────
         // スポイトを構えた時点で背景に作り始めた地図を、作りかけのうちに要った道が重複して作らずに待って使うこと、
         // 作っている間に Clear・Dispose が来たら置かずに手放すこと、塗る側の作りかけを自動調整の流れ専用のキャッシュが
