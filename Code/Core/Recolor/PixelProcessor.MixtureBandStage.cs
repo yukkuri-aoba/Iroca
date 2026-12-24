@@ -100,14 +100,12 @@ namespace Iroca {
         /// 控えは元の解像度の地図(<see cref="MaterialScene"/>)が持ち、地図と一緒に手放す。同じ画素へ別の処理が書いても同じ値になる。
         /// </summary>
         internal sealed class SampledBandPixels {
-            private readonly int[] _start;
             private readonly SoftEdgeRegion[] _table;
             private readonly double _width, _lambda;
             private readonly int _w, _h;
             private readonly NativeBuffer _buffer;          // 領域番号(int)・F(uint)・種類(byte)の順。どれも縮小の画素数ぶん
 
             internal SampledBandPixels(MaterialMap.SoftEdge edge, RegionMap regions, int fullW, int fullH, int w, int h) {
-                _start = edge.Start;
                 _table = edge.Table;
                 _width = edge.Width;
                 _lambda = edge.Lambda;
@@ -130,7 +128,7 @@ namespace Iroca {
             }
 
             internal bool Matches(MaterialMap.SoftEdge edge, int w, int h) =>
-                ReferenceEquals(_start, edge.Start) && ReferenceEquals(_table, edge.Table)
+                ReferenceEquals(_table, edge.Table)
                 && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
 
             internal int* Labels => (int*)_buffer.Ptr;

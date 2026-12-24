@@ -795,6 +795,8 @@ namespace Iroca {
             int Width { get; }
             int Height { get; }
             void AddRef();
+            /// <summary>地図がゾーンごとに持つ物のうち、liveZoneIds に無いゾーンの分を手放す(<see cref="RetainOnly"/> と一緒に呼ばれる)。</summary>
+            void RetainZones(ICollection<string> liveZoneIds);
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。
@@ -805,6 +807,7 @@ namespace Iroca {
                 return;
             }
             lock (_gate) {
+                _scene?.RetainZones(liveZoneIds);
                 if (_byZone.Count == 0) {
                     return;
                 }

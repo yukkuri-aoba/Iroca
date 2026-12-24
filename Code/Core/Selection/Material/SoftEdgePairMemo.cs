@@ -23,10 +23,9 @@ namespace Iroca {
     /// 組が多すぎて作れなかった帯は、同じ鍵の「空の控え」(<see cref="IsEmpty"/>)を一覧に置き、毎回数え直さない(使う側へは null を返す)。
     /// </summary>
     internal sealed unsafe class SoftEdgePairMemo : IDisposable {
-        // 鍵: 強さと F を決める入力。一覧と値の表(Start・Table)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
+        // 鍵: 強さと F を決める入力。領域の表(Table)は帯を作るたびに新しい配列で、作った後は書き換えないので、参照が同じなら同じ帯。
         // 色移りの升(TintOn)は鍵に入れない: 色移りの升の領域は、強さの側でも F の側でも、この控えを引く前に別の式へ分かれる(引かない)。
-        // 強さ・F が読むのは Start・Near・Table・Selected(Start・Table と同じ帯の写し)・Width・Lambda だけ。
-        private readonly int[] _start;
+        // 強さ・F が読むのは帯の一覧(Lists・Listed)・Table・Selected(どれも Table と同じ帯のもの)・Width・Lambda だけ。
         private readonly SoftEdgeRegion[] _table;
         private readonly double _width;
         private readonly double _lambda;
@@ -49,8 +48,7 @@ namespace Iroca {
         // 控えを持つ上限(速さと使う量の取り引きだけで、出力には効かない)。
         // 組の表は 1 つ 32MB(枠 2M・組 1M)まで。かつ、1 つの組が平均 PixelsPerPairMin 画素以上を受け持つ帯だけ(組が画素に近い帯は、集める手間に対して得が無い。
         // 組が PixelsPerPairMin 画素に 1 つなら、表は帯の升の画素 × 4 バイトで、画素ごとの控え(1 画素 8 バイト)の半分になる)。
-        // 持つ数は 3 つまで(空の控えを含む)・合計は画素数 × 3 バイト(かつ 96MB)まで。
-        internal const int MaxHeld = 3;
+        // 持つ数は、持つ帯の数まで(空の控えを含む)・合計は画素数 × 3 バイト(かつ 96MB)まで。
         internal const long MaxTableBytes = 32L << 20;
         internal const int BytesPerSlot = 16;
         internal const int PixelsPerPairMin = 8;
@@ -65,8 +63,7 @@ namespace Iroca {
         /// <summary>この控えがヒープの外に持つバイト数。</summary>
         public long Bytes => _buffer != null ? _buffer.Bytes : 0L;
 
-        private SoftEdgePairMemo(int[] start, SoftEdgeRegion[] table, double width, double lambda, int w, int h, NativeBuffer buffer, int slots, int count) {
-            _start = start;
+        private SoftEdgePairMemo(SoftEdgeRegion[] table, double width, double lambda, int w, int h, NativeBuffer buffer, int slots, int count) {
             _table = table;
             _width = width;
             _lambda = lambda;
@@ -81,11 +78,13 @@ namespace Iroca {
             }
         }
 
-        /// <summary>強さ・F を決める入力(帯の一覧・幅・クリックの倍率・画像の大きさ)が同じか(<see cref="SoftEdgeSourceMemo.Matches"/> と同じ鍵)。</summary>
-        public bool Matches(int[] start, SoftEdgeRegion[] table, double width, double lambda, int w, int h) {
-            return ReferenceEquals(_start, start) && ReferenceEquals(_table, table)
-                && _width == width && _lambda == lambda && _w == w && _h == h;
+        /// <summary>強さ・F を決める入力(帯・幅・クリックの倍率・画像の大きさ)が同じか(<see cref="SoftEdgeSourceMemo.Matches"/> と同じ鍵)。</summary>
+        public bool Matches(SoftEdgeRegion[] table, double width, double lambda, int w, int h) {
+            return IsOf(table) && _width == width && _lambda == lambda && _w == w && _h == h;
         }
+
+        /// <summary>領域の表が table の帯の控えか。</summary>
+        public bool IsOf(SoftEdgeRegion[] table) => ReferenceEquals(_table, table);
 
         public SoftEdgePairMemo AddRef() {
             if (Interlocked.Increment(ref _refs) <= 1) {
@@ -157,12 +156,12 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 組の控えを作る(値は全部「まだ計算していない」)。帯の升の領域(start[r + 1] &gt; start[r])の画素から異なる (領域, 色) の組を集め、
+        /// 組の控えを作る(値は全部「まだ計算していない」)。帯の升の領域(listed の付いた領域)の画素から異なる (領域, 色) の組を集め、
         /// 組の数が maxPairs を超えるか 0 なら、空の控え(<see cref="IsEmpty"/>)を返す。labels は画素ごとの領域番号、rgba は画素ごとの 4 バイト(R, G, B, A)。
         /// </summary>
-        public static SoftEdgePairMemo TryBuild(int[] start, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
+        public static SoftEdgePairMemo TryBuild(bool[] listed, SoftEdgeRegion[] table, double width, double lambda, int* labels, byte* rgba, int w, int h, int maxPairs) {
             if (maxPairs <= 0) {
-                return new SoftEdgePairMemo(start, table, width, lambda, w, h, null, 0, 0);
+                return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
             }
             // 集める表(鍵だけ。ヒープの外。大きさは上限の組の数 × 2 の枠)。スレッドをまたいで 1 つを共有し、鍵は CAS で空き枠へ入れる
             // (managed の集合をスレッドごとに作ると、LOH の使い捨てが GC を呼び、あとの段の時間に載る)。入れた数が上限を超えたら全員が止める。
@@ -186,7 +185,7 @@ namespace Iroca {
                     long last = -1L;
                     for (int x = 0; x < w; x++) {
                         int label = rowLabels[x];
-                        if (start[label + 1] <= start[label]) {
+                        if (!listed[label]) {
                             continue;
                         }
                         byte* p = row + (long)x * 4;
@@ -225,7 +224,7 @@ namespace Iroca {
                     return recent;
                 }, recent => { });
                 if (over != 0 || count == 0) {
-                    return new SoftEdgePairMemo(start, table, width, lambda, w, h, null, 0, 0);
+                    return new SoftEdgePairMemo(table, width, lambda, w, h, null, 0, 0);
                 }
                 // 数えた組の数に合わせた表(値つき)へ移す。
                 int slots = SlotsFor(count);
@@ -250,7 +249,7 @@ namespace Iroca {
                     }
                     filled[slot].Key = key;
                 }
-                return new SoftEdgePairMemo(start, table, width, lambda, w, h, buffer, slots, count);
+                return new SoftEdgePairMemo(table, width, lambda, w, h, buffer, slots, count);
             } finally {
                 tempBuffer.Release();
             }

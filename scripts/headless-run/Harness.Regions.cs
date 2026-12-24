@@ -1054,7 +1054,7 @@ namespace Iroca {
                 }
                 // 画素の強さ(帯の升は近さの比・帯の外は選んだ 1・選んでいない 0)
                 float EdgeStrengthAt(MaterialMap map, MaterialMap.SoftEdge edge, bool[] selected, int label, Color32 c) {
-                    if (edge != null && edge.Start[label + 1] > edge.Start[label]) {
+                    if (edge != null && edge.Listed[label]) {
                         return map.SoftEdgeStrength(edge, label, c.r, c.g, c.b);
                     }
                     return selected[label] ? 1f : 0f;
@@ -1071,13 +1071,13 @@ namespace Iroca {
                     bool farExcluded = true, selfIn = true, sorted = true;
                     int mixedLists = 0, bandRegions = 0;
                     for (int x = 1; x <= m.RegionCount; x++) {
-                        if (edge.Start[x + 1] == edge.Start[x]) {
+                        if (!edge.Listed[x]) {
                             continue;
                         }
                         bandRegions++;
                         bool hasSel = false, hasUn = false, hasSelf = false;
-                        for (int i = edge.Start[x]; i < edge.Start[x + 1]; i++) {
-                            int o = edge.Near[i];
+                        int previousId = 0;
+                        foreach (int o in edge.Lists.ToArray(x)) {
                             int gap = 0;
                             for (int shift = 0; shift < 24; shift += 8) {
                                 int loX = (m.Regions[x].BoxMin >> shift) & 255, hiX = (m.Regions[x].BoxMax >> shift) & 255;
@@ -1088,7 +1088,8 @@ namespace Iroca {
                             hasSel |= selected[o];
                             hasUn |= !selected[o];
                             hasSelf |= o == x;
-                            sorted &= i == edge.Start[x] || edge.Near[i - 1] < o;
+                            sorted &= previousId < o;
+                            previousId = o;
                         }
                         selfIn &= hasSelf;
                         mixedLists += hasSel && hasUn ? 1 : 0;
@@ -1172,12 +1173,12 @@ namespace Iroca {
                             int noSelected = 0;
                             bool noSelectedSame = true;
                             for (int x = 1; x <= m.RegionCount; x++) {
-                                if (edge.Start[x + 1] == edge.Start[x]) {
+                                if (!edge.Listed[x]) {
                                     continue;
                                 }
                                 bool any = false;
-                                for (int i = edge.Start[x]; i < edge.Start[x + 1]; i++) {
-                                    any |= edge.Table[edge.Near[i]].SelectedWeight > 0.0;
+                                foreach (int o in edge.Lists.ToArray(x)) {
+                                    any |= edge.Table[o].SelectedWeight > 0.0;
                                 }
                                 if (!any) {
                                     noSelected++;
@@ -1317,7 +1318,7 @@ namespace Iroca {
                             var selected = new bool[m.RegionCount + 1];
                             selected[sliverSelected ? sliver : big] = true;
                             var edge = map.SoftEdgeBand(selected, edgeWidth);
-                            Check(edge != null && edge.Start[big + 1] > edge.Start[big] && edge.Start[sliver + 1] > edge.Start[sliver], $"境の帯(面積の重み・{(sliverSelected ? "切れ端を選ぶ" : "広い面を選ぶ")}): 前提: 両方が帯の升になる");
+                            Check(edge != null && edge.Listed[big] && edge.Listed[sliver], $"境の帯(面積の重み・{(sliverSelected ? "切れ端を選ぶ" : "広い面を選ぶ")}): 前提: 両方が帯の升になる");
                             if (edge == null) {
                                 continue;
                             }
@@ -1356,7 +1357,7 @@ namespace Iroca {
                         // 選んだ領域が 1 つだけ近くにあるとき、F は p から選んだ領域の側(代表色の側)へ寄る。
                         int nbLabel = m.Labels[128 * Grad1 + 148];
                         float sfr = 148f, sfg = 128f, sfb = 128f;
-                        bool single = edgeW != null && nbLabel != only && edgeW.Start[nbLabel + 1] > edgeW.Start[nbLabel];
+                        bool single = edgeW != null && nbLabel != only && edgeW.Listed[nbLabel];
                         if (single) {
                             map.SoftEdgeSource(edgeW, nbLabel, 148, 128, 128, out sfr, out sfg, out sfb);
                         }

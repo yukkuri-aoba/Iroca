@@ -20,8 +20,7 @@ namespace Iroca {
     /// 上限(控えを持つかの判断)は <see cref="MaterialMap.AcquireSoftSource"/> が決める。
     /// </summary>
     internal sealed unsafe class SoftEdgeSourceMemo : IDisposable {
-        // 鍵: F を決める入力。一覧と値の表(Start・Table)は作った帯のものを共有して読むだけなので、参照が同じなら中身も同じ。
-        private readonly int[] _start;
+        // 鍵: F を決める入力。領域の表(Table)は帯を作るたびに新しい配列で、作った後は書き換えないので、参照が同じなら同じ帯。
         private readonly SoftEdgeRegion[] _table;
         private readonly double _width;
         private readonly double _lambda;
@@ -38,8 +37,7 @@ namespace Iroca {
         private int _refs = 1;
 
         // 控えを持つ上限(速さと使う量の取り引きだけで、出力には効かない)。1 つの控えは帯の升の画素の数が画素数の半分まで
-        // (かつ 8M 画素 = 32MB まで)、持つ数は 3 つまで・合計は画素数 × 3 バイト(かつ 96MB)まで。超える帯は控えずに今までどおり計算する。
-        internal const int MaxHeld = 3;
+        // (かつ 8M 画素 = 32MB まで)、持つ数は持つ帯の数まで・合計は画素数 × 3 バイト(かつ 96MB)まで。超える帯は控えずに今までどおり計算する。
         internal static long MaxEntriesFor(long pixels) => Math.Min(pixels / 2, 8L << 20);
         internal static long BudgetBytesFor(long pixels) => Math.Min(pixels * 3, 96L << 20);
 
@@ -47,7 +45,6 @@ namespace Iroca {
         public long Bytes { get; }
 
         private SoftEdgeSourceMemo(MaterialMap.SoftEdge edge, int w, int h, NativeBuffer index, NativeBuffer values, NativeBuffer strengths, int wordsPerRow, long entryCount) {
-            _start = edge.Start;
             _table = edge.Table;
             _width = edge.Width;
             _lambda = edge.Lambda;
@@ -66,9 +63,11 @@ namespace Iroca {
 
         /// <summary>F を決める入力(帯の一覧・幅・クリックの倍率・画像の大きさ)が同じか。</summary>
         public bool Matches(MaterialMap.SoftEdge edge, int w, int h) {
-            return ReferenceEquals(_start, edge.Start) && ReferenceEquals(_table, edge.Table)
-                && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
+            return IsOf(edge.Table) && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
         }
+
+        /// <summary>領域の表が table の帯の控えか。</summary>
+        public bool IsOf(SoftEdgeRegion[] table) => ReferenceEquals(_table, table);
 
         public SoftEdgeSourceMemo AddRef() {
             if (Interlocked.Increment(ref _refs) <= 1) {
@@ -161,7 +160,7 @@ namespace Iroca {
             var index = new NativeBuffer(words * (sizeof(ulong) + sizeof(int)), NativeUsage.Selection);
             ulong* bits = (ulong*)index.Ptr;
             int* wordBase = (int*)((byte*)index.Ptr + words * sizeof(ulong));
-            int[] start = edge.Start;
+            bool[] listed = edge.Listed;
             int[] rowCount = new int[h];
             var po = CoreParallelism.Options();
             Parallel.For(0, h, po, y => {
@@ -173,7 +172,7 @@ namespace Iroca {
                     int x1 = Math.Min(w, (k + 1) << 6);
                     for (int x = k << 6; x < x1; x++) {
                         int label = rowLabels[x];
-                        if (start[label + 1] > start[label]) {
+                        if (listed[label]) {
                             word |= 1UL << (x & 63);
                         }
                     }

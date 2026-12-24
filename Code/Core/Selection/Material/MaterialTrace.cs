@@ -215,16 +215,17 @@ namespace Iroca {
         }
 
         /// <summary>色移りの升・境の帯の印を付ける(帯の升の領域は、まだ理由が無ければ <see cref="MaterialReason.InBand"/>)。</summary>
-        public void MarkTintAndBand(bool[] tintOn, int[] bandStart) {
+        public void MarkTintAndBand(MaterialMap.SoftEdge edge) {
+            bool[] tintOn = edge?.TintOn, listed = edge?.Listed;
             for (int r = 1; r < Flags.Length; r++) {
                 if (tintOn != null && r < tintOn.Length && tintOn[r]) {
                     Flags[r] |= FlagTint;
                 }
-                if (bandStart != null && r + 1 < bandStart.Length && bandStart[r + 1] > bandStart[r]) {
+                if (listed != null && r < listed.Length && listed[r]) {
                     Flags[r] |= FlagBand;
                     if ((Flags[r] & (FlagFinal | FlagTint)) == 0 && EnterStage[r] == 0 && DropStage[r] == 0
                         && (Reason[r] == 0 || Reason[r] == (byte)MaterialReason.OtherMaterial)) {
-                        Set(r, MaterialStage.EdgeBand, MaterialReason.InBand, bandStart[r + 1] - bandStart[r], double.NaN);
+                        Set(r, MaterialStage.EdgeBand, MaterialReason.InBand, edge.Lists.CountOf(r), double.NaN);
                     }
                 }
             }

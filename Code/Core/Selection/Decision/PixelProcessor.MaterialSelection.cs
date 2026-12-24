@@ -46,7 +46,8 @@ namespace Iroca
                 }
             }
 
-            // 操作中の縮小の画素への、境の帯の写し(新しい順。SampledBandPixels)。数の上限は、地図の画素ごとの控えと同じ。
+            // 操作中の縮小の画素への、境の帯の写し(新しい順。SampledBandPixels)と、その数の上限(1 つ約 2.3MB。色だけ変えたコマは段の控えが持つ)。
+            private const int MaxSampledBands = 3;
             private readonly List<SampledBandPixels> _sampledBands = new List<SampledBandPixels>();
 
             /// <summary>帯 edge を縮小の画素(w × h)へ写したものを借りる(使い終わったら Release)。同じ帯の写しがあればそれを返す。</summary>
@@ -58,13 +59,15 @@ namespace Iroca
                         _sampledBands.RemoveAt(k);
                     }
                     _sampledBands.Insert(0, band);
-                    if (_sampledBands.Count > SoftEdgeSourceMemo.MaxHeld) {
+                    if (_sampledBands.Count > MaxSampledBands) {
                         _sampledBands[_sampledBands.Count - 1].Release();
                         _sampledBands.RemoveAt(_sampledBands.Count - 1);
                     }
                     return band.AddRef();
                 }
             }
+
+            public void RetainZones(ICollection<string> liveZoneIds) => Materials.RetainZoneBands(liveZoneIds);
         }
 
         /// <summary>
@@ -127,13 +130,13 @@ namespace Iroca
         /// </summary>
         private static MaterialMap.SoftEdge MaterialBandBuild(MaterialScene scene, ColorZone zone, bool[] selected, MaterialMap.Tint tint, int w, int h, Color32* original)
         {
-            MaterialMap.SoftEdge edge = scene.Materials.SoftEdgeBand(selected, MaterialBandWidth());
+            MaterialMap.SoftEdge edge = scene.Materials.SoftEdgeBand(selected, MaterialBandWidth(), zone.id);
             // 色移りの升: 選んだ素材よりはっきり淡い領域は、選んだ色と白の混色として、画素ごとの割合で塗る。境の帯が無くても、空の帯(升なし)に載せる。
             if (tint != null) {
                 if (edge == null) {
                     int regionCount = selected.Length - 1;
                     edge = new MaterialMap.SoftEdge {
-                        Start = new int[regionCount + 2], Near = new int[0], Selected = (bool[])selected.Clone(), InBand = new bool[regionCount + 1],
+                        Listed = new bool[regionCount + 1], Selected = (bool[])selected.Clone(), InBand = new bool[regionCount + 1],
                         Table = new SoftEdgeRegion[0],
                         Width = MaterialBandWidth(),
                     };
@@ -237,7 +240,7 @@ namespace Iroca
 
             if (trace != null) {
                 trace.Finish(selected);
-                trace.MarkTintAndBand(edge?.TintOn, edge?.Start);
+                trace.MarkTintAndBand(edge);
             }
             zb.Band = edge;
             zb.BandKnown = true;
@@ -286,7 +289,7 @@ namespace Iroca
                             ? (sT < 0f ? 0f : (sT > 1f ? 1f : sT)) : 0f;
                         continue;
                     }
-                    if (edge != null && edge.Start[label + 1] > edge.Start[label]) {
+                    if (edge != null && edge.Listed[label]) {
                         Color32 c = originalLocal[i];
                         if (!WithinNarrow(c) || IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask)) {
                             strengthLocal[i] = 0f;
@@ -444,7 +447,7 @@ namespace Iroca
 
             // 除外が無かったとしたら塗る側になりうる領域か(除外した画素を通れるか)。
             bool Passable(int label) => selected[label] || (edge != null && label > 0
-                && (edge.Start[label + 1] > edge.Start[label] || (edge.TintOn != null && edge.TintOn[label])));
+                && (edge.Listed[label] || (edge.TintOn != null && edge.TintOn[label])));
 
             // 行 y のランを数える(start が null でなければ書き出す)。
             int ScanRuns(int y, int* start, int* end, RunKind* kind, out bool hasWall) {

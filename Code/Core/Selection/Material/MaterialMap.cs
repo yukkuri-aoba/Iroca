@@ -1411,19 +1411,20 @@ namespace Iroca
         }
 
         /// <summary>
-        /// 境の帯(<see cref="SoftEdgeBand"/>)。帯の升ごとの「近くの領域」の一覧(CSR: Start[r]..Start[r+1] の Near。Start が空なら帯の外)と、
-        /// 領域ごとの選んだ・選んでいない(強さの分子を数える)、色の核の幅(色の階調)。
+        /// 境の帯(<see cref="SoftEdgeBand"/>)。帯の升(近くの領域の一覧を持つ領域)の印と、領域ごとの選んだ・選んでいない(強さの分子を数える)、
+        /// 色の核の幅(色の階調)。一覧そのもの(<see cref="NearRegionLists"/>)は地図の持ち物で、全部の帯が共有する。
         /// </summary>
         internal sealed class SoftEdge {
-            public int[] Start;
-            public int[] Near;
+            /// <summary>領域ごとの「近くの領域」の一覧。帯の升(<see cref="Listed"/>)の分は作り終えている。色移りの升だけの帯では null。</summary>
+            public NearRegionLists Lists;
+            /// <summary>帯の升 = 強さを「近くの領域の色への近さの比」で決める領域(長さは領域の数 + 1)。帯の写しの間で共有し、書き換えない。</summary>
+            public bool[] Listed;
             public bool[] Selected;
-            /// <summary>帯の升か(領域の数の配列。Start が空でないことと同じ)。</summary>
+            /// <summary>後ろの段が帯の画素として扱う領域(<see cref="Listed"/> と色移りの升)。</summary>
             public bool[] InBand;
             /// <summary>
-            /// 帯を作ったときの、領域ごとの重み・代表色・選んだか(添字は領域の番号)。強さの和はこれを Near の番号で引く。Near と同じ並びに値を写して持つと、
-            /// 一覧は領域の数のほぼ 2 乗で増える(4096 で 2,000 万項目を超える)ので、1 項目 4 バイトの番号だけにして値は領域の数だけ持つ。
-            /// 帯の写しの間で共有し、書き換えない。強さ・F の控えの鍵にも使う(参照が同じなら同じ帯)。
+            /// 帯を作ったときの、領域ごとの重み・代表色・選んだか(添字は領域の番号)。強さの和はこれを一覧の番号で引く。
+            /// 帯の写しの間で共有し、書き換えない。帯を作るたびに新しい配列なので、強さ・F の控えの鍵にも使う(参照が同じなら同じ帯)。
             /// </summary>
             public SoftEdgeRegion[] Table;
             public double Width;
@@ -1434,12 +1435,12 @@ namespace Iroca
             public double Lambda = 1.0;
 
             /// <summary>
-            /// 帯の写し。一覧(Start・Near・Near の値)は読むだけなので共有し、書き足される升の印(InBand)と選んだ領域(Selected)は別の配列に写す。
+            /// 帯の写し。一覧・帯の升の印・領域の表は読むだけなので共有し、書き足される升の印(InBand)と選んだ領域(Selected)は別の配列に写す。
             /// 色移りの升・倍率は写さない(呼ぶ側が書く)。
             /// </summary>
             public SoftEdge Copy() {
                 return new SoftEdge {
-                    Start = Start, Near = Near, Selected = (bool[])Selected.Clone(), InBand = (bool[])InBand.Clone(),
+                    Lists = Lists, Listed = Listed, Selected = (bool[])Selected.Clone(), InBand = (bool[])InBand.Clone(),
                     Table = Table, Width = Width,
                 };
             }
@@ -1459,128 +1460,22 @@ namespace Iroca
             return soft && _neighborContact[k] >= SoftEdgeMinContactEdges;
         }
 
+        private readonly object _nearGate = new object();
+        private NearRegionLists _near;
+
         /// <summary>
-        /// 境の帯の探索が読む形に直した領域のつながり: なだらかな接触(<see cref="SoftEdgeContact"/>)だけの隣の一覧(CSR)と、色の箱。
-        /// 箱は成分ごとに 16 ビットの枠へ分けた 64 ビットで持ち、3 成分の比べを 1 回の引き算で済ませる。
-        /// 探索は同じ隣を億の単位で見るので、接触の判定と箱のほどきを先に済ませておく。大きさは領域と隣の数で、寿命は 1 回の SoftEdgeBandCompute の間だけ。
+        /// 領域ごとの「近くの領域」の一覧(なだらかな接触を伝って届き、色の箱の隙間が reach より小さい領域)。地図の持ち物で、選択・ゾーンに依らない。
+        /// 使う領域は、読む前に <see cref="NearRegionLists.Ensure"/> する。持つのは 1 つだけ(幅はふつう変わらない)。
         /// </summary>
-        private sealed class SoftGraph {
-            // 枠ごとの最上位のビット。値は 0〜255 なので、これを足してから引くと、枠をまたぐ借りが起きず「引かれる数 >= 引く数」がこのビットに残る。
-            private const ulong Guard = 0x0000800080008000UL;
-
-            public readonly int[] Start;
-            public readonly int[] Neighbors;
-            private readonly ulong[] _low, _high;
-            private readonly int _gapMax;
-
-            public SoftGraph(MaterialMap map, double reach) {
-                int n = map._regions.RegionCount;
-                RegionInfo* table = map._regions.Regions;
-                Start = new int[n + 2];
-                for (int r = 1; r <= n; r++) {
-                    int kept = 0;
-                    for (int k = map._neighborStart[r]; k < map._neighborStart[r + 1]; k++) {
-                        if (map.SoftEdgeContact(k)) {
-                            kept++;
-                        }
-                    }
-                    Start[r + 1] = Start[r] + kept;
+        internal NearRegionLists NearRegions(double reach) {
+            bool contactAny = DebugCaptureHooks.SoftEdgeAny;
+            lock (_nearGate) {
+                if (_near == null || _near.Reach != reach || _near.ContactAny != contactAny) {
+                    _near = new NearRegionLists(_regions.RegionCount, r => (_regions.Regions[r].BoxMin, _regions.Regions[r].BoxMax), _neighborStart, _neighbors,
+                        SoftEdgeContact, reach, contactAny);
                 }
-                Neighbors = new int[Start[n + 1]];
-                _low = new ulong[n + 1];
-                _high = new ulong[n + 1];
-                for (int r = 1; r <= n; r++) {
-                    int at = Start[r];
-                    for (int k = map._neighborStart[r]; k < map._neighborStart[r + 1]; k++) {
-                        if (map.SoftEdgeContact(k)) {
-                            Neighbors[at++] = map._neighbors[k];
-                        }
-                    }
-                    _low[r] = Spread(table[r].BoxMin);
-                    _high[r] = Spread(table[r].BoxMax);
-                }
-                // 隙間は整数なので、「隙間 < reach」は「隙間 <= reach より小さい最大の整数」と同じ。0 未満(重なり)はいつも届く。
-                _gapMax = (int)Math.Min(255.0, Math.Ceiling(reach) - 1.0);
+                return _near;
             }
-
-            /// <summary>起点の箱を隙間の上限だけ広げた範囲(<see cref="Within"/> に渡す)。</summary>
-            public void Range(int origin, out ulong low, out ulong high) {
-                low = 0UL;
-                high = 0UL;
-                for (int shift = 0; shift < 48; shift += 16) {
-                    int lo = (int)((_low[origin] >> shift) & 255UL), hi = (int)((_high[origin] >> shift) & 255UL);
-                    low |= (ulong)(uint)Math.Max(0, lo - _gapMax) << shift;
-                    high |= (ulong)(uint)Math.Min(255, hi + _gapMax) << shift;
-                }
-                high |= Guard;
-            }
-
-            /// <summary>領域 r の箱が、3 成分とも範囲に掛かるか。箱どうしの隙間(RGB の各成分の隙間の最大。重なる成分は 0)が打ち切りの幅より小さいことと同じ。</summary>
-            public bool Within(int r, ulong low, ulong high) {
-                return ((high - _low[r]) & ((_high[r] | Guard) - low) & Guard) == Guard;
-            }
-
-            private static ulong Spread(int rgb) {
-                return (uint)(rgb & 255) | ((ulong)(uint)((rgb >> 8) & 255) << 16) | ((ulong)(uint)((rgb >> 16) & 255) << 32);
-            }
-        }
-
-        // 並列の仕事ごとの探索の控え。持ち主は SoftEdgeBandCompute の Parallel.For の仕事(スレッド)ごとで、寿命は 1 回の SoftEdgeBandCompute の間だけ
-        // (領域の数の並び 2 本。領域ごとの List を作らず、SoftEdgeBandCompute の 2 回の Parallel.For で袋に戻して使い回す)。
-        private sealed class SoftReachScratch {
-            /// <summary>届いた領域の印(1 領域 1 ビット)。番号の昇順に取り出しながら消すので、呼び出しの間はいつも全部 0。</summary>
-            public readonly ulong[] Seen;
-            /// <summary>届いた領域の並び(先頭 Count 個。探索の後は番号の昇順)。1 つの探索で届く領域は重ならないので、領域の数を超えない。</summary>
-            public readonly int[] Found;
-            /// <summary>塊の結果を詰める作業用の並び(倍々に伸ばし、塊をまたいで使い回す。塊が終わるたびにちょうどの長さへ写す)。</summary>
-            public int[] Chunk = new int[1024];
-            public int Count;
-
-            public SoftReachScratch(int regionCount) {
-                Seen = new ulong[(regionCount >> 6) + 1];
-                Found = new int[regionCount + 1];
-            }
-        }
-
-        // origin から、なだらかな接触だけを伝って届く領域(選んだ・選んでいないを問わない)のうち、origin の箱との隙間が打ち切りの幅より小さいもの(origin 自身を含む)。
-        // 結果は scratch.Found の先頭 scratch.Count 個に、番号の昇順で入る(印のビットを下から読むので、並べ替えは要らない)。
-        private static void SoftReach(int origin, SoftGraph graph, SoftReachScratch scratch) {
-            int[] start = graph.Start, neighbors = graph.Neighbors, found = scratch.Found;
-            ulong[] seen = scratch.Seen;
-            graph.Range(origin, out ulong low, out ulong high);
-            int count = 0;
-            found[count++] = origin;
-            seen[origin >> 6] |= 1UL << (origin & 63);
-            int wordMin = origin >> 6, wordMax = wordMin;
-            for (int head = 0; head < count; head++) {
-                int at = found[head];
-                int end = start[at + 1];
-                for (int k = start[at]; k < end; k++) {
-                    int nb = neighbors[k];
-                    int word = nb >> 6;
-                    ulong bit = 1UL << (nb & 63);
-                    if ((seen[word] & bit) == 0UL && graph.Within(nb, low, high)) {
-                        seen[word] |= bit;
-                        found[count++] = nb;
-                        wordMin = Math.Min(wordMin, word);
-                        wordMax = Math.Max(wordMax, word);
-                    }
-                }
-            }
-            int n = 0;
-            for (int word = wordMin; word <= wordMax; word++) {
-                ulong bits = seen[word];
-                if (bits == 0UL) {
-                    continue;
-                }
-                seen[word] = 0UL;
-                do {
-                    ulong lowest = bits & (~bits + 1UL);
-                    found[n++] = (word << 6) + Bits.PopCount(lowest - 1UL);
-                    bits ^= lowest;
-                } while (bits != 0UL);
-            }
-            scratch.Count = count;
         }
 
         /// <summary>
@@ -1592,38 +1487,73 @@ namespace Iroca
         /// 結果は領域の集合と色だけで決まる(番号・走査の順・向きに依らない。一覧は番号の昇順)。境の升が無ければ null。
         /// 領域の数の配列だけを持つ(画素数の大きさの配列は作らない)。
         /// </summary>
-        internal SoftEdge SoftEdgeBand(bool[] selected, double width) {
-            // 帯は、選んだ領域・幅・なだらかな接触の判定(診断の切り替えを含む)だけで決まる。同じ入力なら、直前に作った帯を使い回す
-            // (色だけ変えた手・許容範囲を元に戻した手は選びが同じ)。返すのは作り直した体裁の写し(呼ぶ側が升の印や倍率を書き足すので、控えは書かせない)。
+        internal SoftEdge SoftEdgeBand(bool[] selected, double width, string zoneId = null) {
+            // 帯は、選んだ領域・幅・なだらかな接触の判定(診断の切り替えを含む)だけで決まる。ゾーンごとに最後の帯を持ち、入力が同じ手(色だけ変えた手・
+            // ほかのゾーンだけ変えた手)は使い回す。1 件だけだと、ゾーンが 2 つあるだけで互いに追い出し合い、強さと F の控えも毎回作り直しになる。
+            // 返すのは写し(呼ぶ側が升の印や倍率を書き足すので、控えは書かせない)。
             bool contactAny = DebugCaptureHooks.SoftEdgeAny;
             lock (_bandGate) {
-                if (_bandSelected != null && width == _bandWidth && contactAny == _bandContactAny
-                    && selected.AsSpan().SequenceEqual(_bandSelected)) {
-                    return _bandEdge?.Copy();
+                foreach (HeldBand held in _bands) {
+                    if (held.Width == width && held.ContactAny == contactAny && selected.AsSpan().SequenceEqual(held.Selected)) {
+                        return held.Edge?.Copy();
+                    }
                 }
             }
             SoftEdge built = SoftEdgeBandCompute(selected, width);
+            var added = new HeldBand {
+                ZoneId = zoneId ?? "", Selected = built != null ? built.Selected : (bool[])selected.Clone(), Width = width, ContactAny = contactAny, Edge = built,
+            };
             lock (_bandGate) {
-                _bandSelected = (bool[])selected.Clone();
-                _bandWidth = width;
-                _bandContactAny = contactAny;
-                _bandEdge = built;
+                DropBandsLocked(held => held.ZoneId == added.ZoneId);
+                _bands.Insert(0, added);
+                if (_bands.Count > MaxHeldBands) {
+                    HeldBand oldest = _bands[_bands.Count - 1];
+                    DropBandsLocked(held => held == oldest);
+                }
             }
             return built?.Copy();
         }
 
+        /// <summary>ゾーンの、最後に作った境の帯。</summary>
+        private sealed class HeldBand {
+            public string ZoneId;
+            public bool[] Selected;
+            public double Width;
+            public bool ContactAny;
+            public SoftEdge Edge;       // null = 帯は無い
+        }
+
+        // 持つ帯の数の上限。ふつうはゾーンの数だけ(RetainZoneBands が、無くなったゾーンの分を外す)。
+        internal const int MaxHeldBands = 16;
+
         private readonly object _bandGate = new object();
-        private bool[] _bandSelected;
-        private double _bandWidth;
-        private bool _bandContactAny;
-        private SoftEdge _bandEdge;
+        private readonly List<HeldBand> _bands = new List<HeldBand>();   // 新しい順
+
+        // 帯を外す(_bandGate を持って呼ぶ)。外した帯の強さ・F の控えは二度と引けない(鍵の表は帯を作るたびに新しい)ので、一緒に手放す。
+        private void DropBandsLocked(Predicate<HeldBand> which) {
+            for (int k = _bands.Count - 1; k >= 0; k--) {
+                if (which(_bands[k])) {
+                    SoftEdge edge = _bands[k].Edge;
+                    _bands.RemoveAt(k);
+                    if (edge != null) {
+                        ReleaseSoftMemosOf(edge.Table);
+                    }
+                }
+            }
+        }
+
+        /// <summary>liveZoneIds に無いゾーンの境の帯を手放す(<see cref="SelectionCache.RetainOnly"/> から)。</summary>
+        internal void RetainZoneBands(ICollection<string> liveZoneIds) {
+            lock (_bandGate) {
+                DropBandsLocked(held => !liveZoneIds.Contains(held.ZoneId));
+            }
+        }
 
         private SoftEdge SoftEdgeBandCompute(bool[] selected, double width) {
             if (!(width > 0.0)) {
                 return null;
             }
             int regionCount = _regions.RegionCount;
-            double reach = SoftEdgeReach * width;
             var boundary = new bool[regionCount + 1];
             bool any = false;
             for (int r = 1; r <= regionCount; r++) {
@@ -1642,70 +1572,18 @@ namespace Iroca
             if (!any) {
                 return null;
             }
-            // 領域ごとの届く先の探索は互いに独立なので、領域の範囲ごとに並列に回す(探索の控えは並列の仕事ごと)。
-            // 帯の升への印は true を書くだけ。一覧は領域の番号の順に並べるので、結果は直列のときと 1 つも違わない。
-            // 一覧の合計は領域の数の 2 乗で増え(8192 で 1 億項目)、領域ごとの List・倍々の伸び・ToArray の写しで GB を捨てていた。
-            // 探索は 2 回: (a) 境から帯の升の印、(b) 帯の升ごとの一覧を、連続した領域の塊ごとに 1 本の並び(塊の中は番号の昇順)へ詰める。
-            // 塊の長さが分かったら一覧の始まりの位置が決まるので、結果の配列を正しい大きさで 1 回だけ確保し、塊の並びをそのまま写す。
+            // 帯の升 = 境の升の一覧に載っている領域。その領域の一覧も要る。
+            NearRegionLists lists = NearRegions(SoftEdgeReach * width);
+            lists.Ensure(boundary);
             var inBand = new bool[regionCount + 1];
-            var po = CoreParallelism.Options();
-            var graph = new SoftGraph(this, reach);
-            // 探索の控えは 2 回の Parallel.For で使い回す(持ち主はこの呼び出し。終われば捨てる)。
-            var scratchPool = new System.Collections.Concurrent.ConcurrentBag<SoftReachScratch>();
-            Parallel.For(1, regionCount + 1, po, () => scratchPool.TryTake(out var pooled) ? pooled : new SoftReachScratch(regionCount), (o, state, scratch) => {
-                if (boundary[o]) {
-                    SoftReach(o, graph, scratch);
-                    for (int i = 0; i < scratch.Count; i++) {
-                        inBand[scratch.Found[i]] = true;
-                    }
-                }
-                return scratch;
-            }, scratch => scratchPool.Add(scratch));
-            // 帯の升ごとの一覧の長さは start[x + 1] に仮置きし、あとで累積して始まりの位置にする。
-            var start = new int[regionCount + 2];
-            int chunkSize = Math.Max(16, regionCount / (Math.Max(1, Environment.ProcessorCount) * 8));
-            int chunkCount = (regionCount + chunkSize - 1) / chunkSize;
-            // 塊ごとの結果(ちょうどの長さ)。持ち主はこの呼び出しで、結果の配列へ写したら捨てる。
-            var chunkOut = new int[chunkCount][];
-            Parallel.For(0, chunkCount, po, () => scratchPool.TryTake(out var pooled) ? pooled : new SoftReachScratch(regionCount), (c, state, scratch) => {
-                int lo = 1 + c * chunkSize, hi = Math.Min(regionCount + 1, lo + chunkSize);
-                int pos = 0;
-                for (int x = lo; x < hi; x++) {
-                    if (!inBand[x]) {
-                        continue;
-                    }
-                    SoftReach(x, graph, scratch);
-                    if (pos + scratch.Count > scratch.Chunk.Length) {
-                        Array.Resize(ref scratch.Chunk, Math.Max(scratch.Chunk.Length * 2, pos + scratch.Count));
-                    }
-                    Array.Copy(scratch.Found, 0, scratch.Chunk, pos, scratch.Count);
-                    pos += scratch.Count;
-                    start[x + 1] = scratch.Count;
-                }
-                var exact = new int[pos];
-                Array.Copy(scratch.Chunk, exact, pos);
-                chunkOut[c] = exact;
-                return scratch;
-            }, scratch => scratchPool.Add(scratch));
-            for (int x = 1; x <= regionCount; x++) {
-                start[x + 1] += start[x];
-            }
-            int total = start[regionCount + 1];
+            lists.MarkListed(boundary, inBand);
+            lists.Ensure(inBand);
             var table = new SoftEdgeRegion[regionCount + 1];
             RegionInfo* infos = _regions.Regions;
             for (int r = 1; r <= regionCount; r++) {
                 table[r] = new SoftEdgeRegion(infos[r].Area, infos[r].R, infos[r].G, infos[r].B, selected[r]);
             }
-            var edge = new SoftEdge { Start = start, Selected = (bool[])selected.Clone(), InBand = inBand, Table = table, Width = width };
-            var nearIds = new int[total];
-            // 書き込み先は塊ごとに重ならない範囲(塊の最初の領域の start から)。
-            Parallel.For(0, chunkCount, po, c => {
-                int[] ids = chunkOut[c];
-                Array.Copy(ids, 0, nearIds, start[1 + c * chunkSize], ids.Length);
-                chunkOut[c] = null;
-            });
-            edge.Near = nearIds;
-            return edge;
+            return new SoftEdge { Lists = lists, Listed = inBand, Selected = (bool[])selected.Clone(), InBand = inBand, Table = table, Width = width };
         }
 
         /// <summary>
@@ -1715,13 +1593,22 @@ namespace Iroca
         /// (0.5 は多数決の点)。分母が 0(下溢れ)のときは、region が選ばれていれば 1、いなければ 0。和は double で番号の昇順に取る。帯の外は 0。
         /// </summary>
         internal float SoftEdgeStrength(SoftEdge edge, int region, int r, int g, int b) {
+            if (!edge.Listed[region]) {
+                return edge.Selected[region] ? 1f : 0f;
+            }
             double inv = 1.0 / (2.0 * edge.Width * edge.Width);
             double num = 0.0, den = 0.0;
-            int end = edge.Start[region + 1];
-            fixed (int* near = edge.Near)
+            byte[] page = edge.Lists.Page(region, out int at, out int count);
+            fixed (byte* packed = page)
             fixed (SoftEdgeRegion* table = edge.Table) {
-                for (int i = edge.Start[region]; i < end; i++) {
-                    SoftEdgeRegion* q = table + near[i];
+                byte* p = packed + at;
+                SoftEdgeRegion* q = table;
+                for (int i = 0; i < count; i++) {
+                    int step = *p++;    // 前の番号との差(NearRegionLists.Page)
+                    if (step >= 128) {
+                        step = NearRegionLists.ReadRest(step, ref p);
+                    }
+                    q += step;
                     double dr = r - q->R, dg = g - q->G, db = b - q->B;
                     double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
                     den += q->Weight * e;
@@ -1745,13 +1632,13 @@ namespace Iroca
         /// λ = max(1, U / S)(クリックの色は、少なくとも五分で選んだ側と見る)。帯の外・U = 0・S = 0 なら 1。
         /// </summary>
         internal double SoftEdgeClickLambda(SoftEdge edge, int region, int r, int g, int b) {
-            if (region <= 0 || region >= edge.Start.Length - 1 || edge.Start[region + 1] <= edge.Start[region]) {
+            if (region <= 0 || !edge.Listed[region]) {
                 return 1.0;
             }
             double inv = 1.0 / (2.0 * edge.Width * edge.Width);
             double sel = 0.0, un = 0.0;
-            for (int i = edge.Start[region]; i < edge.Start[region + 1]; i++) {
-                SoftEdgeRegion q = edge.Table[edge.Near[i]];
+            foreach (int near in edge.Lists.ToArray(region)) {
+                SoftEdgeRegion q = edge.Table[near];
                 double dr = r - q.R, dg = g - q.G, db = b - q.B;
                 double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
                 sel += q.SelectedWeight * e;
@@ -1774,13 +1661,25 @@ namespace Iroca
                 fr = edge.TintR[region]; fg = edge.TintG[region]; fb = edge.TintB[region];
                 return true;
             }
+            if (!edge.Listed[region]) {
+                fr = r;
+                fg = g;
+                fb = b;
+                return true;
+            }
             double inv = 1.0 / (2.0 * edge.Width * edge.Width);
             double den = 0.0, selSum = 0.0, selR = 0.0, selG = 0.0, selB = 0.0, unSum = 0.0, unR = 0.0, unG = 0.0, unB = 0.0;
-            int end = edge.Start[region + 1];
-            fixed (int* near = edge.Near)
+            byte[] page = edge.Lists.Page(region, out int at, out int count);
+            fixed (byte* packed = page)
             fixed (SoftEdgeRegion* table = edge.Table) {
-                for (int i = edge.Start[region]; i < end; i++) {
-                    SoftEdgeRegion* q = table + near[i];
+                byte* p = packed + at;
+                SoftEdgeRegion* q = table;
+                for (int i = 0; i < count; i++) {
+                    int step = *p++;    // 前の番号との差(NearRegionLists.Page)
+                    if (step >= 128) {
+                        step = NearRegionLists.ReadRest(step, ref p);
+                    }
+                    q += step;
                     double dr = r - q->R, dg = g - q->G, db = b - q->B;
                     double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
                     double k = q->Weight * e, sel = q->SelectedWeight * e, un = (q->Weight - q->SelectedWeight) * e;
@@ -1819,7 +1718,7 @@ namespace Iroca
         /// 領域の表の面積から、画素を数えずに上限を見積もる。
         /// </summary>
         internal SoftEdgeSourceMemo AcquireSoftSource(SoftEdge edge, int w, int h) {
-            if (edge == null || edge.Near.Length == 0) {
+            if (edge == null || edge.Lists == null) {
                 return null;
             }
             lock (_sourceGate) {
@@ -1859,7 +1758,7 @@ namespace Iroca
                 for (int k = 0; k < _sourceMemos.Count; k++) {
                     held += _sourceMemos[k].Bytes;
                 }
-                while (_sourceMemos.Count > 1 && (_sourceMemos.Count > SoftEdgeSourceMemo.MaxHeld || held > budget)) {
+                while (_sourceMemos.Count > 1 && (_sourceMemos.Count > MaxHeldBands || held > budget)) {
                     SoftEdgeSourceMemo old = _sourceMemos[_sourceMemos.Count - 1];
                     _sourceMemos.RemoveAt(_sourceMemos.Count - 1);
                     held -= old.Bytes;
@@ -1869,10 +1768,10 @@ namespace Iroca
             }
         }
 
-        // 帯の升の領域の画素の数(領域の表の面積から、画素を数えずに見積もる)。領域の数だけ回るので、同じ帯(一覧 Start が同じ)の間は直前の値を使い回す
-        // (手ごとに 2 回借りる。領域の数が多い地図の Mono では、1 回で数 ms かかる)。値は領域の表と Start だけで決まる。
+        // 帯の升の領域の画素の数(領域の表の面積から、画素を数えずに見積もる)。領域の数だけ回るので、同じ帯(領域の表が同じ)の間は直前の値を使い回す
+        // (手ごとに 2 回借りる。領域の数が多い地図の Mono では、1 回で数 ms かかる)。値は帯だけで決まる。
         private sealed class PixelEstimateMemo {
-            public int[] Start;
+            public SoftEdgeRegion[] Table;
             public long Value;
         }
 
@@ -1880,17 +1779,17 @@ namespace Iroca
 
         private long SoftEdgePixelEstimate(SoftEdge edge) {
             PixelEstimateMemo known = System.Threading.Volatile.Read(ref _pixelEstimate);
-            if (known != null && ReferenceEquals(known.Start, edge.Start)) {
+            if (known != null && ReferenceEquals(known.Table, edge.Table)) {
                 return known.Value;
             }
             long estimate = 0;
             RegionInfo* table = _regions.Regions;
             for (int r = 1; r <= _regions.RegionCount; r++) {
-                if (edge.Start[r + 1] > edge.Start[r]) {
+                if (edge.Listed[r]) {
                     estimate += table[r].Area;
                 }
             }
-            System.Threading.Volatile.Write(ref _pixelEstimate, new PixelEstimateMemo { Start = edge.Start, Value = estimate });
+            System.Threading.Volatile.Write(ref _pixelEstimate, new PixelEstimateMemo { Table = edge.Table, Value = estimate });
             return estimate;
         }
 
@@ -1905,7 +1804,7 @@ namespace Iroca
         /// 同じ帯の控えがあればそれを、無ければ作って一覧へ入れる。組が多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
         /// </summary>
         internal SoftEdgePairMemo AcquireSoftPairs(SoftEdge edge, byte* rgba, int w, int h) {
-            if (edge == null || edge.Near.Length == 0) {
+            if (edge == null || edge.Lists == null) {
                 return null;
             }
             long pixels = (long)w * h;
@@ -1923,7 +1822,7 @@ namespace Iroca
             }
             // 組の数の上限: 表が 32MB に収まり、かつ 1 つの組が平均 PixelsPerPairMin 画素以上を受け持つこと(組が画素に近い帯は、集めるだけ損)。
             int maxPairs = estimate == 0 ? 0 : (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), estimate / SoftEdgePairMemo.PixelsPerPairMin);
-            SoftEdgePairMemo built = SoftEdgePairMemo.TryBuild(edge.Start, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
+            SoftEdgePairMemo built = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
             lock (_pairGate) {
                 SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
                 if (known != null) {
@@ -1937,7 +1836,7 @@ namespace Iroca
                 for (int k = 0; k < _pairMemos.Count; k++) {
                     held += _pairMemos[k].Bytes;
                 }
-                while (_pairMemos.Count > 1 && (_pairMemos.Count > SoftEdgePairMemo.MaxHeld || held > budget)) {
+                while (_pairMemos.Count > 1 && (_pairMemos.Count > MaxHeldBands || held > budget)) {
                     SoftEdgePairMemo old = _pairMemos[_pairMemos.Count - 1];
                     _pairMemos.RemoveAt(_pairMemos.Count - 1);
                     held -= old.Bytes;
@@ -1950,7 +1849,7 @@ namespace Iroca
         // 一覧から同じ鍵の控えを探し、あれば先頭へ移して返す(_pairGate を持って呼ぶ)。
         private SoftEdgePairMemo FindPairMemoLocked(SoftEdge edge, int w, int h) {
             for (int k = 0; k < _pairMemos.Count; k++) {
-                if (_pairMemos[k].Matches(edge.Start, edge.Table, edge.Width, edge.Lambda, w, h)) {
+                if (_pairMemos[k].Matches(edge.Table, edge.Width, edge.Lambda, w, h)) {
                     SoftEdgePairMemo hit = _pairMemos[k];
                     _pairMemos.RemoveAt(k);
                     _pairMemos.Insert(0, hit);
@@ -1958,6 +1857,26 @@ namespace Iroca
                 }
             }
             return null;
+        }
+
+        // 領域の表が table の帯の、強さと F の控えを手放す(使っている最中の仕事は自分の参照を持つ)。
+        private void ReleaseSoftMemosOf(SoftEdgeRegion[] table) {
+            lock (_sourceGate) {
+                for (int k = _sourceMemos.Count - 1; k >= 0; k--) {
+                    if (_sourceMemos[k].IsOf(table)) {
+                        _sourceMemos[k].Release();
+                        _sourceMemos.RemoveAt(k);
+                    }
+                }
+            }
+            lock (_pairGate) {
+                for (int k = _pairMemos.Count - 1; k >= 0; k--) {
+                    if (_pairMemos[k].IsOf(table)) {
+                        _pairMemos[k].Release();
+                        _pairMemos.RemoveAt(k);
+                    }
+                }
+            }
         }
 
         /// <summary>画素ごとの F の控えと組の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
