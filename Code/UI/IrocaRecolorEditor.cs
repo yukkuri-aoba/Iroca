@@ -255,6 +255,7 @@ namespace Iroca {
                 Add(_status);
                 _scope = new Label { name = "iroca-recolor-recipe-scope" };
                 _scope.AddToClassList("iroca-inspector__caption");
+                _scope.AddToClassList("iroca-inspector__caption--wrap");
                 Add(_scope);
                 _inner = new VisualElement { name = "iroca-recolor-recipe-inner" };
                 Add(_inner);
@@ -262,6 +263,7 @@ namespace Iroca {
                 _shadow = new VisualElement { name = "iroca-recolor-recipe-shadow" };
                 _shadowHeader = new Label();
                 _shadowHeader.AddToClassList("iroca-inspector__caption");
+                _shadowHeader.AddToClassList("iroca-inspector__caption--wrap");
                 _shadowHeader.AddBoldClass("iroca-inspector__caption--bold");
                 _shadow.Add(_shadowHeader);
                 _shadowRows = new VisualElement();
@@ -277,7 +279,9 @@ namespace Iroca {
 
             public void Refresh(IrocaRecolor component, IrocaRecipe recipe, HashSet<Texture2D> seen) {
                 _recipe = recipe;
+                // 長い名前は「…」に省略する(USS)ので、全文をツールチップに出す。
                 InspectorUi.SetText(_name, recipe.name);
+                InspectorUi.SetTooltip(_name, recipe.name);
                 RecipeOutputNotice.Refresh(_outdated, recipe);
 
                 var source = recipe.sourceTexture;
@@ -370,6 +374,7 @@ namespace Iroca {
         private sealed class ShadowRow : VisualElement {
             private readonly IrocaRecolorEditor _editor;
             private readonly Toggle _toggle;
+            private Label _toggleText;
             private readonly VisualElement _swatch, _before, _after;
             private readonly Label _note;
             private readonly VisualElement _textures;
@@ -382,6 +387,8 @@ namespace Iroca {
                 line.AddToClassList("iroca-inspector__shadow-line");
                 _toggle = new Toggle { name = "iroca-recolor-shadow-toggle" };
                 _toggle.AddToClassList("iroca-inspector__shadow-toggle");
+                _toggle.Q(className: Toggle.inputUssClassName)?.AddToClassList("iroca-inspector__shadow-input");
+                _toggle.Q(className: Toggle.checkmarkUssClassName)?.AddToClassList("iroca-inspector__shadow-check");
                 _toggle.RegisterValueChangedCallback(e => {
                     SetShadowMatch(_editor.target as IrocaRecolor, _material, e.newValue);
                     _editor.Refresh();
@@ -418,7 +425,13 @@ namespace Iroca {
                 if (_toggle.text != m.name) {
                     _toggle.text = m.name;
                 }
-                InspectorUi.SetTooltip(_toggle, Localization.ShadowMatchToggleTooltip);
+                // 長いマテリアル名は、右の色の見本に重ならないよう「…」に省略する(全文はツールチップの 1 行目)。
+                // チェックの中の文字の要素は、文字を入れたときに Unity が作るので、入れた後に 1 回だけ付ける。
+                if (_toggleText == null) {
+                    _toggleText = _toggle.Q<Label>(className: Toggle.textUssClassName);
+                    _toggleText?.AddToClassList("iroca-inspector__shadow-name");
+                }
+                InspectorUi.SetTooltip(_toggle, m.name + "\n" + Localization.ShadowMatchToggleTooltip);
                 Color before = default, after = default;
                 bool preview = chosen && MaterialShadowColors.TryGetPreview(m, sample, target, out before, out after);
                 NoticeView.SetDisplay(_swatch, preview);

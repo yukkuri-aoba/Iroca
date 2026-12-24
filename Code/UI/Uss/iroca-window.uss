@@ -413,9 +413,13 @@
     margin-top: 4px;
 }
 
+/* 長い名前は「…」に省略する(全文はツールチップ)。 */
 .iroca-inspector__recipe-name {
     -unity-font-style: bold;
     margin: 2px 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .iroca-inspector__shadow-line {
@@ -423,8 +427,24 @@
     align-items: center;
 }
 
-.iroca-inspector__shadow-toggle {
+/* 幅が足りないときはマテリアル名だけを縮めて「…」にする(チェックの印と右の色の見本は縮めない)。 */
+.iroca-inspector__shadow-toggle,
+.iroca-inspector__shadow-input {
     flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.iroca-inspector__shadow-check {
+    flex-shrink: 0;
+}
+
+.iroca-inspector__shadow-name {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* 影の色の見本(左が元・右が合わせた後)。 */

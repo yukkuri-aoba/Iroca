@@ -40,6 +40,7 @@ namespace Iroca {
             root.Add(_unreadable);
             _zones = new Label { name = "iroca-recipe-zones" };
             _zones.AddToClassList("iroca-inspector__caption");
+            _zones.AddToClassList("iroca-inspector__caption--wrap");
             root.Add(_zones);
             _outdated = RecipeOutputNotice.Build("iroca-recipe-outdated", () => target as IrocaRecipe, Refresh);
             root.Add(_outdated);
