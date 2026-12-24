@@ -356,13 +356,9 @@ namespace Iroca
 
             // 除外は壁: 連続領域のシードがあるとき、除外した画素で切り離された面は塗らない(領域のつながり KeepConnected は除外を見ず、
             // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
-            if (zone.useFloodFill && zone.seedUV.x >= 0f && (AnyBit(commonMask, maskW, maskH) || AnyBit(zoneMask, maskW, maskH))) {
+            if (zone.useFloodFill && zone.seedUV.x >= 0f) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
-                var passable = (bool[])selected.Clone();   // 除外が無かったとしたら塗る側になりうる領域(除外の画素を通れる)。長さは領域の数
-                for (int r = 1; edge != null && r < passable.Length; r++) {
-                    passable[r] |= edge.Start[r + 1] > edge.Start[r] || (edge.TintOn != null && edge.TintOn[r]);
-                }
-                CutBehindExclusion(strength, w, h, seedX, seedY, labels, passable, maskColOf, maskRowBase, commonMask, zoneMask, run.Po);
+                CutBehindExclusion(strength, w, h, seedX, seedY, labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
@@ -392,143 +388,188 @@ namespace Iroca
             return new SelectionResult { Strength = strength, Box = box };
         }
 
-        private static bool AnyBit(ulong* bits, int maskW, int maskH) {
-            if (bits == null) {
-                return false;
-            }
-            int words = (int)(((long)maskW * maskH + 63) / 64);
-            for (int k = 0; k < words; k++) {
-                if (bits[k] != 0UL) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         /// <summary>
-        /// 除外が無ければシードから 4 近傍で届く画素(塗る画素と、除外した画素のうち塗る側の領域のもの)のうち、除外した画素を通らないと
+        /// 除外が無ければシードから 4 近傍で届く画素(塗る画素と、除外した画素のうち塗る側になりうる領域のもの = 壁)のうち、壁を通らないと
         /// 届かないものの強さを 0 にする。シードの画素が塗られない・除外されているときは何もしない。
         /// たどる単位は行の中の連続(ラン)で、作業配列の大きさはランの数に比例する(画素数の大きさの配列は持たない)。
+        /// 塗るランと壁のランを 1 つの一覧に並べ、先に塗るランどうしだけをつなぎ(除外を避けたつながり)、続けて壁も通してつなぐ
+        /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
         /// </summary>
-        private static void CutBehindExclusion(float* strength, int w, int h, int seedX, int seedY, int* labels, bool[] passable,
-            int[] maskColOf, int[] maskRowBase, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
-            int seed = seedY * w + seedX;
-            if (!(strength[seed] > 0f) || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
+        private static void CutBehindExclusion(float* strength, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
+            MaterialMap.SoftEdge edge, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
+            bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
+            if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
+                || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
                 return;
             }
-            // all = 除外が無かったときのつながり、open = 除外を避けたつながり。
-            var all = new RunForest(h);
-            var open = new RunForest(h);
+            var runs = new RunForest(h);
             try {
-                for (int pass = 0; pass < 2; pass++) {
-                    bool around = pass == 1;
-                    RunForest f = around ? open : all;
-                    Parallel.For(0, h, po, y => {
-                        f.RowFirst[y + 1] = ScanRuns(y, around, null, null);
-                    });
-                    f.Allocate();
-                    int* start = f.Start, end = f.End;
-                    Parallel.For(0, h, po, y => {
-                        int first = f.RowFirst[y];
-                        ScanRuns(y, around, start + first, end + first);
-                    });
-                    f.Union(po.CancellationToken);
+                Parallel.For(0, h, po, y => {
+                    runs.RowFirst[y + 1] = ScanRuns(y, null, null, null, out runs.RowHasWall[y]);
+                });
+                if (Array.IndexOf(runs.RowHasWall, true) < 0) {
+                    return;     // 除外は塗る側の領域に掛かっていない
                 }
-                int allSeed = all.Find(all.RunAt(seedY, seedX));
-                int openSeed = open.Find(open.RunAt(seedY, seedX));
-                for (int y = 0; y < h; y++) {
-                    int a = all.RowFirst[y];
-                    for (int k = open.RowFirst[y]; k < open.RowFirst[y + 1]; k++) {
-                        // 除外を避けたランは、除外が無いときのランのどれか 1 本に含まれる。
-                        while (all.End[a] <= open.Start[k]) {
-                            a++;
-                        }
-                        if (open.Find(k) != openSeed && all.Find(a) == allSeed) {
-                            for (int x = open.Start[k]; x < open.End[k]; x++) {
-                                strength[y * w + x] = 0f;
+                runs.Allocate();
+                int* start = runs.Start, end = runs.End;
+                RunKind* kind = runs.Kind;
+                Parallel.For(0, h, po, y => {
+                    int first = runs.RowFirst[y];
+                    ScanRuns(y, start + first, end + first, kind + first, out _);
+                });
+
+                int seedRun = runs.RunAt(seedY, seedX);
+                runs.Connect(false, po.CancellationToken);
+                if (!runs.MarkOpenOutside(runs.Find(seedRun))) {
+                    return;     // 除外を避けても全部つながっている
+                }
+                runs.Connect(true, po.CancellationToken);
+                bool[] cutRows = runs.MarkCut(runs.Find(seedRun));
+                Parallel.For(0, h, po, y => {
+                    if (!cutRows[y]) {
+                        return;
+                    }
+                    float* row = strength + (long)y * w;
+                    for (int k = runs.RowFirst[y]; k < runs.RowFirst[y + 1]; k++) {
+                        if (kind[k] == RunKind.Cut) {
+                            for (int x = start[k]; x < end[k]; x++) {
+                                row[x] = 0f;
                             }
                         }
                     }
-                }
+                });
             } finally {
-                all.Release();
-                open.Release();
+                runs.Release();
             }
 
+            // 除外が無かったとしたら塗る側になりうる領域か(除外した画素を通れるか)。
+            bool Passable(int label) => selected[label] || (edge != null && label > 0
+                && (edge.Start[label + 1] > edge.Start[label] || (edge.TintOn != null && edge.TintOn[label])));
+
             // 行 y のランを数える(start が null でなければ書き出す)。
-            int ScanRuns(int y, bool around, int* start, int* end) {
-                int count = 0, rowOff = y * w;
-                bool inRun = false;
-                for (int x = 0; x < w; x++) {
-                    int i = rowOff + x;
-                    bool on;
-                    if (IsExcludedAt(maskColOf, maskRowBase, x, y, commonMask, zoneMask)) {
-                        on = !around && passable[labels[i]];
-                    } else {
-                        on = strength[i] > 0f;
-                    }
-                    if (on == inRun) {
-                        continue;
-                    }
-                    inRun = on;
-                    if (on) {
-                        if (start != null) {
-                            start[count] = x;
+            int ScanRuns(int y, int* start, int* end, RunKind* kind, out bool hasWall) {
+                const long BothOne = 0x3F8000003F800000L;   // 1f が 2 つ並んだビット
+                int count = 0, width = w;
+                float* row = strength + (long)y * width;
+                hasWall = false;
+                if (!maskRows[maskRowBase[y] / maskW]) {
+                    // 除外の無い行(ほとんどの行): 塗る画素の連続だけ。同じ値の並び(0 か 1)は 2 画素ずつ読む。
+                    int x = 0;
+                    while (true) {
+                        while (x + 1 < width && *(long*)(row + x) == 0L) {
+                            x += 2;
                         }
-                    } else {
-                        if (end != null) {
+                        while (x < width && !(row[x] > 0f)) {
+                            x++;
+                        }
+                        if (x >= width) {
+                            return count;
+                        }
+                        int from = x;
+                        while (x < width && row[x] > 0f) {
+                            x++;
+                            while (x + 1 < width && *(long*)(row + x) == BothOne) {
+                                x += 2;
+                            }
+                        }
+                        if (start != null) {
+                            start[count] = from;
                             end[count] = x;
+                            kind[count] = RunKind.Open;
                         }
                         count++;
                     }
                 }
-                if (inRun) {
-                    if (end != null) {
-                        end[count] = w;
+                int* rowLabels = labels + (long)y * width;
+                int[] colOf = maskColOf, rowBase = maskRowBase;
+                ulong* common = commonMask, own = zoneMask;
+                RunKind current = RunKind.None;
+                int runFrom = 0;
+                for (int x = 0; x <= width; x++) {
+                    RunKind here = RunKind.None;
+                    if (x < width) {
+                        if (IsExcludedAt(colOf, rowBase, x, y, common, own)) {
+                            here = Passable(rowLabels[x]) ? RunKind.Wall : RunKind.None;
+                        } else {
+                            here = row[x] > 0f ? RunKind.Open : RunKind.None;
+                        }
                     }
-                    count++;
+                    if (here == current) {
+                        continue;
+                    }
+                    if (current != RunKind.None) {
+                        if (start != null) {
+                            start[count] = runFrom;
+                            end[count] = x;
+                            kind[count] = current;
+                        }
+                        count++;
+                    }
+                    hasWall |= here == RunKind.Wall;
+                    current = here;
+                    runFrom = x;
                 }
                 return count;
             }
         }
 
+        /// <summary>ランの種類。Outside = 塗るランのうち、除外を避けるとシードに届かないもの。Cut = そのうち、除外が無ければ届いたもの。</summary>
+        private enum RunKind : byte { None, Open, Wall, Outside, Cut }
+
         /// <summary>
-        /// 行ごとのランと、そのつながり(素集合)。<see cref="RowFirst"/> に行ごとの本数を書いてから <see cref="Allocate"/> で
-        /// 作業配列を借り、ランを書いてから <see cref="Union"/> する。借りた配列は <see cref="Release"/> で返す。
+        /// 行ごとのランと、そのつながり(素集合)。<see cref="RowFirst"/> に行ごとの本数を、<see cref="RowHasWall"/> に壁の有無を書いてから
+        /// <see cref="Allocate"/> で作業配列を借り、ランを書いてから <see cref="Connect"/> する。借りた配列は <see cref="Release"/> で返す。
         /// </summary>
         private sealed class RunForest {
-            public readonly int[] RowFirst;   // 行の先頭のランの番号(長さ 行数 + 1)
-            public int* Start, End;           // ランの左端と右端の次
+            public readonly int[] RowFirst;     // 行の先頭のランの番号(長さ 行数 + 1)
+            public readonly bool[] RowHasWall;
+            public int* Start, End;             // ランの左端と右端の次
+            public RunKind* Kind;
             private int* _parent;
 
             public RunForest(int rows) {
                 RowFirst = new int[rows + 1];
+                RowHasWall = new bool[rows];
             }
+
+            private int Count => RowFirst[RowFirst.Length - 1];
 
             public void Allocate() {
                 for (int y = 1; y < RowFirst.Length; y++) {
                     RowFirst[y] += RowFirst[y - 1];
                 }
-                int n = Math.Max(1, RowFirst[RowFirst.Length - 1]);
+                int n = Math.Max(1, Count);
                 Start = s_intPool.Rent(n);
                 End = s_intPool.Rent(n);
+                Kind = (RunKind*)s_bytePool.Rent(n);
                 _parent = s_intPool.Rent(n);
                 for (int k = 0; k < n; k++) {
                     _parent[k] = k;
                 }
             }
 
-            public void Union(CancellationToken ct) {
-                for (int y = 1; y < RowFirst.Length - 1; y++) {
+            /// <summary>
+            /// 隣り合うランをつなぐ。throughWalls が偽なら塗るランどうしだけ、真なら片方でも壁の組だけ(偽の後に続けて呼ぶと、壁も通したつながりになる)。
+            /// </summary>
+            public void Connect(bool throughWalls, CancellationToken ct) {
+                for (int y = 0; y < RowHasWall.Length; y++) {
                     ct.ThrowIfCancellationRequested();
-                    int up = RowFirst[y - 1], upEnd = RowFirst[y];
                     int k = RowFirst[y], kEnd = RowFirst[y + 1];
-                    while (up < upEnd && k < kEnd) {
-                        if (Start[up] < End[k] && Start[k] < End[up]) {
-                            int a = Find(up), b = Find(k);
-                            if (a != b) {
-                                _parent[b] = a;
+                    if (throughWalls && RowHasWall[y]) {
+                        // 同じ行で端が接するランは、必ず種類が違う(塗るランと壁)。
+                        for (int j = k + 1; j < kEnd; j++) {
+                            if (End[j - 1] == Start[j]) {
+                                Join(j - 1, j);
                             }
+                        }
+                    }
+                    if (y == 0 || (throughWalls && !RowHasWall[y] && !RowHasWall[y - 1])) {
+                        continue;
+                    }
+                    int up = RowFirst[y - 1], upEnd = k;
+                    while (up < upEnd && k < kEnd) {
+                        if (Start[up] < End[k] && Start[k] < End[up] && (Kind[up] == RunKind.Wall || Kind[k] == RunKind.Wall) == throughWalls) {
+                            Join(up, k);
                         }
                         if (End[up] < End[k]) {
                             up++;
@@ -536,6 +577,40 @@ namespace Iroca
                             k++;
                         }
                     }
+                }
+            }
+
+            /// <summary>塗るランのうち、根が seedRoot でないものに Outside の印を付ける。1 つも無ければ偽。</summary>
+            public bool MarkOpenOutside(int seedRoot) {
+                bool any = false;
+                for (int k = 0; k < Count; k++) {
+                    if (Kind[k] == RunKind.Open && Find(k) != seedRoot) {
+                        Kind[k] = RunKind.Outside;
+                        any = true;
+                    }
+                }
+                return any;
+            }
+
+            /// <summary>Outside のランのうち、根が seedRoot になったものに Cut の印を付け、それがある行を返す。</summary>
+            public bool[] MarkCut(int seedRoot) {
+                var rows = new bool[RowHasWall.Length];
+                for (int y = 0; y < rows.Length; y++) {
+                    for (int k = RowFirst[y]; k < RowFirst[y + 1]; k++) {
+                        if (Kind[k] == RunKind.Outside && Find(k) == seedRoot) {
+                            Kind[k] = RunKind.Cut;
+                            rows[y] = true;
+                        }
+                    }
+                }
+                return rows;
+            }
+
+            private void Join(int a, int b) {
+                a = Find(a);
+                b = Find(b);
+                if (a != b) {
+                    _parent[b] = a;
                 }
             }
 
@@ -562,10 +637,14 @@ namespace Iroca
                 if (End != null) {
                     s_intPool.Return(End);
                 }
+                if (Kind != null) {
+                    s_bytePool.Return((byte*)Kind);
+                }
                 if (_parent != null) {
                     s_intPool.Return(_parent);
                 }
                 Start = End = _parent = null;
+                Kind = null;
             }
         }
 

@@ -55,6 +55,8 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "色の平面のマス(181 x 181)の峰の番号。画像の大きさに依らない",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
+    ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[RowHasWall.Length]"):
+        "行の数(画像の高さ)",
     ("Code/Automation/TextureColorSummary.cs", "new int[small.Length]"):
         "長辺 AnalysisMaxSide(256) 以下に縮めた画像の画素数。原本の大きさに依らず 6.6 万以下",
     ("Code/Automation/TextureColorSummary.cs", "new int[label.Length]"):

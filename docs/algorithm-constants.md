@@ -592,6 +592,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `ThinLeftoverMargin` | `(int)Math.Ceiling((1f - MixAlphaPure) * 255f)` | 計算 | — | 細い縁の画素が選ばれた領域の色の箱に入るとみなす余白（各成分 26）。被覆率が「素材そのもの」（`MixAlphaPure` = 0.9。再着色側の定数の流用）とみなせる範囲 = 素材から 1 − 0.9 の割合。`MixAlphaPure` を動かすとここも動く（以前は式が直書きだった） |
+| `BothOne` | `0x3F8000003F800000L` | 定義 | — | 1f が 2 つ並んだビット。強さの行を 2 画素ずつ読み飛ばすための比較の相手 |
 
 ## `Code/Core/Selection/Material/SoftEdgePairMemo.cs`
 
