@@ -480,6 +480,7 @@
 
 .iroca-zones__ghost-swatch {
     width: 14px;
+    flex-shrink: 0;
     height: 16px;
     border-width: 1px;
     border-color: rgba(0, 0, 0, 0.4);
