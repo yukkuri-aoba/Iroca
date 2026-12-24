@@ -182,7 +182,8 @@ namespace Iroca {
                 for (int i = 0; i < groups.Count; i++) {
                     var g = groups[i];
                     string name = g[0].material.name;
-                    built.Add(g.Count > 1 ? string.Format(Localization.MaterialColorChoiceManyFormat, name, g.Count - 1) : name);
+                    built.Add(UniqueChoice(built,
+                        g.Count > 1 ? string.Format(Localization.MaterialColorChoiceManyFormat, name, g.Count - 1) : name));
                 }
                 _materialChoice.choices = built;
                 _materialChoiceLabelsFor = groups;
@@ -195,6 +196,18 @@ namespace Iroca {
             if (_materialChoice.index != index) {
                 _materialChoice.SetValueWithoutNotify(labels[index]);
             }
+        }
+
+        /// <summary>
+        /// 選択肢の文字列を、前に並べたものと重ならないようにする(2 つ目からに番号を付ける)。DropdownField は選択を文字列で持つので、
+        /// 同じ名前のマテリアルが並ぶと、2 つ目を選んでも値が変わらず、選んだことが届かない。internal はテストが見るため。
+        /// </summary>
+        internal static string UniqueChoice(List<string> before, string label) {
+            string unique = label;
+            for (int n = 2; before.Contains(unique); n++) {
+                unique = string.Format(Localization.MaterialColorChoiceSameNameFormat, label, n);
+            }
+            return unique;
         }
 
         // マテリアルの色の案内を出すか(色の設定を読み直してから見る)。
@@ -330,6 +343,7 @@ namespace Iroca {
         // 知らせたら、間隔を待たずに作り直す)。
         [System.NonSerialized] private List<List<MaterialColorSettings.Report>> _shadowStateGroups;
         [System.NonSerialized] private ZoneShareGrid _shadowStateShares;
+        [System.NonSerialized] private Texture2D _shadowStateFor;
 
         // 開いているシーンの、マテリアル → それを使う Renderer(マテリアルが映す所を求める。ShadowArea)。シーンの Renderer の
         // 顔ぶれが変わったら(SceneRendererChanges)作り直す。
@@ -371,11 +385,19 @@ namespace Iroca {
             var shares = LivePreview.ShadowSharesOf(source);
             double now = EditorApplication.timeSinceStartup;
             // シーンの全「Iroca Recolor」を探すので、マウスを押している間(スライダーのドラッグ中)は読み直さない。
-            // 読み取り結果・塗る所が替わったとき(テクスチャを替えた・マテリアルを読み直した・確定段が届いた)は待たない。
-            if (ReferenceEquals(groups, _shadowStateGroups) && ReferenceEquals(shares, _shadowStateShares)
-                && (now - _shadowMismatchReadAt < MaterialColorRereadSeconds || PointerHeld)) {
+            // 塗る所が替わっていても待つ: 確定段は押したままでも手を止めると届き、その場で読み直すと、つまんでいる途中に案内と切り替えが
+            // 出入りして欄ごとずれた。離したときの写し直し(PollShellVersion)が、記録との違いから 1 回だけ読み直す。
+            // 押していなければ、読み取り結果・塗る所が替わったとき(マテリアルを読み直した・確定段が届いた)は間隔を待たない。
+            bool sameTexture = ReferenceEquals(source, _shadowStateFor);
+            bool sameInput = ReferenceEquals(groups, _shadowStateGroups) && ReferenceEquals(shares, _shadowStateShares);
+            if (sameTexture && (PointerHeld || (sameInput && now - _shadowMismatchReadAt < MaterialColorRereadSeconds))) {
+                // 読み直さない間に消されたマテリアルは、案内にも切り替えにも使わない。
+                _shadowEligible?.RemoveAll(m => m == null);
+                _shadowMismatch?.RemoveAll(m => m == null);
+                _shadowTextures?.RemoveAll(t => t.material == null || t.texture == null);
                 return;
             }
+            _shadowStateFor = source;
             _shadowStateGroups = groups;
             _shadowStateShares = shares;
             _shadowMismatchReadAt = now;
@@ -450,21 +472,44 @@ namespace Iroca {
         [System.NonSerialized] private string _shadowToggleTooltip;
         [System.NonSerialized] private List<Material> _shadowToggleTooltipFor;
         [System.NonSerialized] private LanguageMode _shadowToggleTooltipLang;
+        // 切り替えを一度出したテクスチャ(閉じる・替えるまで、対象が無くなっても行を残す)。
+        [System.NonSerialized] private Texture2D _shadowToggleShownFor;
 
         /// <summary>
         /// 「アバターに反映」欄の「影の色を変更先カラーに合わせる」(書き出し欄の <paramref name="toggle"/> へ写す)。このテクスチャを
         /// メインに使う lilToon のマテリアルをまとめて切り替える(一部だけ合わせているときは混在の表示)。マテリアルごとの切り替えは
         /// 「Iroca Recolor」のインスペクタ。設定は「Iroca Recolor」が持つ(登録前はウィンドウの保留。登録したら書き移す)。テクスチャ欄の下の
         /// 案内の「影の色も合わせる」と同じ設定で、案内を閉じた後や、合わせた後に外したいときもここで切り替えられる。
+        /// 対象があるかは変更先カラーの選び方で変わるので、同じテクスチャで一度出したら行を残し、対象が無い間は押せなくして理由を出す
+        /// (色を替えるたびに行が出入りすると、設定列とプレビューが後から上下に動く)。
         /// </summary>
         internal void RefreshShadowMatchToggle(Toggle toggle) {
-            bool shown = HasShadowMatchToggle();
+            bool usable = HasShadowMatchToggle();
+            var source = SourceTexture;
+            if (usable) {
+                _shadowToggleShownFor = source;
+            } else if (source == null || _shadowToggleShownFor != source) {
+                _shadowToggleShownFor = null;
+            }
+            bool shown = _shadowToggleShownFor != null;
             NoticeView.SetDisplay(toggle, shown);
             if (!shown) {
                 return;
             }
-            var eligible = _shadowEligible;
+            if (toggle.enabledSelf != usable) {
+                toggle.SetEnabled(usable);
+            }
             var lang = Localization.CurrentLanguage;
+            if (!usable) {
+                if (toggle.text != Localization.ShadowMatchHeader) {
+                    toggle.text = Localization.ShadowMatchHeader;
+                }
+                if (toggle.tooltip != Localization.ShadowMatchWindowNoTargetTooltip) {
+                    toggle.tooltip = Localization.ShadowMatchWindowNoTargetTooltip;
+                }
+                return;
+            }
+            var eligible = _shadowEligible;
             if (!ReferenceEquals(_shadowToggleTooltipFor, eligible) || _shadowToggleTooltipLang != lang) {
                 var names = new List<string>(eligible.Count);
                 foreach (var m in eligible) {
@@ -517,9 +562,13 @@ namespace Iroca {
         /// 足した後の切り替えは「アバターに反映」欄(<see cref="RefreshShadowMatchToggle"/>)。
         /// </summary>
         private void RefreshShadowColorNotice() {
-            _shadowNoticeMaterials = null;
+            bool same = ReferenceEquals(_shadowNoticeFor, SourceTexture) && _shadowNoticeLang == Localization.CurrentLanguage;
+            _shadowNoticeFor = SourceTexture;
+            _shadowNoticeLang = Localization.CurrentLanguage;
             // 閉じてある案内のためには読み直さない(読み直しはシーンの「Iroca Recolor」の全探索を含み、0.5 秒ごとに走る)。
             if (SourceTexture == null || TextureNoticeDismissed(IrocaPrefs.ShadowColorDismissedPrefix)) {
+                _shadowNoticeMaterials = null;
+                _shadowNoticeGoneAt = 0;
                 _nShadowColor.Show(false);
                 return;
             }
@@ -528,10 +577,30 @@ namespace Iroca {
             var textures = _shadowTextures;
             bool mismatch = materials != null && materials.Count > 0;
             bool separate = textures != null && textures.Count > 0;
-            _nShadowColor.Show(mismatch || separate);
             if (!mismatch && !separate) {
+                // 色を選び直している間は対象の有無が行き来するので、出ている案内は、対象の無い状態が続いてから消す(すぐ消すと、色を
+                // 替えるたびに設定列とプレビューが上下に動く)。合わせた直後とテクスチャを替えたときは待たない。
+                if (same && _nShadowColor.Shown && !_shadowNoticeSettled) {
+                    double now = EditorApplication.timeSinceStartup;
+                    if (_shadowNoticeGoneAt <= 0) {
+                        _shadowNoticeGoneAt = now;
+                    }
+                    if (now - _shadowNoticeGoneAt < ShadowNoticeLingerSeconds) {
+                        // ボタン(合わせるマテリアル)は、出ている文のまま使える。
+                        _shadowNoticeMaterials?.RemoveAll(m => m == null);
+                        return;
+                    }
+                }
+                _shadowNoticeMaterials = null;
+                _shadowNoticeGoneAt = 0;
+                _shadowNoticeSettled = false;
+                _nShadowColor.Show(false);
                 return;
             }
+            _shadowNoticeMaterials = null;
+            _shadowNoticeGoneAt = 0;
+            _shadowNoticeSettled = false;
+            _nShadowColor.Show(true);
             // 2 つの案内は 1 つの枠にまとめる。
             string text = null;
             if (mismatch) {
@@ -554,11 +623,20 @@ namespace Iroca {
             }
         }
 
+        // 影の色の案内を写したテクスチャと言語・対象が無くなった時刻(0 = ある)・合わせた直後か(案内を待たずに消す)。
+        [System.NonSerialized] private Texture2D _shadowNoticeFor;
+        [System.NonSerialized] private LanguageMode _shadowNoticeLang;
+        [System.NonSerialized] private double _shadowNoticeGoneAt;
+        [System.NonSerialized] private bool _shadowNoticeSettled;
+        // 対象が無くなってから、案内を消すまでの長さ(秒)。
+        private const double ShadowNoticeLingerSeconds = 2.0;
+
         /// <summary>
         /// このテクスチャのレシピを持つ Iroca Recolor に、影の色を合わせる設定を足す(Undo 可)。まだ登録していなければ
         /// 登録は始めず、ウィンドウの保留に入れる(シーンのプレビューにだけ反映される。「アバターに非破壊で登録」したときにコンポーネントへ書く)。
         /// </summary>
         internal void MatchShadowColors(List<Material> materials) {
+            _shadowNoticeSettled = true;
             var components = RegisteredComponents();
             if (components.Count == 0) {
                 AddPendingShadowMatch(materials);

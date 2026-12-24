@@ -201,7 +201,7 @@ namespace Iroca {
             parent.Add(_boundRecipeField);
             _boundUnreadable = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-export-bound-unreadable" };
             parent.Add(_boundUnreadable);
-            // lilToon の影の色を変更先カラーに合わせるか(合わせられるマテリアルがあるときだけ出る)。
+            // lilToon の影の色を変更先カラーに合わせるか(合わせられるマテリアルが見つかったら出し、同じテクスチャの間は残す)。
             _shadowMatchToggle = new Toggle { name = "iroca-export-shadow-match" };
             _shadowMatchToggle.RegisterValueChangedCallback(e => _host.OnShadowMatchToggled(e.newValue));
             parent.Add(_shadowMatchToggle);

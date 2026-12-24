@@ -1572,6 +1572,8 @@ namespace Iroca {
             : "Materials using this texture have different color settings. Choose the one used for the preview (the recolor result does not change).";
         // {0} = 最初のマテリアル名、{1} = ほかの数。
         public static string MaterialColorChoiceManyFormat => IsJapanese ? "{0} ほか {1} 個" : "{0} and {1} more";
+        // 選択肢に同じ名前が並ぶとき、2 つ目からに付ける番号。{0} = 名前、{1} = 番号。
+        public static string MaterialColorChoiceSameNameFormat => IsJapanese ? "{0}（{1}）" : "{0} ({1})";
         public static string MaterialColorDismissTooltip => IsJapanese
             ? "このテクスチャではこの案内を表示しません（プレビューの切り替えは「アバターの色」でできます）。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this texture (you can still toggle the preview with \"On Avatar\"). It comes back the next time you open Unity.";
@@ -1933,6 +1935,11 @@ namespace Iroca {
         public static string ShadowMatchWindowTooltipFormat => IsJapanese
             ? "オンにすると、シーンのプレビューと再生・アップロードで、このテクスチャをメインに使う lilToon のマテリアル（{0}）の影の色を、変更先カラーに合わせます。マテリアルそのものは変わりません。\n合わせる色はマテリアルごとに、そのマテリアルが映す所を一番多く塗っているゾーンの色です（パーツごとにマテリアルを分けていれば、パーツごとの色になります）。色替えしていないパーツのマテリアルと、影の色がそのパーツの元の色に合わせた色でないもの（画風の紫・灰の影や、白・黒・灰のパーツの影）は対象に入りません。\n設定は「Iroca Recolor」に入ります。まだ登録していなければ、登録するまではシーンのプレビューにだけ効き、「アバターに非破壊で登録」したときに設定に入ります。\nマテリアルごとの切り替えと、合わせた後の色の見本は、「Iroca Recolor」のインスペクタにあります。"
             : "When on, the shadow color of the lilToon materials that use this texture as the main texture ({0}) follows the target color in the scene preview and in play/upload. The materials themselves are not changed.\nEach material follows the zone that paints the most of what it shows (so materials split by part each follow their own part). Materials of parts that are not recolored, and materials whose shadow color was not made for the part's original color (a stylistic purple or gray shadow, or a shadow on a white, black, or gray part), are not included.\nThe setting is stored in \"Iroca Recolor\". If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to Avatar (Non-Destructive)\".\nTo switch each material separately and to see the matched colors, use the \"Iroca Recolor\" inspector.";
+
+        // 同じ切り替えを、いまの色替えに合わせる対象が無くて押せない間。
+        public static string ShadowMatchWindowNoTargetTooltip => IsJapanese
+            ? "いまの色替えには、影の色を合わせるマテリアルが無いので使えません。ゾーンを有効にするか、変更先カラーを替えると、対象ができたときに使えるようになります。"
+            : "Not available because no material needs its shadow color matched for the current recolor. It becomes available when enabling a zone or changing the target color makes one need it.";
 
         public static string RecolorEmptyEntry => IsJapanese
             ? "空の欄があります。レシピを設定するか、欄を消してください。"
