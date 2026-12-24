@@ -326,6 +326,11 @@ namespace Iroca.EditorTests {
 
             _win.AddEmptyZoneFromCard();
             Assert.AreEqual(_win.Session.zones[_win.CurrentZoneIndex].id, Reveal(), "足したゾーンのカードを見せない");
+
+            // 見せる前に別のカードを押したら、見せるのをやめる(後から寄せると、押したカードが逃げる)。
+            card = Card(0);
+            card.Pressed(card);
+            Assert.IsNull(Reveal(), "別のカードを押したのに、前のカードを見せようとした");
         }
 
         // 設定列を動かす先: 全部見えていれば動かさず、外にあれば入るところまで寄せる。入りきらなければ上端を合わせる。同じ所からもう一度

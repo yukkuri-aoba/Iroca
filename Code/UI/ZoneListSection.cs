@@ -467,9 +467,13 @@ namespace Iroca {
             }
         }
 
-        /// <summary>カードを押して直すゾーンを替える(ウィンドウへ書く前に呼ぶ)。替わった後、押したカードを画面の同じ位置に留める。</summary>
+        /// <summary>
+        /// カードを押して直すゾーンを替える(ウィンドウへ書く前に呼ぶ)。替わった後、押したカードを画面の同じ位置に留める。別のカードを見せるのを
+        /// 待っていた(色のウィンドウが出ている間にスポイトで足したなど)ならやめる: 押した人は次へ移ったので、後から寄せると押したカードが逃げる。
+        /// </summary>
         internal void NotePressed(ZoneCard card) {
             _pressedKey = card.Key;
+            _revealKey = null;
         }
 
         /// <summary>
