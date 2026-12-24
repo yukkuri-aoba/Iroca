@@ -21,6 +21,14 @@
     flex-shrink: 0;
 }
 
+/* 横並びの上部を入れるスクロール。低いウィンドウで案内が重なり、上部・中ほどの下限・書き出し欄が入りきらないときは、ここだけが縮んで
+ * スクロールする(書き出し欄のボタンをウィンドウの外へ押し出さない)。入りきる間は中身と同じ高さで、見た目は変わらない。 */
+.iroca-window__top-scroll {
+    flex-grow: 0;
+    flex-shrink: 1;
+    min-height: 30px;
+}
+
 /* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低いウィンドウでも少しは残す)。 */
 .iroca-window__body {
     flex-direction: row;
@@ -98,6 +106,8 @@
 
 .iroca-top {
     padding: 4px 3px;
+    /* まとめて隠しているお知らせ(高さを測るために並べてある。下の --measure)を、上部のスクロールの中身に数えさせない。 */
+    overflow: hidden;
 }
 
 .iroca-texture-row {

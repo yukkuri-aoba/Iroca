@@ -27,6 +27,8 @@ namespace Iroca {
         [System.NonSerialized] private bool _stacked;
         [System.NonSerialized] private VisualElement _body;
         [System.NonSerialized] private ScrollView _settingsScroll;
+        // 横並びのときに上部を入れるスクロール(縦並びでは空にして隠す)。
+        [System.NonSerialized] private ScrollView _topScroll;
         [System.NonSerialized] private VisualElement _exportSection;
         [System.NonSerialized] private VisualElement _previewColumn;
         [System.NonSerialized] private IMGUIContainer _debugGui, _previewGui, _jobGui;
@@ -69,8 +71,15 @@ namespace Iroca {
             // ツールバー。言語の切り替え・クレジットはジョブ中でも押せる(リセットは RefreshToolbar で無効にする)。
             root.Add(BuildToolbar());
 
-            // 上部: テクスチャ欄と案内の列(横並びのとき。縦並びでは設定列の先頭に移す。ApplyShellMode)。
-            root.Add(BuildTopSection());
+            // 上部: テクスチャ欄と案内の列(横並びのとき。縦並びでは設定列の先頭に移す。ApplyShellMode)。低いウィンドウで案内が重なった
+            // ときだけスクロールする(縦バーが出ると本文の折り返しが増えて中身が高くなる向きなので、バーは出入りを繰り返さない)。
+            // 上部の高さは、縮んでいても中身の高さのまま読める(_topSection.layout)。
+            _topScroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-top-scroll" };
+            _topScroll.AddToClassList("iroca-window__top-scroll");
+            _topScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            _topScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            _topScroll.Add(BuildTopSection());
+            root.Add(_topScroll);
 
             // 中ほど: 設定列とプレビューの列。残りいっぱいを取る。
             _body = new VisualElement { name = "iroca-body" };
@@ -209,6 +218,7 @@ namespace Iroca {
                 ShiftSettingsScrollForTopSection(entering: _stacked);
             }
             NoticeView.SetDisplay(_previewColumn, !_stacked);
+            NoticeView.SetDisplay(_topScroll, !_stacked);
             _settingsScroll.EnableInClassList("iroca-window__settings--stacked", _stacked);
             if (_stacked) {
                 // 縦並び(狭いウィンドウ)では、上部も設定列の先頭に入れる(ウィンドウいっぱいの 1 列なので、上部も一緒にスクロールする)。
@@ -217,8 +227,8 @@ namespace Iroca {
                 }
                 _settingsScroll.style.width = StyleKeyword.Null;
             } else {
-                if (_topSection.parent != rootVisualElement) {
-                    rootVisualElement.Insert(rootVisualElement.IndexOf(_toolbar) + 1, _topSection);
+                if (_topSection.parent != _topScroll.contentContainer) {
+                    _topScroll.Add(_topSection);
                 }
                 // 幅は FitSettingsColumnWidth が決める。決まるまでは比率で分ける。
                 if (force || _settingsColumnWidth <= 0f) {
