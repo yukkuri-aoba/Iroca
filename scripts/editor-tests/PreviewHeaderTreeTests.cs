@@ -284,6 +284,8 @@ namespace Iroca.EditorTests {
         // ズームの表示の幅は、いちばん大きい倍率の文字に合わせて固定する(桁が変わっても見出しの折り返しが変わらない)。
         [UnityTest]
         public IEnumerator ZoomLabel_KeepsItsWidthWhileZooming() {
+            // コマをまたぐ間にウィンドウの見回りが並べ方を決め直すので、横並びになる幅を持たせる(狭いと縦並びに戻り、見出しが隠れる)。
+            _win.position = new Rect(0f, 0f, IrocaUiConsts.Layout.SideBySideMinWidth + 400f, 800f);
             PretendDrawn();
             View.previewZoom = 1f;
             _win.RefreshSections();
@@ -294,6 +296,7 @@ namespace Iroca.EditorTests {
             for (int i = 0; i < 30 && !(label.layout.width > 1f && label.style.minWidth.value.value > 1f); i++) {
                 yield return null;
             }
+            Assert.IsTrue(Shown(header), "テストの前提: 見出しが出ている");
             if (!(label.layout.width > 1f)) {
                 Assert.Ignore("画面なしの実行で、要素が配置されない");
             }
