@@ -36,9 +36,8 @@ namespace Iroca {
                 _settingsScrollRestoring = _settingsScrollY > 0.5f;
                 _settingsScrollRestoreSince = EditorApplication.timeSinceStartup;
                 sv.verticalScroller.valueChanged += OnSettingsScrolled;
-                sv.RegisterCallback<WheelEvent>(_ => _settingsScrollRestoring = false, TrickleDown.TrickleDown);
-                sv.verticalScroller.RegisterCallback<PointerDownEvent>(_ => _settingsScrollRestoring = false,
-                    TrickleDown.TrickleDown);
+                sv.RegisterCallback<WheelEvent>(_ => OnSettingsScrollTouched(), TrickleDown.TrickleDown);
+                sv.verticalScroller.RegisterCallback<PointerDownEvent>(_ => OnSettingsScrollTouched(), TrickleDown.TrickleDown);
             }
             if (!_settingsScrollRestoring) {
                 return;
@@ -54,6 +53,63 @@ namespace Iroca {
             }
             sv.scrollOffset = new Vector2(sv.scrollOffset.x, _settingsScrollY);
             _settingsScrollRestoring = false;
+        }
+
+        // 利用者がホイールかスクロールバーを触った。待っている位置(再読み込みの後・並びを替えた後)より、そちらを優先する。
+        private void OnSettingsScrollTouched() {
+            _settingsScrollRestoring = false;
+            _settingsScrollShiftUntil = 0;
+        }
+
+        // ───────────── 縦並びと横並びが替わったとき ─────────────
+        // 縦並びでは上部(テクスチャ欄と案内)が設定列の先頭に入る。その高さの分だけ中身がずれるので、位置を足し引きして、
+        // 見ていた欄を同じ所に保つ。当てるのは、出し入れした後の中身が測られてから(配置の回の中で済むので、ずれた絵は出ない)。
+
+        // 当てる位置と、待つのをやめる時刻(0 = 待っていない)。配置は何回かに分けて決まるので、少しの間は当て直す。
+        [System.NonSerialized] private float _settingsScrollShiftTo;
+        [System.NonSerialized] private double _settingsScrollShiftUntil;
+        private const double SettingsScrollShiftWait = 0.5;
+
+        // 上部を設定列へ入れる(entering)・外す前に呼び、当てる位置を決める。
+        private void ShiftSettingsScrollForTopSection(bool entering) {
+            // 再読み込みの後の位置を待っている間は、そちらに任せる。
+            if (_settingsScroll == null || _settingsScrollRestoring) {
+                return;
+            }
+            double now = EditorApplication.timeSinceStartup;
+            // 前の足し引きがまだ当たっていなければ(境の近くを続けて行き来した)、当てるはずだった位置から数える。
+            float from = now < _settingsScrollShiftUntil ? _settingsScrollShiftTo : _settingsScroll.scrollOffset.y;
+            _settingsScrollShiftUntil = 0;
+            _settingsScrollShiftTo = ShiftedSettingsScroll(from, _topSection.layout.height, entering);
+            if (Mathf.Abs(_settingsScrollShiftTo - from) > 0.5f) {
+                _settingsScrollShiftUntil = now + SettingsScrollShiftWait;
+            }
+        }
+
+        /// <summary>
+        /// 上部(高さ <paramref name="topHeight"/>)が設定列の先頭に入る・出るときの、スクロールの位置。先頭まで戻してあるときは動かさない
+        /// (入った上部がそのまま見える)。internal はテストが見るため。
+        /// </summary>
+        internal static float ShiftedSettingsScroll(float offset, float topHeight, bool entering) {
+            if (offset <= 0.5f || float.IsNaN(topHeight)) {
+                return offset;
+            }
+            return entering ? offset + topHeight : Mathf.Max(0f, offset - topHeight);
+        }
+
+        // 設定列の中身が測られたときに呼ぶ(スクロールできる範囲は ScrollView が先に直している)。
+        private void ApplySettingsScrollShift() {
+            if (_settingsScrollShiftUntil <= 0) {
+                return;
+            }
+            if (EditorApplication.timeSinceStartup >= _settingsScrollShiftUntil) {
+                _settingsScrollShiftUntil = 0;
+                return;
+            }
+            var offset = _settingsScroll.scrollOffset;
+            if (Mathf.Abs(offset.y - _settingsScrollShiftTo) > 0.5f) {
+                _settingsScroll.scrollOffset = new Vector2(offset.x, _settingsScrollShiftTo);
+            }
         }
 
         /// <summary>設定列のスクロールの見えている高さ(殻を組む前・測る前は 0)。</summary>

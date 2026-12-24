@@ -67,7 +67,7 @@ namespace Iroca {
             _body.AddToClassList("iroca-window__body");
             root.Add(_body);
 
-            // 設定列。縦バーは常に出して、内容の量で列の中の幅を動かさない(出入りのたびに設定の行が左右にずれる)。
+            // 設定列。縦バーは横並びでも縦並びでも常に出して、内容の量で列の中の幅を動かさない(出入りのたびに設定の行が左右にずれる)。
             // 横のスクロールはしない(行は列の幅に収める)。
             _settingsScroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-settings" };
             _settingsScroll.AddToClassList("iroca-window__settings");
@@ -92,6 +92,7 @@ namespace Iroca {
                 if (UpdateSettingsLabelWidth()) {
                     RefreshLabelWidthSections();
                 }
+                ApplySettingsScrollShift();
             });
             // 縦並び(＝狭幅)ではプレビューを本体に描かない。設定列の下へ積まれると、プレビューに割ける高さも幅も足りず検分に
             // 使えないため、別ウィンドウへ切り出す導線だけを置く。ウィンドウを広げれば従来どおり本体内に戻る。
@@ -187,6 +188,9 @@ namespace Iroca {
         }
 
         private void ApplyShellMode(bool force) {
+            if (!force) {
+                ShiftSettingsScrollForTopSection(entering: _stacked);
+            }
             NoticeView.SetDisplay(_previewColumn, !_stacked);
             _settingsScroll.EnableInClassList("iroca-window__settings--stacked", _stacked);
             if (_stacked) {
@@ -194,14 +198,11 @@ namespace Iroca {
                 if (_topSection.parent != _settingsScroll.contentContainer) {
                     _settingsScroll.Insert(0, _topSection);
                 }
-                // 縦バーはあふれたときだけ出す(以前の縦並びと同じ)。
-                _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
                 _settingsScroll.style.width = StyleKeyword.Null;
             } else {
                 if (_topSection.parent != rootVisualElement) {
                     rootVisualElement.Insert(rootVisualElement.IndexOf(_toolbar) + 1, _topSection);
                 }
-                _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
                 // 幅はプレビューの列が決める(DrawPreviewColumnGUI)。決まるまでは比率で分ける。
                 if (force || _settingsColumnWidth <= 0f) {
                     _settingsColumnWidth = Mathf.Clamp(position.width * IrocaUiConsts.Layout.LeftColumnRatio,
@@ -212,6 +213,15 @@ namespace Iroca {
             // 案内のどちらを出すかは並びで決まるので、並びを替えたその場で写す(次の写し直しまで古い方が残らないように)。
             RefreshPreviewDetached();
             _debugGui.MarkDirtyRepaint();
+            if (force) {
+                // 殻を組んでいる途中。欄への写し直しは CreateGUI の最後で行う。
+                return;
+            }
+            // 並びで形の変わる欄も、並びを替えたその場で写す(一定の間隔の写し直しを待つと、前の形のまま描かれてから跳ねる)。
+            // ここから呼ぶ写し直しは殻の形(RefreshShell)を触らないので、呼び合いにはならない。
+            RefreshTopSection();
+            RefreshPreviewHeaders();
+            _exportView.RefreshSection();
         }
 
         // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の先頭。
