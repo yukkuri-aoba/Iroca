@@ -1,5 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System.Collections;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
@@ -205,14 +206,16 @@ namespace Iroca.EditorTests {
             var mode = Q<Label>(header, "iroca-preview-header-mode");
             Assert.IsTrue(Shown(mode), "スポイトを構えているのにモードが出ない");
             Assert.AreEqual(Localization.PreviewModeEyedropper + Localization.PreviewModeEscHint, mode.text);
-            Assert.AreEqual(Localization.PreviewModeTooltip, mode.tooltip);
+            Assert.AreEqual(mode.text + "\n" + Localization.PreviewModeTooltip, mode.tooltip, "欠けうる文の全文がツールチップの 1 行目に無い");
 
             _win.EyedropperZoneId = null;
             _win.RefreshSections();
             Assert.IsFalse(Shown(mode), "スポイトを外したのにモードが残る");
             _win.SetSoloZone(zone.id);
             _win.RefreshSections();
-            Assert.IsTrue(Shown(Q<Label>(header, "iroca-preview-header-solo")), "ソロ表示が出ない");
+            var solo = Q<Label>(header, "iroca-preview-header-solo");
+            Assert.IsTrue(Shown(solo), "ソロ表示が出ない");
+            StringAssert.StartsWith(solo.text + "\n", solo.tooltip, "ソロ表示の全文がツールチップの 1 行目に無い");
             _win.SetSoloZone(null);
             _win.RefreshSections();
             Assert.IsFalse(Shown(Q<Label>(header, "iroca-preview-header-solo")), "ソロ表示が残る");
@@ -231,6 +234,79 @@ namespace Iroca.EditorTests {
             _win.RefreshSections();
             Assert.AreNotEqual(ja, Q<Button>(header, "iroca-preview-header-compare").text, "ボタンの文言が切り替わらない");
             Assert.AreNotEqual(jaZoom, Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの文言が切り替わらない");
+        }
+
+        // 生成中の文: 短い計算では出さない。続けて走るなら(間が短ければ)始まりの時刻を引き継いで 1 回だけ出し、間でも消さない。
+        [Test]
+        public void StatusDelay_ShowsOnlyLongWork_AndDoesNotBlinkBetweenShortJobs() {
+            var d = new PreviewView.StatusDelay();
+            double wait;
+            Assert.IsNull(d.Update("a", false, 10.0, out wait), "始まった直後に出した");
+            Assert.AreEqual(PreviewView.StatusDelay.ShowAfterSeconds, wait, 1e-6, "出す時刻を知らせない");
+            Assert.IsNull(d.Update(null, false, 10.05, out wait), "短い計算で出した");
+            Assert.AreEqual(0.0, wait, "出していないのに消す時刻を知らせる");
+
+            // 0.05 秒の計算が 0.03 秒おきに続く(拡大中のパン)。出たら、続いている間は消えない。
+            d = new PreviewView.StatusDelay();
+            bool shown = false;
+            double t = 20.0;
+            for (int i = 0; i < 20; i++, t += 0.08) {
+                foreach (var (label, at) in new[] { ("a", t), ((string)null, t + 0.05) }) {
+                    string s = d.Update(label, false, at, out _);
+                    Assert.IsFalse(shown && s == null, $"{at - 20.0:0.00} 秒で消えた");
+                    shown |= s != null;
+                    Assert.IsTrue(s == null || at - 20.0 >= PreviewView.StatusDelay.ShowAfterSeconds - 1e-6, "早すぎる");
+                }
+            }
+            Assert.IsTrue(shown, "続けて走っているのに出ない");
+            Assert.IsNull(d.Update(null, false, t + 1.0, out _), "終わった後も残る");
+
+            // まだ絵が無い間はすぐ出し、段が替わっても出たまま。
+            d = new PreviewView.StatusDelay();
+            Assert.AreEqual("a", d.Update("a", true, 30.0, out _), "最初の 1 枚を待っている間にすぐ出ない");
+            Assert.AreEqual("b", d.Update("b", false, 30.05, out _), "最初の絵が出た後の続きの計算で消えた");
+        }
+
+        // 一度プレビューを出した後は、テクスチャの読み直しの間も操作とモードの行を消さない(見出しの高さが変わると枠と設定列が動く)。
+        [Test]
+        public void Header_KeepsItsRowsWhileTheSourceIsReloaded() {
+            PretendDrawn();
+            _win.RefreshSections();
+            var header = Header;
+            typeof(PreviewView).GetField("_loadingAtLayout", Bf).SetValue(View, true);
+            _win.RefreshSections();
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "読み込み中に操作が消えた");
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "読み込み中にモードの行が消えた");
+            Assert.AreEqual(Localization.PreviewLoadingSource, Q<Label>(header, "iroca-preview-header-generating").text,
+                "絵が無い読み込み中の文がモードの行に出ない");
+        }
+
+        // ズームの表示の幅は、いちばん大きい倍率の文字に合わせて固定する(桁が変わっても見出しの折り返しが変わらない)。
+        [UnityTest]
+        public IEnumerator ZoomLabel_KeepsItsWidthWhileZooming() {
+            PretendDrawn();
+            View.previewZoom = 1f;
+            _win.RefreshSections();
+            var header = Header;
+            Mount(header);
+            IrocaStyles.AddWindowSheet(_panelHost.rootVisualElement);
+            var label = Q<Label>(header, "iroca-preview-header-zoom-label");
+            for (int i = 0; i < 30 && !(label.layout.width > 1f && label.style.minWidth.value.value > 1f); i++) {
+                yield return null;
+            }
+            if (!(label.layout.width > 1f)) {
+                Assert.Ignore("画面なしの実行で、要素が配置されない");
+            }
+            yield return null;
+            float before = label.layout.width;
+            View.previewZoom = PreviewView.MaxZoomPercent / 100f;
+            _win.RefreshSections();
+            header.Refresh();
+            for (int i = 0; i < 5; i++) {
+                yield return null;
+            }
+            StringAssert.Contains(PreviewView.MaxZoomPercent + "%", label.text);
+            Assert.AreEqual(before, label.layout.width, 0.6f, "倍率の桁が増えると表示の幅が変わる");
         }
 
         // 前後比較の 2 枚目の上でのズームは、2 枚の間の間隔(倍率で伸びない)を数えない。画像の外のカーソルは近い縁へ丸める。

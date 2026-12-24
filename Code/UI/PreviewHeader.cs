@@ -12,7 +12,7 @@ namespace Iroca {
     /// 幅が足りなければ flex-wrap で折り返す(ズームの組は右に寄せる)。
     /// 2 行目(モードの行): クリックがいま何をするか(スポイト・ブラシ・シード指定・AI の待ち)か、使い方の案内・Scene で
     /// クリックした所が別のテクスチャだった案内と「開く」。右端に生成状態とソロ表示。
-    /// プレビューが確立していない間は題名だけ。
+    /// プレビューを一度も描いていない間は題名だけ(テクスチャの切り替え・読み直しの間は、前のまま出しておく)。
     ///
     /// 状態は <see cref="PreviewView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。書くのは要素の
     /// コールバックから PreviewView の入口へ。写し直すきっかけは、ホストの UI の版(RefreshSections)と、プレビューを描いた
@@ -41,6 +41,8 @@ namespace Iroca {
         // ズームの表示の文言(値か言語が変わったときだけ作り直す)。
         private int _zoomPercent = -1;
         private LanguageMode _zoomLang = (LanguageMode)(-1);
+        // ズームの表示の幅を測った言語。
+        private LanguageMode _zoomWidthLang = (LanguageMode)(-1);
 
         /// <param name="host">いろかのウィンドウ(見つからなければ null。そのときは隠す)。</param>
         /// <param name="shown">見出しを出すか(本体のウィンドウは、プレビューを本体に描いている間だけ)。</param>
@@ -90,6 +92,8 @@ namespace Iroca {
             top.Add(_zoomGroup);
             _zoomLabel = new Label { name = "iroca-preview-header-zoom-label" };
             _zoomLabel.AddToClassList(UssClass + "__zoom-label");
+            // 書体が決まって配置された後でないと、文字の幅を測れない。
+            _zoomLabel.RegisterCallback<GeometryChangedEvent>(_ => FixZoomLabelWidth());
             _zoomGroup.Add(_zoomLabel);
             _smooth = MakeButton("iroca-preview-header-smooth", () => View?.SetSmoothMagnify(!PreviewView.SmoothMagnify));
             _zoomGroup.Add(_smooth);
@@ -127,6 +131,7 @@ namespace Iroca {
             _modeRow.Add(_generating);
             _solo = MiniLabel("iroca-preview-header-solo");
             _solo.AddToClassList(UssClass + "__status");
+            _solo.AddToClassList(UssClass + "__solo");
             _modeRow.Add(_solo);
 
             NoticeView.SetDisplay(this, false);
@@ -205,12 +210,35 @@ namespace Iroca {
                 // 折り返しが決まり、広いウィンドウでも 2 行になってプレビューが 1 行ぶん低くなった(段 6 の撮影で見た)。
                 ZoneCard.SetText(_zoomLabel, string.Format(Localization.ZoomLabelShort, percent));
             }
+            FixZoomLabelWidth();
             ZoneCard.SetTooltip(_zoomLabel, Localization.ZoomHint);
             SetToggle(_smooth, Localization.SmoothMagnify, Localization.SmoothMagnifyTooltip, PreviewView.SmoothMagnify);
             SetToggle(_fullRes, Localization.DetailFullResolution, Localization.DetailFullResolutionTooltip,
                 PreviewView.DetailFullResolution);
             ZoneCard.SetText(_reset, Localization.ZoomReset);
             ZoneCard.SetTooltip(_reset, Localization.ZoomResetTooltip);
+        }
+
+        // ズームの表示の幅を、いちばん大きい倍率の文字の幅にそろえる。文字なりの幅だと、桁が増えただけで見出しが 2 行に折り返し、
+        // ズームの途中で枠が跳ねた(見出しの高さは設定列の幅にも効く)。測るのは言語ごとに 1 回で、測った幅は配置に依らないので、
+        // 配置の変化から呼ばれても書き続けない。
+        private void FixZoomLabelWidth() {
+            if (_zoomWidthLang == Localization.CurrentLanguage || _zoomLabel.panel == null || !(_zoomLabel.layout.width > 1f)) {
+                return;
+            }
+            float w = _zoomLabel.MeasureTextSize(string.Format(Localization.ZoomLabelShort, PreviewView.MaxZoomPercent),
+                0f, MeasureMode.Undefined, 0f, MeasureMode.Undefined).x;
+            if (!(w > 1f)) {
+                return;
+            }
+            _zoomWidthLang = Localization.CurrentLanguage;
+            _zoomLabel.style.minWidth = Mathf.Ceil(w);
+        }
+
+        // 狭いと末尾が「…」で欠ける文は、ツールチップの 1 行目に全文を出す(ゾーン名・テクスチャ名・Esc の案内が読めるように)。
+        private static void SetElidedText(Label l, string text, string tooltip) {
+            ZoneCard.SetText(l, text);
+            ZoneCard.SetTooltip(l, text + "\n" + tooltip);
         }
 
         private void RefreshModeRow(PreviewView view) {
@@ -222,16 +250,15 @@ namespace Iroca {
             }
             NoticeView.SetDisplay(_mode, mode != null);
             if (mode != null) {
-                ZoneCard.SetText(_mode, mode);
-                ZoneCard.SetTooltip(_mode, Localization.PreviewModeTooltip);
+                SetElidedText(_mode, mode, Localization.PreviewModeTooltip);
             }
 
             // 灰色のヒントと見分けられるよう、案内と「開く」の後ろに薄い色を敷く。
             bool sceneOther = hint == PreviewView.IdleHint.SceneOther;
             NoticeView.SetDisplay(_sceneOther, sceneOther);
             if (sceneOther) {
-                ZoneCard.SetText(_sceneOtherLabel, string.Format(Localization.SceneClickOtherTextureFormat, other.name));
-                ZoneCard.SetTooltip(_sceneOtherLabel, Localization.SceneClickOtherTextureTooltip);
+                SetElidedText(_sceneOtherLabel, string.Format(Localization.SceneClickOtherTextureFormat, other.name),
+                    Localization.SceneClickOtherTextureTooltip);
                 ZoneCard.SetText(_sceneOpen, Localization.SceneClickOpen);
                 ZoneCard.SetTooltip(_sceneOpen, Localization.SceneClickOpenTooltip);
                 SetBackground(_sceneOther, IrocaColors.SceneOtherNotice);
@@ -240,25 +267,24 @@ namespace Iroca {
             bool showHint = hint == PreviewView.IdleHint.ContextMenu || hint == PreviewView.IdleHint.SceneClick;
             NoticeView.SetDisplay(_hint, showHint);
             if (hint == PreviewView.IdleHint.ContextMenu) {
-                ZoneCard.SetText(_hint, Localization.ContextMenuHint);
-                ZoneCard.SetTooltip(_hint, Localization.ContextMenuHintTooltip);
+                SetElidedText(_hint, Localization.ContextMenuHint, Localization.ContextMenuHintTooltip);
             } else if (hint == PreviewView.IdleHint.SceneClick) {
-                ZoneCard.SetText(_hint, Localization.SceneClickHint);
-                ZoneCard.SetTooltip(_hint, Localization.SceneClickHintTooltip);
+                SetElidedText(_hint, Localization.SceneClickHint, Localization.SceneClickHintTooltip);
             }
 
-            string generating = view.CurrentGeneratingLabel();
-            bool busy = generating.StartsWith(GeneratingGlyph, StringComparison.Ordinal);
-            NoticeView.SetDisplay(_generatingIcon, busy);
-            ZoneCard.SetText(_generating, busy ? generating.Substring(GeneratingGlyph.Length).TrimStart() : generating);
+            string generating = view.HeaderStatusText();
+            NoticeView.SetDisplay(_generatingIcon, generating != null);
+            if (generating != null && generating.StartsWith(GeneratingGlyph, StringComparison.Ordinal)) {
+                generating = generating.Substring(GeneratingGlyph.Length).TrimStart();
+            }
+            ZoneCard.SetText(_generating, generating ?? " ");
 
             var solo = view.SoloZone;
             NoticeView.SetDisplay(_solo, solo != null);
             if (solo != null) {
                 string zoneName = string.IsNullOrEmpty(solo.name) ? Localization.UnnamedZone : solo.name;
-                ZoneCard.SetText(_solo, string.Format(Localization.PreviewSoloFormat, zoneName));
-                ZoneCard.SetTooltip(_solo, Localization.PreviewSoloTooltip);
-                var color = IrocaColors.ActiveMaskTarget;
+                SetElidedText(_solo, string.Format(Localization.PreviewSoloFormat, zoneName), Localization.PreviewSoloTooltip);
+                var color = IrocaColors.SoloText;
                 if (_solo.style.color != color) {
                     _solo.style.color = color;
                 }

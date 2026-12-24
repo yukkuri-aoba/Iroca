@@ -372,6 +372,8 @@ namespace Iroca {
         [System.NonSerialized] private bool _deferredAtLayout;
         // Draw が Layout のときに見た、原本を別スレッドで読んでいる途中か(同じフレームの他のイベントもそれで描く)。
         [System.NonSerialized] private bool _loadingAtLayout;
+        // 最後に描いたときの原本と拡大表示の土台の寸法。原本を読み直している間は今の寸法が 0 なので、前の絵をこれで並べる。
+        [System.NonSerialized] private Vector2Int _drawnSource, _drawnDetail;
         internal void DeferSourceLoad() => _pipeline?.DeferSourceLoad();
         internal void EndSourceLoadDeferral() => _pipeline?.EndSourceLoadDeferral();
 
@@ -399,7 +401,7 @@ namespace Iroca {
         public void SkipProxyOnce() => _pipeline?.SkipProxyOnce();
 
         /// <summary>
-        /// ソース画素が変わったとき（テクスチャ差し替え・セッションリセット・エクスポートで
+        /// ソース画素が変わったとき（テクスチャ差し替え・取り込み直し・エクスポートで
         /// 元ファイルを上書き）に、その画素から導かれた状態を漏れなく捨てる(<see cref="PreviewPipeline.InvalidateSourceCache"/>)。
         /// 表示の側は <see cref="OnSourceInvalidated"/> で捨てる。
         /// </summary>
@@ -556,35 +558,47 @@ namespace Iroca {
             // ここで Read/Write を別途要求しない（PNG/JPG は Read/Write なしで表示できる）。
             // PNG は別スレッドで読み、読み終えるまでは案内だけを出す(エディタを止めない)。読んでいるかは Layout のときに
             // 決める(同じフレームの他のイベントも同じものを描く)。
+            // 同じテクスチャの読み直し(上書き保存・取り込み直し)なら、前の絵を描き続ける(held。絵が消えて戻らないように)。その間は
+            // 入力を受けず、計算と拡大表示も進めない(原本の画素がまだ無い。寸法は最後に描いたときのもので並べる)。
             var sourceState = PollSource(sourceTexture);
             if (Event.current.type == EventType.Layout) {
                 _loadingAtLayout = sourceState == SourceState.Loading;
             }
-            if (_loadingAtLayout || sourceState == SourceState.Loading) {
-                _headerShowsControls = false;
-                EditorGUILayout.LabelField(Localization.PreviewLoadingSource);
+            bool held = _loadingAtLayout || sourceState == SourceState.Loading;
+            if (held && (!HasFrameForCurrentTexture || _drawnSource.x <= 0)) {
+                // 見出しは消さない(一度プレビューを出した後は、切り替えのたびに見出しの高さが変わり、枠と設定列が動いて戻った)。
+                // 見出しを出しているなら、文はそのモードの行に出る(CurrentGeneratingLabel)。
+                if (!_headerShowsControls) {
+                    EditorGUILayout.LabelField(Localization.PreviewLoadingSource);
+                }
                 return;
             }
-            if (sourceState == SourceState.Unavailable) {
+            if (!held && sourceState == SourceState.Unavailable) {
                 _headerShowsControls = false;
                 return;
             }
 
-            ApplyPendingResults();
-            // 「元の解像度」を切り替えた直後なら、拡大表示の土台を合わせる(このフレームの拡大表示の寸法を決める前に)。
-            SyncDetailResolution();
-            // 作り直しの状態機械(ドラッグ中はプロキシで追従し、手を止めるか離したら確定する)。
-            _pipeline.Tick(pointerHeld: PointerHeld);
+            if (!held) {
+                ApplyPendingResults();
+                // 「元の解像度」を切り替えた直後なら、拡大表示の土台を合わせる(このフレームの拡大表示の寸法を決める前に)。
+                SyncDetailResolution();
+                // 作り直しの状態機械(ドラッグ中はプロキシで追従し、手を止めるか離したら確定する)。
+                _pipeline.Tick(pointerHeld: PointerHeld);
+            }
 
             UpdatePixelsPerPoint();
             var maskView = _host._maskView;
-            TickMaskOverlay(maskView);
+            if (!held) {
+                TickMaskOverlay(maskView);
+            }
             TickAppearance();
 
             if (!HasFrameForCurrentTexture) {
-                // 初回生成中(別のテクスチャへ切り替えた直後も)はまだ見出しに操作とモードの行が無いので、生成状態だけ単独の 1 行で表示する。
-                _headerShowsControls = false;
-                EditorGUILayout.LabelField(CurrentGeneratingLabel());
+                // 初回生成中(開いた直後)はまだ見出しに操作とモードの行が無いので、生成状態だけ単独の 1 行で表示する。別のテクスチャへ
+                // 切り替えたときは見出しを出したままで、文はそのモードの行に出る(2 か所に出さない)。
+                if (!_headerShowsControls) {
+                    EditorGUILayout.LabelField(CurrentGeneratingLabel());
+                }
                 return;
             }
 
@@ -598,14 +612,18 @@ namespace Iroca {
                 _ = maskView.MeshParts?.FoundForDrawing;
             }
 
-            int srcW = TrueSourceW;
-            int srcH = TrueSourceH;
+            if (!held) {
+                _drawnSource = new Vector2Int(TrueSourceW, TrueSourceH);
+                _drawnDetail = new Vector2Int(DetailW, DetailH);
+            }
+            int srcW = _drawnSource.x;
+            int srcH = _drawnSource.y;
             float scale = (srcW > IrocaConsts.Preview.MaxSize || srcH > IrocaConsts.Preview.MaxSize)
                 ? IrocaConsts.Preview.MaxSize / (float)Mathf.Max(srcW, srcH)
                 : 1f;
             // 拡大表示の座標の土台(取り込み後の寸法で映すときはその寸法)と、その 1 画素あたりのプレビューテクスチャの画素数。
             // 取り込みで縦横比が変わると縦と横で違うので、細かい方で拡大表示の要否を決める。
-            int detW = DetailW, detH = DetailH;
+            int detW = _drawnDetail.x, detH = _drawnDetail.y;
             float detScale = detW > 0 && detH > 0 ? scale * Mathf.Min((float)srcW / detW, (float)srcH / detH) : scale;
 
             // プレビュー枠の幅は「カラムの見えている幅」に固定する。ExpandWidth(true) だと
@@ -652,10 +670,12 @@ namespace Iroca {
             // 大きく表示しているとき(拡大したとき・広いウィンドウの全体表示)、低解像度プレビューの
             // 引き伸ばしではなくソース解像度から作り直したクロップを出す。前後比較では同じ切り出しを
             // 変更前・変更後の両方に重ねる。
-            bool detailActive = detScale < 1f &&
+            bool detailActive = !held && detScale < 1f &&
                                 DetailPreviewView.NeedsDetail(effZoom, _pixelsPerPoint);
             // 計算の側へ、拡大表示が要るかを伝える(要る間だけ、取り込み後の寸法へ縮めた原本・出力を作る)。
-            _pipeline.DetailWanted = detailActive;
+            if (!held) {
+                _pipeline.DetailWanted = detailActive;
+            }
 
             float displayW = previewTexture.width * effZoom;
             float displayH = previewTexture.height * effZoom;
@@ -814,10 +834,49 @@ namespace Iroca {
             // (以前は描く前に前のフレームの矩形で決めていたので、ズームした直後は 1 コマ古い範囲を切り出していた)。
             if (detailActive) {
                 TickDetailGeneration(detScale, effZoom, panelCount, srcW, srcH);
-            } else {
+            } else if (!held) {
                 ReleaseDetailWhileNotZoomed();
             }
 
+            if (!held) {
+                HandleFrameInput(activePreviewRect, zoomHitRect, beforePanRect, maxZoom, overflowsFrame, srcW, srcH);
+            }
+
+            EditorGUILayout.EndScrollView();
+            if (Event.current.type == EventType.Repaint) {
+                var frame = GUILayoutUtility.GetLastRect();
+                _previewFrameScreenRect = new Rect(GUIUtility.GUIToScreenPoint(frame.position), frame.size);
+                _previewFrameSize = frame.size;
+            }
+            if (!held) {
+                HandleZoomOutsideFrame(zoomHitRect, maxZoom);
+            }
+
+            // スクロールビューの実幅を測り、次フレームの詳細クロップ可視範囲に使う。
+            // Repaint 時のみ有効値が返るため、そのときだけ更新する。値が変わったら追い再描画を
+            // 1 回要求し、旧幅ベースの表示が画面に固定されないようにする(
+            // 幅はレイアウト高に影響しないため追い再描画がループすることはない)。
+            if (Event.current.type == EventType.Repaint) {
+                float vw = GUILayoutUtility.GetLastRect().width;
+                if (vw > 1f && Mathf.Abs(vw - _viewportWidth) > 0.5f) {
+                    _viewportWidth = vw;
+                    _host.RequestPreviewRepaint();
+                }
+            }
+
+            EditorGUILayout.Space(4);
+        }
+
+        /// <summary>
+        /// 枠の中の入力(ズーム・スポイト・シード・ブラシ・右クリック・パン)。<see cref="DrawFrame"/> が枠のスクロールビューの中で呼ぶ
+        /// (読み直しの間の前の絵には呼ばない)。
+        /// </summary>
+        /// <param name="activePreviewRect">変更後の画像の矩形。</param>
+        /// <param name="zoomHitRect">画像の矩形(前後比較では 2 枚をまたぐ)。</param>
+        /// <param name="beforePanRect">前後比較の変更前の画像の矩形(無ければ幅 0)。</param>
+        private void HandleFrameInput(Rect activePreviewRect, Rect zoomHitRect, Rect beforePanRect, float maxZoom,
+            bool overflowsFrame, int srcW, int srcH) {
+            var maskView = _host._maskView;
             HandlePreviewGlobalInput(zoomHitRect, maxZoom);
 
             // スポイト・シード指定とマスクペイントは排他。ペイントに入ったら解除する(武装は IrocaWindow.ArmEyedropper がブラシを切る)。
@@ -885,28 +944,6 @@ namespace Iroca {
                 bool leftDragPans = !maskView.maskPaintActive && !eyedropperArmed && !seedPickArmed;
                 HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect, beforeLeftDragPans: !eyedropperArmed);
             }
-
-            EditorGUILayout.EndScrollView();
-            if (Event.current.type == EventType.Repaint) {
-                var frame = GUILayoutUtility.GetLastRect();
-                _previewFrameScreenRect = new Rect(GUIUtility.GUIToScreenPoint(frame.position), frame.size);
-                _previewFrameSize = frame.size;
-            }
-            HandleZoomOutsideFrame(zoomHitRect, maxZoom);
-
-            // スクロールビューの実幅を測り、次フレームの詳細クロップ可視範囲に使う。
-            // Repaint 時のみ有効値が返るため、そのときだけ更新する。値が変わったら追い再描画を
-            // 1 回要求し、旧幅ベースの表示が画面に固定されないようにする(
-            // 幅はレイアウト高に影響しないため追い再描画がループすることはない)。
-            if (Event.current.type == EventType.Repaint) {
-                float vw = GUILayoutUtility.GetLastRect().width;
-                if (vw > 1f && Mathf.Abs(vw - _viewportWidth) > 0.5f) {
-                    _viewportWidth = vw;
-                    _host.RequestPreviewRepaint();
-                }
-            }
-
-            EditorGUILayout.Space(4);
         }
 
         /// <summary>
@@ -1057,13 +1094,16 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 生成状態の文言。プレビュー確立後は見出しのモードの行(PreviewHeader)の右端、初回生成中は欄の中の単独の 1 行に出す。
+        /// 生成状態の文言。プレビュー確立後は見出しのモードの行(PreviewHeader)の右端(<see cref="HeaderStatusText"/> が少し遅らせる)、
+        /// 初回生成中は欄の中の単独の 1 行に出す。
         /// GUILayout は呼ばない。
         /// </summary>
         internal string CurrentGeneratingLabel() {
             // 非生成時は空白 " "(初回生成中の 1 行の高さを保つ)。詳細プレビュー生成も同じ表示に統一する（c107e85）。
             string generatingLabel;
-            if (IsGenerating) {
+            if (_loadingAtLayout) {
+                generatingLabel = Localization.PreviewLoadingSource;
+            } else if (IsGenerating) {
                 generatingLabel = Localization.GeneratingPreview;
             } else if (DetailView.detailJob.IsRunning || (_pipeline != null && _pipeline.BuildingDetailBases)) {
                 generatingLabel = Localization.GeneratingDetailPreview;
@@ -1071,6 +1111,72 @@ namespace Iroca {
                 generatingLabel = " ";
             }
             return generatingLabel;
+        }
+
+        // 見出しの生成状態の文を遅らせる記録。
+        [System.NonSerialized] private StatusDelay _statusDelay;
+
+        /// <summary>
+        /// 見出しのモードの行に出す生成状態の文(出さないなら null)。短い計算(拡大中のパンの切り出し・スライダーの追従)のたびに出入り
+        /// して点滅しないよう、しばらく続いてから出す(<see cref="StatusDelay"/>)。まだ絵が無い間はすぐ出す。
+        /// </summary>
+        internal string HeaderStatusText() {
+            string label = CurrentGeneratingLabel();
+            string shown = _statusDelay.Update(string.IsNullOrWhiteSpace(label) ? null : label,
+                immediate: !HasFrameForCurrentTexture, EditorApplication.timeSinceStartup, out double wait);
+            if (wait > 0) {
+                // 見出しへ写すのはプレビューを描いた後なので、出す(消す)時刻に描き直しを頼む(走っている間の見回りは 0.25 秒ごとで、
+                // 任せると出るのが遅れる)。
+                _host.RequestRepaintAfter(wait);
+            }
+            return shown;
+        }
+
+        /// <summary>
+        /// 状態の文を、始まってから <see cref="ShowAfterSeconds"/> たつまで出さない。終わってから <see cref="JoinGapSeconds"/> の間に
+        /// 次が始まれば続きとみなす(始まりの時刻を引き継ぎ、出していた文もその間は消さない)。引き継がないと、短い計算が続く間は
+        /// いつまでも出ないか、出入りを繰り返す。
+        /// </summary>
+        internal struct StatusDelay {
+            internal const double ShowAfterSeconds = 0.3;
+            internal const double JoinGapSeconds = 0.1;
+
+            private bool _busy;
+            private double _since, _endedAt;
+            private string _shown;
+
+            /// <param name="label">今の状態の文(何も走っていなければ null)。</param>
+            /// <param name="immediate">待たずに出すか(出した後は、待った後と同じに扱う)。</param>
+            /// <param name="wait">この秒数の後に出す・消すものが変わる(0 = 変わらない)。</param>
+            /// <returns>出す文(出さないなら null)。</returns>
+            public string Update(string label, bool immediate, double now, out double wait) {
+                wait = 0;
+                if (label != null) {
+                    if (!_busy) {
+                        _busy = true;
+                        if (_endedAt <= 0 || now - _endedAt > JoinGapSeconds) {
+                            _since = now;
+                        }
+                    }
+                    if (immediate) {
+                        _since = System.Math.Min(_since, now - ShowAfterSeconds);
+                    }
+                    wait = System.Math.Max(0, _since + ShowAfterSeconds - now);
+                    _shown = wait > 0 ? null : label;
+                    return _shown;
+                }
+                if (_busy) {
+                    _busy = false;
+                    _endedAt = now;
+                }
+                if (_shown != null) {
+                    wait = System.Math.Max(0, _endedAt + JoinGapSeconds - now);
+                    if (wait <= 0) {
+                        _shown = null;
+                    }
+                }
+                return _shown;
+            }
         }
 
         /// <summary>
@@ -1125,7 +1231,8 @@ namespace Iroca {
         // 段 6 までは Draw の頭で IMGUI として描き、1 行に収まるかを文字の幅の手計算で決め(HeaderLayout)、枠より上の高さを
         // 前の描画で測っていた(_chromeAboveViewportH)。今は欄の外に UI Toolkit で並べ、並びは flex-wrap、高さは配置が決める。
 
-        // 見出しに操作(比較・差分・元を表示・ズーム)とモードの行を出すか。プレビューが確立して描けたときだけ(それまでは題名だけ)。
+        // 見出しに操作(比較・差分・元を表示・ズーム)とモードの行を出すか。プレビューを描けたら出し(それまでは題名だけ)、読み込み中・
+        // 計算中は前のまま。消すのは、テクスチャが無い・読めない・Play 中の待ちのときだけ。
         [System.NonSerialized] private bool _headerShowsControls;
         // 「元を表示」を押しているか(見出しのボタンを押している間だけ)。
         [System.NonSerialized] private bool _peekHeld;
@@ -1146,6 +1253,9 @@ namespace Iroca {
 
         /// <summary>「アバターの色」ボタンを出すか(最後の Layout で決めた値)。</summary>
         internal bool AppearanceAvailable => _appearanceAvailableAtLayout;
+
+        /// <summary>見出しに出すズームの値の最大(%)。見出しは、この値の文字が入る幅をいつも取る。</summary>
+        internal static int MaxZoomPercent => Mathf.RoundToInt(ZoomStops[ZoomStops.Length - 1] * 100f);
 
         /// <summary>見出しに出すズームの値(%)。</summary>
         internal int ZoomPercent => Mathf.RoundToInt(previewZoom * 100f);

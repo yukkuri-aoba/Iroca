@@ -1002,10 +1002,13 @@
     margin-left: auto;
 }
 
+/* 幅は、いちばん大きい倍率の文字に合わせて C# が決める(PreviewHeader.FixZoomLabelWidth)。桁が変わっても % の位置が動かないよう
+   右に寄せる。 */
 .iroca-preview-header__zoom-label {
     margin: 0 3px;
     padding: 0;
     flex-shrink: 0;
+    -unity-text-align: middle-right;
 }
 
 .iroca-preview-header__button {
@@ -1048,6 +1051,16 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+/* 右の状態(生成中・ソロ表示)は縮めない。左の文と分け合って縮めると、生成中の文が出入りするたびに両方が欠けて戻る。 */
+.iroca-preview-header__status {
+    flex-shrink: 0;
+}
+
+/* ソロ表示は長いゾーン名で行を埋めないように、半分までで欠けさせる(全文はツールチップ)。 */
+.iroca-preview-header__solo {
+    max-width: 50%;
 }
 
 .iroca-preview-header__spacer {

@@ -10,6 +10,11 @@ namespace Iroca {
                 ? new Color(0.45f, 0.65f, 0.95f)
                 : new Color(0.30f, 0.55f, 0.85f);
 
+        // プレビューの見出しの「ソロ表示中」の文字。枠線向けの ActiveMaskTarget は、ライトのスキンの灰色の地では小さい文字が読めない
+        // (コントラスト約 2:1)ので、ライトだけ濃くする(約 5:1)。
+        public static Color SoloText =>
+            EditorGUIUtility.isProSkin ? ActiveMaskTarget : new Color(0.05f, 0.30f, 0.60f);
+
         // エディタのウィンドウ地の色（Unity 既定の Pro / Personal スキン）。下の要素に重ねて描く帯の下地に使う。
         public static Color WindowBackground =>
             EditorGUIUtility.isProSkin
