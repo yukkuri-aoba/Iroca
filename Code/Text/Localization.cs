@@ -407,8 +407,8 @@ namespace Iroca {
             ? "AI 提案（実験的）: プレビューを右クリックして「ここも塗る / ここは塗らない / この部分だけ塗る」を選ぶと、\nクリックした場所の部分を AI が見分けて、メニューの見出しのゾーンに当てます\nここでは見分ける粒度を選べます。推論の進み具合も確認できます"
             : "AI Suggest (experimental): right-click the preview and choose \"Paint here too / Don't paint here / Paint only this part\";\nthe AI finds the part you clicked and applies it to the zone shown at the top of the menu\nHere you can set the granularity and see the inference status.";
         public static string AiSuggestNoModelInEditor => IsJapanese
-            ? "AI モデルが未取得です。いろか本体ウィンドウ上部の案内から取得してください。"
-            : "The AI model has not been downloaded yet. Get it from the notice at the top of the main Iroca window.";
+            ? "AI モデルが未取得です。プレビューの右クリックの「AI を導入する…」から取得できます。"
+            : "The AI model has not been downloaded yet. Right-click the preview and choose \"Set Up the AI…\" to get it.";
         public static string MaskHintContextMenu => Keys(IsJapanese
             ? "プレビューを右クリックすると「ここも塗る / ここは塗らない / この部分だけ塗る」を、AI が見分けた部分やメッシュの形で当てられます（Ctrl+Z で 1 手ずつ戻せます）"
             : "Right-click the preview to apply \"Paint Here Too / Don't Paint Here / Paint Only This Part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)");
@@ -838,6 +838,10 @@ namespace Iroca {
         public static string DisabledDuringJob => IsJapanese
             ? "処理の途中なので使えません。終わるまで待つか、下の帯のボタンで止めてください。"
             : "Not available while processing. Wait until it finishes, or stop it with the button in the bar at the bottom.";
+        // マスク編集ウィンドウ用。止める帯はいろかのウィンドウにしか無い(ボタンの名前は処理によって違うので書かない)。
+        public static string BrushPaletteDisabledDuringJob => IsJapanese
+            ? "処理の途中なので使えません。終わるまで待つか、いろかのウィンドウの下端の帯で止めてください。"
+            : "Not available while processing. Wait until it finishes, or stop it in the bar at the bottom of the Iroca window.";
         public static string ExportDisabledNoTexture => IsJapanese
             ? "テクスチャを開いていないので使えません。上の「元テクスチャ」でテクスチャを選んでください。"
             : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
@@ -927,8 +931,9 @@ namespace Iroca {
         public static string MaskCurrentTargetTooltip => IsJapanese
             ? "「マスクを編集…」で開くウィンドウが、いまどのマスクを対象にしているかの表示です\n切り替えはそのウィンドウの「編集対象」「マスクの種類」で行います"
             : "Shows which mask the editing window currently targets\nSwitch it with \"Edit Target\" and \"Mask Type\" in that window.";
+        // {0} = 対象(ゾーンの名前か共通)、{1} = 種類(除外 / 含める)。長い名前は末尾を省略するので、種類を先に書く。
         public static string ClearMaskTargetFormat => IsJapanese
-            ? "このマスクをクリア（{0} / {1}）" : "Clear This Mask ({0} / {1})";
+            ? "{1}マスクをクリア（{0}）" : "Clear {1} Mask ({0})";
         public static string BrushPaletteNoHost => IsJapanese
             ? "いろかウィンドウが開いていません。"
             : "The Iroca window is not open.";
@@ -990,12 +995,16 @@ namespace Iroca {
         public static string AiSuggestRestartLaterTooltip => IsJapanese
             ? "この案内を閉じます（このまま使えることが多いですが、AI が動かないときは Unity を再起動してください）"
             : "Dismiss this notice (it usually works as-is; if the AI doesn't run, restart Unity).";
-        public static string AiSuggestLoadingModel => IsJapanese ? "モデルを読み込み中…" : "Loading model...";
-        public static string AiSuggestEncoding => IsJapanese ? "画像を解析中…" : "Analyzing image...";
-        public static string AiSuggestDecoding => IsJapanese ? "提案を生成中…" : "Generating proposal...";
+        public static string AiSuggestLoadingModel => IsJapanese ? "モデルを読み込み中…" : "Loading model…";
+        public static string AiSuggestEncoding => IsJapanese ? "画像を解析中…" : "Analyzing image…";
+        public static string AiSuggestDecoding => IsJapanese ? "提案を生成中…" : "Generating proposal…";
+        // 状態の文のすぐ後ろへ続ける(英語は空白で始める)。狭い帯の 1 行に入れるので短くし、説明はツールチップに出す。
         public static string AiSuggestPendingClicksFormat => IsJapanese
-            ? "処理待ちクリック {0} 件（順に反映されます）"
-            : "{0} click(s) queued (applied in order)";
+            ? "（待ち {0} 件）"
+            : " ({0} queued)";
+        public static string AiSuggestPendingClicksTooltip => IsJapanese
+            ? "AI が処理しています。「待ち」はこれから反映する右クリックの数で、押した順に反映します"
+            : "The AI is working. \"queued\" is the number of right-clicks still to be applied; they are applied in order.";
         public static string AiSuggestOpenModelFolder => IsJapanese ? "モデルフォルダを開く" : "Open Model Folder";
         public static string AiSuggestOpenModelFolderTooltip => IsJapanese
             ? "モデルファイル（.onnx）を配置するフォルダをエクスプローラーで開きます"
@@ -1132,6 +1141,8 @@ namespace Iroca {
 
         public static string MaskTarget => IsJapanese ? "編集対象" : "Edit Target";
         public static string MaskTargetCommon => IsJapanese ? "共通マスク（全ゾーン）" : "Common Mask (All Zones)";
+        // 幅の決まったボタンの中で使う、共通マスクの短い名前。
+        public static string MaskTargetCommonShort => IsJapanese ? "共通" : "Common";
         public static string MaskTargetTooltip => IsJapanese
             ? "編集するマスクを選びます\n・共通マスク: どのゾーンでも塗らない所\n・各ゾーン: そのゾーンだけの「除外」と「含める」\n「含める」はゾーンを選んだときだけ編集できます\n「塗る／消す」とプレビューの右クリック操作は、ここで選んだマスクに働きます"
             : "Choose which mask to edit\n- Common: areas no zone paints\n- Per-zone: that zone's Exclude and Include areas\nInclude can only be edited when a zone is selected\nPaint / Erase and the preview's right-click actions apply to the mask selected here.";

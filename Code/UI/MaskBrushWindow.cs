@@ -105,6 +105,16 @@ namespace Iroca {
             _nextPollAt = EditorApplication.timeSinceStartup + PollInterval;
             _watch.Copied(_host);
             _palette.Refresh();
+            RefreshTitle();
+        }
+
+        // タブの名前を今の言語に合わせる(OnEnable で入れるだけだと、言語を替えても開き直すまで前の言語のまま)。
+        // 同じ GUIContent の字だけを書き換えるとタブが描き直されないことがあるので、替わったときに新しく作って入れる。
+        private void RefreshTitle() {
+            string title = Localization.MaskEditWindowTitle;
+            if (titleContent.text != title) {
+                titleContent = new GUIContent(title, titleContent.image);
+            }
         }
 
         // ブラシ/AI の状態はメインウィンドウ側で変わる（Esc＝ClearPreviewInteractionModes による

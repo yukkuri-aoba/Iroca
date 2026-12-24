@@ -294,9 +294,24 @@
     padding: 2px 2px 4px 2px;
 }
 
+/* 処理中の案内。本体のジョブの帯と同じく下端に重ねる(中身を押し下げない)。 */
+.iroca-brush__job {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-bottom: 2px;
+    background-color: var(--unity-colors-window-background);
+}
+
 .iroca-brush__row {
     flex-direction: row;
     align-items: center;
+}
+
+/* 2 つのボタンの行の両端を、ほかの行(標準の欄・ボタンの左右の余白 3px)にそろえる(ボタンの 1px と合わせて 3px)。 */
+.iroca-brush__pair {
+    padding: 0 2px;
 }
 
 .iroca-brush__pair-button {
@@ -328,9 +343,22 @@
     margin: 6px 3px 2px 3px;
 }
 
-.iroca-brush__granularity-label {
-    width: 70px;
+/* 編集対象・ブラシサイズ・提案の粒度のラベル。幅と余白を同じにして、右の欄の始まりを縦にそろえる。日英のどの字も入り、
+ * いちばん狭いウィンドウ(280px)でも粒度の 3 つのボタンに字が入る幅。 */
+.iroca-brush__field-label {
+    width: 76px;
+    min-width: 76px;
     flex-shrink: 0;
+    margin-right: 2px;
+    padding-left: 1px;
+    padding-right: 0;
+}
+
+.iroca-brush__granularity {
+    padding-right: 3px;
+}
+
+.iroca-brush__granularity-label {
     margin-left: 3px;
 }
 
@@ -357,6 +385,13 @@
 
 .iroca-brush__first-action {
     margin-top: 8px;
+}
+
+/* 長いゾーン名は「…」に省略する(全文はツールチップ)。 */
+.iroca-brush__clear {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* ───── インスペクター(IrocaRecolorEditor・IrocaRecipeEditor) ───── */

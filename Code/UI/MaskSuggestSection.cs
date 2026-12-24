@@ -97,7 +97,7 @@ namespace Iroca {
             if (pending < minCount) {
                 return status;
             }
-            return status + "  " + string.Format(Localization.AiSuggestPendingClicksFormat, pending);
+            return status + string.Format(Localization.AiSuggestPendingClicksFormat, pending);
         }
 
         /// <summary>

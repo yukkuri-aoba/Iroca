@@ -24,7 +24,8 @@ namespace Iroca {
 
         private readonly VisualElement _missingHost;
         private readonly HelpBox _noTexture;
-        private readonly HelpBox _jobNotice;
+        private readonly VisualElement _jobNotice;
+        private readonly HelpBox _jobNoticeText;
         private readonly ScrollView _scroll;
         private readonly VisualElement _content;
 
@@ -49,6 +50,7 @@ namespace Iroca {
         private readonly Button _downloadCancel;
         private readonly HelpBox _downloadError, _recheckOk;
         private readonly Button _recheckButton;
+        private readonly VisualElement _aiNotes;
         private readonly HelpBox _noZone, _floodWarning, _emptyProposal, _commitNote;
         private readonly Button _emptyProposalRestart;
 
@@ -79,10 +81,6 @@ namespace Iroca {
             _noTexture = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-no-texture" };
             Add(_noTexture);
 
-            // 書き出し・手動の自動調整の間は操作を止める(本体・別ウィンドウのプレビューと同じ条件)。止めている理由を上に出す。
-            _jobNotice = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-job" };
-            Add(_jobNotice);
-
             // ウィンドウを小さくしても下端の操作(取り消し・クリア)に届くよう、中身はスクロールできるようにする。
             _scroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-brush-scroll" };
             _scroll.AddToClassList(UssClass + "__scroll");
@@ -92,9 +90,18 @@ namespace Iroca {
             _content.AddToClassList(UssClass + "__content");
             _scroll.Add(_content);
 
+            // 書き出し・手動の自動調整の間は操作を止める(本体・別ウィンドウのプレビューと同じ条件)。止めている理由は、本体のジョブの帯と
+            // 同じく下端に重ねて出す(場所を取ると、始まりと終わりに中身全体が上下に動く。この間は下の操作を押せないので隠れてよい)。
+            _jobNotice = new VisualElement { name = "iroca-brush-job" };
+            _jobNotice.AddToClassList(UssClass + "__job");
+            _jobNoticeText = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-job-text" };
+            _jobNotice.Add(_jobNoticeText);
+            Add(_jobNotice);
+
             // 1. 対象ゾーン。ここに無いと「塗る直前にメインウィンドウへ視線を往復する」ことになる
             //    (元はメインの左カラムにあり、スクロールしないと見えなかった)。
-            _target = new PopupField<int>("", _targetChoices, 0, FormatTarget, FormatTarget) { name = "iroca-brush-target" };
+            _target = new PopupField<int>("", _targetChoices, 0, FormatTarget, FormatTargetItem) { name = "iroca-brush-target" };
+            _target.labelElement.AddToClassList(UssClass + "__field-label");
             _target.RegisterValueChangedCallback(e => Act(mv => mv.SelectMaskTarget(e.newValue)));
             _content.Add(_target);
             // 無効のゾーンへ塗っても合成に入らないので、塗る前に分かるようにする。
@@ -121,6 +128,7 @@ namespace Iroca {
             _brushSize = new SliderInt("", MaskPaintView.BrushSizeMin, MaskPaintView.BrushSizeMax) {
                 name = "iroca-brush-size", showInputField = true,
             };
+            _brushSize.labelElement.AddToClassList(UssClass + "__field-label");
             _brushSize.RegisterValueChangedCallback(e => Act(mv => mv.SetBrushSize(e.newValue)));
             _content.Add(_brushSize);
 
@@ -132,7 +140,9 @@ namespace Iroca {
             _ai.Add(_aiHeader);
             var granularityRow = new VisualElement { name = "iroca-brush-granularity" };
             granularityRow.AddToClassList(UssClass + "__row");
+            granularityRow.AddToClassList(UssClass + "__granularity");
             _granularityLabel = new Label();
+            _granularityLabel.AddToClassList(UssClass + "__field-label");
             _granularityLabel.AddToClassList(UssClass + "__granularity-label");
             granularityRow.Add(_granularityLabel);
             for (int i = 0; i < _granularity.Length; i++) {
@@ -185,18 +195,6 @@ namespace Iroca {
             _recheck.Add(_recheckButton);
             _ai.Add(_recheck);
 
-            // 効果が出ない/外した場合の注意書き。クリック 1 回で即マスクへ反映されるため(積み上げ・確定ボタンは無い)、
-            // 「反映されない」に先に気づけるよう出す。「追加先」の明示はここには置かない(数行上に対象と種類が見えている)。
-            _noZone = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-no-zone" };
-            _ai.Add(_noZone);
-            _floodWarning = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-flood" };
-            _ai.Add(_floodWarning);
-            _emptyProposal = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-empty-proposal" };
-            _ai.Add(_emptyProposal);
-            _emptyProposalRestart = new Button(MaskSuggestSection.RestartUnity) { name = "iroca-brush-ai-empty-restart" };
-            _ai.Add(_emptyProposalRestart);
-            _commitNote = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-ai-commit" };
-            _ai.Add(_commitNote);
             _content.Add(_ai);
 
             // 6. 取り消し / クリア。
@@ -208,9 +206,26 @@ namespace Iroca {
             _content.Add(_undo);
             // クリアは「対象 × 種類」で決まる 1 枚だけを消す操作なので、その 2 つを選ぶ欄と同じウィンドウに置く。
             _clear = new Button(() => Act(mv => mv.ClearActiveMaskWithUndo())) { name = "iroca-brush-clear" };
+            _clear.AddToClassList(UssClass + "__clear");
             _content.Add(_clear);
             _hint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-hint" };
             _content.Add(_hint);
+
+            // AI 提案の効果が出ない/外した場合の注意書き。クリック 1 回で即マスクへ反映されるため(積み上げ・確定ボタンは無い)、
+            // 「反映されない」に先に気づけるよう出す。「追加先」の明示はここには置かない(上に対象と種類が見えている)。
+            // 右クリックの結果のたびに出入りするので、いちばん下に置く(操作のボタンの上に置くと、押そうとしたボタンが動く)。
+            _aiNotes = new VisualElement { name = "iroca-brush-ai-notes" };
+            _noZone = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-no-zone" };
+            _aiNotes.Add(_noZone);
+            _floodWarning = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-flood" };
+            _aiNotes.Add(_floodWarning);
+            _emptyProposal = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-empty-proposal" };
+            _aiNotes.Add(_emptyProposal);
+            _emptyProposalRestart = new Button(MaskSuggestSection.RestartUnity) { name = "iroca-brush-ai-empty-restart" };
+            _aiNotes.Add(_emptyProposalRestart);
+            _commitNote = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-ai-commit" };
+            _aiNotes.Add(_commitNote);
+            _content.Add(_aiNotes);
         }
 
         /// <summary>「いろかを開く」を押した(ウィンドウは次の監視で、間隔を待たずに本体を探す)。</summary>
@@ -255,6 +270,10 @@ namespace Iroca {
             return target < _targetNames.Count ? _targetNames[target] : "";
         }
 
+        // 開いた一覧の項目(右クリックの「直すゾーンを変える」と同じ「番号. 名前」)。選んでいる項目の表示は名前だけ。
+        private string FormatTargetItem(int target)
+            => target < 0 ? Localization.MaskTargetCommon : MenuText.ZoneItem(target, FormatTarget(target));
+
         private void SetGranularity(MaskSuggestGranularity value) {
             var host = Host;
             var ctl = host?._maskView?.SuggestControllerIfCreated;
@@ -298,7 +317,7 @@ namespace Iroca {
             bool visuals = host.JobVisualsShown;
             NoticeView.SetDisplay(_jobNotice, visuals);
             if (visuals) {
-                SetHelp(_jobNotice, Localization.DisabledDuringJob);
+                SetHelp(_jobNoticeText, Localization.BrushPaletteDisabledDuringJob);
             }
             JobBlock.Apply(_content, !blocking, blocking && !visuals);
 
@@ -311,8 +330,12 @@ namespace Iroca {
 
             SetText(_undo, Localization.UndoMask);
             SetTooltip(_undo, Localization.UndoMaskTooltip);
-            SetText(_clear, string.Format(Localization.ClearMaskTargetFormat, mv.ActiveTargetName(), mv.ActiveLayerName()));
-            SetTooltip(_clear, Localization.ClearMaskTooltip);
+            // 長い名前はボタンの中で「…」に省略する(USS)ので、全文はツールチップの 1 行目に出す。共通マスクは短い名前にする。
+            string clearLayer = mv.ActiveLayerName(), clearTarget = mv.ActiveTargetName();
+            SetText(_clear, string.Format(Localization.ClearMaskTargetFormat,
+                mv.ActiveTargetIsCommon ? Localization.MaskTargetCommonShort : clearTarget, clearLayer));
+            SetTooltip(_clear, string.Format(Localization.ClearMaskTargetFormat, clearTarget, clearLayer)
+                + "\n" + Localization.ClearMaskTooltip);
             SetHelp(_hint, (mv.maskPaintActive ? Localization.MaskHint : Localization.MaskHintPaintOff)
                 + "\n" + Localization.MaskHintContextMenu);
         }
@@ -398,6 +421,7 @@ namespace Iroca {
             var svc = MaskSuggestBridge.Service;
             bool shown = ctl != null && svc != null;
             NoticeView.SetDisplay(_ai, shown);
+            NoticeView.SetDisplay(_aiNotes, shown);
             if (!shown) {
                 return;
             }
@@ -442,9 +466,11 @@ namespace Iroca {
                 if (_aiProgress.title != title) {
                     _aiProgress.title = title;
                 }
+                SetTooltip(_aiProgress, Localization.AiSuggestPendingClicksTooltip);
             }
             if (decoding) {
                 SetText(_aiDecoding, MaskSuggestSection.WithPendingClicks(Localization.AiSuggestDecoding, svc, minCount: 2));
+                SetTooltip(_aiDecoding, Localization.AiSuggestPendingClicksTooltip);
             }
 
             RefreshAiError(svc, phase == MaskSuggestPhase.Error);

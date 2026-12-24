@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using static Iroca.MenuText;
 
 namespace Iroca {
     // PreviewView: プレビューの右クリックメニュー(AI 提案・メッシュのパーツ・直すゾーンの切り替え)。
@@ -88,9 +89,6 @@ namespace Iroca {
             (MaskSuggestGranularity.Fine, Localization.CtxAiFineRoot),
             (MaskSuggestGranularity.Coarse, Localization.CtxAiCoarseRoot),
         };
-
-        // GenericMenu は "/" をサブメニューの区切りとして読むので、名前の "/" は全角に置き換える。
-        private static string MenuSafe(string s) => string.IsNullOrEmpty(s) ? s : s.Replace('/', '／');
 
         // メニューの言葉は「ここも塗る / ここは塗らない / この部分だけ塗る」に揃える(2026-10-06)。
         // 以前は「追加先」「除外」「含める」「AI 提案:」「パーツ:」で、マスクの仕組みを知らないと選べなかった。
@@ -311,7 +309,7 @@ namespace Iroca {
                 int index = i;
                 string name = string.IsNullOrEmpty(zones[i]?.name) ? Localization.UnnamedZone : zones[i].name;
                 // 同名ゾーンがあってもメニュー項目が潰れないよう番号を付ける
-                menu.AddItem(new GUIContent(root + (i + 1) + ". " + MenuSafe(name)), maskView.activeMaskTarget == i, () => {
+                menu.AddItem(new GUIContent(root + ZoneItem(i, name)), maskView.activeMaskTarget == i, () => {
                     maskView.activeMaskTarget = index;
                     maskView.maskDirty = true;
                     _host.RequestRepaint();
