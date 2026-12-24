@@ -523,7 +523,8 @@ namespace Iroca {
             window.titleContent = new GUIContent(
                 Localization.WindowTitle,
                 EditorGUIUtility.IconContent("Image Icon").image);
-            window.minSize = new Vector2(340, 500);
+            // 英語の「Open Folder」「Show in Project」が、並べて省略なしで入る幅(340 では 4px 足りなかった)。
+            window.minSize = new Vector2(350, 500);
             // 中身が要求するぶんだけの既定サイズ。どちらも実ウィンドウのキャプチャで詰めた値で、
             // これ未満にすると設定行の右端が切れるか、プレビューにスクロールバーが出る。
             //   幅 728 = 左カラム 320(Layout.LeftColumnMin=設定行がすべて見える幅)
