@@ -48,6 +48,7 @@ snapshot は各 PNG の横の記録(outputs.json)に出力の SHA-256 を残し�
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import io
 import json
@@ -571,21 +572,16 @@ def _make_thumb(rgba: np.ndarray, height: int = THUMB_HEIGHT) -> np.ndarray:
     return np.array(img)
 
 
-_LABEL_FONT: object | None = None
-_LABEL_FONT_LOADED = False
-
-
+@functools.lru_cache(maxsize=None)
 def _label_font():
     """ラベル用の日本語フォント。見つからなければ PIL 既定（英数のみ）へフォールバック。
 
     PIL の既定ビットマップフォントは CJK グリフを持たず、ラベルが全部豆腐（□）になる。
     ラベルはこのパネルで「どの列が何か」「違反何 px か」を伝える唯一の手段なので、
     OS 同梱の日本語フォントを探して使う。
+    パネルは並べて描くので、読んでいる途中に別のスレッドが来ても、読み終えたフォントだけを返す（lru_cache は、途中に
+    来たスレッドにも自分で読ませる。「読んだ」の印を先に立てていた頃は、そのパネルだけ既定のフォントになった。2026-12-24）。
     """
-    global _LABEL_FONT, _LABEL_FONT_LOADED
-    if _LABEL_FONT_LOADED:
-        return _LABEL_FONT
-    _LABEL_FONT_LOADED = True
     from PIL import ImageFont
     candidates = [
         (r"C:\Windows\Fonts\meiryo.ttc", 0),
@@ -596,8 +592,7 @@ def _label_font():
     ]
     for path, index in candidates:
         try:
-            _LABEL_FONT = ImageFont.truetype(path, 15, index=index)
-            return _LABEL_FONT
+            return ImageFont.truetype(path, 15, index=index)
         except OSError:
             continue
     print("[compare] 警告: 日本語フォントが見つからず、ラベルが豆腐表示になります。")

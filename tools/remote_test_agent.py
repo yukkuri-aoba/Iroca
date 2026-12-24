@@ -70,6 +70,11 @@ REQUIREMENTS = Path("dev_safe") / "Tests" / "requirements.txt"
 SNAP_REF = "refs/remote-test/snap"
 LAST_REF = "refs/remote-test/last"
 DLL_REF_PREFIX = "refs/remote-test/dll/"   # tools/remote_test.py と合わせる
+# 送り元(作業ツリー・dev_safe の複製)ごとの、最後に受け取ったスナップショット。名前は <受け取った時刻>-<送り元の印>。
+# LAST_REF は最後の 1 つだけなので、複数の複製が交互に送ると互いに「手元に無い写し」になり、追跡していないファイル
+# (dev_safe で 1.5GB)を毎回送り直していた(2026-12-24)。
+FROM_REF_PREFIX = "refs/remote-test/from/"
+MAX_SENDERS = 8                # 覚える送り元の数。超えたら、最後に送ってきたのが古い順に忘れる
 DLL_TOKEN_RE = re.compile(r"@@IROCA_DLL:([0-9a-f]{40})@@")
 SYNC_FAILED = 97  # tools/remote_test.py と合わせる
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
@@ -142,6 +147,27 @@ def _bases(repo: Path, n: int = 20) -> list[str]:
         return []
     r = git(repo, "rev-list", "--first-parent", f"--max-count={n}", LAST_REF + "^", check=False)
     return r.stdout.decode().split() if r.returncode == 0 else []
+
+
+def _sender_refs(repo: Path) -> list[tuple[str, str]]:
+    """送り元ごとに残したスナップショットの (ref の名前, コミット)。古い順。"""
+    if not (repo / ".git").exists():
+        return []
+    r = git(repo, "for-each-ref", "--sort=refname", "--format=%(refname) %(objectname)", FROM_REF_PREFIX, check=False)
+    return [tuple(ln.split()) for ln in r.stdout.decode().splitlines()] if r.returncode == 0 else []
+
+
+def _remember_sender(repo: Path, sender: str | None, commit: str) -> None:
+    """受け取ったスナップショットを送り元の印で残す(次にその送り元が、ここからの差分だけを送れる)。"""
+    if not sender or not re.fullmatch(r"[0-9a-f]{12}", sender):
+        return
+    name = f"{FROM_REF_PREFIX}{int(time.time()):010d}-{sender}"
+    git(repo, "update-ref", name, commit)
+    refs = [r for r, _ in _sender_refs(repo)]
+    old = [r for r in refs if r != name and r.endswith("-" + sender)]
+    rest = [r for r in refs if r not in old]
+    for ref in old + rest[:-MAX_SENDERS]:
+        git(repo, "update-ref", "-d", ref)
 
 
 def _dotnet_version() -> str | None:
@@ -234,6 +260,7 @@ def cmd_info(argv: list[str]) -> int:
         "models": bool(models and models.is_dir() and any(models.glob("*.onnx"))),
         "repos": {"main": _rev(MAIN, LAST_REF), "dev_safe": _rev(DEV_SAFE, LAST_REF)},
         "bases": {"main": _bases(MAIN), "dev_safe": _bases(DEV_SAFE)},
+        "snaps": {"main": [c for _, c in _sender_refs(MAIN)], "dev_safe": [c for _, c in _sender_refs(DEV_SAFE)]},
         "busy": _lock_busy(),
         "slot": SLOT,
         "slot_ready": (MAIN / ".git").exists(),
@@ -797,8 +824,13 @@ def _sync_repo(repo: Path, spec: dict, run_dir: Path, git_config: dict[str, str]
         if specs:
             git(repo, "fetch", "-q", "--no-tags", str(path), *specs)
     have = _rev(repo, LAST_REF)
+    if have != commit and commit in (c for _, c in _sender_refs(repo)):
+        # 間にほかの送り元が入っただけで、この送り元の前回から何も変わっていない(送る物が無いので、バンドルは来ない)
+        git(repo, "update-ref", LAST_REF, commit)
+        have = commit
     if have != commit:
         raise SystemExit(f"{repo.name}: 受け取ったコミットが合わない（期待 {commit}・手元 {have}）")
+    _remember_sender(repo, spec.get("sender"), commit)
     # 前回の同期の終わりに残した「スナップショットの木の索引」（下の snap_index）を戻してから checkout する。
     # 同期の最後は索引を呼び手の索引（2 番目の親）へ置き換えるので、スナップショットにだけ入っている追跡外の
     # ファイル（dev_safe の試作の tar・記録。約 1.2GB・4000 個）が索引に無くなる。そのまま checkout -f すると、

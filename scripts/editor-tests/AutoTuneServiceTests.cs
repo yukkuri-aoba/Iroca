@@ -318,9 +318,16 @@ namespace Iroca.EditorTests {
             input.applied.matchCutoff = 0.04f;
             input.applied.ApplyTo(zone);
             Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, input), "テストの前提: 適用値のまま");
+            // 新しい選択の自動調整が書く、素材の証拠(調整の項目ではないので、手調整の見分けには入らない)。
+            zone.materialTube = new[] { 0.01f, 0.2f, 0.8f, 0.5f, 0.1f, 0.1f };
+            zone.materialSeenColors = new[] { 200, 40, 40 };
+            zone.materialSpreadColors = new[] { 0xC82828 };
 
             EditingSession.ClearIslandDerived(zone);
             Assert.AreEqual(0f, zone.matchCutoff, "照合の上限距離も島から導く値として戻す");
+            Assert.IsNull(zone.materialTube, "前の素材の管が残った");
+            Assert.IsNull(zone.materialSeenColors, "前の素材の、提案に見えた色が残った");
+            Assert.IsNull(zone.materialSpreadColors, "前の素材の、広げてよい色が残った");
             Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, input), "色を取り直しただけで手調整と見た");
             zone.partHueBand = 0.05f;
             Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, input), "手で入れた値");

@@ -43,7 +43,7 @@ namespace Iroca {
         // ここだけに置き、ゾーンを戻す側(EditingSession.ClearIslandDerived)と、適用値を戻して比べる側(AutoTuneService)の
         // 両方がここを呼ぶ。項目を足すときは、下の 2 つを一緒に直すこと(片方だけだと、取り直した後の値を「手で触った」と見誤る)。
 
-        /// <summary>ゾーンの、島から導く 6 項目を既定へ戻す(内部サンプルは呼び出し側が消す)。</summary>
+        /// <summary>ゾーンの、島から導く 6 項目と新しい選択の素材の証拠を既定へ戻す(内部サンプルは呼び出し側が消す)。</summary>
         internal static void ResetIslandDerived(ColorZone zone) {
             zone.shadowValueFloor = DefaultShadowValueFloor;
             zone.partSatCeiling = DefaultPartSatCeiling;
@@ -51,6 +51,11 @@ namespace Iroca {
             zone.chromaCeiling = DefaultChromaCeiling;
             zone.holeFillMargin = DefaultHoleFillMargin;
             zone.matchCutoff = DefaultMatchCutoff;
+            // 新しい選択の、素材の管と提案に見えた色も前の島のもの(残すと、調整し直さずに別の素材の色を取ったとき、前の素材の色の幅で
+            // 新しい素材を切る)。調整の項目ではない(手で触れず、印 autoTunedStamp にも入らない)ので、上の 6 項目には数えない。
+            zone.materialTube = null;
+            zone.materialSeenColors = null;
+            zone.materialSpreadColors = null;
         }
 
         // ─────────────────── 自動調整が入れた値の印 ───────────────────

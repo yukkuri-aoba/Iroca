@@ -59,7 +59,7 @@ namespace Iroca {
             string selKey = null;
             var cachedBox = default(SelectionCache.PostBox);
             bool selCached = false;
-            long selEntryId = 0;   // 使った選択キャッシュの項目の番号(段の控えを取り出す・戻すとき。外れたら 0)
+            long selEntryId = 0;   // 使った・保存した選択キャッシュの項目の番号(段の控えを取り出す・戻すとき。保存しなければ 0)
             if (selectionCache != null) {
                 selKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses,
                     holeFillMinNeighbors, relaxedSatMin, maskW, maskH, zMixMode, match);
@@ -513,7 +513,8 @@ namespace Iroca {
                     MaxX = ppMaxX,
                     MaxY = ppMaxY,
                 };
-                selectionCache.StoreFrom(zone.id, selKey, strength, box,
+                // 計算し直した手でも項目の番号を返す。この手で終わった段の控えが項目に添うので、次に色だけ変えた手から判定を飛ばせる。
+                selEntryId = selectionCache.StoreFrom(zone.id, selKey, strength, box,
                     run.CommonMask, zoneMaskLayer, maskW, maskH, w, h, cancellationToken);
             }
             _sub.Mark(SpSelCacheStore);

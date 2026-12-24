@@ -275,12 +275,14 @@ namespace Iroca {
         /// strength(長さ w*h 以上)を写して保存する。common・zoneMask は、この選択を計算したときの除外マスク
         /// (MaskSnapshot の層。参照を足して持つ)で、寸法は maskW×maskH。ct が取り消されていたら保存しない: 取り消した計算(テクスチャの
         /// 読み直しの前の画素で作った選択)を、Clear の後に保存させないため。呼び出し側は Clear の前に必ず取り消す。
+        /// 戻り値は保存した項目の番号(<see cref="TryCopy"/> が返すのと同じ番号。計算し直した手でも、終わった段の控えをこの項目に添えられる)。
+        /// 保存しなかったときと、標本だけを控える作り(取り出しがいつも外れるので、控えを添えても使われない)では 0。
         /// </summary>
-        public void StoreFrom(string zoneId, string key, float* strength,
+        public long StoreFrom(string zoneId, string key, float* strength,
             in PostBox box, NativeBitMask common, NativeBitMask zoneMask, int maskW, int maskH, int w, int h,
             CancellationToken ct = default) {
             if (string.IsNullOrEmpty(zoneId) || (_samples != null && _samples.Length == 0)) {
-                return;
+                return 0;
             }
             // 標本だけを控える作りでは、控える長さは標本の数。
             int len = _samples != null ? _samples.Length : w * h;
@@ -289,7 +291,7 @@ namespace Iroca {
             NativeRunLengthFloats.Layout layout = null;
             if (_samples == null) {
                 if (ct.IsCancellationRequested) {
-                    return;
+                    return 0;
                 }
                 layout = NativeRunLengthFloats.Measure(strength, w, h);
             }
@@ -298,7 +300,7 @@ namespace Iroca {
             NativeRunLengthFloats runBuf = null;
             lock (_gate) {
                 if (_disposed || ct.IsCancellationRequested) {
-                    return;
+                    return 0;
                 }
                 epoch = _epoch;
                 // 同じゾーンの前のエントリを外す。誰も写していなくて(参照が辞書の分だけ)大きさが合えば、辞書の分の
@@ -352,7 +354,7 @@ namespace Iroca {
                     // 取り消しは lock の外でも起きるが、呼び出し側は「取り消し → Clear」の順なので、Clear の後に
                     // ここへ来た計算は必ず取り消し済みとして見える。
                     if (_disposed || epoch != _epoch || ct.IsCancellationRequested) {
-                        return;
+                        return 0;
                     }
                     // 写している間に別の Store が同じゾーンへ入れていたら、そちらを外す(後から来た方を残す)。
                     // 外すのは差し替えた後(差し替えで例外が出ても、解放済みの項目を辞書に残さない)。
@@ -363,6 +365,7 @@ namespace Iroca {
                         Detach(other);
                     }
                 }
+                return _samples != null ? 0 : entry.Id;
             } finally {
                 // 載せなかった領域を返す(中断中は NativeBuffer が解放せずにアンロードまで持つ。並列で写している途中の
                 // 領域を、ほかのスレッドがまだ書いていることがある)。
@@ -792,6 +795,8 @@ namespace Iroca {
             int Width { get; }
             int Height { get; }
             void AddRef();
+            /// <summary>地図がゾーンごとに持つ物のうち、liveZoneIds に無いゾーンの分を手放す(<see cref="RetainOnly"/> と一緒に呼ばれる)。</summary>
+            void RetainZones(ICollection<string> liveZoneIds);
         }
 
         /// <summary>liveZoneIds に含まれない zoneId のエントリを一括破棄する。
@@ -802,6 +807,7 @@ namespace Iroca {
                 return;
             }
             lock (_gate) {
+                _scene?.RetainZones(liveZoneIds);
                 if (_byZone.Count == 0) {
                     return;
                 }

@@ -13,13 +13,14 @@ namespace Iroca {
     // 手ごとに出力をバイトで比べる。控えの鍵に入れ忘れた入力があると、控えありの側だけ古い判定で塗って食い違う。
     // 手の並び:
     //   (1) 塗り先だけを変える(無彩の重みが変わる白・黒・灰を含む)。無彩のサンプルでも同じ。控えが実際に使われたかも数える。
+    //   (1c) 許容範囲を変えて選択を計算し直し、その直後に塗り先だけを変える。計算し直した手の控えが、次の手で使われることを数える。
     //   (2) ゾーンの項目と全体の設定を 1 つずつ変える(項目は反射で数え、下の一覧に無い項目があれば失敗にする)。
     //   (3) 含める・除外マスクを足す・変える・外す。
     //   (4) 上のゾーンを足す・消す・並べ替える・上のゾーンの塗り先を白にする。
     //   (5) 元に戻す(塗り先・含めるを戻した後に、また控えが使われる)。
     // 行の形: "STAGEMEMO <群> <手> diff=<食い違う画素数> hits=<この手で控えを使ったゾーンの数> bytes=<控えのバイト数>"。
     // 最後に "STAGEMEMO_TOTAL steps=… mismatched=… hits=… unknown_fields=…"。食い違い・未知の項目・変えられない項目・
-    // (1) で控えが 1 度も使われない、のどれかで終了コード 1。
+    // (1)・(1c) で控えが 1 度も使われない、のどれかで終了コード 1。
     internal sealed class StageMemoAuditSpec {
         public string input { get; set; }
         public string mask { get; set; }
@@ -73,7 +74,7 @@ namespace Iroca {
             RecolorSettings baseSettings = stCfg.ToRecolorSettings();
 
             int steps = 0, mismatched = 0, totalHits = 0, unknown = 0, unperturbable = 0;
-            int targetHits = 0;
+            int targetHits = 0, freshHits = 0;
             using var on = new SelectionCache { KeepAttachments = true };
             using var off = new SelectionCache { KeepAttachments = false };
             // 操作中の道(spec.proxy)のとき、「控えあり」が手の間で持ち越す元の解像度の選択キャッシュ(on は縮小用)。
@@ -186,6 +187,9 @@ namespace Iroca {
                 if (group == "target") {
                     targetHits += hits;
                 }
+                if (group == "fresh" && label.EndsWith("_next")) {
+                    freshHits += hits;
+                }
                 if (diff != 0) {
                     mismatched++;
                 }
@@ -261,6 +265,23 @@ namespace Iroca {
                 Step("tol", "sample_other_b", WithTarget(sampleZones, zi, tb), baseSettings);
                 Step("tol", "sample_back_a", WithTarget(baseZones, zi, ta), baseSettings);
                 Step("tol", "sample_back_b", WithTarget(baseZones, zi, tb), baseSettings);
+            }
+
+            // ── (1c) 選択を計算し直した直後の手 ──
+            // 計算し直した手は、選択の道が作業配列に残した値(境の帯など)から判定を回す。その控えを次の手が使っても、控えなしと同じか。
+            if (!spec.proxy) {
+                foreach (var tol in new[] { 0.10f, 0.45f, 0.80f, 0.10f, 0.25f }) {
+                    ColorZone[] pair = new ColorZone[2];
+                    for (int k = 0; k < 2; k++) {
+                        pair[k] = WithTarget(baseZones, zi, k == 0 ? ta : tb)[zi];
+                        pair[k].tolerance = tol;
+                    }
+                    for (int k = 0; k < 2; k++) {
+                        var l = CloneAll(baseZones);
+                        l[zi] = pair[k];
+                        Step("fresh", $"tol_{tol:F2}_{(k == 0 ? "recomputed" : "next")}", l, baseSettings);
+                    }
+                }
             }
 
             // ── (2) ゾーンの項目・全体の設定を 1 つずつ ──
@@ -421,9 +442,9 @@ namespace Iroca {
                 incU.Release();
             }
 
-            Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} "
+            Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} fresh_hits={freshHits} "
                 + $"unknown_fields={unknown} unperturbable={unperturbable}");
-            return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 ? 0 : 1;
+            return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 && (spec.proxy || freshHits > 0) ? 0 : 1;
         }
     }
 }

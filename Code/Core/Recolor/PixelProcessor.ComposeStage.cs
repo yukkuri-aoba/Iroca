@@ -53,11 +53,9 @@ namespace Iroca {
                 // 境の帯(新しい選択)の選んでいない升の画素は、混ぜ直す。
                 BandPixels band = MaterialBandOf(run, z);
                 bool remixActive = band.Active;
-                // 帯の升の画素の F(選んだ側の色)の画素ごとの控え。色だけ変えた手では同じ帯なので、F の計算(近くの領域の数だけ exp)を
-                // やり直さない。選択キャッシュが無い処理(地図を使い回さない)では作らない。参照はこのメソッドの終わりで返す。
-                // 組の控え((領域, 色) → F)があればそれを、無ければ画素ごとの控え、それも無ければ今までどおり計算する(選択の段と同じ順)。
-                using SoftEdgePairMemo remixPairs = remixActive && band.Sources == null && rcMaxX >= 0 && run.SelectionCache != null ? band.Map.AcquireSoftPairs(band.Edge, (byte*)originalPixels, w, h) : null;
-                using SoftEdgeSourceMemo remixSource = remixActive && band.Sources == null && rcMaxX >= 0 && run.SelectionCache != null && remixPairs == null ? band.Map.AcquireSoftSource(band.Edge, w, h) : null;
+                // 帯の升の画素の F(選んだ側の色)は、選択の段と同じ組の控え((領域, 色) → F)から引く。色だけ変えた手では同じ帯なので、
+                // F の計算(近くの領域の数だけ exp)をやり直さない。控えが無い帯(組が多すぎる)だけ画素ごとに計算する。参照はこのメソッドの終わりで返す。
+                using SoftEdgePairMemo remixPairs = remixActive && band.Sources == null && rcMaxX >= 0 ? band.Map.AcquireSoftPairs(band.Edge, (byte*)originalPixels, w, h) : null;
 
                 // 再着色色は画素の色(RGBA と色から求めた V)とゾーン定数だけで決まる。成分別 L マップ
                 // (無彩パス)を使わないゾーンでは色ごとに 1 回だけ求めて配る。表の大きさが再着色の
@@ -203,10 +201,10 @@ namespace Iroca {
                                     long rkey = ((long)bandLabel << 32) | ((long)((op.r << 16) | (op.g << 8) | op.b) << 8) | op.a;
                                     // この画素の F の控えの置き場(色移りの升は F が塗り先と無関係な別の式なので使わない)。
                                     uint* fSlot = null;
-                                    if ((band.Sources != null || remixPairs != null || remixSource != null) && !(band.Edge.TintOn != null && band.Edge.TintOn[bandLabel])) {
+                                    if ((band.Sources != null || remixPairs != null) && !(band.Edge.TintOn != null && band.Edge.TintOn[bandLabel])) {
                                         if (band.Sources != null) {
                                             fSlot = band.Sources + i;
-                                        } else if (remixPairs != null) {
+                                        } else {
                                             long pairKey = SoftEdgePairMemo.KeyOf(bandLabel, op.r, op.g, op.b);
                                             if (pairKey != lastPairKey) {
                                                 lastPairKey = pairKey;
@@ -215,8 +213,6 @@ namespace Iroca {
                                             if (lastPairSlot >= 0) {
                                                 fSlot = remixPairs.SourceAt(lastPairSlot);
                                             }
-                                        } else {
-                                            fSlot = remixSource.SlotAt(x, y);
                                         }
                                     }
                                     if (remixMemo != null) {
@@ -290,31 +286,27 @@ namespace Iroca {
         private struct RemixDelta {
             public bool Valid;
             public float R, G, B, A;
-            /// <summary>四捨五入した F(<see cref="SoftEdgeSourceMemo.Pack"/>)。Valid が偽でも入る(画素ごとの控えへ書くため)。</summary>
+            /// <summary>四捨五入した F(<see cref="SoftEdgePairMemo.Pack"/>)。Valid が偽でも入る(控えへ書くため)。</summary>
             public uint F;
         }
 
         // 帯の升の画素 op の差 D: 選んだ側の色 F(MaterialMap.SoftEdgeSource)を四捨五入した RGB を再着色の核に通した R(F) − F。
         // V は F の最大成分 / 255、α・地色基準 L・白側の余白はその画素のもの。
-        // fSlot は、この画素の F の画素ごとの控え(SoftEdgeSourceMemo。無ければ null)。値があれば exp の和(SoftEdgeSource)を回さず、無ければ計算して書く。
+        // fSlot は、この画素の F の控えの置き場(組の控えか、縮小の画素ごとの写し。無ければ null)。値があれば exp の和(SoftEdgeSource)を回さず、無ければ計算して書く。
         private static RemixDelta ComputeRemixDelta(BandPixels band, int label, Color32 op, in RecolorParams p, float regMid, float regUp, uint* fSlot) {
             RemixDelta d = default;
             int ir, ig, ib;
             uint packed = fSlot != null ? *fSlot : 0u;
-            if (packed != 0u) {
-                ir = (int)((packed >> 16) & 255u);
-                ig = (int)((packed >> 8) & 255u);
-                ib = (int)(packed & 255u);
-            } else {
+            if (packed == 0u) {
                 band.Map.SoftEdgeSource(band.Edge, label, op.r, op.g, op.b, out float fr, out float fg, out float fb);
-                ir = Mathf.Clamp(Mathf.RoundToInt(fr), 0, 255);
-                ig = Mathf.Clamp(Mathf.RoundToInt(fg), 0, 255);
-                ib = Mathf.Clamp(Mathf.RoundToInt(fb), 0, 255);
-                packed = SoftEdgeSourceMemo.Pack(ir, ig, ib);
+                packed = SoftEdgeKernel.PackRounded(fr, fg, fb);
                 if (fSlot != null) {
                     *fSlot = packed;
                 }
             }
+            ir = (int)((packed >> 16) & 255u);
+            ig = (int)((packed >> 8) & 255u);
+            ib = (int)(packed & 255u);
             d.F = packed;
             if (ir == op.r && ig == op.g && ib == op.b) {
                 return d;

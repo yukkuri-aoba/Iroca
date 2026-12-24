@@ -127,6 +127,7 @@
 | `Code/Core/Recolor/PixelProcessor.Achroma.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaSolidifyStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.BandRefSpread.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.ComposeStage.cs` | 3 |
 | `Code/Core/Recolor/PixelProcessor.Decontam.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.DecontamStage.cs` | 0 |
@@ -148,9 +149,10 @@
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs` | 0 |
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
+| `Code/Core/Selection/Material/NearRegionLists.cs` | 0 |
+| `Code/Core/Selection/Material/SoftEdgeKernel.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgePairMemo.cs` | 0 |
 | `Code/Core/Selection/Material/SoftEdgeRegion.cs` | 0 |
-| `Code/Core/Selection/Material/SoftEdgeSourceMemo.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
 | `Code/Core/UvChartMap.cs` | 0 |
@@ -310,6 +312,14 @@
 | `ComponentMapNone` | `-1f` | 定義 | — | 成分の地図で「成分の外(地図なし)」を表す印。成分の代表 L は 0（純黒）以上なので負の値で区別する。NaN は毒入れの 0xFF と見分けられない |
 | `AchromaRegionCoreThr` | `0.5f` | 不明 | — | 領域の L 中央値に使う strength の下限。選んだ記録なし |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | SA | 同上（内部固め側の別名） |
+
+## `Code/Core/Recolor/PixelProcessor.BandRefSpread.cs`
+
+境の帯の画素へ、近い成分の地色の基準を配る段。新しい選択のときだけ効く。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `SpreadFirstMargin` | `16` | 計算 | — | 近い地図の画素を探す窓の、最初の余白（画素）。足りなければ倍々に広げる。答えは定義だけで決まり、出力には効かない |
 
 ## `Code/Core/Recolor/PixelProcessor.Decontam.cs`
 
@@ -537,7 +547,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `Guard` | `0x0000800080008000UL` | 計算 | — | 境の帯で、近い色の箱を 1 回の引き算で判定するときの桁借りの番（16 ビットずつ 3 つに詰めた値の、それぞれの最上位ビット）。値の意味は無く、出力に効かない |
+| `MaxHeldBands` | `16` | 設計 | — | 地図が持つ境の帯の数の上限（ふつうはゾーンの数だけ。帯 1 つは領域の数の大きさ）。組の控えの数の上限も同じ（合計のバイト数の上限は別にある）。速さと使う量の取り引きで、出力には効かない |
 | `PlaneChromaScale` | `0.01` | 実測 | — | 色の平面の半径を縮める幅。T5 の P1 の掃引（開発 33 被写体）で 0.0075〜0.015 が台地。アバターを 1 体ずつ外して選び直しても同じ値（dev_safe `docs/t5_p0_regions.md`） |
 | `PlaneLightFloor` | `0.1` | 設計 | — | 明度で割るときの下限。黒の近くの量子化で (a, b) / L が暴れないように。0.05〜0.2 で結果はほぼ同じ |
 | `PlaneBandwidth` | `0.3` | 実測 | — | 色の平面の分布のぼかしの幅。同じ掃引で 0.2〜0.3 が台地。アバターを外して選び直しても同じ値 |
@@ -592,28 +602,38 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `ThinLeftoverMargin` | `(int)Math.Ceiling((1f - MixAlphaPure) * 255f)` | 計算 | — | 細い縁の画素が選ばれた領域の色の箱に入るとみなす余白（各成分 26）。被覆率が「素材そのもの」（`MixAlphaPure` = 0.9。再着色側の定数の流用）とみなせる範囲 = 素材から 1 − 0.9 の割合。`MixAlphaPure` を動かすとここも動く（以前は式が直書きだった） |
+| `MaxSampledBands` | `3` | 設計 | — | 操作中の縮小の画素へ写した境の帯の数の上限（1 つ約 2.3MB）。色だけ変えたコマは段の控えが同じ写しを持つので、直近の数個で足りる。速さと使う量の取り引きで、出力には効かない |
+| `BothOne` | `0x3F8000003F800000L` | 定義 | — | 1f が 2 つ並んだビット。強さの行を 2 画素ずつ読み飛ばすための比較の相手 |
+
+## `Code/Core/Selection/Material/NearRegionLists.cs`
+
+境の帯が読む「近くの領域」の一覧。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立てたときだけ効く。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `Guard` | `0x0000800080008000UL` | 計算 | — | 境の帯で、近い色の箱を 1 回の引き算で判定するときの桁借りの番（16 ビットずつ 3 つに詰めた値の、それぞれの最上位ビット）。値の意味は無く、出力に効かない |
+
+## `Code/Core/Selection/Material/SoftEdgeKernel.cs`
+
+境の帯の強さと F の式と、組の控えの全部の組をまとめて求める段。どちらの定数も並列に分ける大きさだけで、出力は 1 ビットも変わらない。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `PairsPerBucket` | `64` | 設計 | — | 色のハッシュで分ける 1 区画の組の数のめやす。1 つの色は必ず 1 つの区画に入る |
+| `MaxBucketBits` | `12` | 設計 | — | 区画の数の上限（2^12 = 4096）。組が 26 万を超えると区画の方を太らせる |
 
 ## `Code/Core/Selection/Material/SoftEdgePairMemo.cs`
 
 境の帯の (領域, 画素の色) → (強さ, F) の控え。出力は控えが無いときと 1 ビットも変わらない（持つ上限は速さと使う量の取り引きだけ）。
-控えの順は、組の控え → 画素ごとの控え（`SoftEdgeSourceMemo`）→ スレッドごとの控え。
+控えが作れない帯（組が多すぎる）だけ、スレッドごとの控えに落ちる。
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `MaxHeld` | `3` | 設計 | — | 持つ控え（空の控えを含む）の数の上限。色だけ変えた手が同じ帯を続けて使うので、直近の数個で足りる（画素ごとの控えの `MaxHeld` と同じ）。速さと使う量の取り引きで、出力には効かない |
-| `MaxTableBytes` | `32L << 20` | 設計 | — | 組の表 1 つの大きさの上限（枠 2M・組 1M まで）。組は帯の升の画素の 1% 前後（実測で 105k 組・表 3.4MB）。速さと使う量の取り引きで、出力には効かない |
+| `MaxTableBytes` | `64L << 20` | 設計 | — | 組の表 1 つの大きさの上限（枠 4M・組 2M まで）。開発側の 20 枚で組は多くて 36 万（表 16MB）。速さと使う量の取り引きで、出力には効かない |
+| `FirstMaxPairs` | `1 << 18` | 設計 | — | 組を集める表を最初に作る大きさ（26 万組・4MB）。あふれたら `MaxTableBytes` の大きさで集め直す。ふつうの帯で、大きな表を書き始める数 ms を払わないため。出力には効かない |
 | `BytesPerSlot` | `16` | 計算 | — | 表の 1 枠の大きさ（鍵 8 + 強さ 4 + F 4 バイト。隣り合わせに置く）。上限の換算に使うだけ |
-| `PixelsPerPairMin` | `8` | 設計 | — | 組を持つ帯の、1 組あたりの画素数の下限（組の数 ≤ 帯の升の画素 / 8）。組 1 つが平均 8 画素に満たない帯は、組を集める手間に対して計算を省ける量が小さい。このとき表（負荷 0.5 で組あたり 32 バイト）は帯の升の画素 × 4 バイトで、画素ごとの控え（画素あたり 8 バイト）の半分に収まる。実測した組の割合は帯の升の画素の 1〜3%（4 つの帯）、組が多すぎて持てなかったのは約 15% 以上の 1 つ。境の値で、出力には効かない（速さと量だけ） |
 | `RecentBits` | `10` | 設計 | — | 組を集めるときの、スレッドごとの「直近に見た鍵」の直接写像の大きさ（2^10 = 1024 枠 = 8KB で L1 に収まる）。同じ鍵を表へ引き直さないためだけで、集めた組の集合には効かない |
 | `RecentSlots` | `1 << RecentBits` | 計算 | — | 上の枠の数 |
-
-## `Code/Core/Selection/Material/SoftEdgeSourceMemo.cs`
-
-帯の升の画素の F の控え。出力は控えが無いときと 1 ビットも変わらない（持つ上限は速さと使う量の取り引きだけ）。
-
-| 定数 | 値 | 種類 | 段 | 根拠 |
-|---|---|---|---|---|
-| `MaxHeld` | `3` | 設計 | — | 持つ控えの数の上限（1 つは帯の升の画素の数が画素数の半分まで・8M 画素 = 32MB まで。合計は画素数 × 3 バイト・96MB まで）。色だけ変えた手が同じ帯を続けて使うので、直近の数個で足りる。速さと使う量の取り引きで、出力には効かない |
 
 ## `Code/Core/UvChartMap.cs`
 

@@ -298,7 +298,7 @@ namespace Iroca {
         private const float EdgeFeatherBlurMin = 0.01f;
         // 再着色を適用する最小の強度。これ以下の画素は再着色ループが読み飛ばすので、再着色 bbox の
         // しきい値とデバッグの分岐の写しも同じ値にする(bbox の外を飛ばしてもビット不変になる前提)。
-        private const float RecolorMinStrength = 0.001f;
+        internal const float RecolorMinStrength = 0.001f;
         // 無彩パス(achromaWeight)を有効とみなす下限。有彩 × 有彩(weight≈0)では完全 no-op にする境目で、
         // 内部固め・領域 L の算出・無彩フチ消し・RecolorPixel 内の使用条件が同じ境目でそろう。
         private const float AchromaWeightActiveMin = 1e-4f;

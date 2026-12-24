@@ -2467,6 +2467,44 @@ namespace Iroca.UnitRun {
             Check.Equal(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection), "強さの領域が残っていない");
         }
 
+        // ─────────────── 保存した項目の番号(SelectionCache.StoreFrom の戻り値) ───────────────
+        // 選択を計算し直した手でも、終わった段の控えを項目に添えられるように、保存は項目の番号を返す。取り出しが返す番号と同じこと、
+        // 保存しなかったとき(取り消し・破棄の後・ゾーンの id が無い)と標本だけの作りでは 0 を返すことを見る。
+
+        private static unsafe long StoreForId(SelectionCache c, string zoneId, string key, System.Threading.CancellationToken ct = default) {
+            var s = AdoptStrength(11);
+            fixed (float* p = s) {
+                return c.StoreFrom(zoneId, key, p, s_adoptBox, null, null, 0, 0, AdoptW, AdoptH, ct);
+            }
+        }
+
+        private static unsafe long ReadId(SelectionCache c, string zoneId, string key) {
+            var dst = new float[AdoptW * AdoptH];
+            fixed (float* p = dst) {
+                return c.TryCopy(zoneId, key, AdoptW, AdoptH, p, null, null, null, out _, out long id) ? id : -1;
+            }
+        }
+
+        public static void SelectionCacheStore_ReturnsTheEntryIdThatReadsReturn() {
+            using (var c = new SelectionCache()) {
+                long a = StoreForId(c, "z", "k");
+                Check.True(a != 0, "保存すれば番号を返す");
+                Check.Equal(a, ReadId(c, "z", "k"), "取り出しが返す番号と同じ");
+                long b = StoreForId(c, "z", "k");
+                Check.True(b != 0 && b != a, "同じ鍵でも、保存し直せば別の項目");
+                Check.Equal(b, ReadId(c, "z", "k"), "今の項目の番号");
+                Check.Equal(0L, StoreForId(c, "", "k"), "ゾーンの id が無ければ保存しない");
+                Check.Equal(0L, StoreForId(c, "z", "k2", new System.Threading.CancellationToken(true)), "取り消した計算は保存しない");
+                Check.Equal(b, ReadId(c, "z", "k"), "保存しなければ前の項目が残る");
+            }
+            using (var sampled = SelectionCache.ForSamples(new[] { 0, 1 })) {
+                Check.Equal(0L, StoreForId(sampled, "z", "k"), "標本だけの作りは番号を返さない(取り出せないので控えを添えない)");
+            }
+            var gone = new SelectionCache();
+            gone.Dispose();
+            Check.Equal(0L, StoreForId(gone, "z", "k"), "破棄した後は保存しない");
+        }
+
         // ─────────────── 領域と素材の地図の先読み(SelectionCache.BeginSceneBuild・AcquireScene・ShareSceneFrom) ───────────────
         // スポイトを構えた時点で背景に作り始めた地図を、作りかけのうちに要った道が重複して作らずに待って使うこと、
         // 作っている間に Clear・Dispose が来たら置かずに手放すこと、塗る側の作りかけを自動調整の流れ専用のキャッシュが
@@ -2478,6 +2516,8 @@ namespace Iroca.UnitRun {
             public int Height { get; }
             public bool Disposed => System.Threading.Volatile.Read(ref _refs) <= 0;
             public FakeScene(int w, int h) { Width = w; Height = h; }
+            public string[] Retained;   // 最後に渡された、残すゾーンの一覧(呼ばれていなければ null)
+            public void RetainZones(ICollection<string> liveZoneIds) => Retained = liveZoneIds.ToArray();
             public void AddRef() => System.Threading.Interlocked.Increment(ref _refs);
             public void Dispose() => System.Threading.Interlocked.Decrement(ref _refs);
         }
@@ -2527,6 +2567,16 @@ namespace Iroca.UnitRun {
                 Check.True(!g.Scene.Disposed, "キャッシュの持ち分が残る");
             }
             // Dispose で手放す(上の using の後)ことは別の場面で見る。
+        }
+
+        public static void SelectionCacheScene_RetainOnlyReachesTheScene() {
+            using (var c = new SelectionCache()) {
+                c.RetainOnly(new[] { "a" });   // 地図が無くても落ちない
+                var got = c.AcquireScene(4, 3, () => new FakeScene(4, 3));
+                c.RetainOnly(new[] { "a", "b" });   // 選択の項目が 1 つも無くても、地図には伝える
+                Check.True(got.Retained != null && got.Retained.SequenceEqual(new[] { "a", "b" }), "残すゾーンを地図へ伝える");
+                got.Dispose();
+            }
         }
 
         public static void SelectionCacheScene_ClearDuringBuildDropsTheStaleScene() {
@@ -2777,15 +2827,139 @@ namespace Iroca.UnitRun {
             UvCheckSame(full, baked, fast, W, H, radius, "島 67,601 個");
         }
 
+        // ─────────────── 近くの領域の一覧(NearRegionLists) ───────────────
+        // 詰めた一覧が、定義どおりの素朴な探索(なだらかな接触だけを伝う・色の箱の隙間が打ち切りの幅より小さい・番号の昇順)と同じこと。
+        // 作る順・並列度・分けて頼む(要る領域を少しずつ増やす)ことに依らないこと。番号の差が 1〜3 バイトになる並びを含むこと。
+
+        private static void NearGraph(int seed, int n, out int[] min, out int[] max, out int[] start, out int[] neighbors, out bool[] soft) {
+            var rng = new Random(seed);
+            var links = new List<(int to, bool soft)>[n + 1];
+            min = new int[n + 1];
+            max = new int[n + 1];
+            for (int r = 1; r <= n; r++) {
+                links[r] = new List<(int, bool)>();
+                for (int shift = 0; shift < 24; shift += 8) {
+                    // 半分は番号に沿ってなだらかに変わる色(長い一覧ができる)、半分は散らばった色。
+                    // 4 つに 1 つは、色の箱が番号の近いものと同じ(中身が同じ一覧ができる)。
+                    int c = r % 2 == 0 ? 40 + (r * 60 / n) : rng.Next(256), d = r % 4 == 0 ? 2 : rng.Next(6);
+                    min[r] |= Math.Max(0, c - d) << shift;
+                    max[r] |= Math.Min(255, c + d) << shift;
+                }
+            }
+            void Link(int a, int b, bool isSoft) {
+                if (a != b && a >= 1 && b >= 1 && a <= n && b <= n && !links[a].Exists(l => l.to == b)) {
+                    links[a].Add((b, isSoft));
+                    links[b].Add((a, isSoft));
+                }
+            }
+            for (int r = 2; r <= n; r += 2) {
+                Link(r, r + 2, rng.Next(50) != 0);
+                Link(r, 1 + rng.Next(n), rng.Next(3) != 0);     // 遠い番号へのつながり(差の大きい一覧)
+                Link(r + 1, 1 + rng.Next(n), rng.Next(3) != 0);
+            }
+            start = new int[n + 2];
+            for (int r = 1; r <= n; r++) {
+                start[r + 1] = start[r] + links[r].Count;
+            }
+            neighbors = links.Skip(1).SelectMany(l => l.Select(x => x.to)).ToArray();
+            soft = links.Skip(1).SelectMany(l => l.Select(x => x.soft)).ToArray();
+        }
+
+        private static int[] NearBySearch(int origin, int[] min, int[] max, int[] start, int[] neighbors, bool[] soft, double reach) {
+            var seen = new HashSet<int> { origin };
+            var queue = new Queue<int>(seen);
+            while (queue.Count > 0) {
+                int at = queue.Dequeue();
+                for (int k = start[at]; k < start[at + 1]; k++) {
+                    int nb = neighbors[k], gap = 0;
+                    for (int shift = 0; shift < 24; shift += 8) {
+                        int loA = (min[origin] >> shift) & 255, hiA = (max[origin] >> shift) & 255, loB = (min[nb] >> shift) & 255, hiB = (max[nb] >> shift) & 255;
+                        gap = Math.Max(gap, Math.Max(loA - hiB, loB - hiA));
+                    }
+                    if (soft[k] && gap < reach && seen.Add(nb)) {
+                        queue.Enqueue(nb);
+                    }
+                }
+            }
+            return seen.OrderBy(r => r).ToArray();
+        }
+
+        public static void NearRegionLists_MatchPlainSearch() {
+            const int N = 40000;
+            const double Reach = 24.0;
+            NearGraph(20261224, N, out var min, out var max, out var start, out var neighbors, out var soft);
+            var rng = new Random(3);
+            var few = new bool[N + 1];
+            var more = new bool[N + 1];
+            for (int k = 0; k < 60; k++) {
+                few[1 + rng.Next(N)] = true;
+            }
+            few.CopyTo(more, 0);
+            for (int k = 0; k < 200; k++) {
+                more[1 + rng.Next(N)] = true;
+            }
+            int longest = 0, widest = 0;
+            foreach (int degree in new[] { 0, 1, 7 }) {
+                int saved = CoreParallelism.Override;
+                CoreParallelism.Override = degree;
+                try {
+                    var lists = new NearRegionLists(N, r => (min[r], max[r]), start, neighbors, k => soft[k], Reach, false);
+                    lists.Ensure(few);
+                    int origin = Array.IndexOf(few, true);
+                    int[] early = lists.ToArray(origin);
+                    lists.Ensure(more);
+                    long bytes = lists.Bytes;
+                    lists.Ensure(few);
+                    Check.Equal(bytes, lists.Bytes, "作り終えた領域は作り直さない");
+                    Check.True(early.SequenceEqual(lists.ToArray(origin)), "後から足しても、前の一覧は変わらない");
+                    var marked = new bool[N + 1];
+                    lists.MarkListed(few, marked);
+                    var expected = new bool[N + 1];
+                    for (int r = 1; r <= N; r++) {
+                        if (!more[r]) {
+                            continue;
+                        }
+                        int[] want = NearBySearch(r, min, max, start, neighbors, soft, Reach), got = lists.ToArray(r);
+                        Check.True(want.SequenceEqual(got), $"並列度 {degree}: 領域 {r} の一覧が素朴な探索と同じ({want.Length} / {got.Length})");
+                        Check.Equal(want.Length, lists.CountOf(r), "一覧の長さ");
+                        longest = Math.Max(longest, want.Length);
+                        for (int k = 0; k < want.Length; k++) {
+                            widest = Math.Max(widest, k == 0 ? want[0] : want[k] - want[k - 1]);
+                            expected[want[k]] |= few[r];
+                        }
+                    }
+                    Check.True(expected.SequenceEqual(marked), $"並列度 {degree}: 一覧に載っている領域の印");
+                    // 中身が同じ一覧は 1 つだけ持つ(見分けが同じ ⇔ 中身が同じ)。
+                    var byContent = new Dictionary<string, long>();
+                    int made = 0;
+                    for (int r = 1; r <= N; r++) {
+                        if (more[r]) {
+                            made++;
+                            string content = string.Join(",", lists.ToArray(r));
+                            if (!byContent.TryGetValue(content, out long identity)) {
+                                byContent.Add(content, identity = lists.IdentityOf(r));
+                            }
+                            Check.Equal(identity, lists.IdentityOf(r), $"並列度 {degree}: 領域 {r} の一覧は、同じ中身のものと同じ置き場");
+                        }
+                    }
+                    Check.Equal(byContent.Count, byContent.Values.Distinct().Count(), "中身が違う一覧は、見分けも違う");
+                    Check.True(byContent.Count < made, $"テストの前提: 同じ中身の一覧がある({made} 領域で {byContent.Count} 種類)");
+                } finally {
+                    CoreParallelism.Override = saved;
+                }
+            }
+            Check.True(longest > 1000 && widest >= 1 << 14, $"テストの前提: 長い一覧({longest})と、3 バイトの差({widest})を含む");
+        }
+
         // ─────────────── 組の控え(SoftEdgePairMemo。(領域, 色) → (強さ, F)) ───────────────
         // 集めた鍵が全部引け、帯の外の領域・集めていない色は引けないこと(衝突の多い鍵の並びでも)。印の初期値(強さ = 符号ビット・F = 0)。
         // 組が多すぎれば空の控えになること。同じ組へ同時に同じ値を書いても割れないこと。
 
         // 画素の並び(領域・色)から控えを作る。ポインタを読むのはここだけ(テストのメソッドには unsafe を付けない)。
-        private static unsafe SoftEdgePairMemo BuildPairs(int[] start, int[] labels, byte[] rgba, int w, int h, int maxPairs) {
+        private static unsafe SoftEdgePairMemo BuildPairs(bool[] listed, int[] labels, byte[] rgba, int w, int h, int maxPairs) {
             fixed (int* l = labels)
             fixed (byte* c = rgba) {
-                return SoftEdgePairMemo.TryBuild(start, new SoftEdgeRegion[1], 1.0, 1.0, l, c, w, h, maxPairs);
+                return SoftEdgePairMemo.TryBuild(listed, new SoftEdgeRegion[1], 1.0, 1.0, l, c, w, h, maxPairs);
             }
         }
 
@@ -2797,11 +2971,11 @@ namespace Iroca.UnitRun {
         }
 
         // 領域 1..regions のうち、番号が 3 の倍数でないものが帯の升。色は、少ない色数(重なりを多く)と、広い色(衝突を多く)の混ぜ。
-        private static void PairImage(int seed, int w, int h, int regions, out int[] start, out int[] labels, out byte[] rgba, out HashSet<long> inBandKeys, out HashSet<long> outBandKeys) {
+        private static void PairImage(int seed, int w, int h, int regions, out bool[] listed, out int[] labels, out byte[] rgba, out HashSet<long> inBandKeys, out HashSet<long> outBandKeys) {
             var rng = new Random(seed);
-            start = new int[regions + 2];
+            listed = new bool[regions + 1];
             for (int r = 1; r <= regions; r++) {
-                start[r + 1] = start[r] + (r % 3 == 0 ? 0 : 2);
+                listed[r] = r % 3 != 0;
             }
             labels = new int[w * h];
             rgba = new byte[w * h * 4];
@@ -2814,7 +2988,7 @@ namespace Iroca.UnitRun {
                 labels[i] = label;
                 rgba[i * 4] = (byte)r; rgba[i * 4 + 1] = (byte)g; rgba[i * 4 + 2] = (byte)b; rgba[i * 4 + 3] = (byte)rng.Next(256);
                 long key = SoftEdgePairMemo.KeyOf(label, r, g, b);
-                if (start[label + 1] > start[label]) {
+                if (listed[label]) {
                     inBandKeys.Add(key);
                 } else {
                     outBandKeys.Add(key);
@@ -2828,8 +3002,8 @@ namespace Iroca.UnitRun {
                 int saved = CoreParallelism.Override;
                 CoreParallelism.Override = degree;
                 try {
-                    PairImage(20261222 + degree, 211, 157, 60, out var start, out var labels, out var rgba, out var inKeys, out var outKeys);
-                    using var m = BuildPairs(start, labels, rgba, 211, 157, 1 << 20);
+                    PairImage(20261222 + degree, 211, 157, 60, out var listed, out var labels, out var rgba, out var inKeys, out var outKeys);
+                    using var m = BuildPairs(listed, labels, rgba, 211, 157, 1 << 20);
                     Check.True(!m.IsEmpty, "控えが作れる");
                     Check.Equal(inKeys.Count, m.Count, $"並列度 {degree}: 組の数が、帯の升の画素の異なる (領域, 色) の数と同じ");
                     foreach (long key in inKeys) {
@@ -2856,22 +3030,31 @@ namespace Iroca.UnitRun {
         }
 
         public static void PairMemo_TooManyPairsIsEmpty() {
-            PairImage(11, 128, 128, 40, out var start, out var labels, out var rgba, out var inKeys, out _);
+            PairImage(11, 128, 128, 40, out var listed, out var labels, out var rgba, out var inKeys, out _);
             Check.True(inKeys.Count > 100, "テストの前提: 組が 100 より多い");
-            using var tooMany = BuildPairs(start, labels, rgba, 128, 128, inKeys.Count - 1);
+            using var tooMany = BuildPairs(listed, labels, rgba, 128, 128, inKeys.Count - 1);
             Check.True(tooMany.IsEmpty, "上限を 1 つ超える組は空の控え");
             Check.Equal(0L, tooMany.Bytes, "空の控えは領域を持たない");
-            using var justFits = BuildPairs(start, labels, rgba, 128, 128, inKeys.Count);
+            using var justFits = BuildPairs(listed, labels, rgba, 128, 128, inKeys.Count);
             Check.True(!justFits.IsEmpty, "上限ちょうどの組は作れる");
-            using var none = BuildPairs(new int[42], labels, rgba, 128, 128, 1000);
+            using var none = BuildPairs(new bool[41], labels, rgba, 128, 128, 1000);
             Check.True(none.IsEmpty, "帯の升が無ければ空の控え");
             Check.Equal(0, SoftEdgePairMemo.MaxPairsFor(16), "表が 2 枠に満たなければ作らない");
             Check.True(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes * 4) * (long)SoftEdgePairMemo.BytesPerSlot * 2 <= SoftEdgePairMemo.MaxTableBytes, "組の上限は表の上限に収まる");
         }
 
+        public static void PairMemo_CollectsAgainWhenManyPairs() {
+            // 最初に試す大きさ(26 万組)を超える帯は、上限の大きさで集め直す。
+            PairImage(17, 900, 1500, 3000, out var listed, out var labels, out var rgba, out var inKeys, out _);
+            Check.True(inKeys.Count > 1 << 18, $"テストの前提: 組が最初の大きさを超える({inKeys.Count})");
+            using var m = BuildPairs(listed, labels, rgba, 900, 1500, inKeys.Count);
+            Check.Equal(inKeys.Count, m.Count, "集め直した組の数");
+            Check.True(inKeys.All(key => m.Find(key) >= 0), "集めた鍵が全部引ける");
+        }
+
         public static void PairMemo_ConcurrentSameWritesAreWhole() {
-            PairImage(5, 64, 64, 20, out var start, out var labels, out var rgba, out var inKeys, out _);
-            using var m = BuildPairs(start, labels, rgba, 64, 64, 1 << 20);
+            PairImage(5, 64, 64, 20, out var listed, out var labels, out var rgba, out var inKeys, out _);
+            using var m = BuildPairs(listed, labels, rgba, 64, 64, 1 << 20);
             var keys = inKeys.ToArray();
             System.Threading.Tasks.Parallel.For(0, 8, t => {
                 for (int k = 0; k < keys.Length; k++) {
@@ -2889,18 +3072,18 @@ namespace Iroca.UnitRun {
         private static uint SoftEdgePairMemo_Packed(long key) => 0x01000000u | (uint)(key & 0xFFFFFF);
 
         public static void PairMemo_MatchesByReferenceAndValue() {
-            PairImage(3, 32, 32, 10, out var start, out var labels, out var rgba, out _, out _);
+            PairImage(3, 32, 32, 10, out var listed, out var labels, out var rgba, out _, out _);
             var near = new SoftEdgeRegion[4];
             unsafe {
                 fixed (int* l = labels)
                 fixed (byte* c = rgba) {
-                    using var m = SoftEdgePairMemo.TryBuild(start, near, 12.0, 1.5, l, c, 32, 32, 1 << 20);
-                    Check.True(m.Matches(start, near, 12.0, 1.5, 32, 32), "同じ鍵");
-                    Check.True(!m.Matches((int[])start.Clone(), near, 12.0, 1.5, 32, 32), "別の一覧(同じ中身でも参照が違う)は別の鍵");
-                    Check.True(!m.Matches(start, new SoftEdgeRegion[4], 12.0, 1.5, 32, 32), "別の値の表は別の鍵");
-                    Check.True(!m.Matches(start, near, 12.5, 1.5, 32, 32), "幅が違えば別の鍵");
-                    Check.True(!m.Matches(start, near, 12.0, 2.0, 32, 32), "倍率が違えば別の鍵");
-                    Check.True(!m.Matches(start, near, 12.0, 1.5, 32, 33), "寸法が違えば別の鍵");
+                    using var m = SoftEdgePairMemo.TryBuild(listed, near, 12.0, 1.5, l, c, 32, 32, 1 << 20);
+                    Check.True(m.Matches(near, 12.0, 1.5, 32, 32), "同じ鍵");
+                    Check.True(!m.Matches((SoftEdgeRegion[])near.Clone(), 12.0, 1.5, 32, 32), "別の値の表(同じ中身でも参照が違う)は別の鍵");
+                    Check.True(!m.Matches(near, 12.5, 1.5, 32, 32), "幅が違えば別の鍵");
+                    Check.True(!m.Matches(near, 12.0, 2.0, 32, 32), "倍率が違えば別の鍵");
+                    Check.True(!m.Matches(near, 12.0, 1.5, 32, 33), "寸法が違えば別の鍵");
+                    Check.True(m.IsOf(near) && !m.IsOf(new SoftEdgeRegion[4]), "どの帯の控えか");
                     m.AddRef();
                     m.Release();
                 }

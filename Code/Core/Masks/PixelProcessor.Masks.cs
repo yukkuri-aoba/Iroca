@@ -96,15 +96,9 @@ namespace Iroca {
         /// </summary>
         private static void ReapplyExclusion(float* strength, int w, int h, int[] colOf, int[] rowBase,
             int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
-            if (colOf == null) {
+            bool[] rows = colOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
+            if (rows == null) {
                 return;
-            }
-            var rows = new bool[maskH];
-            int words = MaskWordCount(maskW, maskH);
-            for (int wi = 0; wi < words; wi++) {
-                if ((MaskWord(commonMask, wi) | MaskWord(zoneMask, wi)) != 0UL) {
-                    MarkMaskRows(rows, wi, maskW, maskH);
-                }
             }
             Parallel.For(0, h, po, y => {
                 if (!rows[rowBase[y] / maskW]) {
@@ -117,6 +111,21 @@ namespace Iroca {
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// 除外(共通 ∪ ゾーン)の立っている画素がありうるマスクの行(偽の行には 1 つも無い)。どこにも立っていなければ null。
+        /// </summary>
+        private static bool[] MaskRowsWithBits(int maskW, int maskH, ulong* commonMask, ulong* zoneMask) {
+            bool[] rows = null;
+            int words = MaskWordCount(maskW, maskH);
+            for (int wi = 0; wi < words; wi++) {
+                if ((MaskWord(commonMask, wi) | MaskWord(zoneMask, wi)) != 0UL) {
+                    rows ??= new bool[maskH];
+                    MarkMaskRows(rows, wi, maskW, maskH);
+                }
+            }
+            return rows;
         }
 
         private static int MaskWordCount(int maskW, int maskH) => (int)(((long)maskW * maskH + 63) >> 6);

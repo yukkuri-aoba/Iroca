@@ -178,10 +178,15 @@ class Transport:
 
     def upload_agent(self) -> None:
         subprocess.run([*self.ssh, "mkdir", "iroca-remote"], capture_output=True)
-        r = subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-                            str(AGENT_SRC), f"{self.host}:{AGENT_REMOTE}"], capture_output=True)
-        if r.returncode != 0:
-            raise Unavailable("agent.py を送れない: " + r.stderr.decode(errors="replace").strip())
+        # 版の違う作業ツリーから同時に回すと、互いの agent.py を上書きし合う。もう一方が開いている一瞬は書けない
+        # (scp: dest open ... Failure)ので、少し待ってやり直す。
+        for wait in (1, 2, 4, 0):
+            r = subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                                str(AGENT_SRC), f"{self.host}:{AGENT_REMOTE}"], capture_output=True)
+            if r.returncode == 0:
+                return
+            time.sleep(wait)
+        raise Unavailable("agent.py を送れない: " + r.stderr.decode(errors="replace").strip())
 
 
 class LoopbackTransport(Transport):
@@ -409,20 +414,27 @@ def _present_commits(repo: Path, shas: list[str]) -> list[str]:
             or " commit " in ln]
 
 
+def sender_id(repo: Path) -> str:
+    """送り元の印(このマシンのこのリポジトリ)。相手はこの印ごとに、最後に受け取ったスナップショットを残す。"""
+    return hashlib.sha256(f"{socket.gethostname()}|{repo.resolve()}".lower().encode("utf-8")).hexdigest()[:12]
+
+
 def make_bundle(repo: Path, commit: str, remote_has: str | None, out: Path,
-                extra_refs: list[str] | tuple = (), remote_bases: list[str] | tuple = ()) -> Path | None:
+                extra_refs: list[str] | tuple = (), remote_bases: list[str] | tuple = (),
+                remote_snaps: list[str] | tuple = ()) -> Path | None:
     if remote_has == commit and not extra_refs:
         return None
     # 相手が持つコミットのうち手元にあるものを除外にする。前回のスナップショット(remote_has)が手元に無い(別の複製・
     # worktree から送った)ときも、その祖先の本物のコミット(remote_bases)で差分だけ送る(2026-11-25。無いと履歴を
-    # 丸ごと送っていた)。
-    present = _present_commits(repo, [c for c in (remote_has, *remote_bases) if c])
+    # 丸ごと送っていた)。remote_snaps は、相手が送り元ごとに残したスナップショット(2026-12-24)。間にほかの複製が送って
+    # いても、この複製が前に送った写しが入っているので、そこからの差分で済む。
+    snaps = list(dict.fromkeys(c for c in (remote_has, *remote_snaps) if c))
+    present = _present_commits(repo, [*snaps, *remote_bases])
     excl = ["^" + c for c in present]
     # 前回のスナップショットの木も除外に入れる。スナップショットは今回の祖先ではないので、コミットを ^ で渡しただけでは
     # git が木の中身を「相手にある」と数えず、追跡されていない大きなファイル(dev_safe の _spike など)を毎回送り直して
     # いた(2026-11-25、変更 5 ファイルで 160MB → 木を足して 6KB)。
-    if remote_has and remote_has in present:
-        excl.append("^" + git(repo, "rev-parse", remote_has + "^{tree}"))
+    excl += ["^" + git(repo, "rev-parse", c + "^{tree}") for c in snaps if c in present]
     try:
         git(repo, "bundle", "create", "-q", str(out), SNAP_REF, *extra_refs, *excl)
     except RuntimeError as e:
@@ -809,13 +821,14 @@ def _prepare(t: Transport, run_id: str, argv: list[str], fetch: list[str], env_e
             commit = overlay_code(repo, commit, code_from, tmpdir)
             log(f"{'・'.join(CODE_DIRS)} は {code_from[:12]} の中身で送ります（次の実行の同期で戻る）")
         bundle = make_bundle(repo, commit, info["repos"].get(key), tmpdir / f"{key}.bundle",
-                             dll_refs if key == "main" else (), (info.get("bases") or {}).get(key) or ())
+                             dll_refs if key == "main" else (), (info.get("bases") or {}).get(key) or (),
+                             (info.get("snaps") or {}).get(key) or ())
         if bundle is not None:
             size = bundle.stat().st_size
             log(f"{key}: {commit[:10]} を送ります（{size / 1e6:.1f} MB）")
             _upload(t, run_id, bundle.name, bundle)
             bundle.unlink()
-        repos[key] = {"commit": commit, "bundle": bundle.name if bundle else None}
+        repos[key] = {"commit": commit, "bundle": bundle.name if bundle else None, "sender": sender_id(repo)}
 
     live = _upload_live(t, run_id, tmpdir)
     local = local_data_manifest()

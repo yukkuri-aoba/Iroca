@@ -543,7 +543,9 @@ namespace Iroca {
                     same &= plain.AsSpan().SequenceEqual(Run(f.Item1, f.Item2));
                 }
                 Check(same, "帯の基準: 左右・上下の反転で変わらない");
+                CheckSpreadMatchesDefinition(Check);
             }
+            CheckPairsMatchDefinition(Check);
 
             // 操作中(縮小)と確定が一致する: 元の解像度の地図があるときは、操作中の選択を元の解像度で決めて縮小の画素へ写す
             // (ProxyFromFull)。地図が無いときは作らない(null = 縮小の道。最初の 1 回)。同じ画像・同じゾーンで、操作中の変化画素が
@@ -1053,7 +1055,7 @@ namespace Iroca {
                 }
                 // 画素の強さ(帯の升は近さの比・帯の外は選んだ 1・選んでいない 0)
                 float EdgeStrengthAt(MaterialMap map, MaterialMap.SoftEdge edge, bool[] selected, int label, Color32 c) {
-                    if (edge != null && edge.Start[label + 1] > edge.Start[label]) {
+                    if (edge != null && edge.Listed[label]) {
                         return map.SoftEdgeStrength(edge, label, c.r, c.g, c.b);
                     }
                     return selected[label] ? 1f : 0f;
@@ -1070,13 +1072,13 @@ namespace Iroca {
                     bool farExcluded = true, selfIn = true, sorted = true;
                     int mixedLists = 0, bandRegions = 0;
                     for (int x = 1; x <= m.RegionCount; x++) {
-                        if (edge.Start[x + 1] == edge.Start[x]) {
+                        if (!edge.Listed[x]) {
                             continue;
                         }
                         bandRegions++;
                         bool hasSel = false, hasUn = false, hasSelf = false;
-                        for (int i = edge.Start[x]; i < edge.Start[x + 1]; i++) {
-                            int o = edge.Near[i];
+                        int previousId = 0;
+                        foreach (int o in edge.Lists.ToArray(x)) {
                             int gap = 0;
                             for (int shift = 0; shift < 24; shift += 8) {
                                 int loX = (m.Regions[x].BoxMin >> shift) & 255, hiX = (m.Regions[x].BoxMax >> shift) & 255;
@@ -1087,7 +1089,8 @@ namespace Iroca {
                             hasSel |= selected[o];
                             hasUn |= !selected[o];
                             hasSelf |= o == x;
-                            sorted &= i == edge.Start[x] || edge.Near[i - 1] < o;
+                            sorted &= previousId < o;
+                            previousId = o;
                         }
                         selfIn &= hasSelf;
                         mixedLists += hasSel && hasUn ? 1 : 0;
@@ -1171,12 +1174,12 @@ namespace Iroca {
                             int noSelected = 0;
                             bool noSelectedSame = true;
                             for (int x = 1; x <= m.RegionCount; x++) {
-                                if (edge.Start[x + 1] == edge.Start[x]) {
+                                if (!edge.Listed[x]) {
                                     continue;
                                 }
                                 bool any = false;
-                                for (int i = edge.Start[x]; i < edge.Start[x + 1]; i++) {
-                                    any |= edge.Table[edge.Near[i]].SelectedWeight > 0.0;
+                                foreach (int o in edge.Lists.ToArray(x)) {
+                                    any |= edge.Table[o].SelectedWeight > 0.0;
                                 }
                                 if (!any) {
                                     noSelected++;
@@ -1316,7 +1319,7 @@ namespace Iroca {
                             var selected = new bool[m.RegionCount + 1];
                             selected[sliverSelected ? sliver : big] = true;
                             var edge = map.SoftEdgeBand(selected, edgeWidth);
-                            Check(edge != null && edge.Start[big + 1] > edge.Start[big] && edge.Start[sliver + 1] > edge.Start[sliver], $"境の帯(面積の重み・{(sliverSelected ? "切れ端を選ぶ" : "広い面を選ぶ")}): 前提: 両方が帯の升になる");
+                            Check(edge != null && edge.Listed[big] && edge.Listed[sliver], $"境の帯(面積の重み・{(sliverSelected ? "切れ端を選ぶ" : "広い面を選ぶ")}): 前提: 両方が帯の升になる");
                             if (edge == null) {
                                 continue;
                             }
@@ -1355,7 +1358,7 @@ namespace Iroca {
                         // 選んだ領域が 1 つだけ近くにあるとき、F は p から選んだ領域の側(代表色の側)へ寄る。
                         int nbLabel = m.Labels[128 * Grad1 + 148];
                         float sfr = 148f, sfg = 128f, sfb = 128f;
-                        bool single = edgeW != null && nbLabel != only && edgeW.Start[nbLabel + 1] > edgeW.Start[nbLabel];
+                        bool single = edgeW != null && nbLabel != only && edgeW.Listed[nbLabel];
                         if (single) {
                             map.SoftEdgeSource(edgeW, nbLabel, 148, 128, 128, out sfr, out sfg, out sfb);
                         }
@@ -1478,6 +1481,169 @@ namespace Iroca {
             Console.WriteLine($"{softSummaryD}・単一の升 {softSingle}");
             Console.WriteLine(fails == 0 ? "REGIONSELFTEST ALL PASS" : $"REGIONSELFTEST {fails} FAILED");
             return fails == 0 ? 0 : 1;
+        }
+
+        // 組の控え(全部の組をまとめて求めたもの。SoftEdgeKernel.FillPairs)の強さと F が、画素ごとに定義どおり求めた値
+        // (MaterialMap.SoftEdgeStrength・SoftEdgeSource)と 1 ビットも違わないこと。選び方・クリックの倍率・並列度を変える。
+        private static unsafe void CheckPairsMatchDefinition(Action<bool, string> check) {
+            const int W = 256, H = 256;
+            var settings = new RegionMapSettings { StepMax = 12, SoftStepMax = 12, WidthMax = 16, MinArea = 4 };
+            long inBand = 0, middle = 0, whole = 0, unset = 0, shared = 0;
+            bool strengthSame = true, sourceSame = true, weakOnly = true;
+            for (int round = 0; round < 6; round++) {
+                var rng = new System.Random(20261225 + round);
+                // 2 方向のグラデーション + 小さなざらつき(近い色の小さな領域が多くでき、同じ色が何度も出る)。
+                var image = new Color32[W * H];
+                for (int y = 0; y < H; y++) {
+                    for (int x = 0; x < W; x++) {
+                        int n = rng.Next(3);
+                        image[y * W + x] = new Color32((byte)(30 + x / 4 + n), (byte)(30 + y / 4 + n), (byte)(40 + (x + y) / 16), 255);
+                    }
+                }
+                int saved = CoreParallelism.Override;
+                CoreParallelism.Override = new[] { 0, 1, 5 }[round % 3];
+                try {
+                    fixed (Color32* px = image) {
+                        using var regions = RegionMap.Build(px, W, H, settings);
+                        var map = MaterialMap.Build(regions);
+                        var selected = new bool[regions.RegionCount + 1];
+                        for (int r = 1; r <= regions.RegionCount; r++) {
+                            // 半分の回は色で分け(なだらかな境)、半分はでたらめ(選んだ・選んでいないが混ざる)。最後の回はごく一部だけ選び、塗らないほど弱い組を出す。
+                            selected[r] = round % 2 == 0 ? regions.Regions[r].R + regions.Regions[r].G < 130f : rng.Next(round == 5 ? 80 : 3) == 0;
+                        }
+                        var edge = map.SoftEdgeBand(selected, settings.WidthMax);
+                        if (edge == null) {
+                            continue;
+                        }
+                        edge.Lambda = round < 3 ? 1.0 : 2.5;
+                        using SoftEdgePairMemo pairs = map.AcquireSoftPairs(edge, (byte*)px, W, H);
+                        var lists = new HashSet<long>();
+                        for (int i = 0; i < W * H; i++) {
+                            int region = regions.Labels[i];
+                            if (!edge.Listed[region]) {
+                                continue;
+                            }
+                            Color32 c = px[i];
+                            int slot = pairs.Find(SoftEdgePairMemo.KeyOf(region, c.r, c.g, c.b));
+                            float want = map.SoftEdgeStrength(edge, region, c.r, c.g, c.b), got = slot >= 0 ? *pairs.StrengthAt(slot) : float.NaN;
+                            strengthSame &= BitConverter.SingleToInt32Bits(want) == BitConverter.SingleToInt32Bits(got);
+                            uint source = slot >= 0 ? *pairs.SourceAt(slot) : 0u;
+                            if (source == 0u) {
+                                weakOnly &= want <= PixelProcessor.RecolorMinStrength;
+                                unset++;
+                            } else {
+                                map.SoftEdgeSource(edge, region, c.r, c.g, c.b, out float fr, out float fg, out float fb);
+                                sourceSame &= source == SoftEdgeKernel.PackRounded(fr, fg, fb);
+                            }
+                            inBand++;
+                            middle += want > 0f && want < 1f ? 1 : 0;
+                            whole += want == 1f ? 1 : 0;
+                            lists.Add(edge.Lists.IdentityOf(region));
+                        }
+                        int listed = 0;
+                        for (int r = 1; r <= regions.RegionCount; r++) {
+                            listed += edge.Listed[r] ? 1 : 0;
+                        }
+                        shared += listed - lists.Count;
+                        map.ReleaseSoftPairs();
+                    }
+                } finally {
+                    CoreParallelism.Override = saved;
+                }
+            }
+            check(inBand > 10000 && middle > 1000 && whole > 1000 && unset > 0 && shared > 0,
+                $"組の控え: 前提: 途中の強さ({middle})・1({whole})・F を求めない弱い組({unset})・同じ一覧を持つ領域({shared})が出る(帯の画素 {inBand})");
+            check(strengthSame, "組の控え: 強さが、画素ごとに求めた値と 1 ビットも違わない");
+            check(sourceSame, "組の控え: F が、画素ごとに求めた値と同じ");
+            check(weakOnly, "組の控え: F を求めていない組は、合成の段が塗らない弱さだけ");
+        }
+
+        // 帯の画素へ配る基準が、定義どおりの総当たり(箱の中の地図のある画素のうち、4 近傍の距離 → mid の大きい方 → up の大きい方)と同じこと。
+        // 近い所だけの窓・倍々に広げた窓・全体の 1 つの窓のどれも通るように、配る元の遠さと配る先の多さを変える。並列度にも依らない。
+        private static unsafe void CheckSpreadMatchesDefinition(Action<bool, string> check) {
+            const int W = 331, H = 257;
+            var rng = new System.Random(20261224);
+            for (int round = 0; round < 12; round++) {
+                int[] labels = new int[W * H];
+                var mix = new byte[W * H];
+                float[] strength = new float[W * H], mid = new float[W * H], up = new float[W * H];
+                Array.Fill(mid, -1f);
+                Array.Fill(up, -1f);
+                var scan = round % 3 == 0
+                    ? new SelectionCache.PostBox { Has = true, MinX = 0, MinY = 0, MaxX = W - 1, MaxY = H - 1 }
+                    : new SelectionCache.PostBox { Has = true, MinX = 7 + round, MinY = 5, MaxX = W - 11, MaxY = H - 3 - round };
+                int parts = 1 + round % 4;                                  // 地図のある矩形(少ないほど、遠い配る先ができる)
+                for (int k = 0; k < parts; k++) {
+                    int rx = rng.Next(W - 20), ry = rng.Next(H - 20), rw = 1 + rng.Next(18), rh = 1 + rng.Next(18);
+                    float v = rng.Next(1, 5) * 0.2f, uv = rng.Next(1, 3) * 0.05f;    // 同じ基準の部品も混ぜる(同点の決め方)
+                    for (int y = ry; y < ry + rh; y++) {
+                        for (int x = rx; x < rx + rw; x++) {
+                            mid[y * W + x] = v;
+                            up[y * W + x] = uv;
+                        }
+                    }
+                }
+                int spread = round < 4 ? 40 : round < 8 ? 6 : 2;            // 配る先の割合(1 / spread)
+                for (int i = 0; i < W * H; i++) {
+                    labels[i] = rng.Next(spread) == 0 ? 1 : 0;
+                    strength[i] = rng.Next(5) == 0 ? 0f : 1f;
+                    mix[i] = (byte)(rng.Next(9) == 0 ? 200 : 0);
+                }
+                const float Zone = 0.3f;
+                var sources = new List<int>();
+                for (int y = scan.MinY; y <= scan.MaxY; y++) {
+                    for (int x = scan.MinX; x <= scan.MaxX; x++) {
+                        // 総当たりを速くするため、まわり 4 画素が全部地図にある画素は、配る元の候補から外す(それより近い画素が必ずある)。
+                        int i = y * W + x;
+                        bool inner = x > scan.MinX && x < scan.MaxX && y > scan.MinY && y < scan.MaxY
+                            && mid[i - 1] == mid[i] && mid[i + 1] == mid[i] && mid[i - W] == mid[i] && mid[i + W] == mid[i]
+                            && up[i - 1] == up[i] && up[i + 1] == up[i] && up[i - W] == up[i] && up[i + W] == up[i];
+                        if (mid[i] >= 0f && !inner) {
+                            sources.Add(i);
+                        }
+                    }
+                }
+                float[] wantMid = (float[])mid.Clone(), wantUp = (float[])up.Clone();
+                for (int y = scan.MinY; y <= scan.MaxY; y++) {
+                    for (int x = scan.MinX; x <= scan.MaxX; x++) {
+                        int i = y * W + x;
+                        if (mid[i] >= 0f || !(strength[i] > 0.5f) || labels[i] != 1 || mix[i] >= 128) {
+                            continue;
+                        }
+                        int best = int.MaxValue;
+                        float bm = -1f, bu = -1f;
+                        foreach (int s in sources) {
+                            int d = Math.Abs(s % W - x) + Math.Abs(s / W - y);
+                            if (d < best || (d == best && (mid[s] > bm || (mid[s] == bm && up[s] > bu)))) {
+                                best = d;
+                                bm = mid[s];
+                                bu = up[s];
+                            }
+                        }
+                        if (bm > Zone) {
+                            wantMid[i] = bm;
+                            wantUp[i] = bu;
+                        }
+                    }
+                }
+                foreach (int degree in new[] { 0, 1, 3 }) {
+                    int saved = CoreParallelism.Override;
+                    CoreParallelism.Override = degree;
+                    float[] gotMid = (float[])mid.Clone(), gotUp = (float[])up.Clone();
+                    try {
+                        fixed (int* pl = labels)
+                        fixed (byte* px = mix)
+                        fixed (float* ps = strength, pm = gotMid, pu = gotUp) {
+                            var band = new PixelProcessor.BandPixels(pl, px, new[] { false, true }, null, null);
+                            PixelProcessor.SpreadComponentRefToBand(ps, W, H, pm, pu, band, Zone, scan, default);
+                        }
+                    } finally {
+                        CoreParallelism.Override = saved;
+                    }
+                    check(gotMid.AsSpan().SequenceEqual(wantMid) && gotUp.AsSpan().SequenceEqual(wantUp),
+                        $"帯の基準: 定義どおりの総当たりと同じ(配置 {round}・並列度 {degree})");
+                }
+            }
         }
     }
 }
