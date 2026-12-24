@@ -333,6 +333,18 @@ namespace Iroca.EditorTests {
             Assert.IsNull(Reveal(), "別のカードを押したのに、前のカードを見せようとした");
         }
 
+        // 並べ替えてから配置が決まるまでは、開くカードを替えない(見出しの位置が並べ替える前のもので、☰ で落としたカードが掴む前の場所へ
+        // 引き戻される)。まだ配置されていないカード(足したばかり)は数えない。本物のドラッグは dev_safe の scripts/ui_layout_audit で見る。
+        [Test]
+        public void CardPlaces_AreStaleOnlyWhileTheOrderDiffers() {
+            Assert.IsFalse(ZoneListSection.AnyOutOfOrder(new float[0]));
+            Assert.IsFalse(ZoneListSection.AnyOutOfOrder(new[] { 0f, 28f, 56f }), "並びどおりなのに待つ");
+            Assert.IsTrue(ZoneListSection.AnyOutOfOrder(new[] { 28f, 56f, 0f }), "下へ動かした直後に気付かない");
+            Assert.IsTrue(ZoneListSection.AnyOutOfOrder(new[] { 56f, 0f, 28f }), "上へ動かした直後に気付かない");
+            Assert.IsFalse(ZoneListSection.AnyOutOfOrder(new[] { 0f, 28f, float.NaN }), "足したばかりのカードで待つ");
+            Assert.IsTrue(ZoneListSection.AnyOutOfOrder(new[] { 28f, float.NaN, 0f }), "足したカードを挟むと気付かない");
+        }
+
         // 設定列を動かす先: 全部見えていれば動かさず、外にあれば入るところまで寄せる。入りきらなければ上端を合わせる。同じ所からもう一度
         // 決めても動かない(配置の途中で何度呼ばれても行き過ぎない)。
         [Test]

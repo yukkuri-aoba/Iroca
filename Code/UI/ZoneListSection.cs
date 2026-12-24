@@ -342,7 +342,7 @@ namespace Iroca {
             }
             int now = CurrentlyExpanded();
             int want = FitsWhenAllOpen(total, visible, now >= 0) ? -1 : current;
-            bool inUse = want != now && FieldsInUse();
+            bool inUse = want != now && (FieldsInUse() || PlacesAreStale());
             _expandWaiting = inUse;
             if (inUse) {
                 WaitForFieldsToFree();
@@ -373,6 +373,31 @@ namespace Iroca {
         // 開くカードを替えてはいけない間か。ウィンドウの側の「使用中」(IrocaWindow.ZoneFieldsInUse)に、カードを押してから離すまでを足す。
         // 見出しの余白やカードの地を押したときは、ポインタを捕捉する要素が無いので PointerHeld では分からない。
         internal bool FieldsInUse() => _pressing || Host.ZoneFieldsInUse();
+
+        // カードの並びを替えてから、まだ配置が決まっていないか(見出しの位置は並べ替える前のまま)。この間に開くカードを替えると、留める位置を
+        // 取り違え、☰ で落としたカードが掴む前の場所へ引き戻される(Unity 6 では、離した知らせの中でもう替えられる)。
+        private bool PlacesAreStale() {
+            var tops = new List<float>(_keys.Count);
+            foreach (var key in _keys) {
+                tops.Add(_byKey[key].layout.yMin);
+            }
+            return AnyOutOfOrder(tops);
+        }
+
+        /// <summary>上から並ぶはずの位置が入れ替わっているか(配置される前の NaN は数えない)。</summary>
+        internal static bool AnyOutOfOrder(IReadOnlyList<float> tops) {
+            float last = float.NegativeInfinity;
+            foreach (float top in tops) {
+                if (float.IsNaN(top)) {
+                    continue;
+                }
+                if (top < last) {
+                    return true;
+                }
+                last = top;
+            }
+            return false;
+        }
 
         private void WaitForFieldsToFree() {
             if (_expandWait == null) {
