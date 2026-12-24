@@ -126,9 +126,38 @@ namespace Iroca {
         // 最後に見出しへ写したときの、プレビューの描画の数。
         [System.NonSerialized] private int _headerStamp;
 
+        // 言語を替えたらタブの名前も替える。同じ名前のときに入れ直すとタブの描き直しが続くので、違うときだけ。中の文字だけを書き換えると
+        // 描き直されないことがあるので、新しい GUIContent を入れる。
+        private void RefreshTitle() {
+            string title = Localization.PreviewWindowTitle;
+            if (titleContent.text != title) {
+                titleContent = new GUIContent(title, titleContent.image);
+            }
+        }
+
+        // ジョブの帯(本体の下端と同じもの)を出す・隠す。出ている間は、進みが変わったときだけ描き直す。
+        private void RefreshJobBar() {
+            if (_jobGui == null) {
+                return;
+            }
+            bool shown = _host != null && _host.JobVisualsShown;
+            if (_jobGui.ClassListContains(JobShownClass) != shown) {
+                _jobGui.EnableInClassList(JobShownClass, shown);
+                _jobGui.MarkDirtyRepaint();
+            }
+            int progress = shown ? _host.JobProgressStamp : -1;
+            if (progress != _jobProgress) {
+                _jobProgress = progress;
+                _jobGui.MarkDirtyRepaint();
+            }
+        }
+
         // プレビューを描いた後なら見出しへ写す(ズームの値・生成中などは描く中で決まる。本体のウィンドウが裏のタブで殻を組んでいなくても
         // 写るよう、このウィンドウが自分で見る)。UI の版で変わる分(ジョブ・言語など)は、本体の殻が写すときに RefreshHeaderIfOpen で写す。
+        // タブの名前とジョブの帯も、ここで合わせる。
         private void TickHeader() {
+            RefreshTitle();
+            RefreshJobBar();
             if (_header == null || _host == null) {
                 return;
             }
@@ -153,6 +182,10 @@ namespace Iroca {
         // 枠の大きさは欄の contentRect から決める(本体の殻と同じ。以前はウィンドウの高さからタブバーの見積もりを引いていた)。
         [System.NonSerialized] private PreviewHeader _header;
         [System.NonSerialized] private IMGUIContainer _gui;
+        // ジョブの帯と、最後に描いた進み。
+        [System.NonSerialized] private IMGUIContainer _jobGui;
+        [System.NonSerialized] private int _jobProgress = -1;
+        private const string JobShownClass = "iroca-window__job--shown";
 
         private void CreateGUI() {
             rootVisualElement.Clear();
@@ -168,6 +201,19 @@ namespace Iroca {
                 }
             });
             rootVisualElement.Add(_gui);
+            // ジョブの帯。スポイトのクリックで自動調整が始まると、このウィンドウも操作を止めるので、何を待っているかと止め方をここにも出す
+            // (本体にだけ出すと、押したのに固まったように見える)。下端に重ねるだけで、プレビューの大きさは変えない。プレビューを無効に
+            // する範囲(DrawGUI)の外なので、ボタンは押せる。
+            _jobGui = new IMGUIContainer(DrawJobGUI) { name = "iroca-preview-window-job" };
+            _jobGui.AddToClassList("iroca-window__job");
+            rootVisualElement.Add(_jobGui);
+        }
+
+        private void DrawJobGUI() {
+            if (_host == null || !_host.IsJobBlockingUI) {
+                return;
+            }
+            _host.DrawJobOverlayInPreviewWindow();
         }
 
         private void DrawGUI() {

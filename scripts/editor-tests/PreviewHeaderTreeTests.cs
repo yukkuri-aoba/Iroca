@@ -309,6 +309,51 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, label.layout.width, 0.6f, "倍率の桁が増えると表示の幅が変わる");
         }
 
+        // プレビューの別ウィンドウ: 言語を替えるとタブの名前も替わり、同じ名前のときは入れ直さない。ジョブの帯は本体と同じ条件で出て消える。
+        [Test]
+        public void PreviewWindow_FollowsTheLanguageAndTheJob() {
+            Localization.CurrentLanguage = LanguageMode.Japanese;
+            var win = ScriptableObject.CreateInstance<IrocaPreviewWindow>();
+            var autoTune = typeof(IrocaWindow).GetField("_autoTune", Bf);
+            var seenAt = typeof(IrocaWindow).GetField("_jobSeenAt", Bf);
+            Assert.IsNotNull(autoTune, "テストの前提: 自動調整の実行を持つ欄が無い");
+            Assert.IsNotNull(seenAt, "テストの前提: ジョブを最初に見た時刻の欄が無い");
+            try {
+                typeof(IrocaPreviewWindow).GetField("_host", Bf).SetValue(win, _win);
+                typeof(IrocaPreviewWindow).GetMethod("CreateGUI", Bf).Invoke(win, null);
+                var tick = typeof(IrocaPreviewWindow).GetMethod("TickHeader", Bf);
+                tick.Invoke(win, null);
+                string ja = win.titleContent.text;
+                Assert.AreEqual(Localization.PreviewWindowTitle, ja);
+                Localization.CurrentLanguage = LanguageMode.English;
+                tick.Invoke(win, null);
+                Assert.AreNotEqual(ja, win.titleContent.text, "タブの名前が前の言語のまま");
+                Assert.AreEqual(Localization.PreviewWindowTitle, win.titleContent.text);
+                var title = win.titleContent;
+                tick.Invoke(win, null);
+                Assert.AreSame(title, win.titleContent, "同じ名前なのにタブの名前を入れ直した");
+
+                var job = Q<IMGUIContainer>(win.rootVisualElement, "iroca-preview-window-job");
+                Assert.IsFalse(job.ClassListContains("iroca-window__job--shown"), "ジョブが無いのに帯が出ている");
+                var run = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(autoTune.FieldType);
+                autoTune.FieldType.GetField("_progress", Bf).SetValue(run, new PreviewJobProgress());
+                autoTune.SetValue(_win, run);
+                seenAt.SetValue(_win, EditorApplication.timeSinceStartup);
+                tick.Invoke(win, null);
+                Assert.IsFalse(job.ClassListContains("iroca-window__job--shown"), "始まった直後に帯が出る(短いジョブで点滅する)");
+                seenAt.SetValue(_win, EditorApplication.timeSinceStartup - 10.0);
+                tick.Invoke(win, null);
+                Assert.IsTrue(job.ClassListContains("iroca-window__job--shown"), "ジョブが続いているのに帯が出ない");
+                autoTune.SetValue(_win, null);
+                tick.Invoke(win, null);
+                Assert.IsFalse(job.ClassListContains("iroca-window__job--shown"), "ジョブが終わっても帯が残る");
+            } finally {
+                autoTune.SetValue(_win, null);
+                seenAt.SetValue(_win, 0.0);
+                Object.DestroyImmediate(win);
+            }
+        }
+
         // 前後比較の 2 枚目の上でのズームは、2 枚の間の間隔(倍率で伸びない)を数えない。画像の外のカーソルは近い縁へ丸める。
         [Test]
         public void ZoomAnchor_SkipsTheGapAndClampsToTheImage() {

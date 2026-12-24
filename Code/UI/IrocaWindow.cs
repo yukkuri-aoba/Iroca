@@ -566,6 +566,21 @@ namespace Iroca {
             base.ShowNotification(NotificationText.Wrap(notification, position.width));
         }
 
+        /// <summary>プレビューの別ウィンドウの下端に、本体の下端と同じジョブの帯を描く(押したときの処理も同じ)。</summary>
+        internal void DrawJobOverlayInPreviewWindow() => DrawJobOverlay();
+
+        /// <summary>ジョブの帯に出る進みを表す番号(変わったら描き直す)。ジョブ中でなければ -1。</summary>
+        internal int JobProgressStamp {
+            get {
+                if (_exportView != null && _exportView.IsExporting) {
+                    return _exportView.ProgressPercent;
+                }
+                var run = _autoTune;
+                return run == null ? -1
+                    : Mathf.RoundToInt(run.Progress * 100f) * 100 + (int)run.Status * 10 + (run.EvidencePreparing ? 1 : 0);
+            }
+        }
+
         // internal は WindowRestoreTests が Unity の再起動後の復元を再現するために呼ぶため(Unity からの呼び出しは変わらない)。
         internal void OnEnable() {
             // 開いている編集の一覧に載せる(別ウィンドウ・自動化・非破壊ビルドはここから探す)。OnDisable の最後で外す。
