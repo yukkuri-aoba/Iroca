@@ -28,8 +28,9 @@ namespace Iroca {
             public const float RemoveButtonWidth = 22f;
             public const float SmallButtonWidth = 48f;
             // サンプルカラー欄と同一行に置くスポイトボタンの幅。ラベル短縮版
-            // (EyedropperIdle/Active)が JA/EN とも収まり、左カラム下限(LeftColumnMin)でも
-            // カラーフィールドの操作幅を残せる値。
+            // (EyedropperIdle/Active)が JA/EN とも収まり(左右の余白を詰めた上で。英語の長い方は
+            // 約 85px)、左カラム下限(LeftColumnMin)でもカラーフィールドの操作幅を残せる値。
+            // 幅は USS の .iroca-zone-card__eyedropper で固定しているので、変えるときは両方をそろえる。
             public const float EyedropperButtonWidth = 96f;
         }
     }

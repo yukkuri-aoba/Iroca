@@ -223,6 +223,18 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.HighlightBandExpandTooltip, band.tooltip);
         }
 
+        // 名前の欄は狭く、長い名前は後ろが欠けるので、ツールチップの 1 行目に全文を出す。名前が無ければ説明だけ。
+        [Test]
+        public void NameTooltip_ShowsTheFullName() {
+            const string longName = "とても長いゾーンの名前 Very_Long_Zone_Name_2026_final";
+            AddZones(longName, "");
+            string tooltip = Q<TextField>(Card(0), "iroca-zone-name").tooltip;
+            Assert.AreEqual(longName, tooltip.Split('\n')[0], "ツールチップの 1 行目に名前の全文が無い");
+            StringAssert.EndsWith(Localization.ZoneNameTooltip, tooltip, "欄の説明が消えた");
+            Assert.AreEqual(Localization.ZoneNameTooltip, Q<TextField>(Card(1), "iroca-zone-name").tooltip,
+                "名前が無いのに空の行を足した");
+        }
+
         // 表示の言語を切り替えると、文言が付け直される。
         [Test]
         public void LanguageSwitch_RetextsTheCards() {

@@ -485,9 +485,15 @@
     border-color: rgba(0, 0, 0, 0.4);
 }
 
+/* 長い名前は札の枠の中で省略する。 */
 .iroca-zones__ghost-name {
     -unity-font-style: bold;
     margin-left: 6px;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 /* カード(IMGUI の helpBox と同じ地と枠)。 */
@@ -621,9 +627,16 @@
     min-width: 0;
 }
 
+/* 幅を決めておく(押すと文字が長い方に替わる。文字なりの幅にすると、押すたびに隣の色の欄が伸び縮みする)。左右の余白は、日英の長い方の
+   文字(英語で約 85px)が入るように詰める。幅は IrocaUiConsts.Layout.EyedropperButtonWidth と同じ値。 */
 .iroca-zone-card__eyedropper {
-    min-width: 96px;
+    width: 96px;
     flex-shrink: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .iroca-zone-card__note {
@@ -670,9 +683,12 @@
     overflow: hidden;
 }
 
+/* 左右の余白は詰める(狭い設定列で、押した後の「■ クリック」の端が欠けた)。 */
 .iroca-zone-card__half-button {
     flex-grow: 1;
     flex-basis: 0;
+    padding-left: 2px;
+    padding-right: 2px;
 }
 
 /* ───── 加工設定(ProcessingSection。ゾーンの列の下) ───── */

@@ -116,7 +116,8 @@ namespace Iroca {
                 if (_name.value != (z.name ?? "")) {
                     _name.SetValueWithoutNotify(z.name ?? "");
                 }
-                SetTooltip(_name, Localization.ZoneNameTooltip);
+                // 欄は狭く、長い名前は後ろが欠けるので、全文を先頭に出す。
+                SetTooltip(_name, TooltipWithName(z.name, Localization.ZoneNameTooltip));
                 SetTooltip(swatches, Localization.ZoneHeaderSwatchTooltip);
                 SetSwatch(_swatchFrom, z.sampleColor, z.HasSampleColor);
                 SetSwatch(_swatchTo, z.targetColor, z.HasTargetColor);
@@ -628,6 +629,10 @@ namespace Iroca {
                 field.label = text;
             }
         }
+
+        /// <summary>欠けうる名前の全文を 1 行目に足したツールチップ(名前が空なら説明だけ)。</summary>
+        internal static string TooltipWithName(string fullName, string tooltip)
+            => string.IsNullOrEmpty(fullName) ? tooltip : fullName + "\n" + tooltip;
 
         internal static void SetTooltip(VisualElement e, string tooltip) {
             if (e != null && e.tooltip != tooltip) {
