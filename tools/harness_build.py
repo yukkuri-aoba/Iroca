@@ -549,17 +549,20 @@ def build(source: str, snap_root: Path, work_root: Path | None = None, with_samo
 def build_export(source: str, listing: dict, work_root: Path, snap_root: Path, with_samops: bool = True) -> BuildInfo:
     """index かコミットの中身(listing はその blob の一覧)を書き出してビルドし、snap_root へ写した BuildInfo を返す。
 
-    同じ中身(来歴のダイジェスト)を前に写してあれば、書き出しもビルドもしない。
+    同じ中身(来歴のダイジェスト)を前に写してあれば、書き出しもビルドもしない。ソースの一覧は by-source の控えに持つ:
+    コメントだけが違う版は同じ DLL になって写しの置き場も同じなので、そこの来歴には先に写した版の一覧が残っている(2026-12-24)。
     """
     index_file = snap_root / "by-source" / (digest_of(listing)[:16] + ".json")
     try:
         cached = json.loads(index_file.read_text(encoding="utf-8"))
         prov = snap_root / cached["sha16"] / PROVENANCE
         info = BuildInfo.load(prov)
-        if Path(info.dll).is_file() and file_sha256(Path(info.dll)) == info.dll_sha256:
+        sources = cached.get("sources", info.sources)
+        if (sources and all(listing.get(r) == blob for r, blob in sources.items())
+                and Path(info.dll).is_file() and file_sha256(Path(info.dll)) == info.dll_sha256):
             touch_snapshot(prov.parent)
             os.utime(index_file, None)
-            return BuildInfo(**{**asdict(info), "source": source})
+            return BuildInfo(**{**asdict(info), "source": source, "sources": sources})
     except (OSError, ValueError, KeyError, TypeError):
         pass
     root = Path(work_root) / f"{digest_of(listing)[:16]}.{os.getpid()}"
@@ -579,7 +582,7 @@ def build_export(source: str, listing: dict, work_root: Path, snap_root: Path, w
     finally:
         shutil.rmtree(root, ignore_errors=True)
     index_file.parent.mkdir(parents=True, exist_ok=True)
-    index_file.write_text(json.dumps({"sha16": snap.dll_sha256[:16]}), encoding="utf-8")
+    index_file.write_text(json.dumps({"sha16": snap.dll_sha256[:16], "sources": snap.sources}), encoding="utf-8")
     return snap
 
 

@@ -188,3 +188,40 @@ def test_snapshot_is_content_addressed_and_keeps_provenance(tmp_path):
     # 元の DLL を作り直しても、写した方は変わらない
     (out / "IrocaHeadless.dll").write_bytes(b"dll v2")
     assert dst.read_bytes() == b"dll v1"
+
+
+def test_same_dll_from_two_revisions_keeps_each_source_list(tmp_path, monkeypatch):
+    """コメントだけが違う 2 つの版は同じ DLL になる。控えから返すときも、来歴のソースは聞いた版のもの(先に作った版のものを
+    返すと、視覚レビューが「ビルドした後にソースが変わった」と止まる)。"""
+    built = []
+
+    def export(root, source):
+        _fake_tree(root)
+        return dict(listings[source])
+
+    def build_in(root, source, read, with_samops):
+        built.append(source)
+        dll = root / "out" / "IrocaHeadless.dll"
+        dll.parent.mkdir()
+        dll.write_bytes(b"same")
+        return hb.BuildInfo(dll=str(dll), dll_sha256=hb.file_sha256(dll), source=source, sources=read(),
+                            samops_digest="", samops_error="", built_at="t")
+
+    rels = ["Code/Core/A.cs", "Code/Core/Deep/B.cs", "scripts/headless-run/Harness.cs"]
+    listings = {"rev:1": {r: "old" for r in rels}, "rev:2": {**{r: "old" for r in rels}, "Code/Core/A.cs": "comment"}}
+    monkeypatch.setattr(hb, "_export", export)
+    monkeypatch.setattr(hb, "_build_in", build_in)
+    monkeypatch.setattr(hb, "build_inputs", lambda root, with_samops: rels)
+
+    def get(source):
+        return hb.build_export(source, listings[source], tmp_path / "work", tmp_path / "snap", with_samops=False)
+    first, second = get("rev:1"), get("rev:2")
+    assert first.dll == second.dll and built == ["rev:1", "rev:2"]
+    for source in ("rev:1", "rev:2", "rev:1"):
+        assert get(source).sources == listings[source]
+    assert built == ["rev:1", "rev:2"], "2 回目からはビルドしない"
+    # 一覧を持たない古い控えは、来歴が聞いた版のものでなければ作り直す
+    for f in (tmp_path / "snap" / "by-source").glob("*.json"):
+        f.write_text('{"sha16": "%s"}' % first.dll_sha256[:16], encoding="utf-8")
+    assert get("rev:2").sources == listings["rev:2"] and built == ["rev:1", "rev:2", "rev:2"]
+    assert get("rev:1").sources == listings["rev:1"] and len(built) == 3
