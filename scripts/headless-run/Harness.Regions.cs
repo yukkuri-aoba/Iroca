@@ -653,6 +653,7 @@ namespace Iroca {
             }
             CheckPairsMatchDefinition(Check);
             CheckShrinkMatchesDefinition(Check);
+            CheckCancelledDrag(Check);
             CheckMixtureOrder(Check);
             CheckDecisionBelongsToItsMap(Check);
 
@@ -1763,15 +1764,17 @@ namespace Iroca {
 
         // 操作中の縮小後の強さ(元の解像度の強さの配列を作らずに縮めたもの MaterialStrengthRows.ShrinkInto と、離れてよい階調だけが違う前のコマの
         // 控えを直したもの ShrinkChanged)が、強さの配列を作ってから縮めた値と 1 ビットも違わないこと。階調を上げ下げし続けた控えも、最初から求めた控えと
-        // 強さ・段の印が同じこと。混色・細い領域・境の帯・色移りの升・除外・半透明が全部出る絵で、縮小の比と並列度を変える。つながらない半透明を外す段は、
+        // 強さ・段の印が同じこと。選ぶ領域・帯・色移りの升・倍率が途中で変わる手(ShrinkMoved)も挟む。
+        // 混色・細い領域・境の帯・色移りの升・除外・半透明が全部出る絵で、縮小の比と並列度を変える。つながらない半透明を外す段は、
         // 配列の側では定義(DropDetachedTranslucent)をそのまま通す。
         private static unsafe void CheckShrinkMatchesDefinition(Action<bool, string> check) {
-            const int W = 331, H = 257;
             var settings = new RegionMapSettings { StepMax = 12, SoftStepMax = 12, WidthMax = 16, MinArea = 4 };
             long steps = 0, painted = 0, partial = 0, changed = 0, untouched = 0, mixture = 0, thin = 0, banded = 0, tinted = 0, excluded = 0;
-            long clear = 0, dropped = 0, joined = 0;
-            bool freshSame = true, updatedSame = true, levelsSame = true, foldedSame = true, noneLeft = true;
-            for (int round = 0; round < 12; round++) {
+            long clear = 0, dropped = 0, joined = 0, skipped = 0, moves = 0, movedTiles = 0, stillTiles = 0;
+            bool rowSame = true, freshSame = true, updatedSame = true, levelsSame = true, foldedSame = true, noneLeft = true;
+            for (int round = 0; round < 16; round++) {
+                // 升の幅は画像の幅で変わる(1024 まで 16 列・4096 で 64 列)。後ろの 4 回は広い画像で回す。
+                int W = round < 12 ? 331 : new[] { 1025, 2048, 4096, 5000 }[round - 12], H = round < 12 ? 257 : 53;
                 var rng = new System.Random(20261226 + round);
                 // なだらかな面の上に、はっきり違う色の帯・1 画素幅の線・その縁の混色を置く。
                 var image = new Color32[W * H];
@@ -1804,6 +1807,7 @@ namespace Iroca {
                 CoreParallelism.Override = new[] { 0, 1, 5 }[round % 3];
                 long live = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
                 ulong* mask = (ulong*)System.Runtime.InteropServices.Marshal.AllocHGlobal(((W * H + 63) >> 6) * sizeof(ulong));
+                var memos = new List<SoftEdgePairMemo>();
                 try {
                     fixed (Color32* px = image) {
                         using var regions = RegionMap.Build(px, W, H, settings);
@@ -1844,13 +1848,21 @@ namespace Iroca {
                                 rowBase[y] = y * W;
                             }
                             new Span<ulong>(mask, (W * H + 63) >> 6).Clear();
-                            for (int y = 60; y < 110; y++) {
+                            for (int y = H / 4; y < H / 2; y++) {
                                 for (int x = 40; x < 170; x++) {
                                     mask[(y * W + x) >> 6] |= 1UL << ((y * W + x) & 63);
                                 }
                             }
                         }
-                        using SoftEdgePairMemo pairs = edge != null && round % 6 != 3 ? map.AcquireSoftPairs(edge, (byte*)px, W, H) : null;
+                        byte* rgba = (byte*)px;
+                        SoftEdgePairMemo PairsOf(MaterialMap.SoftEdge band) {
+                            SoftEdgePairMemo memo = band != null && round % 6 != 3 ? map.AcquireSoftPairs(band, rgba, W, H) : null;
+                            if (memo != null) {
+                                memos.Add(memo);
+                            }
+                            return memo;
+                        }
+                        SoftEdgePairMemo pairs = PairsOf(edge);
                         var sample = image[rng.Next(W * H)];
                         int keepX = round % 4 == 3 ? -1 : rng.Next(W), keepY = keepX < 0 ? -1 : rng.Next(H);
                         var translucent = PixelProcessor.TranslucentRows.Find(px, regions.Labels, W, H);
@@ -1858,7 +1870,7 @@ namespace Iroca {
                         Color32* source = px;
                         PixelProcessor.MaterialStrengthRows RowsOf(int limit) => new PixelProcessor.MaterialStrengthRows(map, regions, edge, pairs, source, W, H,
                             selected, skip, limit, sample, colOf, rowBase, colOf != null ? mask : null, null);
-                        PixelProcessor.ComputeFitSize(W, H, new[] { 128, 97, 256 }[round % 3], out int dw, out int dh, out _);
+                        PixelProcessor.ComputeFitSize(W, H, new[] { 128, 97, 256 }[round % 3] * (W / 331), out int dw, out int dh, out _);
                         var po = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = CoreParallelism.Override > 0 ? CoreParallelism.Override : -1 };
                         float[] full = new float[W * H], want = new float[dw * dh], before = new float[dw * dh];
                         var kept = new PixelProcessor.ShrunkStrength("a", dw, dh) { Reach = RowsOf(-1).ReachOf(translucent, keepX, keepY, po) };
@@ -1867,11 +1879,48 @@ namespace Iroca {
                             // 1 階調だけ・数階調・大きく・絞らない(負)・同じ、を行き来する。
                             int next = step == 0 ? narrow : step == 5 ? -1 : step == 6 ? 255 : step == 7 ? 0
                                 : step % 3 == 0 ? rng.Next(256) : Math.Clamp((narrow < 0 ? 255 : narrow) + rng.Next(-9, 10), 0, 255);
+                            bool[] selectedBefore = selected;
+                            MaterialMap.SoftEdge edgeBefore = edge;
+                            bool moving = step == 3 || step == 8 || step == 9 || step == 12;
+                            if (moving) {
+                                // 選ぶ領域を少しだけ入れ替えて、帯を作り直す。色移りの升は引き継いで 1 つ足し引きし、手によって倍率も変える。帯が無くなる手・
+                                // 選ぶ領域は同じで帯だけが替わる手も挟む。
+                                selected = (bool[])selected.Clone();
+                                for (int k = step == 9 ? 0 : 1 + rng.Next(3); k > 0; k--) {
+                                    int r = 1 + rng.Next(count);
+                                    selected[r] = !selected[r];
+                                }
+                                edge = round % 6 == 5 || (step == 12 && round % 3 == 0) ? null : map.SoftEdgeBand(selected, settings.WidthMax, "a");
+                                if (edge != null) {
+                                    edge.Lambda = step == 9 && round % 2 == 0 ? 1.5 : edgeBefore?.Lambda ?? 1.0;
+                                    if (edgeBefore?.TintOn != null) {
+                                        edge.TintOn = (bool[])edgeBefore.TintOn.Clone();
+                                        edge.TintR = (float[])edgeBefore.TintR.Clone();
+                                        edge.TintG = (float[])edgeBefore.TintG.Clone();
+                                        edge.TintB = (float[])edgeBefore.TintB.Clone();
+                                        int turned = 1 + rng.Next(count);
+                                        edge.TintOn[turned] = !edge.TintOn[turned];
+                                        edge.TintR[turned] = 200f;
+                                        for (int r = 1; r <= count; r++) {
+                                            edge.TintOn[r] &= !selected[r];
+                                            edge.InBand[r] |= edge.TintOn[r];
+                                        }
+                                    }
+                                }
+                                pairs = PairsOf(edge);
+                            }
                             var rows = RowsOf(next);
                             fixed (float* f = full, d = want) {
+                                // 正解の側は、升の印を見ずに全部の画素を読む(印の付け間違いが、両方に同じ穴を空けないように)。
                                 var memo = rows.NewMemo();
+                                float* one = stackalloc float[W];
                                 for (int y = 0; y < H; y++) {
-                                    rows.Row(y, 0, W, f + y * W, null, memo);
+                                    bool any = rows.LiveRow(y, 0, W, f + y * W, null, memo);
+                                    rowSame &= rows.Row(y, 0, W, one, null, memo) == any
+                                        && new ReadOnlySpan<float>(one, W).SequenceEqual(new ReadOnlySpan<float>(f + y * W, W));
+                                    for (int x = 0; x < W; x++) {
+                                        skipped += rows.IsLive(x, y) ? 0 : 1;
+                                    }
                                 }
                                 for (int i = 0; i < full.Length; i++) {
                                     joined += px[i].a < 128 && f[i] > 0f ? 1 : 0;
@@ -1893,6 +1942,16 @@ namespace Iroca {
                             freshSame &= want.AsSpan().SequenceEqual(new ReadOnlySpan<float>(fresh.Strength, dw * dh));
                             if (step == 0) {
                                 rows.ShrinkInto(kept, po);
+                            } else if (moving) {
+                                var moved = new PixelProcessor.ShrunkStrength("a", dw, dh) { Reach = rows.ReachOf(translucent, keepX, keepY, po) };
+                                rows.ShrinkMoved(moved, kept, selectedBefore, edgeBefore, narrow, po);
+                                kept.Release();
+                                kept = moved;
+                                moves++;
+                                foreach (ulong across in rows.TilesMovedFrom(selectedBefore, edgeBefore)) {
+                                    movedTiles += Bits.PopCount(across);
+                                    stillTiles += rows.TilesAcross - Bits.PopCount(across);
+                                }
                             } else {
                                 rows.ShrinkChanged(kept, narrow, po);
                             }
@@ -1922,16 +1981,22 @@ namespace Iroca {
                         map.RetainZoneBands(Array.Empty<string>());
                     }
                 } finally {
+                    foreach (SoftEdgePairMemo memo in memos) {
+                        memo.Release();
+                    }
                     System.Runtime.InteropServices.Marshal.FreeHGlobal((IntPtr)mask);
                     CoreParallelism.Override = saved;
                 }
                 noneLeft &= IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == live;
             }
+            check(moves == 64 && movedTiles > 100 && stillTiles > 100, $"縮小の強さ: 前提: 選ぶ領域が変わる手({moves})で、求め直す升({movedTiles})と前のまま使う升({stillTiles})が出る");
             check(painted > 10000 && partial > 1000 && changed > 1000 && untouched > 1000,
                 $"縮小の強さ: 前提: 塗る({painted})・途中の強さ({partial})・階調で変わる({changed})・変わらない({untouched})画素が出る({steps} 手)");
             check(mixture > 100 && thin > 10 && banded > 100 && tinted > 10 && excluded > 0,
                 $"縮小の強さ: 前提: 混色({mixture})・細い領域({thin})・帯({banded})・色移りの升({tinted})・除外({excluded} 回)が出る");
             check(clear > 10000 && dropped > 1000 && joined - dropped > 1000, $"縮小の強さ: 前提: 半透明({clear})のうち、残る({dropped})・つながらず外れる({joined - dropped})画素が出る");
+            check(skipped > 100000, $"縮小の強さ: 前提: 読まずに 0 とする画素({skipped})が出る");
+            check(rowSame, "縮小の強さ: 塗る領域の無い升を読み飛ばした行が、全部の画素を読んだ行と 1 ビットも違わない");
             check(freshSame, "縮小の強さ: 配列を作らずに縮めた値が、配列を作ってから縮めた値と 1 ビットも違わない");
             check(updatedSame, "縮小の強さ: 前のコマの控えを直した値が、最初から求めた値と 1 ビットも違わない");
             check(foldedSame, "縮小の強さ: 畳んだ強さを 1 行ずつ広げて縮めた値が、配列から縮めた値と 1 ビットも違わない");
@@ -2063,14 +2128,14 @@ namespace Iroca {
                     PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
                     int[] hits = new int[2];
                     bool same = true;
+                    Color32[] Drag(SelectionCache cache) {
+                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, full);
+                        var o = (Color32[])small.Clone();
+                        PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, default, selectionCache: cache, sourcePixels: small, proxyFrom: from);
+                        return o;
+                    }
                     for (int step = 0; step < 2; step++) {
                         zone.tolerance += 0.01f;
-                        Color32[] Drag(SelectionCache cache) {
-                            var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, full);
-                            var o = (Color32[])small.Clone();
-                            PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, default, selectionCache: cache, sourcePixels: small, proxyFrom: from);
-                            return o;
-                        }
                         int before = proxy.DecisionHits;
                         var kept = Drag(proxy);
                         hits[step] = proxy.DecisionHits - before;
@@ -2082,10 +2147,147 @@ namespace Iroca {
                     check(hits[1] == 1, $"材料と地図: 前提: 元の解像度で決めた項目は、次の手で使い回す({hits[1]})");
                     check(hits[0] == 0, $"材料と地図: 縮小した画像の地図で決めた項目を、元の解像度の選択として使い回さない({hits[0]})");
                     check(same, "材料と地図: 使い回しても、最初から求めた出力と同じ");
+                    // 確定した選択を縮めて控えた項目も、選択を決めた材料を持つ(次の手で、決めた領域が同じだと分かる)。
+                    using var after = new SelectionCache();
+                    float confirmed = zone.tolerance;
+                    PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
+                    int[] hit = new int[2];
+                    bool sameAfter = true;
+                    for (int step = 0; step < 2; step++) {
+                        zone.tolerance = confirmed + 0.01f * step;
+                        int before = after.DecisionHits;
+                        var kept = Drag(after);
+                        hit[step] = after.DecisionHits - before;
+                        var fresh = Drag(null);
+                        for (int i = 0; i < kept.Length; i++) {
+                            sameAfter &= kept[i].r == fresh[i].r && kept[i].g == fresh[i].g && kept[i].b == fresh[i].b && kept[i].a == fresh[i].a;
+                        }
+                    }
+                    check(hit[0] == 0 && hit[1] == 1, $"材料と地図: 確定した選択を縮めた項目は、決めた材料を持ち、次の手で使い回す({hit[0]}・{hit[1]})");
+                    check(sameAfter, "材料と地図: 確定した選択の材料を使い回しても、最初から求めた出力と同じ");
                 }
             } finally {
                 DebugCaptureHooks.UseMaterialSelection = saved;
             }
+        }
+
+        // 操作中のコマを途中で取り消しても、次のコマが、控えの無い状態から求めた出力と同じこと。縮小後の強さの控えは、使う間だけ一覧から外す
+        // (MaterialScene.TakeShrunk)ので、取り消しで無くなったり中途半端な中身が残ったりしないこと・控えを全部手放すと量が元へ戻ることも見る。
+        // 取り消す時期は経過時間で決まるので、どの段で抜けるかは回るたびに変わる。
+        private static unsafe void CheckCancelledDrag(Action<bool, string> check) {
+            const int N = 1400;
+            var image = new Color32[N * N];
+            // 1 つの色の、明るさが段々に違う部品を並べる。許容範囲を上げるほど、クリックした所から離れた明るさの部品まで選ぶ。
+            const int Parts = 14;
+            var levels = new System.Random(7);
+            var light = new float[Parts * Parts];
+            for (int k = 0; k < light.Length; k++) {
+                light[k] = 0.4f + 0.04f * levels.Next(15);
+            }
+            for (int y = 0; y < N; y++) {
+                for (int x = 0; x < N; x++) {
+                    float v = light[y * Parts / N * Parts + x * Parts / N] + 0.002f * ((x + 2 * y) / 14 % 6);
+                    image[y * N + x] = new Color32((byte)(220 * v), (byte)(120 * v), (byte)(160 * v), 255);
+                }
+            }
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            long live = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
+            int finalized = IrocaNativeMemory.FinalizedCount(NativeUsage.Selection);
+            bool saved = DebugCaptureHooks.UseMaterialSelection;
+            DebugCaptureHooks.UseMaterialSelection = true;
+            int cancelled = 0;
+            bool same = true;
+            var seen = new HashSet<int>();
+            try {
+                var zone = new ColorZone { name = "drag", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
+                    targetColor = new Color(0.1f, 0.7f, 0.3f, 1f), sampleUV = new Vector2(0.4f, 0.4f) };
+                PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, N, N, out int clickX, out int clickY);
+                Color32 clicked = image[clickY * N + clickX];
+                zone.sampleColor = new Color(clicked.r / 255f, clicked.g / 255f, clicked.b / 255f, 1f);
+                OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out float labL, out float labA, out float labB);
+                zone.materialTube = new[] { 0.02f, labL - 0.05f, labL + 0.05f, labL, labA, labB };   // 自動調整の後と同じ形
+                zone.EnsureId();
+                var zones = new List<ColorZone> { zone };
+                var settings = new SettingsCfg().ToRecolorSettings();
+                PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+                var small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale);
+                using var full = new SelectionCache { KeepAttachments = false };
+                using var proxy = new SelectionCache();
+                fixed (Color32* px = image) {
+                    Color32* source = px;
+                    PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
+                    Color32[] Drag(SelectionCache fullCache, SelectionCache cache, System.Threading.CancellationToken ct) {
+                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, fullCache);
+                        var o = (Color32[])small.Clone();
+                        PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, ct, selectionCache: cache, sourcePixels: small, proxyFrom: from);
+                        return o;
+                    }
+                    var rng = new System.Random(20261224);
+                    long frame = 0;                     // 最後まで回った直近のコマの長さ(Stopwatch の刻み)
+                    // 1 コマ回す。stopAt(コマの長さに対する割合)を渡すと、その時点で取り消す。戻り値は出力(取り消せたら null)。
+                    Color32[] Step(double? stopAt) {
+                        long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+                        using var cts = new System.Threading.CancellationTokenSource();
+                        System.Threading.Thread stop = null;
+                        if (stopAt is double part) {
+                            // OS のタイマーは十数 ms の刻みで、1 コマより長い。待つ時間は自分で測る。
+                            long until = begin + (long)(part * frame);
+                            stop = new System.Threading.Thread(() => {
+                                while (System.Diagnostics.Stopwatch.GetTimestamp() < until) {
+                                    System.Threading.Thread.SpinWait(50);
+                                }
+                                cts.Cancel();
+                            });
+                            stop.Start();
+                        }
+                        try {
+                            Color32[] o = Drag(full, proxy, cts.Token);
+                            frame = System.Diagnostics.Stopwatch.GetTimestamp() - begin;
+                            return o;
+                        } catch (OperationCanceledException) {
+                            return null;
+                        } catch (AggregateException e) when (e.InnerException is OperationCanceledException) {
+                            return null;
+                        } finally {
+                            stop?.Join();
+                        }
+                    }
+                    // 半分は離れた値へ飛ぶ(選ぶ領域が変わり、前のコマの控えを読みながら新しい控えを作る)。残りは 1 刻みだけ動かす。
+                    void Move() => zone.tolerance = rng.Next(2) == 0 ? 0.05f + 0.9f * (float)rng.NextDouble()
+                        : Mathf.Clamp(zone.tolerance + (rng.Next(2) == 0 ? 0.01f : -0.01f), 0.02f, 1f);
+                    for (int round = 0; round < 20; round++) {
+                        // 続けて 2 コマ取り消す(PC の混み具合で最後まで回ってしまうことがあるので、取り消せるまで手を替えて試す)。
+                        for (int k = 0, tries = 0; round > 0 && k < 2 && tries < 60; tries++) {
+                            Move();
+                            // 選択はコマの前の方で決まるので、取り消す時点も前へ寄せる。
+                            double at = rng.NextDouble();
+                            if (Step(at * at) == null) {
+                                k++;
+                                cancelled++;
+                            }
+                        }
+                        Move();
+                        Color32[] kept = Step(null);
+                        using var clean = new SelectionCache { KeepAttachments = false };
+                        PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: clean, sourcePixels: image);
+                        clean.AcquireScene(N, N, () => new PixelProcessor.MaterialScene(source, N, N)).Dispose();
+                        Color32[] want = Drag(clean, null, default);
+                        int painted = 0;
+                        for (int i = 0; i < want.Length; i++) {
+                            same &= kept[i].r == want[i].r && kept[i].g == want[i].g && kept[i].b == want[i].b && kept[i].a == want[i].a;
+                            painted += want[i].r != small[i].r || want[i].g != small[i].g || want[i].b != small[i].b ? 1 : 0;
+                        }
+                        seen.Add(painted);
+                    }
+                }
+            } finally {
+                DebugCaptureHooks.UseMaterialSelection = saved;
+            }
+            check(cancelled >= 19 && seen.Count > 6, $"取り消したコマ: 前提: 途中で取り消したコマ({cancelled})と、塗る範囲の違う手({seen.Count} 通り)が出る");
+            check(same, "取り消したコマ: 次のコマが、控えの無い状態から求めた出力と 1 ビットも違わない");
+            check(IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == live && IrocaNativeMemory.FinalizedCount(NativeUsage.Selection) == finalized,
+                "取り消したコマ: 控えを手放すと、量が元へ戻る(返し忘れをファイナライザが回収した分も無い)");
         }
 
         // 帯の画素へ配る基準が、定義どおりの総当たり(箱の中の地図のある画素のうち、4 近傍の距離 → mid の大きい方 → up の大きい方)と同じこと。

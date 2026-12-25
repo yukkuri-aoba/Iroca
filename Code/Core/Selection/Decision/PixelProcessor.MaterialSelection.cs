@@ -84,15 +84,25 @@ namespace Iroca
             /// <summary>
             /// ゾーンの縮小後の強さの控えを一覧から外して渡す。離れてよい階調のほかは note と同じ材料の控えがあればそれを(sameButNarrow が真)、
             /// 無くて上限まで持っていれば書き直してよい一番古いものを渡す(どちらも無ければ null)。使い終わったら <see cref="PutShrunk"/> で戻すか Release する。
+            /// source = sameButNarrow が偽のとき、選んだ領域・帯・階調のほかは note と同じ材料の一番新しい控え(無ければ null)。これも一覧から外して渡すので、
+            /// 読み終えたら先に <see cref="PutShrunk"/> で戻す。
             /// </summary>
             internal ShrunkStrength TakeShrunk(string zoneId, int w, int h, SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged,
-                out bool sameButNarrow) {
+                out bool sameButNarrow, out ShrunkStrength source) {
+                source = null;
                 lock (_shrunk) {
                     bool Fits(ShrunkStrength held) => held.ZoneId == zoneId && held.W == w && held.H == h;
                     int k = _shrunk.FindIndex(held => Fits(held) && held.SameButNarrow(note, exclusionUnchanged));
                     sameButNarrow = k >= 0;
-                    if (k < 0 && _shrunk.FindAll(Fits).Count >= MaterialMap.MaxBandsPerZone) {
-                        k = _shrunk.FindLastIndex(Fits);
+                    if (k < 0) {
+                        int from = _shrunk.FindIndex(held => Fits(held) && held.SameButRegions(note, exclusionUnchanged));
+                        if (from >= 0) {
+                            source = _shrunk[from];
+                            _shrunk.RemoveAt(from);
+                        }
+                        if (_shrunk.FindAll(Fits).Count + (from >= 0 ? 1 : 0) >= MaterialMap.MaxBandsPerZone) {
+                            k = _shrunk.FindLastIndex(Fits);
+                        }
                     }
                     if (k < 0) {
                         return null;
@@ -275,8 +285,12 @@ namespace Iroca
 
             /// <summary>スポイト色から離れてよい階調のほかは同じか。</summary>
             internal bool SameButNarrow(SelectionCache.DecisionNote other) {
-                return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance
-                    && Selected.AsSpan().SequenceEqual(o.Selected) && SameEdge(Edge, o.Edge);
+                return other is MaterialDecisionNote o && SameButRegions(o) && Selected.AsSpan().SequenceEqual(o.Selected) && SameEdge(Edge, o.Edge);
+            }
+
+            /// <summary>選んだ領域・境の帯・スポイト色から離れてよい階調のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
+            internal bool SameButRegions(SelectionCache.DecisionNote other) {
+                return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance;
             }
 
             // 境の帯が同じか。帯の表は、同じ帯の間は同じ配列(作り直せば別の配列)なので、参照で比べる。色移りの升だけの帯は表が空。
@@ -439,7 +453,9 @@ namespace Iroca
                                 run.CommonMask, zoneMaskLayer, exclusionUnchanged, out _, out long readEntryId)) {
                             return null;
                         }
-                        probe.KnowBand(run.Materials, selectionCache.DecisionOf(zone.id, readEntryId));
+                        // 選択を決めた材料も、縮小後の強さと一緒に控える。無いと、塗り先の色だけ動かすコマが領域を毎回決め直す。
+                        probe.Note ??= selectionCache.DecisionOf(zone.id, readEntryId);
+                        probe.KnowBand(run.Materials, probe.Note);
                         return new SelectionResult { Served = true };
                     }
                     float* restored = zb.Strength = s_floatPool.Rent(len);

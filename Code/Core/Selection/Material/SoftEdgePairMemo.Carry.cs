@@ -12,20 +12,17 @@ namespace Iroca {
         /// 同じゾーンの前の帯の控え previous から、帯 edge の控えを作る(前の帯と、一覧・幅が同じこと。listedBefore は前の帯の升の領域)。中身は <see cref="TryBuild"/> と同じ組で、
         /// 前と同じ値になる組には値を写し、ほかの組は「まだ計算していない」印のまま返す。
         /// <para>
-        /// 組の値は、近くの領域の一覧に載る領域を選んだか・領域の核の幅・倍率・画素の色だけで決まる。だから、倍率が同じで、一覧に「選んだかか幅が変わった領域」が
-        /// 1 つも載っていない領域の組は、前の値のまま。画素から集め直すのは、新しく帯に入った領域の組だけ。
+        /// 前の値のままにする領域は <see cref="SameValues"/>。画素から集め直すのは、新しく帯に入った領域の組だけ。
         /// </para>
         /// </summary>
         public static SoftEdgePairMemo TryCarry(SoftEdgePairMemo previous, MaterialMap.SoftEdge edge, bool[] listedBefore, RegionMap regions, byte* rgba, int w, int h, int maxPairs) {
-            SoftEdgeRegion[] table = edge.Table, before = previous._table;
+            SoftEdgeRegion[] table = edge.Table;
             bool[] listed = edge.Listed;
             int n = table.Length - 1;
             var added = new bool[n + 1];
-            var changed = new bool[n + 1];
             var box = new Box { MinX = w, MinY = h, MaxX = -1, MaxY = -1 };
             long addedPixels = 0;
             for (int r = 1; r <= n; r++) {
-                changed[r] = table[r].SelectedWeight != before[r].SelectedWeight || table[r].InvWidth != before[r].InvWidth;
                 if (listed[r] && !listedBefore[r]) {
                     added[r] = true;
                     RegionInfo info = regions.Regions[r];
@@ -33,7 +30,7 @@ namespace Iroca {
                     addedPixels += info.Area;
                 }
             }
-            bool[] same = previous._lambda == edge.Lambda ? edge.Lists.WithoutAny(listed, changed) : new bool[n + 1];
+            bool[] same = SameValues(previous._table, previous._lambda, edge);
             SoftEdgePairMemo fresh = null;
             try {
                 if (addedPixels > 0) {
@@ -73,6 +70,37 @@ namespace Iroca {
             } finally {
                 fresh?.Release();
             }
+        }
+
+        /// <summary>
+        /// 帯 edge の升のうち、組の値(強さと F)が前の帯(一覧・幅が同じ。表 before・倍率 lambdaBefore)と同じ領域。
+        /// 組の値は、近くの領域の一覧に載る領域を選んだか・その領域自身の核の幅・倍率・画素の色だけで決まる。だから、倍率と幅が同じで、一覧に
+        /// 「選んだかが変わった領域」が 1 つも載っていない領域の値は、前のまま。組の値を決めるものを増やしたら、ここにも足す。
+        /// </summary>
+        private static bool[] SameValues(SoftEdgeRegion[] before, double lambdaBefore, MaterialMap.SoftEdge edge) {
+            SoftEdgeRegion[] table = edge.Table;
+            int n = table.Length - 1;
+            if (lambdaBefore != edge.Lambda) {
+                return new bool[n + 1];
+            }
+            var changed = new bool[n + 1];
+            for (int r = 1; r <= n; r++) {
+                changed[r] = table[r].SelectedWeight != before[r].SelectedWeight;
+            }
+            bool[] same = edge.Lists.WithoutAny(edge.Listed, changed);
+            for (int r = 1; r < table.Length; r++) {
+                same[r] &= table[r].InvWidth == before[r].InvWidth;
+            }
+            return same;
+        }
+
+        /// <summary>帯 now の升のうち、画素の強さの式が前の帯 before(null 可)と同じ領域(添字は領域の番号。前の帯で升でなかった領域は決めない)。</summary>
+        public static bool[] SameStrength(MaterialMap.SoftEdge before, MaterialMap.SoftEdge now) {
+            if (before == null || before.Lists == null || before.Lists != now.Lists || before.Width != now.Width) {
+                int n = now.Listed.Length - 1;
+                return new bool[n + 1];
+            }
+            return SameValues(before.Table, before.Lambda, now);
         }
     }
 }

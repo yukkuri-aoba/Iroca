@@ -99,6 +99,25 @@ namespace Iroca {
                 }
             }
 
+            /// <summary>2 つの境(null = 並びが空)で、並びにあるか・境の階調が違う画素の (列, 行) を visit へ渡す。</summary>
+            internal static void VisitDifferences(TranslucentReach a, TranslucentReach b, int h, System.Action<int, int> visit) {
+                if (a == b) {
+                    return;
+                }
+                for (int y = 0; y < h; y++) {
+                    int i = a != null ? a._first[y] : 0, iEnd = a != null ? a._first[y + 1] : 0;
+                    int j = b != null ? b._first[y] : 0, jEnd = b != null ? b._first[y + 1] : 0;
+                    while (i < iEnd || j < jEnd) {
+                        int xa = i < iEnd ? a.X[i] : int.MaxValue, xb = j < jEnd ? b.X[j] : int.MaxValue;
+                        if (xa != xb || a.Least[i] != b.Least[j]) {
+                            visit(Math.Min(xa, xb), y);
+                        }
+                        i += xa <= xb ? 1 : 0;
+                        j += xb <= xa ? 1 : 0;
+                    }
+                }
+            }
+
             // 昇順の xs[from..to) で、x 以上の最初の番号。
             private static int LowerBound(ushort* xs, int from, int to, int x) {
                 while (from < to) {

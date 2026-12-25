@@ -37,6 +37,11 @@ namespace Iroca {
             private readonly ulong* _commonMask;
             private readonly ulong* _zoneMask;
             private readonly bool _masked;
+            // 強さが 0 より大きくなりうる升の印。升は高さ 1 << TileRowShift 行・幅 1 << _tileShift 列(横に 64 個まで)で、横の 1 並びを 1 つの値に持つ。
+            // 印の無い升の画素は読まない。
+            private const int TileRowShift = 4;
+            private readonly ulong[] _live;
+            private readonly int _tileShift;
 
             /// <summary>backgroundSkip = 余白の領域(null 可。選んでいれば塗り、選んでいなければ帯も載せない)。narrow = スポイト色から離れてよい階調(負 = 絞らない)。pairs = 帯の組の控え(null 可)。</summary>
             public MaterialStrengthRows(MaterialMap map, RegionMap regions, MaterialMap.SoftEdge edge, SoftEdgePairMemo pairs, Color32* px, int w, int h,
@@ -68,7 +73,49 @@ namespace Iroca {
                         : selected[r] ? Kind.Selected : Kind.None;
                     _kindOf[r] = r > 0 && !table[r].HasCore && !tint ? kind | Kind.Thin : kind;
                 }
+                _tileShift = 4;
+                while ((w - 1) >> _tileShift >= 64) {
+                    _tileShift++;
+                }
+                _live = LiveTiles();
             }
+
+            // 印を立てるのは、塗る側の領域(選んだ領域・帯・色移りの升)の外接矩形を、混色の相手を探す距離(混色・細い領域の縁の長い方)だけ広げた所。
+            // 塗らない領域の画素に強さが付くのは、選んだ領域がその距離の中にある混色(MixtureRow)と細い領域の縁(TryThinCoverage)だけ。
+            private ulong[] LiveTiles() {
+                ulong[] live = NoTiles();
+                for (int r = 1; r < _kindOf.Length; r++) {
+                    if ((_kindOf[r] & ~Kind.Thin) != Kind.None || _selected[r]) {
+                        MarkTiles(live, r);
+                    }
+                }
+                return live;
+            }
+
+            private ulong[] NoTiles() => new ulong[(_h + (1 << TileRowShift) - 1) >> TileRowShift];
+
+            // 領域 r の外接矩形を、混色の相手を探す距離だけ広げた所に掛かる升へ印を付ける。
+            private void MarkTiles(ulong[] tiles, int r) {
+                int reach = System.Math.Max(RegionMap.MixtureWindowRadius, ThinEdgeReach);
+                RegionInfo* info = _regions.Regions + r;
+                if (info->MaxX < info->MinX) {
+                    return;
+                }
+                ulong across = TilesBetween(System.Math.Max(0, info->MinX - reach), System.Math.Min(_w - 1, info->MaxX + reach));
+                int t1 = System.Math.Min(_h - 1, info->MaxY + reach) >> TileRowShift;
+                for (int t = System.Math.Max(0, info->MinY - reach) >> TileRowShift; t <= t1; t++) {
+                    tiles[t] |= across;
+                }
+            }
+
+            // 列 x0〜x1(両端を含む)に掛かる升の印。
+            private ulong TilesBetween(int x0, int x1) => (ulong.MaxValue << (x0 >> _tileShift)) & (ulong.MaxValue >> (63 - (x1 >> _tileShift)));
+
+            /// <summary>画素 (x, y) の升に、強さが 0 より大きくなりうる印があるか(無ければ <see cref="Row"/> は読まずに 0 とする)。</summary>
+            public bool IsLive(int x, int y) => ((_live[y >> TileRowShift] >> (x >> _tileShift)) & 1UL) != 0UL;
+
+            /// <summary>横に並ぶ升の数。</summary>
+            public int TilesAcross => ((_w - 1) >> _tileShift) + 1;
 
             /// <summary>離れてよい階調で絞らないときの強さ(ほかは同じ)。</summary>
             public MaterialStrengthRows WithoutLimit() {
@@ -100,6 +147,30 @@ namespace Iroca {
             /// ほかの画素(階調に依らず 0)に <see cref="ShrunkStrength.NoLevel"/> を書く。
             /// </summary>
             public bool Row(int y, int x0, int x1, float* row, byte* level, MaterialMap.SoftEdgeMemo memo) {
+                ulong live = _live[y >> TileRowShift];
+                bool translucent = false;
+                for (int x = x0, end; x < x1; x = end) {
+                    // 印の同じ升が続く間を、まとめて扱う。
+                    int tile = x >> _tileShift;
+                    bool on = ((live >> tile) & 1UL) != 0UL;
+                    do {
+                        end = ++tile << _tileShift;
+                    } while (end < x1 && ((live >> tile) & 1UL) != 0UL == on);
+                    end = System.Math.Min(end, x1);
+                    if (on) {
+                        translucent |= LiveRow(y, x, end, row, level, memo);
+                        continue;
+                    }
+                    new System.Span<float>(row + x, end - x).Clear();
+                    if (level != null) {
+                        new System.Span<byte>(level + x, end - x).Fill(ShrunkStrength.NoLevel);
+                    }
+                }
+                return translucent;
+            }
+
+            /// <summary><see cref="Row"/> の、印のある升の分(升の印を見ずに、列 [x0, x1) の画素を全部読む)。</summary>
+            public bool LiveRow(int y, int x0, int x1, float* row, byte* level, MaterialMap.SoftEdgeMemo memo) {
                 long rowOff = (long)y * _w;
                 int* labels = _regions.Labels + rowOff;
                 byte* mix = _regions.Mix + rowOff;
@@ -370,25 +441,8 @@ namespace Iroca {
             /// 半透明を外す段(<see cref="DropDetachedTranslucent"/>)の分は、into.Reach から引く(先に <see cref="ReachOf"/> で求めておく)。
             /// </summary>
             public void ShrinkInto(ShrunkStrength into, ParallelOptions po) {
-                int dstW = into.W;
-                float* dst = into.Strength;
-                ulong* levels = into.Levels;
-                TranslucentReach reach = into.Reach;
-                ForEachShrunkRow(dstW, into.H, po, (y, grid, row, level, sums, memo) => {
-                    ulong* seen = levels + (long)y * dstW;
-                    for (int x = 0; x < dstW; x++) {
-                        sums[x] = 0.0;
-                        seen[x] = 0UL;
-                    }
-                    grid.RowsOf(y, out int sy0, out int sy1);
-                    for (int sy = sy0; sy <= sy1; sy++) {
-                        Row(sy, 0, _w, row, level, memo);
-                        reach?.Apply(sy, 0, _w, row, level, _limit);
-                        grid.Add(row, sums, 0, dstW);
-                        grid.Mark(level, seen);
-                    }
-                    grid.Average(sums, sy1 - sy0 + 1, dst + (long)y * dstW, 0, dstW);
-                });
+                into.Clear();
+                ShrinkWhere(into, 0UL, _live, po);
             }
 
             /// <summary>
@@ -396,11 +450,57 @@ namespace Iroca {
             /// 含む縮小先の画素だけなので、そこだけを最初から求め直す(<see cref="ShrunkStrength.Levels"/>)。値は <see cref="ShrinkInto"/> と同じ。
             /// </summary>
             public void ShrinkChanged(ShrunkStrength into, int before, ParallelOptions po) {
-                int from = before < 0 ? 255 : before;
-                if (from == _limit) {
-                    return;
+                ulong crossed = LevelsMovedFrom(before);
+                if (crossed != 0UL) {
+                    ShrinkWhere(into, crossed, null, po);
                 }
-                ulong crossed = ShrunkStrength.LevelsBetween(System.Math.Min(from, _limit) + 1, System.Math.Max(from, _limit));
+            }
+
+            /// <summary>
+            /// 選んだ領域・境の帯・離れてよい階調のほかは同じ材料で作った前のコマの控え from から、いまの強さの控え into を作る(from は書き換えない)。selected・edge・
+            /// before は前のコマの選んだ領域・帯・階調、into.Reach はいまの境。強さが変わりうる升と階調の所だけを最初から求め直す。値は <see cref="ShrinkInto"/> と同じ。
+            /// </summary>
+            public void ShrinkMoved(ShrunkStrength into, ShrunkStrength from, bool[] selected, MaterialMap.SoftEdge edge, int before, ParallelOptions po) {
+                ulong[] tiles = TilesMovedFrom(selected, edge);
+                TranslucentReach.VisitDifferences(from.Reach, into.Reach, _h, (x, y) => tiles[y >> TileRowShift] |= 1UL << (x >> _tileShift));
+                into.CopyFrom(from);
+                ShrinkWhere(into, LevelsMovedFrom(before), tiles, po);
+            }
+
+            // 前のコマの階調 before といまの階調の間に掛かる段の印(同じなら 0)。
+            private ulong LevelsMovedFrom(int before) {
+                int from = before < 0 ? 255 : before;
+                return from == _limit ? 0UL : ShrunkStrength.LevelsBetween(System.Math.Min(from, _limit) + 1, System.Math.Max(from, _limit));
+            }
+
+            /// <summary>
+            /// 前のコマの選んだ領域 selected・帯 edge から、画素の強さの式が変わる領域に掛かる升の印(1 つの値が、升の横の 1 並び)。強さは、画素の領域と、
+            /// 混色の相手を探す距離の中の領域だけで決まるので、印の無い升の強さは前のコマのまま。
+            /// </summary>
+            public ulong[] TilesMovedFrom(bool[] selected, MaterialMap.SoftEdge edge) {
+                ulong[] tiles = NoTiles();
+                bool[] same = _edge != null ? SoftEdgePairMemo.SameStrength(edge, _edge) : null;
+                for (int r = 1; r < _kindOf.Length; r++) {
+                    bool listed = _edge != null && _edge.Listed[r];
+                    if (selected[r] != _selected[r] || (edge != null && edge.Listed[r]) != listed || (listed && !same[r]) || !SameTint(r, edge)) {
+                        MarkTiles(tiles, r);
+                    }
+                }
+                return tiles;
+            }
+
+            // 色移りの升の扱い(升か・選んだ側の色)が、帯 edge と同じか。
+            private bool SameTint(int region, MaterialMap.SoftEdge edge) {
+                bool now = IsTint(region);
+                if ((edge != null && edge.TintOn != null && edge.TintOn[region]) != now) {
+                    return false;
+                }
+                return !now || (_edge.TintR[region] == edge.TintR[region] && _edge.TintG[region] == edge.TintG[region] && _edge.TintB[region] == edge.TintB[region]);
+            }
+
+            // 縮小先の画素のうち、段の印が crossed に掛かるもの・升の印 tiles(null = 無し)に掛かるものを、最初から求め直す。段の印は、升の印があるときだけ
+            // 書き直す(離れてよい階調だけが違うなら変わらない)。
+            private void ShrinkWhere(ShrunkStrength into, ulong crossed, ulong[] tiles, ParallelOptions po) {
                 int dstW = into.W;
                 float* dst = into.Strength;
                 ulong* levels = into.Levels;
@@ -408,19 +508,33 @@ namespace Iroca {
                 ForEachShrunkRow(dstW, into.H, po, (y, grid, row, level, sums, memo) => {
                     ulong* seen = levels + (long)y * dstW;
                     grid.RowsOf(y, out int sy0, out int sy1);
+                    ulong marked = 0UL;
+                    for (int t = sy0 >> TileRowShift; tiles != null && t <= sy1 >> TileRowShift; t++) {
+                        marked |= tiles[t];
+                    }
+                    if (tiles == null) {
+                        level = null;
+                    }
+                    bool Moved(int x) => (seen[x] & crossed) != 0UL || (marked != 0UL && (marked & TilesBetween(grid.FirstColumn(x), grid.LastColumn(x))) != 0UL);
                     for (int x = 0; x < dstW; x++) {
-                        if ((seen[x] & crossed) == 0UL) {
+                        if (!Moved(x)) {
                             continue;
                         }
                         int c0 = x;
-                        for (; x < dstW && (seen[x] & crossed) != 0UL; x++) {
+                        for (; x < dstW && Moved(x); x++) {
                             sums[x] = 0.0;
+                            if (level != null) {
+                                seen[x] = 0UL;
+                            }
                         }
                         int x0 = grid.FirstColumn(c0), x1 = grid.LastColumn(x - 1) + 1;
                         for (int sy = sy0; sy <= sy1; sy++) {
-                            Row(sy, x0, x1, row, null, memo);
-                            reach?.Apply(sy, x0, x1, row, null, _limit);
+                            Row(sy, x0, x1, row, level, memo);
+                            reach?.Apply(sy, x0, x1, row, level, _limit);
                             grid.Add(row, sums, c0, x);
+                            if (level != null) {
+                                grid.Mark(level, seen, c0, x);
+                            }
                         }
                         grid.Average(sums, sy1 - sy0 + 1, dst + (long)y * dstW, c0, x);
                     }

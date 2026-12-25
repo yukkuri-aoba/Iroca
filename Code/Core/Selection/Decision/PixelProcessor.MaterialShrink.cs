@@ -11,7 +11,8 @@ namespace Iroca {
         /// 操作中の、1 つのゾーンの縮小後の強さの控え。許容範囲を動かす手の多くは、選ぶ領域が変わらず「スポイト色から離れてよい階調」
         /// (<see cref="MaterialMap.NarrowLimit"/>)だけが変わる。階調しだいで強さが変わるのは、前といまの階調の間だけ離れた画素だけなので、縮小先の画素ごとに、
         /// 含まれる元の画素が離れている階調の段の印(<see cref="Levels"/>)を持ち、印が掛かる縮小先の画素だけを求め直す
-        /// (<see cref="MaterialStrengthRows.ShrinkChanged"/>。求め直した値は、全部を求めたときと同じ)。
+        /// (<see cref="MaterialStrengthRows.ShrinkChanged"/>。求め直した値は、全部を求めたときと同じ)。選ぶ領域が変わった手も、変わった領域の周りだけを
+        /// 求め直す(<see cref="MaterialStrengthRows.ShrinkMoved"/>)。
         /// 持ち主は元の解像度の地図(<see cref="MaterialScene"/>)。使う間は一覧から外して 1 つの処理だけが書く(<see cref="MaterialScene.TakeShrunk"/>)。
         /// </summary>
         internal sealed class ShrunkStrength {
@@ -38,8 +39,23 @@ namespace Iroca {
 
             internal ulong* Levels => (ulong*)_buffer.Ptr;
             internal float* Strength => (float*)(Levels + (long)W * H);
-            /// <summary>この控えの強さの、スポイト色から離れてよい階調。</summary>
+            /// <summary>この控えの強さの、スポイト色から離れてよい階調・選んだ領域・境の帯。</summary>
             internal int Narrow => _note.Narrow;
+            internal bool[] Selected => _note.Selected;
+            internal MaterialMap.SoftEdge Edge => _note.Edge;
+
+            /// <summary>どの画素も強さ 0 の控えにする。</summary>
+            internal void Clear() {
+                long pixels = (long)W * H;
+                new Span<ulong>(Levels, checked((int)pixels)).Clear();
+                new Span<float>(Strength, checked((int)pixels)).Clear();
+            }
+
+            /// <summary>同じ大きさの控え from の強さと段の印を写す。</summary>
+            internal void CopyFrom(ShrunkStrength from) {
+                long bytes = (long)W * H * (sizeof(ulong) + sizeof(float));
+                Buffer.MemoryCopy(from.Levels, Levels, bytes, bytes);
+            }
 
             /// <summary>階調 distance(0〜255)の段。</summary>
             internal static byte LevelOf(int distance) => (byte)(distance >> LevelShift);
@@ -52,6 +68,11 @@ namespace Iroca {
             /// <summary>選択を決めた材料が、離れてよい階調のほかは note と同じで、除外マスクも変わっていないか。</summary>
             internal bool SameButNarrow(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
                 return _note != null && _note.SameButNarrow(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
+            }
+
+            /// <summary>選択を決めた材料が、離れてよい階調・選んだ領域・境の帯のほかは note と同じで、除外マスクも変わっていないか。</summary>
+            internal bool SameButRegions(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
+                return _note != null && _note.SameButRegions(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
             }
 
             /// <summary>いまの強さを決めた材料と除外マスクを覚える。</summary>
@@ -76,11 +97,11 @@ namespace Iroca {
 
         /// <summary>
         /// 操作中の縮小後の強さを、元の解像度の強さの配列を作らずに求めて probe.Into へ書く。同じゾーンの前のコマと、離れてよい階調だけが違うなら、
-        /// 前の控えの変わる所だけを直す。(keepX, keepY) はスポイト位置(無ければ負)。
+        /// 前の控えの変わる所だけを直す。選ぶ領域が違うなら、前の控えの写しの、変わった領域の周りだけを直す。(keepX, keepY) はスポイト位置(無ければ負)。
         /// </summary>
         private static void ShrinkStrength(RunContext run, MaterialScene scene, MaterialStrengthRows rows, SelectionCache.DecisionNote note, int keepX, int keepY,
             FullSelectionProbe probe) {
-            ShrunkStrength kept = scene.TakeShrunk(probe.ZoneId, probe.W, probe.H, note, probe.ExclusionUnchanged, out bool sameButNarrow);
+            ShrunkStrength kept = scene.TakeShrunk(probe.ZoneId, probe.W, probe.H, note, probe.ExclusionUnchanged, out bool sameButNarrow, out ShrunkStrength source);
             try {
                 if (sameButNarrow) {
                     rows.ShrinkChanged(kept, kept.Narrow, run.Po);
@@ -89,14 +110,26 @@ namespace Iroca {
                     kept.Reach?.Release();
                     kept.Reach = null;
                     kept.Reach = rows.ReachOf(scene.Translucent, keepX, keepY, run.Po);
-                    rows.ShrinkInto(kept, run.Po);
+                    if (source != null) {
+                        rows.ShrinkMoved(kept, source, source.Selected, source.Edge, source.Narrow, run.Po);
+                    } else {
+                        rows.ShrinkInto(kept, run.Po);
+                    }
                 }
                 long bytes = (long)probe.W * probe.H * sizeof(float);
                 Buffer.MemoryCopy(kept.Strength, probe.Into, bytes, bytes);
                 kept.Remember(note, probe.CommonMask, probe.ZoneMask);
-                scene.PutShrunk(kept);
-                kept = null;
+                // 戻す前に手元の参照を外す(戻した物を、下の finally がもう一度戻したり手放したりしないように)。
+                ShrunkStrength read = source, made = kept;
+                source = kept = null;
+                if (read != null) {
+                    scene.PutShrunk(read);
+                }
+                scene.PutShrunk(made);
             } finally {
+                if (source != null) {
+                    scene.PutShrunk(source);
+                }
                 kept?.Release();    // 途中で取り消された控えは、中身が決まらないので手放す
             }
         }
@@ -180,10 +213,10 @@ namespace Iroca {
                 }
             }
 
-            /// <summary>元の 1 行の画素の段(<see cref="ShrunkStrength.LevelOf"/>)を、縮小先の列ごとの印へ足す。</summary>
-            public void Mark(byte* level, ulong* seen) {
+            /// <summary>元の 1 行の画素の段(<see cref="ShrunkStrength.LevelOf"/>)を、縮小先の列 [c0, c1) の印へ足す。</summary>
+            public void Mark(byte* level, ulong* seen, int c0, int c1) {
                 fixed (int* cols = _cols) {
-                    for (int x = 0; x < _dstW; x++) {
+                    for (int x = c0; x < c1; x++) {
                         ulong bits = seen[x];
                         for (int kx = cols[2 * x], sx1 = cols[2 * x + 1]; kx <= sx1; kx++) {
                             if (level[kx] != ShrunkStrength.NoLevel) {
