@@ -11,6 +11,7 @@ namespace Iroca {
         /// ゾーン不変の再着色パラメータ(<see cref="ZoneState.Params"/>)と領域 L(<see cref="ZoneState.RegLmid"/>・
         /// 成分ごとの地図)を書く。途中で含めるマスクを強度へ足す(<see cref="ApplyInclude"/>。統計と成分の地図の後で、
         /// 足した画素の地図の値はその後に書き足す)。
+        /// 新しい選択のゾーンでは、除外マスクも統計の後で掛ける(<see cref="ApplyMaskContract"/>。段の控えが持つ強さは、掛ける前のもの)。
         /// 地図はゾーンの作業配列(<see cref="ZoneBuffers"/>)の持ち物。
         /// 塗り先に依らない統計(基準色・彩度の分位・領域 L)は <see cref="Analyze"/> が段の控え(<see cref="StageMemo"/>)へ求め、
         /// <see cref="Run"/> がそれを読む(0.5.0 の E1。控えがそろっていれば Analyze は回らない)。
@@ -297,6 +298,13 @@ namespace Iroca {
                         zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
                             cancellationToken, palette);
                     }
+                }
+
+                // 新しい選択では、ここまでの段(無彩の固め・デコンタミ・基準色・彩度の分位・領域 L・成分ごとの地図)が、除外を掛ける前の強さを読んだ。
+                // 含めるマスクと同じく、「ここは塗らない」も、残りの塗れている画素の色を動かさない(除外で成分が分かれたり、明るい所だけが
+                // 外れたりしても、基準は替わらない)。ここから後の段は、除外の画素を塗らない画素として読む。
+                if (z.MaterialSelected) {
+                    ApplyMaskContract(run, zone, strength, z.ZoneMask);
                 }
 
                 // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。

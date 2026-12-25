@@ -20,7 +20,12 @@ namespace Iroca {
             /// 写しでは、地図の控え(元の解像度の領域番号で引く)の代わりにこれを使う。
             /// </summary>
             public readonly uint* Sources;
+            /// <summary>新しい選択のゾーンか(帯が無くても真)。基準色の集計に、真っ黒の画素を数えない(<see cref="IsAnchorCore"/>)。</summary>
+            public readonly bool Material;
+            /// <summary>帯の無い、新しい選択のゾーン。</summary>
+            public static BandPixels WithoutBand => new BandPixels(null, null, null, null, null);
             public BandPixels(int* labels, byte* mix, bool[] inBand, MaterialMap.SoftEdge edge, MaterialMap map, uint* sources = null) {
+                Material = true;
                 Sources = sources;
                 _labels = labels;
                 _mix = mix;
@@ -75,7 +80,7 @@ namespace Iroca {
                 }
                 zb.BandKnown = true;
             }
-            return zb.Band == null ? default : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
+            return zb.Band == null ? BandPixels.WithoutBand : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
         }
 
         /// <summary>
@@ -172,7 +177,7 @@ namespace Iroca {
                     zb.Band != null ? scene.AcquireSampledBand(zb.Band, run.W, run.H) : null);
             }
             if (band.Edge == null) {
-                return default;
+                return BandPixels.WithoutBand;
             }
             if (needSources) {
                 band.Pixels.FillSources(band.Map, band.Edge, run.Original, z.Strength);

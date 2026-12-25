@@ -12,9 +12,10 @@ namespace Iroca {
         /// <summary>
         /// 新しい選択の、画素ごとの強さ(領域の決定の後の段)。1 行ずつ、ほかの行の強さを見ずに求められるところまでを受け持つ:
         /// 選んだ領域・境の帯・色移りの升 → 2 つの領域の混色 → 細い領域の縁。行をまたぐ段(除外の壁・つながらない半透明)は持たない。
+        /// 除外マスクも読まない(<see cref="ApplyMaskContract"/> が掛ける)。
         /// 確定(<see cref="RunMaterialSelection"/>)は全部の行を強さの配列へ書き、操作中(<see cref="ShrinkInto"/>)は行を溜めずに縮小先へ
         /// 足し込む。式はここだけにあるので、2 つの道の強さは食い違わない。
-        /// 指す先(地図・原本・マスク)の持ち主は呼び出し側で、使い終わるまで保つこと。
+        /// 指す先(地図・原本)の持ち主は呼び出し側で、使い終わるまで保つこと。
         /// </summary>
         internal sealed class MaterialStrengthRows {
             /// <summary>領域ごとの扱い。Selected・Band・Tint は強さの式で、どれか 1 つ。Thin は細い領域(混色の画素なら被覆率にする)の印。None = いつも強さ 0(画素を読まない)。</summary>
@@ -33,10 +34,6 @@ namespace Iroca {
             private readonly Kind[] _kindOf;
             private readonly int _sampleR, _sampleG, _sampleB;
             private int _limit;             // スポイト色から離れてよい階調(絞らないときは最大の 255)。作った後は変えない
-            private readonly int[] _maskColOf, _maskRowBase;
-            private readonly ulong* _commonMask;
-            private readonly ulong* _zoneMask;
-            private readonly bool _masked;
             // 強さが 0 より大きくなりうる升の印。升は高さ 1 << TileRowShift 行・幅 1 << _tileShift 列(横に 64 個まで)で、横の 1 並びを 1 つの値に持つ。
             // 印の無い升の画素は読まない。
             private const int TileRowShift = 4;
@@ -45,7 +42,7 @@ namespace Iroca {
 
             /// <summary>backgroundSkip = 余白の領域(null 可。選んでいれば塗り、選んでいなければ帯も載せない)。narrow = スポイト色から離れてよい階調(負 = 絞らない)。pairs = 帯の組の控え(null 可)。</summary>
             public MaterialStrengthRows(MaterialMap map, RegionMap regions, MaterialMap.SoftEdge edge, SoftEdgePairMemo pairs, Color32* px, int w, int h,
-                bool[] selected, bool[] backgroundSkip, int narrow, Color32 sample, int[] maskColOf, int[] maskRowBase, ulong* commonMask, ulong* zoneMask) {
+                bool[] selected, bool[] backgroundSkip, int narrow, Color32 sample) {
                 _map = map;
                 _regions = regions;
                 _edge = edge;
@@ -58,11 +55,6 @@ namespace Iroca {
                 _sampleR = sample.r;
                 _sampleG = sample.g;
                 _sampleB = sample.b;
-                _maskColOf = maskColOf;
-                _maskRowBase = maskRowBase;
-                _commonMask = commonMask;
-                _zoneMask = zoneMask;
-                _masked = maskColOf != null && (commonMask != null || zoneMask != null);
                 _kindOf = new Kind[regions.RegionCount + 1];
                 RegionInfo* table = regions.Regions;
                 for (int r = 0; r < _kindOf.Length; r++) {
@@ -188,7 +180,8 @@ namespace Iroca {
                         kind = _kindOf[label];
                     }
                     float rim = 0f;
-                    if (kind == Kind.None && (mix[x] != RegionMap.MixThin || !TryRimShare(x, y, px[x], label, out rim))) {
+                    // 選んでいない領域の画素(境の帯・色移りを除く)のうち、どの面とも決まらない細い画素だけは、両側の面から割合を決める。
+                    if ((kind & ~Kind.Thin) == Kind.None && (!TryThinShare(x, y, px[x], mix[x], kind == Kind.Thin, out rim) || rim <= 0f)) {
                         row[x] = 0f;
                         if (level != null) {
                             level[x] = ShrunkStrength.NoLevel;
@@ -200,7 +193,7 @@ namespace Iroca {
                     if (level != null) {
                         level[x] = ShrunkStrength.LevelOf(distance);
                     }
-                    if (distance > _limit || (_masked && IsExcludedAt(_maskColOf, _maskRowBase, x, y, _commonMask, _zoneMask))) {
+                    if (distance > _limit) {
                         row[x] = 0f;
                         continue;
                     }
@@ -223,7 +216,7 @@ namespace Iroca {
                     } else {
                         s = (kind & Kind.Tint) != 0 ? TintShare(label, c) : rim;
                     }
-                    if ((kind & Kind.Thin) != 0 && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, (kind & Kind.Band) != 0 ? RegionMap.MixtureWindowRadius : ThinEdgeReach, out float cover)) {
+                    if ((kind & Kind.Thin) != 0 && kind != Kind.Thin && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, (kind & Kind.Band) != 0 ? RegionMap.MixtureWindowRadius : ThinEdgeReach, out float cover)) {
                         s = cover;
                     }
                     row[x] = s;
@@ -275,20 +268,22 @@ namespace Iroca {
                         continue;
                     }
                     bool own = _selected[labels[i]], other = _selected[partner[k]];
-                    if (own == other) {
+                    // 選んでいない細い線との混色は、線がどちらの面の物かから決める。
+                    float edge = 0f;
+                    bool line = (_kindOf[labels[i]] == Kind.Thin || _kindOf[partner[k]] == Kind.Thin) && TryEdgeShare(x, y, _px[i], out edge);
+                    if (own == other && (!line || edge <= 0f)) {
                         continue;
                     }
                     int distance = DistanceFromSample(_px[i]);
                     if (level != null) {
                         level[x] = ShrunkStrength.LevelOf(distance);
                     }
-                    if (distance > _limit
-                        || (_masked && IsExcludedAt(_maskColOf, _maskRowBase, x, y, _commonMask, _zoneMask))) {
+                    if (distance > _limit) {
                         continue;
                     }
                     // 選んだ領域と色移りの升の間は、色の続きなので、升の式で決める(被覆率だと、両側より弱い点ができる)。
                     float cover = mix[i] / 255f;
-                    row[x] = own && IsTint(partner[k]) ? TintShare(partner[k], _px[i]) : own ? cover : 1f - cover;
+                    row[x] = line ? edge : own && IsTint(partner[k]) ? TintShare(partner[k], _px[i]) : own ? cover : 1f - cover;
                     translucent |= row[x] > 0f && IsFaint(_px[i]);
                 }
                 return translucent;
@@ -355,7 +350,7 @@ namespace Iroca {
                         if (!RegionMap.OnMixtureSegment(p, cs.r, cs.g, cs.b, cu.r, cu.g, cu.b, out float t, out float res)) {
                             continue;
                         }
-                        if (far && !IsRamp(y * w + x, candIndex[a], candIndex[b], cs, cu)) {
+                        if (!IsRamp(y * w + x, candIndex[a], candIndex[b], cs, cu)) {
                             continue;
                         }
                         int sl = candLabel[a], ul = candLabel[b];
@@ -369,6 +364,33 @@ namespace Iroca {
                     }
                 }
                 return bestS != int.MaxValue;
+            }
+
+            // 選んでいない細い画素(どの面とも決まらない画素)の、塗る割合 share。ぼけた縁(TryThinCoverage)・塗る画素に接する縁(TryRimShare)・細い輪郭線(TryEdgeShare)の順に見る。
+            // thin は、画素が芯の無い細い領域に入っているか。偽なら、どの領域とも決まらなかった小さな塊の画素だけが対象(線がたまたま 4 画素続いて領域になった所と、
+            // ならなかった所で、答えが変わらないように、どちらも同じ輪郭線の式で決める)。
+            private bool TryThinShare(int x, int y, Color32 p, byte mix, bool thin, out float share) {
+                share = 0f;
+                if (thin ? mix >= RegionMap.MixCoverageMin : mix != RegionMap.MixThin) {
+                    return false;
+                }
+                if (thin ? mix == RegionMap.MixInterior && TryThinCoverage(x, y, p, ThinEdgeReach, out share) : TryRimShare(x, y, p, _regions.Labels[y * _w + x], out share)) {
+                    return true;
+                }
+                return TryEdgeShare(x, y, p, out share);
+            }
+
+            // 画素 j が、塗る・塗らないの決まった面の画素か。1 = 塗る(芯のある選んだ領域の内側)、-1 = 塗らない(芯のある選んでいない領域の内側)、0 = どちらでもない(細い線・縁・
+            // 小さな片)、2 = 伝わらない(領域の外・色移りの升)。塗る側にも芯を求める(選ばれた小さな片を面とみなすと、絵の具の筋の多い絵で、片の周りの筋へ塗りが広がる)。
+            private int SideOf(int j) {
+                int l = _regions.Labels[j];
+                if (l <= 0 || IsTint(l)) {
+                    return 2;
+                }
+                if (_regions.Mix[j] != RegionMap.MixInterior) {
+                    return 0;
+                }
+                return !_regions.Regions[l].HasCore ? 0 : _selected[l] ? 1 : -1;
             }
 
             // 塗らない領域 label に入った、どの領域とも決まらなかった小さな塊の画素 p(<see cref="RegionMap.MixThin"/>)が、上下左右の隣の塗る画素の色と label の色の混ざりなら、
@@ -406,6 +428,102 @@ namespace Iroca {
                     share = 1f;
                 }
                 return share > 0f;
+            }
+
+            // 色 c が、塗る面 s の輪郭線の色と言えるか: s と u の混ざりか、s の影(<see cref="MaterialMap.IsShade"/>)。別の色の線(黄色い布の赤い縁取りなど)は、塗る面の物ではない。
+            private static bool IsLineOf(Color32 c, Color32 s, Color32 u) =>
+                RegionMap.OnMixtureSegment(c, s.r, s.g, s.b, u.r, u.g, u.b, out _, out _)
+                || (c.r + c.g + c.b < s.r + s.g + s.b && MaterialMap.IsShade(s.r - c.r, s.g - c.g, s.b - c.b));
+
+            // 塗る面 s と塗らない面 u の間にある細い画素 q(色 c)を、どれだけ塗るか。選んだ領域に入った画素は全部、塗る画素に接する縁(TryRimShare)はその割合、
+            // s の輪郭線の色なら s と u を結ぶ線の上の位置。どれでもなければ(別の色の線)偽。
+            private bool TryLineShare(int q, Color32 c, Color32 s, Color32 u, out float share) {
+                int label = _regions.Labels[q];
+                byte mix = _regions.Mix[q];
+                share = 1f;
+                if (mix < RegionMap.MixCoverageMin && label > 0 && _selected[label]) {
+                    return true;
+                }
+                if (mix == RegionMap.MixThin && TryRimShare(q % _w, q / _w, c, label, out share)) {
+                    return true;
+                }
+                if (!IsLineOf(c, s, u)) {
+                    return false;
+                }
+                RegionMap.OnMixtureSegment(c, s.r, s.g, s.b, u.r, u.g, u.b, out share, out _);
+                return true;
+            }
+
+            // どの面とも決まらない細い画素 (x, y)(4 画素未満の小さな塊・芯の無い選んでいない領域・それらとの混色)の、塗る割合 share。1〜2 画素の輪郭線と、その縁がこれに当たる。
+            // 上下左右へ、同じように決まらない画素を飛び越えて、塗る面 S と塗らない面 U を探し、S から手前の画素 q までのどれかと U の混ざりとみて、その割合に q を塗る割合(TryLineShare)を
+            // 掛ける。混ざりと言えなくても、S の輪郭線の色(IsLineOf)なら、q と U を結ぶ線の上の位置(外は端に丸める)で決める。
+            // 線からの残りがいちばん小さい組を採り、同じなら割合の小さい方(見る向きの順に依らない)。S か U が無い・どの組も言えないなら偽。
+            private bool TryEdgeShare(int x, int y, Color32 p, out float share) {
+                int at = y * _w + x;
+                int* side = stackalloc int[4];      // 見つけた画素。無ければ -1
+                int* steps = stackalloc int[4];     // 見つけた画素までの距離。塗らない面なら負
+                int painted = 0, kept = 0;
+                for (int d = 0; d < 4; d++) {
+                    int dx = d == 0 ? 1 : d == 1 ? -1 : 0, dy = d == 2 ? 1 : d == 3 ? -1 : 0;
+                    side[d] = -1;
+                    for (int k = 1; k <= ThinEdgeReach; k++) {
+                        int xx = x + dx * k, yy = y + dy * k;
+                        if (xx < 0 || xx >= _w || yy < 0 || yy >= _h) {
+                            break;
+                        }
+                        int j = yy * _w + xx, which = SideOf(j);
+                        if (which == 0) {
+                            continue;
+                        }
+                        if (which != 2) {
+                            side[d] = j;
+                            steps[d] = which * k;
+                            painted += which > 0 ? 1 : 0;
+                            kept += which < 0 ? 1 : 0;
+                        }
+                        break;
+                    }
+                }
+                share = 0f;
+                if (painted == 0 || kept == 0) {
+                    return false;
+                }
+                float bestRes = float.MaxValue;
+                for (int a = 0; a < 4; a++) {
+                    if (side[a] < 0 || steps[a] < 0) {
+                        continue;
+                    }
+                    Color32 s = _px[side[a]];
+                    int step = a == 0 ? 1 : a == 1 ? -1 : a == 2 ? _w : -_w;
+                    for (int b = 0; b < 4; b++) {
+                        // 遠くの相手は、画素をはさんで向かい合う組だけ(TryThinCoverage と同じ。線の先が塗る面に突き当たる所では、線を塗らない)。
+                        if (side[b] < 0 || steps[b] > 0 || ((a ^ 1) != b && Mathf.Max(steps[a], -steps[b]) > RegionMap.MixtureWindowRadius)) {
+                            continue;
+                        }
+                        Color32 u = _px[side[b]];
+                        for (int q = side[a]; q != at; q -= step) {
+                            Color32 c = _px[q];
+                            float own = 1f;
+                            if (q != side[a] && !TryLineShare(q, c, s, u, out own)) {
+                                continue;
+                            }
+                            RegionMap.OnMixtureSegment(p, c.r, c.g, c.b, u.r, u.g, u.b, out float t, out float res);
+                            if (res == float.MaxValue || (res > RegionMap.MixtureResidualMax && !IsLineOf(p, s, u))) {
+                                continue;
+                            }
+                            // 離れた線との混ざりは、間の色が線から順に離れていくときだけ(線の外側の白い筋をはさんだ先の画素は、線の縁ではない)。
+                            if (res <= RegionMap.MixtureResidualMax && !IsRamp(at, q, side[b], c, u)) {
+                                continue;
+                            }
+                            t *= own;
+                            if (res < bestRes || (res == bestRes && t < share)) {
+                                bestRes = res;
+                                share = t;
+                            }
+                        }
+                    }
+                }
+                return bestRes != float.MaxValue;
             }
 
             // 画素 at から、選んだ色 cs の画素 s までと、選んでいない色 cu の画素 u まで(同じ行か同じ列)の色が、順に cs へ・cu へ近づくか。戻りは MixtureResidualMax まで許す。

@@ -25,7 +25,7 @@ namespace Iroca
     /// <para>
     /// 選択が「なだらかな接触」(接触の辺が全部なだらかな組)の上で終わる所(入力に境が無い勾配の途中)は、領域の升目をそのまま境にせず、
     /// 境の帯(<see cref="SoftEdgeBand"/>)の画素の強さを「近くの領域の色への近さの比」で決める。領域の面積で重みを掛けた、選んだ領域の核の和 / 全部の和が、
-    /// なだらかにつながる近い色の画素のうち選んだ画素の割合 ρ で、核は幅 WidthMax のガウス。強さは smoothstep(min(1, 2ρ))(過半が選ばれていれば 1)。
+    /// なだらかにつながる近い色の画素のうち選んだ画素の割合 ρ で、核は幅 WidthMax のガウス。選んだ領域 1 つの面積は、近くの選んでいない画素の数までにする(<see cref="SoftEdgeKernel.MostArea"/>)。強さは smoothstep(min(1, 2ρ))(過半が選ばれていれば 1)。
     /// 領域の代表色は階調の格子に並ぶので、ガウスの和が格子の凹凸を均し、強さの等値線は升目の階段ではなくなだらかな線になる。
     /// 帯の升の画素(混色の画素を除く)は選択が決めた最終の値なので、後の段(無彩の固め・色抜き・縁の混色帯・再着色の統計)は触らない・数えない。
     /// 再着色の合成では、帯の升の画素 p(強さ s)を「選んだ側の色 F が s・ほかの色 B が 1 − s で混ざった色」と見て、
@@ -776,6 +776,9 @@ namespace Iroca
         internal sealed class Unwidened {
             /// <summary>クリックした色の素材と、つまみで足す素材(<see cref="LadderExtra"/>。無ければ null)と、その両方。</summary>
             internal bool[] Clicked, Extra, Wanted;
+            /// <summary>模様でそろえる前の選択と、領域ごとの模様の番号(<see cref="AlignWithinPatterns"/>)。</summary>
+            internal bool[] BeforePattern;
+            internal int[] Pattern;
             /// <summary>面でそろえる前の選択と、そろえて同じ色の片を足した後の選択。</summary>
             internal bool[] BeforeAlign, Selected;
             internal bool[] GlintDecisive, Glints;
@@ -797,6 +800,7 @@ namespace Iroca
             bool[] skipBackground = BackgroundToSkip(zone, w, h);
             if (zone.tolerance > ToleranceStandard) {
                 WidenInMaterial(selected, zone, unwidened.Wanted, trace, skipBackground);
+                AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace);
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
@@ -860,6 +864,8 @@ namespace Iroca
                     for (int r = 1; r <= n; r++) if (ladderExtra[MaterialOfRegion[r]] && (skipBackground == null || !skipBackground[r])) selected[r] = true;
                 }
             }
+            bool[] beforePattern = (bool[])selected.Clone();
+            int[] pattern = AlignWithinPatterns(selected, wanted, ClickedRegions(zone, w, h), trace);
             if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
             bool[] glintDecisive = new bool[n + 1], glints = new bool[n + 1], beforeGlints = (bool[])selected.Clone();
             AddGlints(selected, glintDecisive, trace);
@@ -867,11 +873,11 @@ namespace Iroca
                 glints[r] = selected[r] && !beforeGlints[r];
             }
             var beforeAlign = (bool[])selected.Clone();
-            int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace);
+            int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace, wantedAll);
             AddSameColorLeftovers(selected, trace, glints);
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
-                GlintDecisive = glintDecisive, Glints = glints, Unit = unit,
+                GlintDecisive = glintDecisive, Glints = glints, Unit = unit, BeforePattern = beforePattern, Pattern = pattern,
             };
         }
 
@@ -879,10 +885,17 @@ namespace Iroca
         /// 塗る・塗らないを、面(<see cref="FaceMap"/>)ごとに、選ばれた画素の過半でそろえる。外した領域は仮の選択 E(glintDecisive)からも外す(E は選んだ領域の部分集合)。
         /// clicked(押した領域。0 は無し)のうち、ここまでに選ばれている物の面は、過半でなくても塗る側にそろえる(選ばれた押した所を、この段で外さない)。
         /// そろえるとかえってまだらになる面(<see cref="FaceMap.CausesMottle"/>)は、中を色と明度の浅い谷でも分け、つながっていない所どうしも別にした部分ごとにそろえる(<see cref="FaceMap.RefineFaces"/>)。
-        /// 押した所のある面は、まだらになっても分けない(押した布の途中に切れ目を残さない)。
+        /// 押した所のある面は、まだらになっても分けない(押した布の途中に切れ目を残さない)。ただし、面の過半が押した素材(wanted = 素材の番号 → 選んだ素材か。null なら問わない)でなければ、
+        /// 面は押した布だけの物ではないので、ほかの面と同じに扱う(粗い質感で別の素材までつながった面を、押した所の 2 割を理由に丸ごと塗らない)。
         /// 戻り値は、領域ごとの、そろえた単位の番号。
         /// </summary>
-        internal int[] AlignWithinFaces(bool[] selected, bool[] glintDecisive, int[] clicked, MaterialTrace trace) {
+        internal int[] AlignWithinFaces(bool[] selected, bool[] glintDecisive, int[] clicked, MaterialTrace trace, bool[] wanted = null) {
+            // 選んだ素材の領域(管や芯の段で外れた分も)と、選ばれている領域。
+            var own = new bool[selected.Length];
+            for (int r = 1; r < own.Length; r++) {
+                own[r] = wanted == null || selected[r] || wanted[MaterialOfRegion[r]];
+            }
+            Vote(own, Array.Empty<int>(), Faces.FaceOfRegion, Faces.Count, out float[] ownShare, out _);
             Vote(selected, clicked, Faces.FaceOfRegion, Faces.Count, out float[] share, out float[] line);
             var paint = new bool[share.Length];
             for (int f = 1; f < paint.Length; f++) {
@@ -891,7 +904,7 @@ namespace Iroca
             bool[] refine = Faces.CausesMottle(selected, paint);
             foreach (int r in clicked) {
                 if (r > 0 && selected[r]) {
-                    refine[Faces.FaceOfRegion[r]] = false;
+                    refine[Faces.FaceOfRegion[r]] &= ownShare[Faces.FaceOfRegion[r]] < RegionMap.MajorityShare;
                 }
             }
             int[] unit = Faces.RefineFaces(refine);
@@ -927,19 +940,65 @@ namespace Iroca
             }
         }
 
+        // 細かい模様(刺しゅうの糸・織り目・粒)の中の、押した素材(wanted)の片の塗る・塗らないをそろえる。糸 1 本ごとの色は照り返しで大きく揺れるので、片を 1 つずつ管・芯にかけると、
+        // 1 つの模様の中で塗る片と塗らない片が混ざる。片どうしの境ははっきりしているので、なだらかな接触でつなぐ面(FaceMap)ではそろわない。
+        // 模様は、押した素材の小さな領域(ツヤとみる大きさ GlintArea まで)が隣り合う続き。ほかの素材の片は伝わない(伝うと、絵じゅうの細かい柄が 1 つの模様になり、
+        // 離れた所の過半に引かれて、無関係な柄まで塗る)。
+        // 押した素材の画素の過半がここまでに選ばれている模様は、その素材を丸ごと塗り、届かない模様は塗らない。ほかの素材の片は変えない。
+        // 戻り値は、領域ごとの模様の番号(押した素材の片だけ。ほかは 0)。
+        private int[] AlignWithinPatterns(bool[] selected, bool[] wanted, int[] clicked, MaterialTrace trace) {
+            int n = _regions.RegionCount;
+            double limit = GlintArea * _visibleArea;
+            bool Piece(int r) => wanted[MaterialOfRegion[r]] && _regions.Regions[r].Area <= limit && (_background == null || !_background[r]);
+            var pattern = new int[n + 1];
+            var joined = new Queue<int>();
+            int count = 0;
+            for (int first = 1; first <= n; first++) {
+                if (pattern[first] != 0 || !Piece(first)) {
+                    continue;
+                }
+                pattern[first] = ++count;
+                joined.Enqueue(first);
+                while (joined.Count > 0) {
+                    int r = joined.Dequeue();
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (pattern[other] == 0 && Piece(other)) {
+                            pattern[other] = count;
+                            joined.Enqueue(other);
+                        }
+                    }
+                }
+            }
+            Vote(selected, clicked, pattern, count, out float[] share, out float[] line);
+            for (int r = 1; r <= n; r++) {
+                int p = pattern[r];
+                if (p == 0 || selected[r] == share[p] >= line[p]) {
+                    continue;
+                }
+                selected[r] = !selected[r];
+                if (selected[r]) {
+                    trace?.Enter(r, MaterialStage.Face, MaterialReason.FaceAdded, share[p], line[p]);
+                } else {
+                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, share[p], line[p]);
+                }
+            }
+            return pattern;
+        }
+
         // つまみで広げた後の塗る・塗らないを、面の段と同じ単位でそろえ直す。広げた領域が入った単位は、面の段の前に選ばれていた画素と広げて入った画素を合わせて過半なら丸ごと塗り、
         // 過半に届かなければ、広げた分も塗らない。どの広さでも、布の途中に切れ目や、スポイト色に近い所だけの塗り残しができない。割合で決めるので、つまみをわずかに上げただけで、面の段が外した所が一度に戻ることも無い。
-        // beforeAlign は面の段の前、aligned は広げる段の前の選択。
+        // beforeAlign は面の段の前、aligned は広げる段の前の選択。細かい模様(AlignWithinPatterns)も、模様の番号を unit にして同じようにそろえる(番号 0 の領域は変えない)。
         private void AlignWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace) {
             var filled = new bool[selected.Length];
             var widened = new HashSet<int>();
             for (int r = 1; r < selected.Length; r++) {
                 filled[r] = selected[r] || beforeAlign[r];
-                if (selected[r] && !aligned[r]) {
+                if (unit[r] > 0 && selected[r] && !aligned[r]) {
                     widened.Add(unit[r]);
                 }
             }
-            Vote(filled, Array.Empty<int>(), unit, Faces.UnitCount, out float[] share, out _);
+            Vote(filled, Array.Empty<int>(), unit, Math.Max(Faces.UnitCount, _regions.RegionCount), out float[] share, out _);
             for (int r = 1; r < selected.Length; r++) {
                 int u = unit[r];
                 if (!widened.Contains(u) || aligned[r]) {
@@ -1407,6 +1466,8 @@ namespace Iroca
         // 基準より暗くなく、彩度が基準以下)。白・灰に近い素材に限るのは、色のある淡い部品がぼけて接しているだけのとき、その部品へ広げないため。
         // F は、その領域が接する選んだ領域の色(接していなければ、伝ってきた元の F)。境で強さが 1 から続き、白に近づくほど 0 へ下がる。
         // 余白(margin)へは広げない: 余白を伝って、離れた別の部品まで升になる。
+        // 選んだ部品とはっきりした輪郭で接する別の面へも広げない: 伝わったかたまり全体で、選んだ領域との境の過半がなだらかなときだけ升にする。JPEG のにじみのように、
+        // 輪郭のどこか 1 辺がなだらかになっただけで、小さい領域を足がかりに、面全体が薄く染まるのを防ぐ。
         private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
             int n = selected.Length;
             RegionInfo* table = _regions.Regions;
@@ -1449,12 +1510,39 @@ namespace Iroca
                 }
             }
             bool Fits(int r, in (double light, double chroma, double red, double green, double blue) f) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.light && Chroma(r) <= f.chroma && OnLine(table, r, f.red, f.green, f.blue, TintLineWidth);
+            if (queue.Count == 0) {
+                return result;
+            }
+            var faded = new bool[n];
             while (queue.Count > 0) {
                 int r = queue.Dequeue(), from = reference[r];
                 var f = seeds[from];
-                if (result == null) {
-                    result = new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
+                faded[r] = true;
+                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                    int next = _neighbors[k];
+                    if (!selected[next] && reference[next] == 0 && (result == null || !result.On[next]) && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, f)) {
+                        reference[next] = from;
+                        queue.Enqueue(next);
+                    }
                 }
+            }
+
+            int[] pieceOf = SoftPieces(faded, out int pieces);
+            long[] contactOf = new long[pieces + 1], softOf = new long[pieces + 1];   // かたまり → 選んだ領域と接する辺の数と、そのうちなだらかな数
+            for (int r = 1; r < n; r++) {
+                for (int k = _neighborStart[r]; faded[r] && k < _neighborStart[r + 1]; k++) {
+                    if (selected[_neighbors[k]]) {
+                        contactOf[pieceOf[r]] += _neighborContact[k];
+                        softOf[pieceOf[r]] += _neighborSoft[k];
+                    }
+                }
+            }
+            for (int r = 1; r < n; r++) {
+                if (!faded[r] || softOf[pieceOf[r]] < RegionMap.MajorityShare * contactOf[pieceOf[r]]) {
+                    continue;
+                }
+                var f = seeds[reference[r]];
+                result ??= new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
                 result.On[r] = true;
                 result.R[r] = (float)f.red;
                 result.G[r] = (float)f.green;
@@ -1462,15 +1550,34 @@ namespace Iroca
                 result.Count++;
                 result.Area += table[r].Area;
                 trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
-                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    int next = _neighbors[k];
-                    if (!selected[next] && reference[next] == 0 && !result.On[next] && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, f)) {
-                        reference[next] = from;
-                        queue.Enqueue(next);
+            }
+            return result;
+        }
+
+        // 印の付いた領域を、なだらかな接触でつながるかたまりに分ける。戻り値は領域ごとのかたまりの番号(1 から。印の無い領域は 0)、count はかたまりの数。
+        private int[] SoftPieces(bool[] marked, out int count) {
+            int n = _regions.RegionCount;
+            var pieceOf = new int[n + 1];
+            count = 0;
+            var queue = new Queue<int>();
+            for (int first = 1; first <= n; first++) {
+                if (!marked[first] || pieceOf[first] != 0) {
+                    continue;
+                }
+                pieceOf[first] = ++count;
+                queue.Enqueue(first);
+                while (queue.Count > 0) {
+                    int r = queue.Dequeue();
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (marked[other] && pieceOf[other] == 0 && _neighborSoft[k] >= SoftEdgesMin) {
+                            pieceOf[other] = count;
+                            queue.Enqueue(other);
+                        }
                     }
                 }
             }
-            return result;
+            return pieceOf;
         }
 
         private bool[] _openRegion;
@@ -1710,8 +1817,9 @@ namespace Iroca
         /// 部品が明度の谷で別の素材に割れたとき(白と灰・クリームと純白)に、提案の中の分だけ拾う。
         /// </summary>
         /// <summary>
-        /// 証拠の段の無彩の守り: 管に色がある(管の結び目の彩度の最大が <see cref="TubeWidthFloor"/> を超える)とき、領域の代表色が無彩の軸のほうが管の中心より近い
+        /// 証拠の段の無彩の守り: 管に色がある(管の結び目の、明度に対する彩度の割合の最大が <see cref="TubeWidthFloor"/> を超える)とき、領域の代表色が無彩の軸のほうが管の中心より近い
         /// (領域の彩度 &lt; 管の中心までの距離)なら true。有彩の素材を選んだときに、提案に見えた別の部品の白・灰・黒を足さないために使う。
+        /// 彩度そのものでなく明度に対する割合で見るのは、影や暗い布の彩度が、明度に比例して小さくなるため(濃紺も、彩度だけ見ると無彩と区別が付かない)。
         /// 中心の彩度は管の端(暗部・明部)で 0 へ細る外挿を見ず、結び目の最大で決める。管の端の外の領域は、外挿のために管の中心が軸へ寄るので、守りをすり抜ける(足す側のまま)。
         /// 新しい定数は無い(<see cref="TubeWidthFloor"/> を管に色があるかの下限に使う)。
         /// </summary>
@@ -1724,7 +1832,7 @@ namespace Iroca
             chroma = Math.Sqrt(a * a + b * b);
             double knotChroma = 0.0;
             for (int k = 3; k + 2 < tube.Length; k += 3) {
-                knotChroma = Math.Max(knotChroma, Math.Sqrt((double)tube[k + 1] * tube[k + 1] + (double)tube[k + 2] * tube[k + 2]));
+                knotChroma = Math.Max(knotChroma, Math.Sqrt((double)tube[k + 1] * tube[k + 1] + (double)tube[k + 2] * tube[k + 2]) / Math.Max((double)tube[k], PlaneLightFloor));
             }
             return knotChroma > TubeWidthFloor && chroma < residual;
         }
@@ -2190,7 +2298,44 @@ namespace Iroca
             if (!(den > 0.0)) {
                 return edge.Selected[region] ? 1f : 0f;
             }
+            if (num > 0.0 && den - num > 0.0) {
+                double un = den - num;
+                num = CappedVotes(edge, region, r, g, b, num, un);
+                den = num + un;
+            }
             return SoftEdgeKernel.Strength(num, den, edge.Lambda);
+        }
+
+        // 選んだ側の票の合計 sel を、1 つの領域の面積に上限(SoftEdgeKernel.MostArea)を掛けて数え直した値。un = 選んでいない側の票の合計。
+        private static double CappedVotes(SoftEdge edge, int region, int r, int g, int b, double sel, double un) {
+            double inv = edge.Table[region].InvWidth, near = 0.0, most = double.PositiveInfinity, votes = 0.0;
+            byte[] page = edge.Lists.Page(region, out int at, out int count);
+            fixed (byte* packed = page)
+            fixed (SoftEdgeRegion* table = edge.Table) {
+                for (int pass = 0; pass < 2; pass++) {
+                    byte* p = packed + at;
+                    SoftEdgeRegion* q = table;
+                    for (int i = 0; i < count; i++) {
+                        int step = *p++;
+                        if (step >= 128) {
+                            step = NearRegionLists.ReadRest(step, ref p);
+                        }
+                        q += step;
+                        if (q->SelectedWeight > 0.0 != (pass == 1)) {
+                            continue;
+                        }
+                        double dr = r - q->R, dg = g - q->G, db = b - q->B;
+                        double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
+                        near = pass == 0 ? Math.Max(near, e) : near;
+                        votes += Math.Min(q->SelectedWeight, most) * e;
+                    }
+                    if (!(near > 0.0)) {
+                        return sel;
+                    }
+                    most = SoftEdgeKernel.MostArea(un, near);
+                }
+            }
+            return votes;
         }
 
         /// <summary>
@@ -2213,7 +2358,7 @@ namespace Iroca
             if (!(sel > 0.0) || !(un > 0.0)) {
                 return 1.0;
             }
-            return Math.Max(ClickEvenOdds, un / sel);
+            return Math.Max(ClickEvenOdds, un / CappedVotes(edge, region, r, g, b, sel, un));
         }
 
         /// <summary>
@@ -2251,7 +2396,8 @@ namespace Iroca
                     sums.Add(q, q->Weight * e, q->SelectedWeight * e, (q->Weight - q->SelectedWeight) * e);
                 }
             }
-            sums.Source(edge.Lambda, r, g, b, out fr, out fg, out fb);
+            double un = sums.Den - sums.Sel;
+            sums.Source(edge.Lambda, sums.Sel > 0.0 && un > 0.0 ? CappedVotes(edge, region, r, g, b, sums.Sel, un) : sums.Sel, r, g, b, out fr, out fg, out fb);
             return true;
         }
 

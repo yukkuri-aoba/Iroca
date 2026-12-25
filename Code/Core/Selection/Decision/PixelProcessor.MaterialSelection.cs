@@ -543,8 +543,8 @@ namespace Iroca
             // 帯の強さは (帯・領域・画素の色) だけで決まるので、組((領域, 色))ごとに 1 度だけまとめて求めた控えから引く。同じ帯の間
             // (許容範囲だけ動かして選ぶ領域が変わらない手・色だけ変えた手)は、手をまたいで使い回す。
             using SoftEdgePairMemo pairMemo = edge != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
-            var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip, narrow, sample,
-                maskColOf, maskRowBase, commonMask, zoneMask);
+            // 強さは除外を掛ける前のもの(除外を掛けるのは ApplyMaskContract)。シードから先を切る壁(下)だけは、ここで除外を読む。
+            var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip, narrow, sample);
             bool seeded = zone.useFloodFill && zone.seedUV.x >= 0f;
             int keepX = -1, keepY = -1;     // スポイト位置(つながらない半透明を外す段が残す所)
             if (zone.HasSampleUV) {

@@ -8,12 +8,14 @@ namespace Iroca {
     // マスクの契約(除外・含める)。製品の約束で、選択の作りを替えても変えない。選択の強度に除外を掛け直し
     // (ApplyMaskContract)、含めるを足す(ApplyInclude)。再着色の段も、除外の画素を読まないためにここの判定を使う。
     // 除外は 3 か所で効く: 照合(除外の画素に 0 を書く)、連結成分の直前(掛け直す。線の向こうの成分を切る壁)、
-    // 最後(ApplyMaskContract。ぼかしのはみ出しを消す)。閉領域の復帰は除外を通れる(2026-11-11 に壁を足した)。
+    // 最後(ApplyMaskContract。ぼかしのはみ出しを消す)。新しい選択では 2 か所: シードから先を切る壁(CutBehindExclusion)と、再着色の統計の後
+    // (ApplyMaskContract。選択だけを回すときは選択の直後)。閉領域の復帰は除外を通れる(2026-11-11 に壁を足した)。
     internal static unsafe partial class PixelProcessor {
         /// <summary>
         /// マスクの契約(製品の約束)の 1 つ目: 選択の強度に、除外マスクを掛け直す(ぼかしが除外の画素へはみ出すことがある)。
         /// ProcessPixelsArrayCore から中身を書き換えずに切り出したもの(0.4.0 の計画の 3-7a)。含めるマスクは
         /// <see cref="ApplyInclude"/> が後で足す。
+        /// 呼ぶのは選択の直後。新しい選択の再着色だけは、除外を掛ける前の強さを読む統計の後(<see cref="RecolorStatsStage"/>)。
         /// </summary>
         private static void ApplyMaskContract(RunContext run, ColorZone zone, float* strength, ulong* zoneMask) {
             int w = run.W, h = run.H, len = run.Len;

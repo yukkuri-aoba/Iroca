@@ -45,8 +45,9 @@ namespace Iroca {
                 // 除外マスク画素は strength=0 だが「背景」ではない(サンプル同色の保護パーツで
                 // あり得る)。BG ドナーに入れると推定色がサンプル色で汚染され、マスク境界の外側に
                 // 誤色の点ノイズを塗るため、位置を渡してドナーから隠す(マスク中立化)。
+                // 新しい選択の強さは除外を掛ける前のものなので、強さ 0 の画素は除外に依らず背景(隠さない)。
                 bool* deconExcluded = null;
-                if (commonMask != null || zoneMask != null) {
+                if (!z.MaterialSelected && (commonMask != null || zoneMask != null)) {
                     deconExcluded = z.Buffers.MaskExcludedOrRent(len);
                     // デコンタミが除外フラグを読むのは BG ドナー範囲(後段 bbox ± radius)だけ
                     // なので、そこだけ埋める。範囲外は読まれない=出力ビット不変

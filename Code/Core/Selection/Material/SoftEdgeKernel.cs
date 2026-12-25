@@ -18,6 +18,12 @@ namespace Iroca {
             return (float)(t * t * (3.0 - 2.0 * t));
         }
 
+        /// <summary>
+        /// 選んだ領域 1 つの面積の上限: 近くの選んでいない画素の数 = 選んでいない側の票の合計 un / いちばん近い物の近さ near。票は「近い色の画素の数」なので、上限が無いと、
+        /// 色の離れた広い面が、面積だけで隣の別の色の部品を塗り替える。縁や点(<see cref="MaterialMap.AnchorArea"/>)より少ない数は、上限にしない。
+        /// </summary>
+        public static double MostArea(double un, double near) => Math.Max(un / near, MaterialMap.AnchorArea);
+
         // 選んだ側の票 sel(倍率を掛けた後)と選んでいない側の票 un の、選んだ側の割合。
         private static double Vote(double sel, double un) {
             return sel / (sel + un);
@@ -42,14 +48,14 @@ namespace Iroca {
             }
 
             /// <summary>画素の色 r, g, b の F(成分ごとに 0〜255)。選んだ側か選んでいない側の和が 0 なら画素の色そのもの。</summary>
-            public void Source(double lambda, int r, int g, int b, out float fr, out float fg, out float fb) {
+            public void Source(double lambda, double votes, int r, int g, int b, out float fr, out float fg, out float fb) {
                 fr = r;
                 fg = g;
                 fb = b;
                 if (!(Sel > 0.0) || !(Un > 0.0)) {
                     return;
                 }
-                double t = Math.Min(1.0, (lambda > 1.0 ? Vote(lambda * Sel, Un) : Sel / Den) / RegionMap.MajorityShare);
+                double t = Math.Min(1.0, Vote(lambda * votes, Un) / RegionMap.MajorityShare);
                 double rest = 1.0 - t * t * (3.0 - 2.0 * t);
                 fr = (float)Math.Max(0.0, Math.Min(255.0, r + rest * (SelR / Sel - UnR / Un)));
                 fg = (float)Math.Max(0.0, Math.Min(255.0, g + rest * (SelG / Sel - UnG / Un)));
@@ -121,9 +127,9 @@ namespace Iroca {
 
         // 並列の仕事ごとの作業用の並び。寿命は FillPairs の 1 回の間だけ。
         private sealed class Worker : IDisposable {
-            // いまの色の、領域ごとの項。K = 重み × 近さ(負 = まだ求めていない)、Sel = そのうちの選んだ側(選んでいない領域なら 0)。
+            // いまの色の、領域ごとの項。K = 重み × 近さ(負 = まだ求めていない)、Sel = そのうちの選んだ側(選んでいない領域なら 0)、Near = 近さ。
             private struct Term {
-                public double K, Sel;
+                public double K, Sel, Near;
             }
 
             private readonly MaterialMap.SoftEdge _edge;
@@ -223,7 +229,7 @@ namespace Iroca {
             private int Pair(SoftEdgePairMemo memo, int slot, int region, SoftEdgeRegion* table, int r, int g, int b, int touched, out bool shareable) {
                 double inv = table[region].InvWidth;
                 Term* terms = _terms;
-                double num = 0.0, den = 0.0;
+                double num = 0.0, den = 0.0, near = 0.0;
                 byte[] page = _edge.Lists.Page(region, out int at, out int count);
                 fixed (byte* packed = page) {
                     byte* p = packed + at;
@@ -242,15 +248,33 @@ namespace Iroca {
                             double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
                             term->K = k = q->Weight * e;
                             term->Sel = q->SelectedWeight * e;
+                            term->Near = e;
                             _touched[touched++] = id;
                         }
                         den += k;
                         num += term->Sel;
+                        near = term->Sel > 0.0 ? near : Math.Max(near, term->Near);
                     }
                     shareable = den > 0.0;
                     if (!shareable) {
                         *memo.StrengthAt(slot) = _edge.Selected[region] ? 1f : 0f;
                         return touched;
+                    }
+                    double un = den - num;
+                    if (num > 0.0 && un > 0.0 && near > 0.0) {
+                        double most = SoftEdgeKernel.MostArea(un, near);
+                        num = 0.0;
+                        p = packed + at;
+                        id = 0;
+                        for (int i = 0; i < count; i++) {
+                            int step = *p++;
+                            if (step >= 128) {
+                                step = NearRegionLists.ReadRest(step, ref p);
+                            }
+                            id += step;
+                            num += Math.Min(table[id].SelectedWeight, most) * terms[id].Near;
+                        }
+                        den = num + un;
                     }
                     float strength = Strength(num, den, _edge.Lambda);
                     *memo.StrengthAt(slot) = strength;
@@ -270,7 +294,7 @@ namespace Iroca {
                             // 選んだ領域の項は全部が選んだ側、選んでいない領域の項は全部が選んでいない側なので、引き算は丸めを生まない。
                             sums.Add(table + id, terms[id].K, terms[id].Sel, terms[id].K - terms[id].Sel);
                         }
-                        sums.Source(_edge.Lambda, r, g, b, out float fr, out float fg, out float fb);
+                        sums.Source(_edge.Lambda, num, r, g, b, out float fr, out float fg, out float fb);
                         *memo.SourceAt(slot) = PackRounded(fr, fg, fb);
                     }
                 }

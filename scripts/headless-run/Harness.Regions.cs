@@ -1505,7 +1505,11 @@ namespace Iroca {
                                 Check(onBig < 0.05f && onSliver < 0.5f, $"境の帯(面積の重み・切れ端を選ぶ): 広い面の画素 {onBig:F3}(< 0.05)・切れ端の画素 {onSliver:F3}(弱くなる)");
                                 softSummaryC = $"[soft-edge] 面積の重み: 切れ端を選ぶ 広い面 {onBig:F3}・切れ端 {onSliver:F3}";
                             } else {
-                                Check(onSliver >= 0.95f, $"境の帯(面積の重み・広い面を選ぶ): 同じ色の選んでいない切れ端の画素は 1 に近い({onSliver:F3})");
+                                // 切れ端は広い面と 1 つの面なので、選ぶ段では一緒に塗られる(面の段)。帯だけでも、色の近さの分は塗る。
+                                Check(onSliver >= 0.5f && map.Faces.FaceOfRegion[big] == map.Faces.FaceOfRegion[sliver], $"境の帯(面積の重み・広い面を選ぶ): 色の近い切れ端の画素は半分より強く塗り({onSliver:F3})、面の段では広い面と一緒に塗る");
+                                var aligned = (bool[])selected.Clone();
+                                map.AlignWithinFaces(aligned, new bool[aligned.Length], new int[0], null);
+                                Check(aligned[big] && aligned[sliver], "境の帯(面積の重み・広い面を選ぶ): 選んでいない切れ端は、面の段で広い面にそろう");
                                 softSummaryC += $"／広い面を選ぶ 切れ端 {onSliver:F3}";
                             }
                         }
@@ -1817,7 +1821,7 @@ namespace Iroca {
         // 配列の側では定義(DropDetachedTranslucent)をそのまま通す。
         private static unsafe void CheckShrinkMatchesDefinition(Action<bool, string> check) {
             var settings = new RegionMapSettings { StepMax = 12, SoftStepMax = 12, WidthMax = 16, MinArea = 4 };
-            long steps = 0, painted = 0, partial = 0, changed = 0, untouched = 0, mixture = 0, thin = 0, banded = 0, tinted = 0, excluded = 0;
+            long steps = 0, painted = 0, partial = 0, changed = 0, untouched = 0, mixture = 0, thin = 0, banded = 0, tinted = 0;
             long clear = 0, dropped = 0, joined = 0, skipped = 0, moves = 0, movedTiles = 0, stillTiles = 0;
             bool rowSame = true, freshSame = true, updatedSame = true, levelsSame = true, foldedSame = true, noneLeft = true;
             for (int round = 0; round < 16; round++) {
@@ -1854,7 +1858,6 @@ namespace Iroca {
                 int saved = CoreParallelism.Override;
                 CoreParallelism.Override = new[] { 0, 1, 5 }[round % 3];
                 long live = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
-                ulong* mask = (ulong*)System.Runtime.InteropServices.Marshal.AllocHGlobal(((W * H + 63) >> 6) * sizeof(ulong));
                 var memos = new List<SoftEdgePairMemo>();
                 try {
                     fixed (Color32* px = image) {
@@ -1885,23 +1888,6 @@ namespace Iroca {
                                 }
                             }
                         }
-                        int[] colOf = null, rowBase = null;
-                        if (round % 2 == 1) {
-                            colOf = new int[W];
-                            rowBase = new int[H];
-                            for (int x = 0; x < W; x++) {
-                                colOf[x] = x;
-                            }
-                            for (int y = 0; y < H; y++) {
-                                rowBase[y] = y * W;
-                            }
-                            new Span<ulong>(mask, (W * H + 63) >> 6).Clear();
-                            for (int y = H / 4; y < H / 2; y++) {
-                                for (int x = 40; x < 170; x++) {
-                                    mask[(y * W + x) >> 6] |= 1UL << ((y * W + x) & 63);
-                                }
-                            }
-                        }
                         byte* rgba = (byte*)px;
                         SoftEdgePairMemo PairsOf(MaterialMap.SoftEdge band) {
                             SoftEdgePairMemo memo = band != null && round % 6 != 3 ? map.AcquireSoftPairs(band, rgba, W, H) : null;
@@ -1917,7 +1903,7 @@ namespace Iroca {
                         clear += translucent?.Count ?? 0;
                         Color32* source = px;
                         PixelProcessor.MaterialStrengthRows RowsOf(int limit) => new PixelProcessor.MaterialStrengthRows(map, regions, edge, pairs, source, W, H,
-                            selected, skip, limit, sample, colOf, rowBase, colOf != null ? mask : null, null);
+                            selected, skip, limit, sample);
                         PixelProcessor.ComputeFitSize(W, H, new[] { 128, 97, 256 }[round % 3] * (W / 331), out int dw, out int dh, out _);
                         var po = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = CoreParallelism.Override > 0 ? CoreParallelism.Override : -1 };
                         float[] full = new float[W * H], want = new float[dw * dh], before = new float[dw * dh];
@@ -2025,14 +2011,12 @@ namespace Iroca {
                             banded += edge != null && edge.Listed[r] ? 1 : 0;
                             tinted += edge?.TintOn != null && edge.TintOn[r] ? 1 : 0;
                         }
-                        excluded += colOf != null ? 1 : 0;
                         map.RetainZoneBands(Array.Empty<string>());
                     }
                 } finally {
                     foreach (SoftEdgePairMemo memo in memos) {
                         memo.Release();
                     }
-                    System.Runtime.InteropServices.Marshal.FreeHGlobal((IntPtr)mask);
                     CoreParallelism.Override = saved;
                 }
                 noneLeft &= IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection) == live;
@@ -2040,8 +2024,8 @@ namespace Iroca {
             check(moves == 64 && movedTiles > 100 && stillTiles > 100, $"縮小の強さ: 前提: 選ぶ領域が変わる手({moves})で、求め直す升({movedTiles})と前のまま使う升({stillTiles})が出る");
             check(painted > 10000 && partial > 1000 && changed > 1000 && untouched > 1000,
                 $"縮小の強さ: 前提: 塗る({painted})・途中の強さ({partial})・階調で変わる({changed})・変わらない({untouched})画素が出る({steps} 手)");
-            check(mixture > 100 && thin > 10 && banded > 100 && tinted > 10 && excluded > 0,
-                $"縮小の強さ: 前提: 混色({mixture})・細い領域({thin})・帯({banded})・色移りの升({tinted})・除外({excluded} 回)が出る");
+            check(mixture > 100 && thin > 10 && banded > 100 && tinted > 10,
+                $"縮小の強さ: 前提: 混色({mixture})・細い領域({thin})・帯({banded})・色移りの升({tinted})が出る");
             check(clear > 10000 && dropped > 1000 && joined - dropped > 1000, $"縮小の強さ: 前提: 半透明({clear})のうち、残る({dropped})・つながらず外れる({joined - dropped})画素が出る");
             check(skipped > 100000, $"縮小の強さ: 前提: 読まずに 0 とする画素({skipped})が出る");
             check(rowSame, "縮小の強さ: 塗る領域の無い升を読み飛ばした行が、全部の画素を読んだ行と 1 ビットも違わない");

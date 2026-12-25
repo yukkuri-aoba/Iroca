@@ -199,10 +199,11 @@ namespace Iroca {
         // 指定色の明るさに届かなかった(2026-11-02)。ゾーンが 1 つ・重ならない画素では claimed は 0 で、従来と同じ。
         // 含めるマスクの画素は、ここを読んだ後で強さ 1 になる(ApplyInclude)ので、含める前の強さで判定される。
         // mix(新しい選択の境の帯の画素。旧い選択・帯が無いときは無効)があるときは、帯の升の画素(混色の画素を除く)で 0 < 強さ < 1 のものを数えない
-        // (帯の有無で、選んだ領域の中の再着色が変わらないように)。帯の升の画素(混色の画素を除く)は
+        // (帯の有無で、選んだ領域の中の再着色が変わらないように)。新しい選択では、真っ黒の画素も数えない: 色みの向きが無く、基準を何にしても黒のまま塗られる
+        // (2 区間の写しは 0 → 0)のに、暗い布と一緒に選ばれた黒い地が広いと、布の基準がほぼ黒になり、布の濃淡が明るく平らに持ち上がる。帯の升の画素(混色の画素を除く)は
         // 強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。選んだ素材と同じ色の余白(IsUncounted)も数えない。
         private static bool IsAnchorCore(Color32* px, float* strength, float* claimed, int i, BandPixels mix = default)
-            => px[i].a >= OpaqueAlphaMin && !mix.IsUncounted(i)
+            => px[i].a >= OpaqueAlphaMin && !mix.IsUncounted(i) && !(mix.Material && (px[i].r | px[i].g | px[i].b) == 0)
                && (claimed == null || 1f - claimed[i] >= AnchorStrengthMin)
                && ((mix.Active && mix.Is(i))
                    ? (strength[i] > 0f && mix.SelectedAt(i))

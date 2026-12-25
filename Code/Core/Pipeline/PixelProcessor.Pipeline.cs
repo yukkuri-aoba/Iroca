@@ -145,7 +145,10 @@ namespace Iroca {
                 float* strength = sel.Strength;
 
                 // マスクの契約の 1 つ目(除外の掛け直し)。含めるは ApplyInclude(再着色では RecolorStatsStage の中)。
-                ApplyMaskContract(run, zone, strength, zoneMask);
+                // 新しい選択の再着色では、統計が読み終わってから掛ける(RecolorStatsStage)。操作中の縮小の写し(Probe)が書く強さは、その再着色の入力。
+                if (!zMaterialSelected || (run.SelectionOnly != null && run.SelectionOnly.Probe == null)) {
+                    ApplyMaskContract(run, zone, strength, zoneMask);
+                }
 
                 // 選択だけを回すとき(SimulateSelection)は、含めるを足して強度を書いて止まる(作業配列は finally が返す)。
                 if (run.SelectionOnly != null) {
