@@ -475,6 +475,56 @@ namespace Iroca {
 
             Check(backgrounds >= 3, $"上の場面の過半に背景がある({backgrounds} / 6)");
 
+            // 根までの道が長い木を並列に平らにしても、どの番号も根を直に指すこと(ほかのスレッドの書き込みで、途中の先祖が残らない)。
+            {
+                const int Count = 3_000_000;
+                int* parent = (int*)System.Runtime.InteropServices.Marshal.AllocHGlobal((IntPtr)((long)Count * sizeof(int)));
+                try {
+                    int wrong = 0;
+                    for (int round = 0; round < 16; round++) {
+                        var rng = new System.Random(round);
+                        for (int k = 0; k < Count; k++) {
+                            parent[k] = Math.Max(0, k - 1 - rng.Next(200));     // 少し前の番号の下に付く。根は 0
+                        }
+                        RegionMap.PointToRoots(parent, Count, CoreParallelism.Options());
+                        for (int k = 0; k < Count; k++) {
+                            wrong += parent[k] != 0 ? 1 : 0;
+                        }
+                    }
+                    Check(wrong == 0, $"根までの道が長い木を並列に平らにしても、根でない番号が残らない({wrong})");
+                } finally {
+                    System.Runtime.InteropServices.Marshal.FreeHGlobal((IntPtr)parent);
+                }
+            }
+
+            // 雑音の乗った広い余白: 1 階調の差でつながる塊が多く、並列に受け持つ束がいくつもできる。何度作っても、1 本ずつ求めた地図と同じこと。
+            {
+                const int GW = 1300, GH = 900;
+                var rng = new System.Random(5);
+                var grainy = new Color32[GW * GH];
+                for (int y = 0; y < GH; y++) {
+                    for (int x = 0; x < GW; x++) {
+                        bool part = x % 260 > 200 && y % 180 > 130;
+                        grainy[y * GW + x] = part ? Rgb(60 + rng.Next(3), 90, 40) : Rgb(230 + rng.Next(3), 231 + rng.Next(2), 229 + rng.Next(2));
+                    }
+                }
+                int saved = CoreParallelism.Override;
+                try {
+                    CoreParallelism.Override = 1;
+                    using var one = Build(grainy, GW, GH, s0);
+                    int marked = one.Background == null ? 0 : Array.FindAll(one.Background, b => b).Length, wrong = 0;
+                    CoreParallelism.Override = Math.Max(8, Environment.ProcessorCount);
+                    for (int round = 0; round < 8; round++) {
+                        using var many = Build(grainy, GW, GH, s0);
+                        wrong += one.RegionCount == many.RegionCount && many.Background != null && one.Background.AsSpan().SequenceEqual(many.Background)
+                            && new Span<int>(one.Labels, grainy.Length).SequenceEqual(new Span<int>(many.Labels, grainy.Length)) ? 0 : 1;
+                    }
+                    Check(marked > 0 && wrong == 0, $"雑音の乗った広い余白でも、地図は並列に作っても変わらない(背景の領域 {marked}・違った回 {wrong} / 8)");
+                } finally {
+                    CoreParallelism.Override = saved;
+                }
+            }
+
             // 管: 選んだ素材のなだらかな階調の途中と先は(階調の先の色は追加のサンプルで素材に入れる)、管の幅を超えるだけでは抜けない。戻すのは芯の明度の範囲の中だけで、その外と硬い境の先は抜けたまま。
             const int RampW = 188, RampH = 16;
             var tubeRamp = new Color32[RampW * RampH];

@@ -183,15 +183,20 @@ namespace Iroca
             if (flatCount == 0) return null;
             int* root = scratch.Int(flatCount, clear: false);
             for (int k = 0; k < flatCount; k++) root[k] = k;
-            int lastA = -1, lastB = -1;
-            for (long e = 0; e < count; e++)
-            {
-                int a = edges[e * 2], b = edges[e * 2 + 1];
-                if (a == lastA && b == lastB) continue;   // 境に沿って同じ組が続く
-                lastA = a;
-                lastB = b;
-                Union(root, a, b);
-            }
+            var po = CoreParallelism.Options();
+            // 面の根は、面の中でいちばん小さい番号。つなぐ順に依らないので並列につなぐ。
+            RowLoop.For(0, (int)((count + FlatChunk - 1) / FlatChunk), po, c => {
+                int lastA = -1, lastB = -1;
+                for (long e = (long)c * FlatChunk, end = Math.Min(count, e + FlatChunk); e < end; e++) {
+                    int a = edges[e * 2], b = edges[e * 2 + 1];
+                    if (a == lastA && b == lastB) {
+                        continue;   // 境に沿って同じ組が続く
+                    }
+                    lastA = a;
+                    lastB = b;
+                    UnionShared(root, a, b);
+                }
+            });
             var sides = RootsOf(labels, root, 0, 1, w);
             sides.IntersectWith(RootsOf(labels, root, (h - 1) * w, 1, w));
             sides.IntersectWith(RootsOf(labels, root, 0, w, h));
@@ -199,9 +204,12 @@ namespace Iroca
             if (sides.Count == 0) return null;
             int best = int.MaxValue;
             foreach (int side in sides) best = Math.Min(best, side);
-            // 親は自分以下の番号なので、小さい順に見れば親はもう印(0 / 1)になっている。
-            for (int k = 0; k < flatCount; k++)
-                root[k] = root[k] == k ? (k == best ? 1 : 0) : root[root[k]];
+            PointToRoots(root, flatCount, po);
+            RowLoop.For(0, (flatCount + FlatChunk - 1) / FlatChunk, po, c => {
+                for (int k = c * FlatChunk, end = Math.Min(flatCount, k + FlatChunk); k < end; k++) {
+                    root[k] = root[k] == best ? 1 : 0;
+                }
+            });
             return IsDrawnSurface(labels, w, h, flatCount, root, colorOf, area) ? null : root;
         }
 
@@ -210,12 +218,22 @@ namespace Iroca
         // colorOf・area は、同じ色の塊ごとの色(PackRgb)と画素数。透明な画素と画像の端は輪郭に数えない。
         private static bool IsDrawnSurface(int* labels, int w, int h, int flatCount, int* face, int* colorOf, int* area) {
             var pixelsOfColor = new Dictionary<int, long>();
-            for (int k = 0; k < flatCount; k++) {
-                if (face[k] != 0) {
-                    pixelsOfColor.TryGetValue(colorOf[k], out long pixels);
-                    pixelsOfColor[colorOf[k]] = pixels + area[k];
+            RowLoop.For(0, (flatCount + FlatChunk - 1) / FlatChunk, CoreParallelism.Options(), () => new Dictionary<int, long>(), (c, local) => {
+                for (int k = c * FlatChunk, end = Math.Min(flatCount, k + FlatChunk); k < end; k++) {
+                    if (face[k] != 0) {
+                        local.TryGetValue(colorOf[k], out long pixels);
+                        local[colorOf[k]] = pixels + area[k];
+                    }
                 }
-            }
+                return local;
+            }, local => {
+                lock (pixelsOfColor) {
+                    foreach (var kv in local) {
+                        pixelsOfColor.TryGetValue(kv.Key, out long pixels);
+                        pixelsOfColor[kv.Key] = pixels + kv.Value;
+                    }
+                }
+            });
             int ground = 0;
             long most = 0;
             foreach (var kv in pixelsOfColor) {
@@ -262,6 +280,9 @@ namespace Iroca
             return outline > 0 && smooth >= MajorityShare * outline;
         }
 
+        // 塊・辺を並列に見るとき、1 スレッドが 1 回に受け持つ数。
+        private const int FlatChunk = 1 << 12;
+
         private static int PackedStep(int a, int b) {
             int red = Math.Abs((a & 255) - (b & 255)), green = Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)), blue = Math.Abs((a >> 16) - (b >> 16));
             return Math.Max(red, Math.Max(green, blue));
@@ -286,6 +307,36 @@ namespace Iroca
             if (ra != rb) parent[Math.Max(ra, rb)] = Math.Min(ra, rb);
         }
 
+        // 並列に呼んでよい Union。大きい番号の根を小さい番号の根の下へ付けるので、根は塊の中でいちばん小さい番号になり、付ける順に依らない。
+        private static void UnionShared(int* parent, int a, int b) {
+            for (;;) {
+                int ra = Find(parent, a), rb = Find(parent, b);
+                if (ra == rb) {
+                    return;
+                }
+                int hi = Math.Max(ra, rb), lo = Math.Min(ra, rb);
+                if (System.Threading.Interlocked.CompareExchange(ref parent[hi], lo, hi) == hi) {
+                    return;
+                }
+            }
+        }
+
+        // どの番号からも根を直に指すようにする。並列に書くのは自分の番号だけ。Find でたどると、通り道を縮める書き込みが、ほかのスレッドが
+        // 書き終えた根を、先に読んだ途中の先祖で上書きすることがある。
+        internal static void PointToRoots(int* parent, int count, ParallelOptions po) {
+            RowLoop.For(0, (count + FlatChunk - 1) / FlatChunk, po, c => {
+                for (int k = c * FlatChunk, end = Math.Min(count, k + FlatChunk); k < end; k++) {
+                    int root = k;
+                    while (parent[root] != root) {
+                        root = parent[root];
+                    }
+                    parent[k] = root;
+                }
+            });
+        }
+
+        // 塊の根。通り道を縮める書き込みは、どれも先祖の番号なので、UnionShared から並列に呼んでも、戻り値はその時点の根になる
+        // (並列に呼んだ後の表の中身は、根とは限らない。根が要るなら PointToRoots)。
         private static int Find(int* parent, int a)
         {
             while (parent[a] != a)
@@ -723,14 +774,19 @@ namespace Iroca
             // 辺は差の小さい順に並んでいるので、差 BackgroundStep(= 1)の辺は先頭にまとまっている。
             int* background = BackgroundFlats(labels, w, h, flatCount, ends, stepMax >= BackgroundStep ? hist[BackgroundStep] : 0, boxMin, area, scratch);
             int widthMax = s.WidthMax;
+            // 背景の面は、色が近くても、ほかの塊とつながない(白い布の裾が余白と 1 つの領域になると、余白と一緒に選択から外れる)。
+            // 透明な所は、見える所とつながない(Clear)。つなぐのは 1 本ずつなので、表を引くのは先に並列で済ませ、またぐ辺に印(端の番号 −1)を付けておく。
+            RowLoop.For(0, (int)((total + FlatChunk - 1) / FlatChunk), po, c => {
+                for (long e = (long)c * FlatChunk, end = Math.Min(total, e + FlatChunk); e < end; e++) {
+                    int a = ends[e * 2], b = ends[e * 2 + 1];
+                    if (isClear[a] != isClear[b] || (background != null && background[a] != background[b])) {
+                        ends[e * 2] = -1;
+                    }
+                }
+            });
             for (long e = 0; e < total; e++)
             {
-                // 背景の面は、色が近くても、ほかの塊とつながない(白い布の裾が余白と 1 つの領域になると、余白と一緒に選択から外れる)。
-                if (background != null && background[ends[e * 2]] != background[ends[e * 2 + 1]]) {
-                    continue;
-                }
-                // 透明な所は、見える所とつながない(Clear)。
-                if (clear[ends[e * 2]] != clear[ends[e * 2 + 1]]) {
+                if (ends[e * 2] < 0) {
                     continue;
                 }
                 int ra = Find(parent, ends[e * 2]);
