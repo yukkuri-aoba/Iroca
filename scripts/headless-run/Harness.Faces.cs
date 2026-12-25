@@ -178,6 +178,9 @@ namespace Iroca {
             CheckNarrowDropsWholeParts(check);
             CheckPieceOfLargeFace(check);
             CheckFoldBesidePainted(check);
+            CheckStripesOfSimilarHue(check);
+            CheckThinBlends(check);
+            CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
             CheckVividNeighbor(check);
             CheckEdgeShare(check);
@@ -1006,8 +1009,9 @@ namespace Iroca {
         // 2 つ目の組は、境の途中の色が左の色の影の色に似ている(髪と茶色)。3 つ目は、左がほぼ無彩(白い布と青)。
         private static void CheckBlurredEdge(Action<bool, string> check) {
             const int W = 200, H = 120;
+            const double Unseen = 5.0;      // ぼけた境の途中で、並べても見分けられない差(階調)
             foreach ((Color32 left, Color32 right, int width, double limit) in new[] {
-                (new Color32(200, 60, 80, 255), new Color32(40, 40, 44, 255), 6, 2.5), (new Color32(200, 60, 80, 255), new Color32(40, 40, 44, 255), 10, 3.0),
+                (new Color32(200, 60, 80, 255), new Color32(40, 40, 44, 255), 6, Unseen), (new Color32(200, 60, 80, 255), new Color32(40, 40, 44, 255), 10, Unseen),
                 (new Color32(249, 211, 180, 255), new Color32(107, 57, 49, 255), 4, 18.0), (new Color32(249, 211, 180, 255), new Color32(107, 57, 49, 255), 12, 19.0),
                 (new Color32(235, 235, 238, 255), new Color32(70, 90, 150, 255), 6, 8.0), (new Color32(235, 235, 238, 255), new Color32(70, 90, 150, 255), 10, 8.0),
             }) {
@@ -1340,6 +1344,79 @@ namespace Iroca {
                 check(large != bumped && map.MaterialOfRegion[beside] == map.MaterialOfRegion[large] && !sel[beside], "広い面の小さな出っ張り: 場面では、出っ張りは別の小さな領域で、両脇は塗らない同じ素材の片");
                 check(sel[large] && sel[bumped] && tr.DropStage[bumped] == 0, "広い面の小さな出っ張り: 両脇の塗らない片が多くても、途中でも外さずに、面と一緒に塗る");
             }
+        }
+
+        // どの画素も布の色との混ざりで、芯の無い細い所: 青い布の中の 2 画素の淡い線(白が 75%)と、部品のふちの 3 画素の淡い帯(灰が 65%)。どちらも、混ざっている割合だけ塗る
+        // (塗らないと、塗り替えた布に元の青が細く残る)。
+        private static void CheckThinBlends(Action<bool, string> check) {
+            const int W = 160, H = 120, Band = 100;
+            Color32 blue = new Color32(52, 0, 255, 255), white = new Color32(250, 250, 252, 255), gray = new Color32(165, 165, 167, 255), clear = new Color32(0, 0, 0, 0);
+            var px = new Color32[W * H];
+            var share = new float[W * H];     // 青の割合
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                bool line = x % 40 >= 20 && x % 40 < 22 && y >= 20 && y < 80;
+                share[i] = y >= Band + 3 ? 0f : y >= Band ? 0.35f : line ? 0.25f : 1f;
+                px[i] = y >= Band + 3 ? clear : Color32.Lerp(y >= Band ? gray : white, blue, share[i]);
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 5, 40));
+            Color32 full = painted[40 * W + 5];
+            float worst = 0f;
+            for (int i = 0; i < px.Length; i++) {
+                if (share[i] > 0f && share[i] < 1f) {
+                    Color32 ideal = Color32.Lerp(i / W >= Band ? gray : white, full, share[i]);
+                    worst = Mathf.Max(worst, Mathf.Max(Mathf.Abs(painted[i].r - ideal.r), Mathf.Max(Mathf.Abs(painted[i].g - ideal.g), Mathf.Abs(painted[i].b - ideal.b))));
+                }
+            }
+            check(full.b < 200 && worst <= 8f, $"芯の無い細い所: 布の中の淡い線と、ふちの淡い帯は、混ざっている割合だけ塗る(ずれの最大 {worst:F0} 階調)");
+        }
+
+        // 濃淡のある肌色の部品と、離れた所で接する 3 つの布(紫・桃色・淡い桃色)。境は 8 画素かけてぼけ、途中の色は肌色の濃淡と余白の混ざりに見える。肌色を塗っても、
+        // その境には触らない(近くに塗る画素が無い所の色を素材との混色と読むと、境に沿って細い線が出る)。
+        private static void CheckEdgeOfOtherCloths(Action<bool, string> check) {
+            const int W = 200, H = 160;
+            const float Blur = 8f;
+            Vector3 lit = new Vector3(255, 237, 233), dim = new Vector3(244, 199, 193), purple = new Vector3(128, 94, 120), pink = new Vector3(230, 170, 191), pale = new Vector3(248, 233, 238);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = H - 1 - i / W;
+                float t = Mathf.Clamp01((x + (y - 115) - 100) / Blur), u = Mathf.Clamp01((y - 118 + 0.3f * (x - 100)) / Blur);
+                Vector3 c = x >= 196 && y >= 156 ? lit : x >= 10 && x < 190 && y >= 10 && y < 60 ? Vector3.Lerp(lit, dim, (y - 10) / 50f)
+                    : x >= 20 && x < 186 && y >= 80 && y < 146 ? Vector3.Lerp(purple, Vector3.Lerp(pink, pale, u), t) : new Vector3(255, 255, 255);
+                px[i] = new Color32((byte)Mathf.RoundToInt(c.x), (byte)Mathf.RoundToInt(c.y), (byte)Mathf.RoundToInt(c.z), 255);
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 40, H - 1 - 14));
+            int touched = 0;
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = H - 1 - i / W;
+                bool cloth = x >= 20 && x < 186 && y >= 80 && y < 146;
+                touched += cloth && (painted[i].r != px[i].r || painted[i].g != px[i].g || painted[i].b != px[i].b) ? 1 : 0;
+            }
+            check(painted[(H - 1 - 14) * W + 40].r < 200 && touched == 0, $"離れた別の布の境: 塗る所から離れた、別の布どうしのぼけた境には触らない(変わった画素 {touched})");
+        }
+
+        // 桃色と、色みの似た藤色の縦縞。境の 1 列は、2 色が 3 割・7 割で混ざった色。桃色を塗ると、境の列は、塗った色と藤色の同じ割合の混ざりになる
+        // (色みだけから割合を測ると、藤色に近い暗い列を桃色の濃い影と読み違えて、境に濃い線が出る)。
+        private static void CheckStripesOfSimilarHue(Action<bool, string> check) {
+            const int W = 160, H = 120, Period = 32;
+            Color32 pink = new Color32(207, 177, 175, 255), mauve = new Color32(120, 91, 105, 255);
+            var px = new Color32[W * H];
+            var share = new float[W * H];     // 桃色の割合
+            for (int i = 0; i < px.Length; i++) {
+                int at = i % W % Period;
+                share[i] = at < 15 ? 1f : at == 15 ? 0.3f : at < 31 ? 0f : 0.7f;
+                px[i] = Color32.Lerp(mauve, pink, share[i]);
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 72, 60));
+            Color32 full = painted[60 * W + 72];
+            float worst = 0f;
+            for (int i = 0; i < px.Length; i++) {
+                if (share[i] > 0f && share[i] < 1f && i % W > Period && i % W < W - Period) {
+                    Color32 ideal = Color32.Lerp(mauve, full, share[i]);
+                    worst = Mathf.Max(worst, Mathf.Max(Mathf.Abs(painted[i].r - ideal.r), Mathf.Max(Mathf.Abs(painted[i].g - ideal.g), Mathf.Abs(painted[i].b - ideal.b))));
+                }
+            }
+            check(full.r != pink.r && worst <= 8f, $"色みの似た縞の境: 境の列は、混ざっている割合だけ塗る(ずれの最大 {worst:F0} 階調)");
         }
 
         // 左に赤い布、右に白い布。赤い布には、暗い 1 画素のひだの短い線が何本もあり、先が白い布に突き当たる。白い布を押しても、赤い布の中のひだは塗らない

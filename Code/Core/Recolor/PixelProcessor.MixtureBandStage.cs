@@ -266,18 +266,28 @@ namespace Iroca {
                                 rcMinX, rcMinY, rcMaxX, rcMaxY,
                                 out memo.MixMinX, out memo.MixMinY, out memo.MixMaxX, out memo.MixMaxY,
                                 mixExcluded, cancellationToken, zone, thin, z.MaterialSelected, MaterialBandOf(run, z));
+                            if (z.MaterialSelected) {
+                                var rowCount = new int[rcMaxY - rcMinY + 2];
+                                fixed (int* rows = rowCount) {
+                                    AnalyzeShareEdges(originalPixels, strengthForRecolor, mixAlpha, w, h, decontaminationRadius, zRegRefs, includedPx,
+                                        builder, rows, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
+                                }
+                            }
                             memo.Mix = builder.Build();
                         }
                         _sub.Mark(SpMixBand);
                         // 淡い地の被覆率: 混色帯の後に、選択が淡い勾配の途中で切れている所の塗りを弱める(PixelProcessor.PaleGround.cs)。
-                        PaleGroundResult pg = AnalyzePaleGround(originalPixels, strengthForRecolor, mixAlpha,
-                            memo.MixMinX, memo.MixMinY, memo.MixMaxX, memo.MixMaxY, w, h,
-                            zoneMaterial, includedPx, mixExcluded,
-                            rcMinX, rcMinY, rcMaxX, rcMaxY, cancellationToken, z.MaterialSelected);
-                        try {
-                            ApplyPaleGround(pg, memo, mixAlpha, w, po);
-                        } finally {
-                            pg.Release();
+                        // 新しい選択では、境の帯が強さを連続に決めているので要らない。
+                        if (!z.MaterialSelected) {
+                            PaleGroundResult pg = AnalyzePaleGround(originalPixels, strengthForRecolor, mixAlpha,
+                                memo.MixMinX, memo.MixMinY, memo.MixMaxX, memo.MixMaxY, w, h,
+                                zoneMaterial, includedPx, mixExcluded,
+                                rcMinX, rcMinY, rcMaxX, rcMaxY, cancellationToken);
+                            try {
+                                ApplyPaleGround(pg, memo, mixAlpha, w, po);
+                            } finally {
+                                pg.Release();
+                            }
                         }
                         memo.Mix = OrderByRow(memo.Mix, w, memo.MixMinY, memo.MixMaxY - memo.MixMinY + 1, out memo.MixRows);
                         z.Buffers.ReturnMixAlpha();
@@ -307,7 +317,7 @@ namespace Iroca {
                         using (var builder = new PaintListBuilder<MixPaint>()) {
                             int rows = rcMaxY - rcMinY + 1, minY = rcMinY;
                             memo.MixRows = new PaintList<int>(rows + 1);
-                            AnalyzeShareEdges(originalPixels, strengthForRecolor, w, h, decontaminationRadius, zRegRefs, includedPx,
+                            AnalyzeShareEdges(originalPixels, strengthForRecolor, null, w, h, decontaminationRadius, zRegRefs, includedPx,
                                 builder, memo.MixRows.Items, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
                             memo.Mix = builder.BuildByRow(memo.MixRows.Items, rows, e => e.Index / w - minY);
                         }

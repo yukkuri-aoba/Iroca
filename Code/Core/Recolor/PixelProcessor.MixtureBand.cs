@@ -189,11 +189,12 @@ namespace Iroca {
         /// (RGB の平均)はどれも 0..255。hasB = 近くの面(仮説 1 の背景)があるか。
         /// 戻り値: MixMixture(alpha = 被覆率)/ MixMaterial(素材そのもの・素材の濃淡)/ MixBackground(素材が
         /// 乗っていない)/ MixOver(F より鮮やか = この F は出所でない)/ MixOther(説明できない)。
+        /// byColor(新しい選択)なら、面が分かっている所は、色度より先に明るさも含めた色で割合を測る。
         /// </summary>
         private static int ClassifyMixture(
             float cpR, float cpG, float cpB, float pm,
             float cfR, float cfG, float cfB, float cf2, float fm,
-            bool hasB, float cbR, float cbG, float cbB, float bm, float noise,
+            bool hasB, float cbR, float cbG, float cbB, float bm, float noise, bool byColor,
             out float alpha) {
             alpha = 0f;
             float residAbs2 = MixResidAbs * MixResidAbs;
@@ -202,6 +203,16 @@ namespace Iroca {
             // しきい値と比べる色度の大きさ・差・明るさの差は 1 演算ごとに丸める(SqLen3 のコメント)。
             float cp2 = SqLen3(cpR, cpG, cpB);
             float cb2 = SqLen3(cbR, cbG, cbB);
+            // 近くの面と素材を結ぶ色の線(明るさも含む)の上にある画素は、線の上の位置がそのまま割合。色みだけで測るより確か(桃色と藤色のように色みの似た 2 つの布では、
+            // 色みの差が小さく、割合を大きく読み違える)。線から外れた画素(陰影やノイズで明るさのずれた縁)だけ、下で色みから測る。
+            if (byColor && hasB && OnMixtureLine((float)(cpR + pm), (float)(cpG + pm), (float)(cpB + pm),
+                    (float)(cfR + fm), (float)(cfG + fm), (float)(cfB + fm), (float)(cbR + bm), (float)(cbG + bm), (float)(cbB + bm), out float t)) {
+                int kt = ClassifyAlpha(t);
+                if (kt != MixOver && kt != MixOther) {
+                    alpha = kt == MixMixture ? t : 0f;
+                    return kt;
+                }
+            }
             // ほぼ無彩の画素は、有彩の面との混色としては見ない(仮説 2 だけで見る)。
             if (hasB && (cp2 > flat2 || cb2 <= flat2)) {
                 float qR = (float)(cpR - cbR), qG = (float)(cpG - cbG), qB = (float)(cpB - cbB);
@@ -212,6 +223,9 @@ namespace Iroca {
                     // 素材と面の色度が近く α が決まらない。面と同じ色なら面の一部、そうでなければ仮説 2 で見る。
                     if (q2 <= residAbs2 && Mathf.Abs((float)(pm - bm)) <= MixLightAbs) {
                         return MixBackground;
+                    }
+                    if (byColor) {
+                        return MixOther;    // 色みでは割合を測れない 2 色の間の、線にも乗らない色
                     }
                 } else {
                     float a = (qR * dR + qG * dG + qB * dB) / d2;
@@ -249,7 +263,7 @@ namespace Iroca {
             // 暗黙の無彩の背景 (p − αF)/(1 − α) の明るさが 0..255 に収まるか。収まらない = 素材の濃淡。
             float rem = pm - a1 * fm;
             float bn = Mathf.Clamp(rem / (1f - a1), 0f, 255f);
-            if (Mathf.Abs(rem - (1f - a1) * bn) > MixLightAbs) {
+            if (Mathf.Abs(rem - (1f - a1) * bn) > (byColor ? MixResidAbs : MixLightAbs)) {
                 return MixMaterial;
             }
             alpha = a1;
@@ -993,18 +1007,28 @@ namespace Iroca {
                                     cbR = (float)(mR - bM); cbG = (float)(mG - bM); cbB = (float)(mB - bM);
                                 }
 
+                                // 新しい選択が塗らないと決めた画素で、面の色との差が色の線からのずれの許し以内なら、面そのもの(圧縮やノイズでわずかに色づいた画素を、少しだけ
+                                // 混ざっていると読むと、面に薄い点が散る)。
+                                if (orientFree && !(st > 0f) && bN > 0 && Mathf.Max(Mathf.Abs(op.r - (float)(cbR + bM)),
+                                        Mathf.Max(Mathf.Abs(op.g - (float)(cbG + bM)), Mathf.Abs(op.b - (float)(cbB + bM)))) <= RegionMap.MixtureResidualMax) {
+                                    continue;
+                                }
+
                                 // 近くの素材色で判定し、それで説明できない(より鮮やか / そもそも無い)ときはゾーンの素材色で。
                                 float alpha = 0f;
                                 int kind = MixOther;
                                 bool useLocal = local;
                                 if (local) {
                                     kind = ClassifyMixture(cpR, cpG, cpB, pM, lcR, lcG, lcB, lc2, lfM,
-                                        bN > 0, cbR, cbG, cbB, bM, lNoise, out alpha);
+                                        bN > 0, cbR, cbG, cbB, bM, lNoise, orientFree, out alpha);
                                 }
-                                if ((!local || kind == MixOver) && hasZoneMaterial && !asUnselected) {
+                                if (orientFree && !local && BetweenGrounds(originalPixels, strength, w, h, x, y, B)) {
+                                    // 全部塗ると決めた細い筋なら、素材は乗っていない。割合の決まった画素は、押した部品の幅の広いぼけの途中でもありうるので、その割合に任せる。
+                                    kind = isSolid ? MixBackground : MixOther;
+                                } else if ((!local || kind == MixOver) && hasZoneMaterial && !asUnselected) {
                                     useLocal = false;
                                     kind = ClassifyMixture(cpR, cpG, cpB, pM, zcR, zcG, zcB, zc2, zM,
-                                        bN > 0, cbR, cbG, cbB, bM, lNoise, out alpha);
+                                        bN > 0, cbR, cbG, cbB, bM, lNoise, orientFree, out alpha);
                                 }
 
                                 if (kind == MixMaterial) {
@@ -1110,9 +1134,10 @@ namespace Iroca {
         /// 新しい選択の、混色帯モードでないゾーン(白・灰・黒の布など。色度で被覆率を測れない)の縁。強さが 0 と 1 の間の画素 p を、近く(±radius)の全部塗る画素の
         /// 色 F と塗らない画素の色 B の混ざりとみて、p が 2 色の混ざりと言えれば(<see cref="OnMixtureLine"/>)その割合を、言えなければ選択が決めた強さを α として、p + α·(F' − F) で塗る
         /// (F' は F を素材の内側と同じに再着色した色)。素材の色も塗り先の色も近くから取るので、部品ごとに明るさの違う布でも、縁が内側と続く。
+        /// decided(null 可)は、混色帯の解析が決めた割合(決まっていない画素は負)。決まった画素は飛ばす。
         /// 塗る画素は全体のごく一部なので、画像の大きさの配列には書かず、左から順に plan へ並べる。rowCount[y − minY + 1] は行 y で並べた数。
         /// </summary>
-        private static void AnalyzeShareEdges(Color32* px, float* strength, int w, int h, int radius,
+        private static void AnalyzeShareEdges(Color32* px, float* strength, float* decided, int w, int h, int radius,
             ushort* regRefs, bool* includedPx,
             PaintListBuilder<MixPaint> plan, int* rowCount, int minX, int minY, int maxX, int maxY, bool* maskExcluded, BandPixels interiorMix, ParallelOptions po) {
             RowLoop.For(minY, maxY + 1, po, plan.NewChunk, (y, chunk) => {
@@ -1126,7 +1151,7 @@ namespace Iroca {
                 for (int x = minX; x <= maxX; x++) {
                     int i = row + x;
                     float s = strength[i];
-                    if (!(s > 0f) || s >= DecontaminationInteriorThreshold || !interiorMix.MayAdjust(i) || (includedPx != null && includedPx[i])) {
+                    if (!(s > 0f) || s >= DecontaminationInteriorThreshold || !interiorMix.MayAdjust(i) || (includedPx != null && includedPx[i]) || (decided != null && decided[i] >= 0f)) {
                         continue;
                     }
                     var near = new EdgeColors { Darkest = ushort.MaxValue };
@@ -1206,16 +1231,58 @@ namespace Iroca {
             }
         }
 
+        // 塗らない 2 つの面の間の、ぼけた境の画素か: 向かい合う方向(縦・横・斜め)のそれぞれ reach 以内に、全部塗るのでない面があり、画素の色がその 2 色の混ざりと言える。
+        // 近くに素材の内側が無いのに素材の色や素材との混色に見える画素は、細い素材の線のほかに、こういう境(紫と桃色の間は肌色に近い)の途中のことがある。塗ると境に沿った線になる。
+        private static bool BetweenGrounds(Color32* px, float* strength, int w, int h, int x, int y, int reach) {
+            Color32 p = px[y * w + x];
+            for (int k = 0; k < 4; k++) {
+                int dx = k == 1 ? 0 : 1, dy = k == 0 ? 0 : k == 3 ? -1 : 1;
+                if (GroundToward(px, strength, w, h, x, y, dx, dy, reach, out Color32 a) && GroundToward(px, strength, w, h, x, y, -dx, -dy, reach, out Color32 b)
+                    && Between(p, a, b)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 色 p が、2 色の混ざりか(どちらかの色そのものは除く)。2 色の並べ方で丸めが変わらないよう、色の値で順をそろえてから見る。
+        private static bool Between(Color32 p, Color32 a, Color32 b) {
+            if ((a.r << 16 | a.g << 8 | a.b) < (b.r << 16 | b.g << 8 | b.b)) {
+                (a, b) = (b, a);
+            }
+            return RegionMap.OnMixtureSegment(p, a.r, a.g, a.b, b.r, b.g, b.b, out float t, out _) && t > 0f && t < 1f;
+        }
+
+        // (dx, dy) の向きに reach 画素までの間で、いちばん遠い、全部塗るのでない面(3×3 の色みがそろった画素)の色。いちばん近い面にすると、ゆっくりぼけた境では隣の画素の色になり、
+        // 両側の色の差が小さくて間とは言えない。
+        private static bool GroundToward(Color32* px, float* strength, int w, int h, int x, int y, int dx, int dy, int reach, out Color32 color) {
+            for (int d = reach; d > 0; d--) {
+                int xx = x + d * dx, yy = y + d * dy;
+                if (xx < 0 || xx >= w || yy < 0 || yy >= h) {
+                    continue;
+                }
+                int j = yy * w + xx;
+                if (px[j].a > 0 && strength[j] < MixSolidStrength && IsFlat3x3(px, w, h, xx, yy)) {
+                    color = px[j];
+                    return true;
+                }
+            }
+            color = default;
+            return false;
+        }
+
         // 色 p が、素材 f と背景 b を通る直線の上にあるか(ずれの許しと両端の差は RegionMap.OnMixtureSegment と同じ)。t は f の割合で、1 を超えるのは素材より背景から
         // 遠い画素(素材そのもの。周りより明るい糸など)。
-        private static bool OnMixtureLine(Color32 p, float fr, float fg, float fb, float br, float bg, float bb, out float t) {
+        private static bool OnMixtureLine(Color32 p, float fr, float fg, float fb, float br, float bg, float bb, out float t) => OnMixtureLine(p.r, p.g, p.b, fr, fg, fb, br, bg, bb, out t);
+
+        private static bool OnMixtureLine(float pr, float pg, float pb, float fr, float fg, float fb, float br, float bg, float bb, out float t) {
             float dr = fr - br, dg = fg - bg, db = fb - bb;
             t = 0f;
             if (Mathf.Max(Mathf.Abs(dr), Mathf.Max(Mathf.Abs(dg), Mathf.Abs(db))) < RegionMap.MixtureEndsMin) {
                 return false;
             }
-            t = ((p.r - br) * dr + (p.g - bg) * dg + (p.b - bb) * db) / (dr * dr + dg * dg + db * db);
-            return Mathf.Max(Mathf.Abs(p.r - (br + t * dr)), Mathf.Max(Mathf.Abs(p.g - (bg + t * dg)), Mathf.Abs(p.b - (bb + t * db)))) <= RegionMap.MixtureResidualMax;
+            t = ((pr - br) * dr + (pg - bg) * dg + (pb - bb) * db) / (dr * dr + dg * dg + db * db);
+            return Mathf.Max(Mathf.Abs(pr - (br + t * dr)), Mathf.Max(Mathf.Abs(pg - (bg + t * dg)), Mathf.Abs(pb - (bb + t * db)))) <= RegionMap.MixtureResidualMax;
         }
 
         // 素材色の画素(setIdx の setN 個)の、いちばん暗い基準(成分の地図の番号の最小)。地図の値がある画素が無ければ ComponentRef.None。
