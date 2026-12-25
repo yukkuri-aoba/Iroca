@@ -20,6 +20,13 @@ def queue(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "QUEUE_DIR", tmp_path / "queue")
     monkeypatch.setattr(agent, "_slot_free", lambda n: n == 1)
     monkeypatch.setattr(agent, "slot_paths", lambda n: (tmp_path / f"s{n}", tmp_path / f"s{n}.lock"))
+    try:
+        import msvcrt  # noqa: F401
+    except ImportError:
+        # 相手はテスト用の Windows PC だけで、排他は Windows の msvcrt。ここで見るのは列の順番なので、
+        # CI の Linux・macOS では、開ければ取れたことにする。
+        monkeypatch.setattr(agent, "_try_lock", lambda path: os.open(path, os.O_RDWR | os.O_CREAT))
+        monkeypatch.setattr(agent, "_unlock", os.close)
     agent.QUEUE_DIR.mkdir()
     return agent.QUEUE_DIR
 
