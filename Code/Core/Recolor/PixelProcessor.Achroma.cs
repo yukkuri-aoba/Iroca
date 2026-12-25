@@ -20,7 +20,7 @@ namespace Iroca {
         // 無彩(白/黒)のとき、L=成分の地色基準 regLmid を target 明度寄りの center に置き、偏差を AchromaFormGain
         // 倍する形維持リマップ / 彩度=uniform target chroma へ achromaWeight(ComputeAchromaWeight)で連続
         // ブレンドする。有彩×有彩では weight=0 で従来式とバイト不変。不変条件: 成分内で単調・順序保存。
-        // 偏差の増幅は AchromaFormGain(知覚補償、下の定数コメント参照)だけ。
+        // 偏差の増幅は AchromaFormGain(知覚補償、下の定数コメント参照)だけ。新しい選択では、塗り先に応じて弱めた値(FormGainFor)。
         // 成分の地図(BuildComponentMedianLMap)で「この画素は成分の外」を表す印。読む側は >= 0f を「地図あり」とする。
         // 純黒の成分の代表 L は 0 なので、0 を印にすると純黒が「地図なし」になる。NaN は毒入れの 0xFF と見分けられない。
         private const float ComponentMapNone = -1f;
@@ -47,7 +47,7 @@ namespace Iroca {
         // 平滑化の基準 oLsmooth が背景色に汚染され、成分の陰影相関そのものを壊すため。)
         // gain=1.5 では pointwise 線形が保たれるので陰影相関は不変(相関はスケール不変で gain に依らない)、
         // 陰影の P90 コントラストも維持したまま、局所分散比が約 1.4 倍まで下がり視認域を下回る。
-        private const float AchromaFormGain = 1.5f;    // 基準からの偏差の増幅率(知覚補償。ノイズ増幅を抑えるため 2.5→1.5)
+        private const float AchromaFormGain = 1.5f;    // 基準からの偏差の増幅率(知覚補償。ノイズ増幅を抑えるため 2.5→1.5)。新しい選択では FormGainFor が塗り先に応じて弱める
         private const float AchromaFormOffset = 0.16f; // 地色基準(=target 明度)を端から離す余白(黒 target=0.16。白側はこれが上限で、成分の明部の幅に応じて狭める)
         // 成分の地色基準に使う L パーセンタイル。中央値(0.5)だと、ゆるい/広いマスクで対象より暗い
         // 隣接色の縁が成分に混入したとき基準が下振れし、同じ素材のはずの模様が 1 つずつ違う明るさに
@@ -80,7 +80,7 @@ namespace Iroca {
         /// 固めるのもこの周りだけで足りる(画像全体を走査したのと同じ結果)。
         /// </summary>
         internal static void SolidifyAchromaInterior(float* strength, int w, int h, float achromaWeight,
-            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default, Color32* edgePixels = null) {
+            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default, bool shares = false) {
             const float matchThr = ColorZone.MatchStrengthFloor;
             if (!scan.Has) {
                 return;   // マッチの画素が無い
@@ -125,13 +125,13 @@ namespace Iroca {
                             && mL[i - 2] && mL[i + 2] && mL[i - 2 * w] && mL[i + 2 * w]
                             && mL[i - w - 1] && mL[i - w + 1] && mL[i + w - 1] && mL[i + w + 1];
                         // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
-                        // 1 でない強さは 2 つの色の混ざりの割合なので、ぼけた縁の途中の画素も固めない(edgePixels = 元の色。旧い選択では null)。
+                        // 1 でない強さは 2 つの色の混ざりの割合なので、ぼけた縁の途中の画素も固めない(shares。旧い選択では偽)。
                         if (!interior || !mix.MayAdjust(i)) {
                             continue;
                         }
-                        if (edgePixels == null || strengthL[i] >= DecontaminationInteriorThreshold) {
+                        if (!shares || strengthL[i] >= DecontaminationInteriorThreshold) {
                             strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
-                        } else if (!IsEdgeShare(edgePixels, strengthL, w, h, x, y, 2, null)) {
+                        } else if (!IsEdgeShare(strengthL, w, h, x, y, 2)) {
                             raised.Add(i);
                         }
                     }
@@ -182,6 +182,18 @@ namespace Iroca {
             }
             float neutral = Mathf.Clamp01(1f - tC / AchromaNeutralTargetC);
             return Mathf.Max(sampleWeight, full * neutral);
+        }
+
+        /// <summary>
+        /// 新しい選択での、無彩パスの陰影の増幅率。増幅は、白・黒に塗ると元のわずかな陰影が見えなくなるのを補うためのものなので、塗り先が白・黒に
+        /// 近い度合いだけ今までどおり掛ける。それ以外の塗り先では、自動調整が導く模様保持(<see cref="ZoneAutoTuner.ValueBlendFor(Color, Color)"/>)を
+        /// 掛けた後の強さが、元の絵と同じ(1 倍)になるようにする。つまみをそこから下げると、下げた分だけ陰影が弱まる。上げても元より強くはしない
+        /// (強くすると、白い布を濃い色へ塗ったとき、影だけが黒に近くなる)。
+        /// </summary>
+        internal static float FormGainFor(Color sample, Color target, float valueBlend) {
+            OkLab.RgbToOklab(target.r, target.g, target.b, out float tL, out float ta, out float tb);
+            float same = 1f / Mathf.Max(valueBlend, ZoneAutoTuner.ValueBlendFor(sample, target));
+            return same + (AchromaFormGain - same) * ComputeAchromaTargetWeight(tL, Mathf.Sqrt(ta * ta + tb * tb));
         }
 
         /// <summary>塗り先が極端な無彩(白・黒)な度合い(0..1)。</summary>

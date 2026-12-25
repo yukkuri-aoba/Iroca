@@ -568,13 +568,14 @@ namespace Iroca {
             public readonly bool hasRegL;
             public readonly float okClickGain;   // クリックした色を塗り先に合わせる彩度の倍率(1 で無効。AnchorIntentQLo のコメント)
             public readonly float okResidRho;    // 残りの揺れの頭打ちの幅 ρ(0 で無効。ResidualSoftLimitFrac のコメント)
+            public readonly float formGain;      // 無彩パスの陰影の増幅率(FormGainFor)
             public RecolorParams(
                 float okMagScale, float okTa, float okTb, bool okGray, float okGa, float okGb,
                 float okSL, float okTL, float okSC, float okGateC, bool okSplitChroma, float okInvTC,
                 float valueBlend, float shadowDesaturation, float sS, float tR, float tG, float tB,
                 float washR, float washG, float washB, float washV, bool applyHighlightWash,
                 float achromaWeight, float achromaSampleWeight, float achromaLightWeight, float osat, bool hasRegL,
-                float okClickGain, float okResidRho, float okGateOpen) {
+                float okClickGain, float okResidRho, float okGateOpen, float formGain) {
                 this.okMagScale = okMagScale; this.okTa = okTa; this.okTb = okTb;
                 this.okGray = okGray; this.okGa = okGa; this.okGb = okGb;
                 this.okSL = okSL; this.okTL = okTL; this.okSC = okSC; this.okGateC = okGateC;
@@ -587,6 +588,7 @@ namespace Iroca {
                 this.hasRegL = hasRegL;
                 this.okClickGain = okClickGain; this.okResidRho = okResidRho;
                 this.okGateOpen = okGateOpen;
+                this.formGain = formGain;
             }
         }
 
@@ -718,12 +720,12 @@ namespace Iroca {
             nL = Mathf.Min(nL, topL);
 
             // 無彩パスの L。成分の地色基準 regLmid(BuildComponentMedianLMap、無ければ領域中央値)を center に
-            // 置き、偏差を AchromaFormGain 倍する(2区間リマップ・彩度ゲートを迂回)。白い地色→黒のような
+            // 置き、偏差を formGain 倍(AchromaFormGain。新しい選択では FormGainFor)する(2区間リマップ・彩度ゲートを迂回)。白い地色→黒のような
             // 無彩変換で、彩度ゲートが白を明るく残して起きる「まだら」と、2区間リマップの明度崩壊を直す。
             // weight=0(有彩×有彩)では完全 no-op=バイト不変。
             if (achromaWeight > AchromaWeightActiveMin && hasRegL) {
                 // 形(立体感)維持: 領域の地色基準を target の明度(center)に置き、基準からの
-                // 偏差を AchromaFormGain 倍して陰影を知覚可能な大きさへ拡張する。暗部は 0 へ、明部は
+                // 偏差を formGain 倍して陰影を知覚可能な大きさへ拡張する。暗部は 0 へ、明部は
                 // center 近辺に収め、白残り(段差)は clamp で防ぐ。単調・領域統計由来で特定座標
                 // 非依存。元の微小陰影をそのまま写すと暗部/明部で知覚的に平坦化(ベタ黒/ベタ白)するため、
                 // 控えめに増幅する(知覚補償)。
@@ -736,7 +738,7 @@ namespace Iroca {
                 // 連続で従わせることで、無彩の素材でも指定色どおりの明るさに仕上がる。黒 target
                 // (tL が 0.16 以下)は従来と同値。
                 float center = Mathf.Clamp(okTL, AchromaFormOffset, 1f - regUp);
-                float rangeRemap = Mathf.Clamp(center + (oL - regLmid) * AchromaFormGain, 0f, 1f);
+                float rangeRemap = Mathf.Clamp(center + (oL - regLmid) * p.formGain, 0f, 1f);
                 float nLAchroma = okTL * (1f - valueBlend) + rangeRemap * valueBlend;
                 // 明度の重みは ComputeAchromaLightWeight(色味のある淡い塗り先では、部品ごとの基準を使わない)。
                 float lW = p.achromaLightWeight;

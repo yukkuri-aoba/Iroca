@@ -525,7 +525,7 @@ namespace Iroca {
                 }
             }
 
-            // 管: 選んだ素材のなだらかな階調の途中と先は(階調の先の色は追加のサンプルで素材に入れる)、管の幅を超えるだけでは抜けない。戻すのは芯の明度の範囲の中だけで、その外と硬い境の先は抜けたまま。
+            // 管: 選んだ素材のなだらかな階調の途中と先は(階調の先の色は追加のサンプルで素材に入れる)、管の幅を超えるだけでは抜けない。戻すのは芯の下端から管の明度の上端までで、その外と硬い境の先は抜けたまま。
             const int RampW = 188, RampH = 16;
             var tubeRamp = new Color32[RampW * RampH];
             var tubeStep = new Color32[RampW * RampH];
@@ -554,7 +554,7 @@ namespace Iroca {
                 var narrow = map.SelectedRegions(TubeZone(Tube(coreL + 0.08f)), RampW, RampH);
                 Check(narrow[core] && !narrow[end], "明度の範囲の外は、なだらかにつながっても抜けたまま");
                 var rim = map.SelectedRegions(TubeZone(Tube(endL + 0.03f)), RampW, RampH);
-                Check(rim[core] && !rim[end], "芯の明度の範囲の外(管の明度の余白)は、幅の外なら抜けたまま");
+                Check(rim[core] && rim[end], "芯の明度の範囲の外でも、管の明度の上端までなら、幅の外の続きが戻る");
             }
             using (var m = Build(tubeStep, RampW, RampH, s0)) {
                 var map = MaterialMap.Build(m);

@@ -71,6 +71,10 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "1 つの区画の (領域, 色) の組の数(_keys と同じ長さ。組の領域の核の幅)",
     ("Code/Core/Selection/Material/SoftEdgeKernel.cs", "new long[Math.Max(count, _keys.Length * 2)]"):
         "1 つの区画の (領域, 色) の組の数(ふつう 64 前後。1 色を多くの領域が使う絵でも、領域の数まで)。画素数ではない",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new double[selected.Length]"):
+        "領域の数(KeepCoreAndSoftlyJoined の、戻すのに足りない接触の長さ)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[core.Length]"):
+        "領域の数(DropDarkParts が、つながりを 1 度ずつたどる印)",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[RowHasWall.Length]"):

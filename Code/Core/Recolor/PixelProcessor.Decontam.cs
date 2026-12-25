@@ -253,7 +253,7 @@ namespace Iroca {
                     float density = cnt;
                     if (density < interiorBgDensityMin) {
                         // 背景が実質無い=選択の内部(矩形全体の経路と同じ)
-                        if (!shares || !IsEdgeShare(originalPixels, strength, w, h, x, y, radius, maskExcluded)) {
+                        if (!shares || !IsEdgeShare(strength, w, h, x, y, radius)) {
                             strength[i] = 1f;
                         }
                         continue;
@@ -273,7 +273,7 @@ namespace Iroca {
         // 縁の置き換えは並列に固めながらこれを呼ぶが、伝う途中の画素は、同じ向きへ伝って同じ所に着くのでどれも縁で、固められない。固めた画素は強さ 1 で、そこから
         // 先へは伝わない(固める前も着けなかった画素)。そのため、ほかのスレッドが固めている最中に読んでも結果は変わらない。固めても 1 に届かない段
         // (SolidifyAchromaInterior)は、全部見終えてから書く。
-        internal static bool IsEdgeShare(Color32* px, float* strength, int w, int h, int x, int y, int radius, bool* maskExcluded) {
+        internal static bool IsEdgeShare(float* strength, int w, int h, int x, int y, int radius) {
             for (int d = 0; d < 4; d++) {
                 int dx = d == 0 ? 1 : d == 1 ? -1 : 0, dy = d == 2 ? 1 : d == 3 ? -1 : 0;
                 float last = strength[(long)y * w + x];
@@ -286,7 +286,7 @@ namespace Iroca {
                     }
                     float s = strength[(long)yy * w + xx];
                     if (s <= 0f) {
-                        if (IsMostlyUnpainted(px, strength, w, h, xx, yy, radius, maskExcluded)) {
+                        if (IsMostlyUnpainted(strength, w, h, xx, yy, radius)) {
                             return true;
                         }
                         break;
@@ -300,14 +300,14 @@ namespace Iroca {
             return false;
         }
 
-        // (x, y) の ±radius(画像の中だけ)の過半が、背景として使える塗らない画素か(条件は縁の置き換えの背景と同じ)。
-        private static bool IsMostlyUnpainted(Color32* px, float* strength, int w, int h, int x, int y, int radius, bool* maskExcluded) {
+        // (x, y) の ±radius(画像の中だけ)の過半が、塗らない画素か。除外マスクで塗らない画素も数える(隣の部品や地をマスクで守っても、縁は縁のまま)。
+        private static bool IsMostlyUnpainted(float* strength, int w, int h, int x, int y, int radius) {
             int x0 = Mathf.Max(0, x - radius), x1 = Mathf.Min(w - 1, x + radius), y0 = Mathf.Max(0, y - radius), y1 = Mathf.Min(h - 1, y + radius);
             int count = 0;
             for (int yy = y0; yy <= y1; yy++) {
                 for (int xx = x0; xx <= x1; xx++) {
                     long j = (long)yy * w + xx;
-                    count += strength[j] <= 0f && px[j].a > 0 && (maskExcluded == null || !maskExcluded[j]) ? 1 : 0;
+                    count += strength[j] <= 0f ? 1 : 0;
                 }
             }
             return count >= RegionMap.MajorityShare * ((x1 - x0 + 1) * (y1 - y0 + 1));
@@ -490,7 +490,7 @@ namespace Iroca {
                                 // 内部扱いで固め、境界(背景に面し密度が高い縁)は従来どおり α 分解されるので
                                 // AA ソフトさは不変。
                                 // 新しい選択(shares)の弱い強さは、ぼけた縁の途中なら 2 つの色の混ざりの割合なので固めない(IsEdgeShare。塗るのは混色の段)。
-                                if (!shares || !IsEdgeShare(originalPixels, strength, w, h, x, y, radius, maskExcluded)) {
+                                if (!shares || !IsEdgeShare(strength, w, h, x, y, radius)) {
                                     strength[i] = 1f;
                                 }
                                 continue;

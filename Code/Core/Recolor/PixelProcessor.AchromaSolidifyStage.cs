@@ -18,7 +18,7 @@ namespace Iroca {
                 // (achromaWeight≈0)では no-op = byte 不変。
                 // 新しい選択では、ぼけた縁の途中の画素(IsEdgeShare)は固めない: 数画素かけてぼけた縁の内側の列だけが全部塗られて、縁の途中に線ができる。
                 if (z.AchromaWeight > AchromaWeightActiveMin) {
-                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct, MaterialBandOf(run, z), z.MaterialSelected ? run.Original : null);
+                    SolidifyAchromaInterior(z.Strength, run.W, run.H, z.AchromaWeight, z.Scan, run.Ct, MaterialBandOf(run, z), z.MaterialSelected);
                     run.Debug?.RecordStage(z.Zone.id, DebugStages.AchromaSolidify, ToManaged(z.Strength, run.Len), run.W, run.H);
                 }
 

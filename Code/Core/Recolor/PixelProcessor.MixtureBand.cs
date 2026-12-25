@@ -1136,7 +1136,9 @@ namespace Iroca {
                             for (int j = y0 * w + xx, end = y1 * w + xx; j <= end; j += w) {
                                 float q = strength[j];
                                 if (q >= DecontaminationInteriorThreshold) {
-                                    c->AddSolid(px[j], j, regMidMap, regUpMap);
+                                    if (includedPx == null || !includedPx[j]) {
+                                        c->AddSolid(px[j], j, regMidMap, regUpMap);
+                                    }
                                 } else if (q <= 0f && px[j].a > 0 && (maskExcluded == null || !maskExcluded[j])) {
                                     c->AddGround(px[j]);
                                 }
@@ -1151,7 +1153,7 @@ namespace Iroca {
                             int step = yy == y - d || yy == y + d ? 1 : 2 * d;     // 上下の端の行は全部、ほかの行は左右の端だけ
                             for (int xx = x - d; xx <= x + d; xx += step) {
                                 int j = yy * w + xx;
-                                if (xx >= 0 && xx < w && strength[j] >= DecontaminationInteriorThreshold) {
+                                if (xx >= 0 && xx < w && strength[j] >= DecontaminationInteriorThreshold && (includedPx == null || !includedPx[j])) {
                                     near.AddSolid(px[j], j, regMidMap, regUpMap);
                                 }
                             }

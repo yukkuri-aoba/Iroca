@@ -571,7 +571,7 @@ namespace Iroca
             // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
-                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
+                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, narrow >= 0, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
@@ -604,11 +604,13 @@ namespace Iroca
         /// <summary>
         /// 除外が無ければシードから 4 近傍で届く画素(塗る画素と、除外した画素のうち塗る側になりうる領域のもの = 壁)のうち、壁を通らないと
         /// 届かないものの強さを 0 にする。シードの画素が塗られない・除外されているときは何もしない。
+        /// 許容範囲を既定より下げて画素を絞ったとき(narrowed)は、選んだ領域の中の、絞りで塗られない画素も伝う。壁の向こうかどうかは、許容範囲に依らない
+        /// (絞りで細くなった布が画素の上では途切れ、壁を通せばつながる段でだけ、布が丸ごと消えるのを防ぐ)。
         /// たどる単位は行の中の連続(ラン)で、作業配列の大きさはランの数に比例する(画素数の大きさの配列は持たない)。
         /// 塗るランと壁のランを 1 つの一覧に並べ、先に塗るランどうしだけをつなぎ(除外を避けたつながり)、続けて壁も通してつなぐ
         /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
         /// </summary>
-        private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
+        private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected, bool narrowed,
             MaterialMap.SoftEdge edge, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
             bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
             if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
@@ -667,7 +669,7 @@ namespace Iroca
                 int count = 0, width = w;
                 float* row = strength + (long)y * width;
                 hasWall = false;
-                if (!skipClear && !maskRows[maskRowBase[y] / maskW]) {
+                if (!skipClear && !narrowed && !maskRows[maskRowBase[y] / maskW]) {
                     // 除外の無い行(ほとんどの行): 塗る画素の連続だけ。同じ値の並び(0 か 1)は 2 画素ずつ読む。
                     int x = 0;
                     while (true) {
@@ -706,7 +708,7 @@ namespace Iroca
                         if (IsExcludedAt(colOf, rowBase, x, y, common, own)) {
                             here = Passable(rowLabels[x]) ? RunKind.Wall : RunKind.None;
                         } else {
-                            here = row[x] > 0f && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
+                            here = (row[x] > 0f || (narrowed && selected[rowLabels[x]])) && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
                         }
                     }
                     if (here == current) {
@@ -1064,7 +1066,7 @@ namespace Iroca
             using var scene = selections != null
                 ? selections.AcquireScene(w, h, () => new MaterialScene(pixels, w, h))
                 : new MaterialScene(pixels, w, h);
-            scene.Materials.TuneZone(zone, w, h, evidence, evidenceW, evidenceH);
+            scene.Materials.TuneZone(zone, w, h, evidence, evidenceW, evidenceH, pixels);
         }
     }
 }
