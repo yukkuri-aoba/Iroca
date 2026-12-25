@@ -1979,6 +1979,7 @@ namespace Iroca {
                         var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full);
                         PixelProcessor.ProcessPixelsArray(dragged, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
                     }
+                    check(!proxy.HasScene(pw, ph), $"操作中と確定({scene}): 元の解像度の地図があるコマは、縮小した画像の地図を作らない(素材の色も元の解像度の地図から引く)");
                     Color32[] want = PixelProcessor.BoxDownsample(confirmed, N, N, pw, ph, scale);
                     // 布の内側(縁から離れた所)だけを比べる。細かい柄の場面では、柄のある所。
                     double off = 0, moved = 0;

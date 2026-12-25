@@ -262,15 +262,39 @@ namespace Iroca
         /// </summary>
         /// <summary>
         /// ゾーンが選ぶ素材の色(素材の地図の地色)。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
+        /// 操作中に元の解像度で選ぶゾーン(fromFull)は、元の解像度の地図から引く: 縮小した画像の地図では、細い部品の色が隣と混ざって素材の色が変わり、
+        /// 色の境に近い素材で、縁の塗り方(混色帯モードか)まで確定と食い違う。
         /// </summary>
-        private static Color MaterialColorOf(RunContext run, ColorZone zone)
+        private static Color MaterialColorOf(RunContext run, ColorZone zone, bool fromFull)
         {
+            if (fromFull) {
+                return FullMaterialsOf(run).Materials.GroundColor(zone, run.FullSource.W, run.FullSource.H);
+            }
             int w = run.W, h = run.H;
             Color32* original = run.Original;
             var scene = run.Materials ??= run.SelectionCache != null
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
                 : new MaterialScene(original, w, h);
             return scene.Materials.GroundColor(zone, w, h);
+        }
+
+        /// <summary>
+        /// 操作中で、このゾーンを元の解像度で選んで縮めるか。このゾーンを元の解像度で一度でも選んだ(確定か操作中の写しが控えた)ときだけ真。
+        /// 一度も選んでいない最初の 1 回は、地図があっても縮小の道で先に出す(元の解像度の境の帯を作り終えるまで、大きな面では
+        /// 数秒なにも出ないため。ユーザーの判断「粗くても先に出す」)。確定が届けば置き換わり、次の操作から元の解像度で選ぶ。
+        /// 確定の処理が同時に進むと途中で変わるので、ゾーンの処理の初めに 1 度だけ決める。
+        /// </summary>
+        private static bool SelectsFromFull(RunContext run, ColorZone zone) {
+            ProxyFromFull fs = run.FullSource;
+            return fs != null && (fs.W != run.W || fs.H != run.H) && fs.Cache.HasZoneSelection(zone.id, fs.W, fs.H);
+        }
+
+        // 操作中の処理が使う、元の解像度の地図(処理の終わりに手放す)。
+        private static MaterialScene FullMaterialsOf(RunContext run) {
+            ProxyFromFull fs = run.FullSource;
+            Color32* full = fs.Pixels;
+            int fw = fs.W, fh = fs.H;
+            return run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh), run.Ct);
         }
 
         // 境の帯の幅(色の階調)。
@@ -436,13 +460,9 @@ namespace Iroca
         // 除外を壁として扱うゾーンか(連続領域のシードがある)。
         private static bool CutsBehindExclusion(ColorZone zone) => zone.useFloodFill && zone.seedUV.x >= 0f;
 
-        private static SelectionResult RunMaterialSelection(RunContext run, ColorZone zone, ZoneBuffers zb, NativeBitMask zoneMaskLayer, bool zMixMode)
+        private static SelectionResult RunMaterialSelection(RunContext run, ColorZone zone, ZoneBuffers zb, NativeBitMask zoneMaskLayer, bool zMixMode, bool fromFull)
         {
-            // 操作中で、このゾーンを元の解像度で一度でも選んだ(確定か操作中の写しが控えた)ときだけ、元の解像度で選んで縮める。
-            // 一度も選んでいない最初の 1 回は、地図があっても縮小の道で先に出す(元の解像度の境の帯を作り終えるまで、大きな面では
-            // 数秒なにも出ないため。ユーザーの判断「粗くても先に出す」)。確定が届けば置き換わり、次の操作から元の解像度で選ぶ。
-            if (run.FullSource != null && (run.FullSource.W != run.W || run.FullSource.H != run.H)
-                && run.FullSource.Cache.HasZoneSelection(zone.id, run.FullSource.W, run.FullSource.H)) {
+            if (fromFull) {
                 return RunMaterialSelectionFromFull(run, zone, zb, zoneMaskLayer, zMixMode);
             }
             int w = run.W, h = run.H, len = run.Len;

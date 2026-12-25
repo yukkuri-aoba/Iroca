@@ -44,7 +44,8 @@ namespace Iroca {
             // パーツの周りに輪が出る。
             // 新しい選択のゾーンは、素材の色(素材の地図の地色)で決める(クリックした濃淡に依らない。IsMixtureBandMaterial)。
             bool zMaterialSelected = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick;
-            Color zMaterialColor = zMaterialSelected ? MaterialColorOf(run, zone) : zone.sampleColor;
+            bool zFromFull = zMaterialSelected && SelectsFromFull(run, zone);
+            Color zMaterialColor = zMaterialSelected ? MaterialColorOf(run, zone, zFromFull) : zone.sampleColor;
             bool zMixMode = zMaterialSelected
                 ? IsMixtureBandMaterial(zone, zMaterialColor, useDecontamination, edgeFeather)
                 : IsMixtureBandZone(zone, useDecontamination, edgeFeather);
@@ -138,12 +139,13 @@ namespace Iroca {
                 // 持ち物で、ゾーンの終わりに返す。
                 // 新しい選択(T5。切り替えを立てたときの色で選ぶゾーンだけ)は同じ形(SelectionResult)で返す。
                 var sel = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick
-                    ? RunMaterialSelection(run, zone, zb, zoneMaskLayer, zMixMode)
+                    ? RunMaterialSelection(run, zone, zb, zoneMaskLayer, zMixMode, zFromFull)
                     : RunSelection(run, zone, zb, zoneMaskLayer, zMixMode, sampH, sampS, sampV);
                 if (sel.Served) {
                     return;   // 縮小の写しが控えから取り出し済み(FullSelectionProbe)。強さは書かない
                 }
                 float* strength = sel.Strength;
+                _sub.Mark(SpBlurReapply);   // 新しい選択では除外を後の段が掛けるので、選択の時間がここで切れるようにする
 
                 // マスクの契約の 1 つ目(除外の掛け直し)。含めるは ApplyInclude(再着色では RecolorStatsStage の中)。
                 // 新しい選択の再着色では、統計が読み終わってから掛ける(RecolorStatsStage)。操作中の縮小の写し(Probe)が書く強さは、その再着色の入力。

@@ -168,7 +168,7 @@ namespace Iroca {
                 var fs = run.FullSource;
                 Color32* full = fs.Pixels;
                 int fw = fs.W, fh = fs.H;
-                var scene = run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh), run.Ct);
+                MaterialScene scene = FullMaterialsOf(run);
                 if (!zb.BandKnown) {
                     zb.Band = DecideMaterialRegions(scene, z.Zone, fw, fh, full).Edge;
                     zb.BandKnown = true;
@@ -251,7 +251,8 @@ namespace Iroca {
                         }
                         // 解析(塗り先に依らない)。結果の並びと範囲は段の控えへ(0.5.0 の E2・E1)。
                         ThinLeftover thin = default;
-                        if (z.MaterialSelected) {
+                        // 元の解像度の選択を縮めたゾーン(操作中)では、細い画素も選択が決めた割合で塗る。縮小した画像の地図は作らない。
+                        if (z.MaterialSelected && !z.Buffers.BandFromFull) {
                             var materialScene = run.Materials ??= run.SelectionCache != null
                                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(originalPixels, w, h), run.Ct)
                                 : new MaterialScene(originalPixels, w, h);
