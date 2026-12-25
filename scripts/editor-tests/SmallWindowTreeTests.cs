@@ -199,6 +199,7 @@ namespace Iroca.EditorTests {
             Assert.GreaterOrEqual(kind, 0, "どちらの種類を消すかが無い");
             Assert.Less(kind, clear.text.IndexOf(name, System.StringComparison.Ordinal), "省略で先に欠ける所に種類がある");
             StringAssert.StartsWith(clear.text + "\n", clear.tooltip, "全文がツールチップの 1 行目に無い");
+            Assert.IsFalse(clear.displayTooltipWhenElided, "省略したときに Unity がツールチップを差し替え、操作の説明が消える");
         }
 
         // 一覧の項目は、名前の「/」でサブメニューに割れず、同じ名前でも見分けられる。

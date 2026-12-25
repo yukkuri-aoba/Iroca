@@ -205,7 +205,8 @@ namespace Iroca {
             _undo.AddToClassList(UssClass + "__first-action");
             _content.Add(_undo);
             // クリアは「対象 × 種類」で決まる 1 枚だけを消す操作なので、その 2 つを選ぶ欄と同じウィンドウに置く。
-            _clear = new Button(() => Act(mv => mv.ClearActiveMaskWithUndo())) { name = "iroca-brush-clear" };
+            // 省略したときに Unity がツールチップを文字の全文へ差し替えるのは止める(操作の説明が消え、幅を広げると空になる)。
+            _clear = new Button(() => Act(mv => mv.ClearActiveMaskWithUndo())) { name = "iroca-brush-clear", displayTooltipWhenElided = false };
             _clear.AddToClassList(UssClass + "__clear");
             _content.Add(_clear);
             _hint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-hint" };
