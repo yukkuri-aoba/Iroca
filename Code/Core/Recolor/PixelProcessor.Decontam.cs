@@ -55,7 +55,7 @@ namespace Iroca {
             PaintListBuilder<EdgePaint> paints, bool hasMatch = true,
             CancellationToken ct = default, bool* maskExcluded = null,
             int boxMinX = 0, int boxMinY = 0, int boxMaxX = -1, int boxMaxY = -1,
-            bool solidifyOnly = false, BandPixels interiorMix = default, bool shares = false) {
+            bool solidifyOnly = false, PaintPixels interiorMix = default, bool shares = false) {
             // solidifyOnly(混色帯モード)では縁を分解しない(DecomposeAaPixel を呼ばない)ので、paints は null でよい。
             // そうでないときは要る。
             if (paints == null && !solidifyOnly) {
@@ -190,7 +190,7 @@ namespace Iroca {
 
         /// <summary>矩形内の α 分解の対象(0 &lt; strength &lt; interiorThreshold)の数。</summary>
         private static long CountDecontamCandidates(float* strength, int w,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, float interiorThreshold, ParallelOptions po, BandPixels interiorMix = default) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, float interiorThreshold, ParallelOptions po, PaintPixels interiorMix = default) {
             long total = 0;
             RowLoop.For(boxMinY, boxMaxY + 1, po, () => 0L, (y, acc) => {
                 int rowOff = y * w;
@@ -216,7 +216,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default, bool shares = false) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, PaintPixels interiorMix = default, bool shares = false) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;
@@ -389,7 +389,7 @@ namespace Iroca {
             Color sampleColor, int radius,
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
-            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, BandPixels interiorMix = default, bool shares = false) {
+            int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, PaintPixels interiorMix = default, bool shares = false) {
             float sR = sampleColor.r * 255f;
             float sG = sampleColor.g * 255f;
             float sB = sampleColor.b * 255f;

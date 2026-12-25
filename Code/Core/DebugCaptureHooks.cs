@@ -84,12 +84,6 @@ namespace Iroca {
         internal static bool UseMaterialSelection;
 
         /// <summary>
-        /// 計測用(試作): 境の帯が伝わる「なだらかな接触」を、差 12 以下の辺が 1 本でもある組まで広げる(既定は接触の辺が全部なだらかな組だけ)。
-        /// ハーネスの IROCA_SOFT_EDGE_ANY=1 から立てる。
-        /// </summary>
-        internal static bool SoftEdgeAny = false;
-
-        /// <summary>
         /// 選んだ素材より「はっきり淡い」領域(彩度が選んだ隣より GlintChromaMargin を超えて低い)を、選んだ色と白の混色とみなして、画素ごとに混ざっている割合だけ塗り先へ動かす
         /// (<see cref="MaterialMap.TintRegions"/>)。既定 true。計測用の上書き: ハーネスの IROCA_TINT=0 で従来(ツヤの免除で足す・足さないの二択)。
         /// </summary>
@@ -103,9 +97,5 @@ namespace Iroca {
         /// 0 = 元の規則(スポイト色からの距離の小さい順に面積の割合まで。管の無いゾーンの規則と同じで、検査が使う)。ハーネスの IROCA_WIDEN_TUBE=0 で 0。
         /// </summary>
         internal static int WidenTubeMode = 3;
-
-        /// <summary>計測用(試作): λ &gt; 1 になったときの記録先(null なら記録しない)。ハーネスの IROCA_SOFT_EDGE_NOTE=1 で標準エラーへ。</summary>
-        internal static Action<string> SoftEdgeNote;
-
     }
 }

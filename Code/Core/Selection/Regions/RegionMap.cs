@@ -60,6 +60,8 @@ namespace Iroca
         /// 同じ素材の陰影の強い手掛かり(別の素材の境目は、ふつう色が飛ぶか輪郭線を挟む)。
         /// </summary>
         public int SoftContact;
+        /// <summary>そのうち、色の差が <see cref="RegionMap.BackgroundStep"/> 以下の辺(元の絵では見えない境)。</summary>
+        public int UnseenContact;
     }
 
     /// <summary>
@@ -96,7 +98,7 @@ namespace Iroca
         /// <summary><see cref="Mix"/> の値の下限: 128 以上は、割り当てた領域の被覆率(値 / 255)。128 未満は <see cref="MixInterior"/>・<see cref="MixThin"/> などの印。</summary>
         internal const byte MixCoverageMin = 128;
 
-        /// <summary>過半: 半分以上を「多数の側」と見る。混色の画素をどちらの領域へ割り当てるか(被覆率)・領域の半分以上が AI 提案の中か・近くの色の票の過半(境の帯の強さが 1 になる所)・面(<see cref="FaceMap"/>)をつなぐ境の過半と、面の中でそろえる側で使う。</summary>
+        /// <summary>過半: 半分以上を「多数の側」と見る。混色の画素をどちらの領域へ割り当てるか(被覆率)・領域の半分以上が AI 提案の中か・面(<see cref="FaceMap"/>)をつなぐ境の過半と、面の中でそろえる側で使う。</summary>
         internal const float MajorityShare = 0.5f;
 
         private const int MaxMixtureCandidates = 4;
@@ -1283,7 +1285,13 @@ namespace Iroca
             RegionAdjacency* e = pairs.GetOrAdd(a, b);
             e->Contact++;
             if (mix[i] >= MixCoverageMin || mix[j] >= MixCoverageMin) e->MixtureContact++;
-            if (ColorStep(px[i], px[j]) <= stepMax) e->SoftContact++;
+            int step = ColorStep(px[i], px[j]);
+            if (step <= stepMax) {
+                e->SoftContact++;
+            }
+            if (step <= BackgroundStep) {
+                e->UnseenContact++;
+            }
         }
 
         // 隣り合う領域の組の表。組の数は領域の多いテクスチャで数百万になるのでヒープの外に置く(開番地のハッシュ表)。
@@ -1392,6 +1400,7 @@ namespace Iroca
                     e->Contact += src[k].Contact;
                     e->MixtureContact += src[k].MixtureContact;
                     e->SoftContact += src[k].SoftContact;
+                    e->UnseenContact += src[k].UnseenContact;
                 }
             }
 

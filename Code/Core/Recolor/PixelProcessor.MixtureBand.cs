@@ -588,7 +588,7 @@ namespace Iroca {
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             out int exMinX, out int exMinY, out int exMaxX, out int exMaxY,
             bool* maskExcluded, CancellationToken ct = default, ColorZone bandSampleZone = null,
-            ThinLeftover thin = default, bool orientFree = false, BandPixels interiorMix = default) {
+            ThinLeftover thin = default, bool orientFree = false, PaintPixels interiorMix = default) {
             const int R = MixBandRadius;
             int B = Mathf.Max(radius, R + 1);
             int ex0 = Mathf.Max(0, bbMinX - B), ex1 = Mathf.Min(w - 1, bbMaxX + B);
@@ -814,8 +814,8 @@ namespace Iroca {
                             ulong xBit = visit & (~visit + 1UL);
                             int x = (kw << 6) + Bits.PopCount(xBit - 1UL);
                             int i = row + x;
-                            // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
-                            // (素材そのもの・混色と判定して全強度に固めると、帯が段差に戻る)。ふつうの経路が強さのぶんだけ塗る。
+                            // 新しい選択では、色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
+                            // (素材そのもの・混色と判定して全強度に固めると、元に無い段差ができる)。ふつうの経路が強さのぶんだけ塗る。
                             if (!interiorMix.MayAdjust(i)) {
                                 continue;
                             }
@@ -1139,7 +1139,7 @@ namespace Iroca {
         /// </summary>
         private static void AnalyzeShareEdges(Color32* px, float* strength, float* decided, int w, int h, int radius,
             ushort* regRefs, bool* includedPx,
-            PaintListBuilder<MixPaint> plan, int* rowCount, int minX, int minY, int maxX, int maxY, bool* maskExcluded, BandPixels interiorMix, ParallelOptions po) {
+            PaintListBuilder<MixPaint> plan, int* rowCount, int minX, int minY, int maxX, int maxY, bool* maskExcluded, PaintPixels interiorMix, ParallelOptions po) {
             RowLoop.For(minY, maxY + 1, po, plan.NewChunk, (y, chunk) => {
                 int row = y * w, before = chunk.Count;
                 // 窓は列ごとに数えて覚えておき、隣の画素の窓と重なる列は使い回す(縁の画素は左右に続くことが多い)。

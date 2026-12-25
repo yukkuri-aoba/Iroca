@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace Iroca {
-    /// <summary>境の帯の画素へ、近い成分の地色の基準を配る段。</summary>
+    /// <summary>色移りの升の画素へ、近い成分の地色の基準を配る段。</summary>
     internal static unsafe partial class PixelProcessor {
         // 配る先の 1 画素ずつ、この距離(画素)までを輪で探す。見つからなかったものだけ、窓(余白はこの倍から倍々)で探す。結果には効かない。
         private const int SpreadFirstMargin = 16;
@@ -14,18 +14,18 @@ namespace Iroca {
         private const int SpreadBlock = 64;
 
         /// <summary>
-        /// 塗る帯の升の画素のうち地図に値が無いものへ、4 近傍の距離で最も近い地図のある画素の基準(基準と余白の組の番号。<see cref="ComponentRef"/>)を配る。
+        /// 塗る色移りの升の画素のうち地図に値が無いものへ、4 近傍の距離で最も近い地図のある画素の基準(基準と余白の組の番号。<see cref="ComponentRef"/>)を配る。
         /// 同じ距離に複数あるときは番号の大きい方(= 基準の高い方。同じなら余白の大きい方)。値だけで決めるので、走査の順や上下反転に依らない。
         /// ゾーン全体の基準(zoneMid)より高い基準(暗く塗れる)のときだけ配る。もとから地図にあった画素の値は変えない。
         /// <para>
-        /// 帯は選んだ部品の縁にあるので、最も近い地図の画素はたいてい数画素の所にある。まず配る先ごとに、距離 1 の輪から順に近い所だけを読む。
+        /// 升は選んだ部品の縁にあるので、最も近い地図の画素はたいてい数画素の所にある。まず配る先ごとに、距離 1 の輪から順に近い所だけを読む。
         /// 遠くて見つからなかった配る先は、升目に分け、升ごとに余白つきの窓の中だけで距離を求める。
         /// 見つかった距離が「窓の外までの距離」より短ければ、窓の外にもっと近い(同じ距離の)画素は無い。そうでない画素だけ、余白を倍にしてやり直す。
         /// 窓の合計が全体の広さに届いたら、全体を 1 つの窓にして並列に求める。どの道でも答えは同じ(定義だけで決まる)。
         /// </para>
         /// </summary>
-        internal static void SpreadComponentRefToBand(float* strength, int w, int h, ushort* refs,
-            BandPixels band, float zoneMid, in SelectionCache.PostBox scan, CancellationToken ct) {
+        internal static void SpreadComponentRefToTint(float* strength, int w, int h, ushort* refs,
+            PaintPixels paint, float zoneMid, in SelectionCache.PostBox scan, CancellationToken ct) {
             if (!scan.Has) {
                 return;
             }
@@ -35,7 +35,7 @@ namespace Iroca {
             ushort* box = refs + corner;
             var po = CoreParallelism.Options(ct);
             using var scratch = new WorkScratch();
-            int* targets = SpreadTargets(strength, w, refs, band, scan, po, scratch, out int count);
+            int* targets = SpreadTargets(strength, w, refs, paint, scan, po, scratch, out int count);
             if (count == 0) {
                 return;
             }
@@ -101,9 +101,9 @@ namespace Iroca {
             }
         }
 
-        // 配る先(塗る帯の升の画素のうち地図に値が無いもの)の並び(箱の中の y * 幅 + x。走査の順)。
+        // 配る先(塗る色移りの升の画素のうち地図に値が無いもの)の並び(箱の中の y * 幅 + x。走査の順)。
         // 画素の 3 つの表を読むのは 1 回だけにし、1 画素 1 ビットの印に残して、並びは印から作る。
-        private static int* SpreadTargets(float* strength, int w, ushort* refs, BandPixels band, SelectionCache.PostBox scan, ParallelOptions po,
+        private static int* SpreadTargets(float* strength, int w, ushort* refs, PaintPixels paint, SelectionCache.PostBox scan, ParallelOptions po,
             WorkScratch scratch, out int count) {
             int bw = scan.MaxX - scan.MinX + 1, bh = scan.MaxY - scan.MinY + 1;
             int minX = scan.MinX, minY = scan.MinY;
@@ -111,7 +111,7 @@ namespace Iroca {
             ulong* marks = (ulong*)scratch.Long(checked(words * bh), clear: false);
             int* rowStart = scratch.Int(bh + 1, clear: true);
             RowLoop.For(0, bh, po, y => {
-                rowStart[y + 1] = MarkSpreadTargets(strength, refs, band, (y + minY) * w + minX, bw, marks + (long)y * words);
+                rowStart[y + 1] = MarkSpreadTargets(strength, refs, paint, (y + minY) * w + minX, bw, marks + (long)y * words);
             });
             for (int y = 0; y < bh; y++) {
                 rowStart[y + 1] += rowStart[y];
@@ -138,7 +138,7 @@ namespace Iroca {
         }
 
         // 箱の 1 行(先頭の画素が row、幅 bw)の配る先に印を付け、その数を返す。
-        private static int MarkSpreadTargets(float* strength, ushort* refs, in BandPixels band, int row, int bw, ulong* marks) {
+        private static int MarkSpreadTargets(float* strength, ushort* refs, in PaintPixels paint, int row, int bw, ulong* marks) {
             int found = 0;
             for (int x0 = 0; x0 < bw; x0 += 64) {
                 int end = Math.Min(bw, x0 + 64);
@@ -154,7 +154,7 @@ namespace Iroca {
                     int stop = Math.Min(end, x + 8);
                     for (int q = x; q < stop; q++) {
                         int i = row + q;
-                        if (refs[i] == ComponentRef.None && strength[i] > RecolorMinStrength && band.Is(i)) {
+                        if (refs[i] == ComponentRef.None && strength[i] > RecolorMinStrength && paint.IsPlainTint(i)) {
                             bits |= 1UL << (q - x0);
                         }
                     }

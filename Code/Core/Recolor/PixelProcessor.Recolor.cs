@@ -158,7 +158,7 @@ namespace Iroca {
             float* claimed = null,
             CancellationToken ct = default,
             ColorPalette palette = null,
-            AnchorCoreCounts pre = null, BandPixels mix = default) {
+            AnchorCoreCounts pre = null, PaintPixels mix = default) {
             anchorL = 0f;
             anchorC = 0f;
             // 空矩形(選択 0 画素。後段の範囲は (0,0,-1,-1))は候補 0 件。
@@ -198,16 +198,16 @@ namespace Iroca {
         // 濃い部品のゾーンが同じ色相の淡い布まで選び、布は上のゾーンが塗っているとき、布の明るさが基準になって部品が
         // 指定色の明るさに届かなかった(2026-11-02)。ゾーンが 1 つ・重ならない画素では claimed は 0 で、従来と同じ。
         // 含めるマスクの画素は、ここを読んだ後で強さ 1 になる(ApplyInclude)ので、含める前の強さで判定される。
-        // mix(新しい選択の境の帯の画素。旧い選択・帯が無いときは無効)があるときは、帯の升の画素(混色の画素を除く)で 0 < 強さ < 1 のものを数えない
-        // (帯の有無で、選んだ領域の中の再着色が変わらないように)。新しい選択では、真っ黒の画素も数えない: 色みの向きが無く、基準を何にしても黒のまま塗られる
-        // (2 区間の写しは 0 → 0)のに、暗い布と一緒に選ばれた黒い地が広いと、布の基準がほぼ黒になり、布の濃淡が明るく平らに持ち上がる。帯の升の画素(混色の画素を除く)は
+        // mix(新しい選択の色移りの升。旧い選択・升が無いときは無効)があるときは、升の画素(混色の画素を除く)で、選んでいない領域のものを数えない
+        // (升の有無で、選んだ領域の中の再着色が変わらないように)。新しい選択では、真っ黒の画素も数えない: 色みの向きが無く、基準を何にしても黒のまま塗られる
+        // (2 区間の写しは 0 → 0)のに、暗い布と一緒に選ばれた黒い地が広いと、布の基準がほぼ黒になり、布の濃淡が明るく平らに持ち上がる。升の画素(混色の画素を除く)は
         // 強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。選んだ素材と同じ色の余白(IsUncounted)も数えない。
-        private static bool IsAnchorCore(Color32* px, float* strength, float* claimed, int i, BandPixels mix = default)
+        private static bool IsAnchorCore(Color32* px, float* strength, float* claimed, int i, PaintPixels mix = default)
             => px[i].a >= OpaqueAlphaMin && !mix.IsUncounted(i) && !(mix.Material && (px[i].r | px[i].g | px[i].b) == 0)
                && (claimed == null || 1f - claimed[i] >= AnchorStrengthMin)
-               && ((mix.Active && mix.Is(i))
+               && ((mix.Active && mix.IsPlainTint(i))
                    ? (strength[i] > 0f && mix.SelectedAt(i))
-                   : (strength[i] >= AnchorStrengthMin && (!mix.Active || strength[i] >= 1f || !mix.Is(i))));
+                   : strength[i] >= AnchorStrengthMin);
 
         // コア画素(地色の推定と同じ条件)の彩度の中央値と分位 q(0..1)を、1 つのヒストグラムから求める。コア画素が無ければ
         // どちらも 0。色の表があれば彩度は表から読む(同じ色に同じ変換なので値は同じ)。
@@ -215,7 +215,7 @@ namespace Iroca {
             Color32* px, float* strength, int w,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             float* claimed, CancellationToken ct, ColorPalette palette, float q,
-            out float median, out float percentile, AnchorCoreCounts pre = null, BandPixels mix = default) {
+            out float median, out float percentile, AnchorCoreCounts pre = null, PaintPixels mix = default) {
             if (palette != null) {
                 palette.EnsureOklab(CoreParallelism.Options(ct));
             }
@@ -277,7 +277,7 @@ namespace Iroca {
 
             internal static AnchorCoreCounts Count(Color32* px, float* strength, int w,
                 int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
-                float* claimed, CancellationToken ct, ColorPalette palette, BandPixels mix = default) {
+                float* claimed, CancellationToken ct, ColorPalette palette, PaintPixels mix = default) {
                 if (palette == null || bbMaxX < bbMinX || bbMaxY < bbMinY) {
                     return null;
                 }
@@ -305,7 +305,7 @@ namespace Iroca {
         // (普通のテクスチャは数千〜数万色で、人数は変わらない)。整数の加算なので人数によらず結果は同じ。
         private static int CountAnchorCoreInto(int* cnt, Color32* px, float* strength, int w,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
-            float* claimed, CancellationToken ct, int* pIdx, int colorCount, BandPixels mix = default) {
+            float* claimed, CancellationToken ct, int* pIdx, int colorCount, PaintPixels mix = default) {
             int workers = Math.Max(1, AnchorCountBudget / Math.Max(1, colorCount));
             return Histogram.AccumulateParallelRowsNative(bbMinY, bbMaxY + 1, cnt, colorCount, (y0, y1, local) => {
                 int n = 0;
@@ -425,7 +425,7 @@ namespace Iroca {
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY,
             float sampleL, float sampleA, float sampleB,
             float* claimed, CancellationToken ct,
-            long[] hs, long[] cw, out int centerBin, out float anchorL, BandPixels mix = default) {
+            long[] hs, long[] cw, out int centerBin, out float anchorL, PaintPixels mix = default) {
             var line = new AnchorMaterialLine(sampleL, sampleA, sampleB);
             Histogram.AccumulateParallelRowsLong(bbMinY, bbMaxY + 1, hs, (y0, y1, local) => {
                 for (int y = y0; y < y1; y++) {
@@ -490,7 +490,7 @@ namespace Iroca {
             float sampleL, float sampleA, float sampleB,
             float* claimed, CancellationToken ct,
             ColorPalette palette, AnchorCoreCounts pre,
-            long[] hs, long[] cw, out int centerBin, out float anchorL, BandPixels mix = default) {
+            long[] hs, long[] cw, out int centerBin, out float anchorL, PaintPixels mix = default) {
             centerBin = 0;
             anchorL = 0f;
             var line = new AnchorMaterialLine(sampleL, sampleA, sampleB);

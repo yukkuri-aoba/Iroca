@@ -113,7 +113,7 @@ namespace Iroca {
         /// 固めるのもこの周りだけで足りる(画像全体を走査したのと同じ結果)。
         /// </summary>
         internal static void SolidifyAchromaInterior(float* strength, int w, int h, float achromaWeight,
-            in SelectionCache.PostBox scan, CancellationToken ct = default, BandPixels mix = default, bool shares = false) {
+            in SelectionCache.PostBox scan, CancellationToken ct = default, PaintPixels mix = default, bool shares = false) {
             const float matchThr = ColorZone.MatchStrengthFloor;
             if (!scan.Has) {
                 return;   // マッチの画素が無い
@@ -157,7 +157,7 @@ namespace Iroca {
                             mL[i - 1] && mL[i + 1] && mL[i - w] && mL[i + w]
                             && mL[i - 2] && mL[i + 2] && mL[i - 2 * w] && mL[i + 2 * w]
                             && mL[i - w - 1] && mL[i - w + 1] && mL[i + w - 1] && mL[i + w + 1];
-                        // 新しい選択では、境の帯の升の画素と色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
+                        // 新しい選択では、色移りの升の画素(混色の画素も含む)は選択が決めた最終の値なので固めない。
                         // 1 でない強さは 2 つの色の混ざりの割合なので、ぼけた縁の途中の画素も固めない(shares。旧い選択では偽)。
                         if (!interior || !mix.MayAdjust(i)) {
                             continue;
@@ -258,7 +258,7 @@ namespace Iroca {
         /// 同型の模様が均一に仕上がるため。各成分は自分の地色を基準に再着色されるので、巻き込まれた
         /// 背景と対象の模様はそれぞれ自分の陰影を保ったまま target 側へ写る。
         /// strength>thr の画素のみ連結対象。マッチ無しは null。
-        /// band: 新しい選択の境の帯。帯の升の画素は、強さの大小に依らず、領域が選ばれていれば強さ 1・いなければ 0 とみなす(強さ 0 =
+        /// paint: 新しい選択の色移りの升。升の画素(混色の画素を除く)は、強さの大小に依らず、領域が選ばれていれば強さ 1・いなければ 0 とみなす(強さ 0 =
         /// 除外・範囲外は 0 のまま)。included(null 可)を渡すと、含めた画素も選ばれた扱いにする。判定は <see cref="MarkComponentRow"/>。
         /// refFromCore: 地色の基準を、強さが芯(AnchorStrengthMin 以上)の画素だけで数える(芯が 1 つも無い成分は全画素)。
         /// 地図の値は、基準と、同じ成分の白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)の組の番号(<see cref="ComponentRef"/>)。
@@ -275,7 +275,7 @@ namespace Iroca {
         // 返す地図は s_bytePool から借りる(呼び出し側がゾーンの終わりに返す)。preMap を渡したときは借りない。
         private static ushort* BuildComponentMedianLMap(
             Color32* px, float* strength, int w, int h, float thr, in SelectionCache.PostBox scan,
-            BandPixels band, bool* included, bool refFromCore,
+            PaintPixels paint, bool* included, bool refFromCore,
             CancellationToken ct = default,
             ColorPalette palette = null, ushort* preMap = null) {
             var bboxPo = CoreParallelism.Options(ct);
@@ -327,7 +327,7 @@ namespace Iroca {
                 marks = (ulong*)s_bytePool.Rent(checked(words * bh * sizeof(ulong)));
                 ulong* marksL = marks;
                 RowLoop.For(0, bh, bboxPo, ly =>
-                    MarkComponentRow(px, strength, thr, band, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words));
+                    MarkComponentRow(px, strength, thr, paint, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words));
 
                 // run = 行の中で印が並ぶ区間(手順は RunLabeler)。
                 runs = RunLabeler.Label(bh, (ly, rx0, rx1) => {
@@ -373,7 +373,7 @@ namespace Iroca {
                 int* compStartL = compStart;
                 ushort* refsL = refs, preMapL = preMap;
                 var counter = new ComponentRuns {
-                    Px = px, Strength = strength, Band = band, W = w, MinX = minX, MinY = minY,
+                    Px = px, Strength = strength, Paint = paint, W = w, MinX = minX, MinY = minY,
                     Order = order, X0 = runX0, X1 = runX1, Y = runY, Index = pIdx, BinOf = binOf, Pre = preMap,
                 };
                 // 1 つの成分が選択の大半を占めることが多く(1 枚の布など)、成分ごとの並列だけでは 1 本に偏る。画素の 1/4 を超える成分
@@ -494,11 +494,11 @@ namespace Iroca {
         private static int ComponentMapWords(int w) => (w + 1) / 2;
 
         // 1 行(先頭の画素が row、幅 bw)の、成分に数える画素に印を付ける。
-        // 帯の升の画素は、領域が選ばれているか(included を渡したら、含めた画素も)だけで決める。それ以外は強さが thr を超える画素。
+        // 色移りの升の画素は、領域が選ばれているか(included を渡したら、含めた画素も)だけで決める。それ以外は強さが thr を超える画素。
         // どちらも強さ 0 と、不透明でない画素は数えない。書くのは自分の行の語だけなので、行を回す順・本数に依らない。
-        private static void MarkComponentRow(Color32* px, float* strength, float thr, in BandPixels band, bool* included, int row, int bw,
+        private static void MarkComponentRow(Color32* px, float* strength, float thr, in PaintPixels paint, bool* included, int row, int bw,
             ulong* marks) {
-            bool hasBand = band.Active;
+            bool hasTint = paint.Active;
             for (int x0 = 0; x0 < bw; x0 += 64) {
                 int end = Math.Min(bw, x0 + 64);
                 ulong bits = 0;
@@ -508,7 +508,7 @@ namespace Iroca {
                     if (!(s > 0f) || px[i].a < OpaqueAlphaMin) {
                         continue;
                     }
-                    bool on = hasBand && band.Is(i) ? band.SelectedAt(i) || (included != null && included[i]) : s > thr;
+                    bool on = hasTint && paint.IsPlainTint(i) ? paint.SelectedAt(i) || (included != null && included[i]) : s > thr;
                     if (on) {
                         bits |= 1UL << (lx - x0);
                     }
@@ -538,7 +538,7 @@ namespace Iroca {
         /// 合わせても、分け方・合わせる順に依らない。並列の仕事ごとに 1 つ持って使い回す。
         /// </summary>
         private sealed class ComponentCounts {
-            // 1 画素はどれか 1 つにだけ数える(3 つの分布へ別々に足すより軽い): 強さが芯(AnchorStrengthMin 以上)・芯でない帯の升の画素・残り。
+            // 1 画素はどれか 1 つにだけ数える(3 つの分布へ別々に足すより軽い): 強さが芯(AnchorStrengthMin 以上)・芯でない色移りの升の画素・残り。
             public readonly int[] Core = new int[256], Band = new int[256], Rest = new int[256];
             // 含める前の地図の値(ComponentRuns.Count の preOnly)。まだ見ていなければ ComponentRef.None。値が 2 種類以上あれば Uniform が偽。
             public ushort First;
@@ -601,7 +601,7 @@ namespace Iroca {
                 int mid = refFromCore && coreSize > 0
                     ? Histogram.BinAtPercentile(core, coreSize, AchromaRefPercentile)
                     : Histogram.BinAtPercentile(all, Total, AchromaRefPercentile);
-                // 明部の幅はコアマッチ(strength≥AnchorStrengthMin。帯の升で選ばれた画素は強さ 1 とみなすので入る)の画素だけで
+                // 明部の幅はコアマッチ(strength≥AnchorStrengthMin。色移りの升で選ばれた画素は強さ 1 とみなすので入る)の画素だけで
                 // 測る。AA 縁は素材と隣の色の混色で、隣が明るいと芯より明るい画素が並ぶが、それは陰影ではない(アンカー推定と
                 // 同じ除外)。コアが無い成分(全体が淡い縁など)は全画素で測る。
                 int high = coreAndBandSize > 0
@@ -615,7 +615,7 @@ namespace Iroca {
         private sealed class ComponentRuns {
             public Color32* Px;
             public float* Strength;
-            public BandPixels Band;
+            public PaintPixels Paint;
             public int W, MinX, MinY;          // 画像の幅と、run の座標の原点
             public int* Order, X0, X1, Y;      // 成分の順に並べた run の番号と、run の左端・右端(含む)・行
             public int* Index, BinOf;          // 画素 → 色の番号 → ビン(色の表が無ければ BinOf が null)
@@ -632,14 +632,14 @@ namespace Iroca {
 
             /// <summary>
             /// 並びの [from, to) の run の画素を into へ数え足す。preOnly なら、含める前から地図に値があった画素だけ。
-            /// 選んだ素材と同じ色の余白(<see cref="BandPixels.IsUncounted"/>)は、all でなければ数えない(余白だけの成分は、呼ぶ側が all で数え直す)。
+            /// 選んだ素材と同じ色の余白(<see cref="PaintPixels.IsUncounted"/>)は、all でなければ数えない(余白だけの成分は、呼ぶ側が all で数え直す)。
             /// </summary>
             public void Count(int from, int to, bool preOnly, ComponentCounts into, bool all = false) {
                 Color32* px = Px;
                 float* strength = Strength;
                 int* index = Index, binOf = BinOf;
-                BandPixels band = Band;
-                bool hasBand = band.Active, skip = band.HasUncounted && !all;
+                PaintPixels paint = Paint;
+                bool hasTint = paint.Active, skip = paint.HasUncounted && !all;
                 int total = 0;
                 fixed (int* core = into.Core, inBand = into.Band, rest = into.Rest) {
                     for (int q = from; q < to; q++) {
@@ -647,7 +647,7 @@ namespace Iroca {
                         int row = (Y[r] + MinY) * W + MinX;
                         int end = row + X1[r];
                         for (int i = row + X0[r]; i <= end; i++) {
-                            if (skip && band.IsUncounted(i)) {
+                            if (skip && paint.IsUncounted(i)) {
                                 continue;
                             }
                             if (preOnly) {
@@ -670,7 +670,7 @@ namespace Iroca {
                             }
                             if (strength[i] >= AnchorStrengthMin) {
                                 core[bin]++;
-                            } else if (hasBand && band.Is(i)) {
+                            } else if (hasTint && paint.IsPlainTint(i)) {
                                 inBand[bin]++;
                             } else {
                                 rest[bin]++;
@@ -721,7 +721,7 @@ namespace Iroca {
             out float mid,
             CancellationToken ct = default,
             ColorPalette palette = null,
-            BandPixels mix = default) {
+            PaintPixels mix = default) {
             mid = 0.5f;
             // 色の表があれば L は色ごとの表から読む(ビット単位で同じ)。
             int* pIdx = null;
@@ -745,17 +745,14 @@ namespace Iroca {
                             if (mix.IsUncounted(i)) {
                                 continue;   // 選んだ素材と同じ色の余白
                             }
-                            if (mix.Active && mix.Is(i)) {
-                                // 境の帯の升は、強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。
+                            if (mix.Active && mix.IsPlainTint(i)) {
+                                // 色移りの升は、強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。
                                 if (!(strength[i] > 0f) || !mix.SelectedAt(i) || px[i].a < OpaqueAlphaMin) {
                                     continue;
                                 }
                             } else {
                                 if (strength[i] < passThr || px[i].a < OpaqueAlphaMin) {
                                     continue;
-                                }
-                                if (mix.Active && strength[i] < 1f && mix.Is(i)) {
-                                    continue;   // 境の帯は領域 L の統計に入れない
                                 }
                             }
                             float L;

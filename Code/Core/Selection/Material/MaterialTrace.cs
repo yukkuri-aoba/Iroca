@@ -24,8 +24,6 @@ namespace Iroca {
         KeepConnected = 8,
         /// <summary>色移りの升。</summary>
         Tint = 9,
-        /// <summary>境の帯。</summary>
-        EdgeBand = 10,
         /// <summary>面ごとに過半でそろえる(<see cref="FaceMap"/>)。</summary>
         Face = 11,
         /// <summary>塗った色と同じ色なのに残っている片を足す(<see cref="FaceMap.SameColorLeftovers"/>)。</summary>
@@ -89,8 +87,6 @@ namespace Iroca {
         TintOpen = 28,
         /// <summary>色移りの升に採った島の中のツヤの仮の選択(E)なので、硬い選択から外した。量・しきいは無い。</summary>
         TintTakesGlint = 29,
-        /// <summary>境の帯の升。Value = 近くの領域の数・しきいは無い。</summary>
-        InBand = 30,
         /// <summary>つまみで広げるとき、背景(余白)の領域は候補にしない(クリックが背景の上のときは除く)。量・しきいは無い。</summary>
         Background = 33,
         /// <summary>同じ面(まだらになる面は、中を分けた部分)の画素の過半が選ばれているので足した。Value = 選ばれた割合・Limit = そのしきい(過半。押した領域のある面は、その割合まで下がる)。</summary>
@@ -117,7 +113,6 @@ namespace Iroca {
     internal sealed class MaterialTrace {
         internal const byte FlagFinal = 1;    // 最後に選ばれた(硬い選択)
         internal const byte FlagTint = 2;     // 色移りの升として塗る
-        internal const byte FlagBand = 4;     // 境の帯の升
         internal const byte FlagDecisive = 8; // ツヤの仮の選択(E)
         internal const byte FlagKeptOut = 16; // 広げるとき、管の中にあるのに別の段が外していたので戻さなかった(外した段は DropStage)
         /// <summary>画素ごとの理由(<see cref="PixelReason"/>)の最上位ビット: その領域が最後に選ばれた。下位 7 ビットが <see cref="MaterialReason"/>。</summary>
@@ -232,19 +227,11 @@ namespace Iroca {
             }
         }
 
-        /// <summary>色移りの升・境の帯の印を付ける(帯の升の領域は、まだ理由が無ければ <see cref="MaterialReason.InBand"/>)。</summary>
-        public void MarkTintAndBand(MaterialMap.SoftEdge edge) {
-            bool[] tintOn = edge?.TintOn, listed = edge?.Listed;
-            for (int r = 1; r < Flags.Length; r++) {
-                if (tintOn != null && r < tintOn.Length && tintOn[r]) {
+        /// <summary>色移りの升の印を付ける(tint が null なら何もしない)。</summary>
+        public void MarkTint(MaterialMap.Tint tint) {
+            for (int r = 1; tint != null && r < Flags.Length; r++) {
+                if (tint.On[r]) {
                     Flags[r] |= FlagTint;
-                }
-                if (listed != null && r < listed.Length && listed[r]) {
-                    Flags[r] |= FlagBand;
-                    if ((Flags[r] & (FlagFinal | FlagTint)) == 0 && EnterStage[r] == 0 && DropStage[r] == 0
-                        && (Reason[r] == 0 || Reason[r] == (byte)MaterialReason.OtherMaterial)) {
-                        Set(r, MaterialStage.EdgeBand, MaterialReason.InBand, edge.Lists.CountOf(r), double.NaN);
-                    }
                 }
             }
         }

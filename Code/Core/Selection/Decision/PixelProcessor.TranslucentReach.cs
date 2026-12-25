@@ -58,7 +58,7 @@ namespace Iroca {
         /// <summary>
         /// 選んだ半透明の画素ごとの、「選択に残るか」。不透明な選択にもスポイト位置にもつながらない半透明は塗らない
         /// (<see cref="DropDetachedTranslucent"/>)。不透明な選択かスポイト位置に隣り合う画素から、選んだ半透明を伝って広げて求める。
-        /// 決めた領域・帯・除外マスクが同じ間は使える。
+        /// 決めた領域・色移りの升・除外マスクが同じ間は使える。
         /// </summary>
         internal sealed class TranslucentReach {
             // 数える半透明の画素の上限(1 画素に、作業 3 バイトと、選んだものだけ 16 バイト)。超える画像は強さの配列を作る道を使う。
@@ -133,10 +133,9 @@ namespace Iroca {
                 ushort* foundX = (ushort*)scratch.Byte(checked(translucent.Count * sizeof(ushort)), clear: false);
                 byte* foundKept = scratch.Byte(translucent.Count, clear: false);
                 var first = new int[h + 1];
-                Parallel.ForEach(Partitioner.Create(0, h, RowsPerTask), po, rows.NewMemo, (range, _, memo) => {
-                    Collect(rows, translucent, w, h, range.Item1, range.Item2, foundX, foundKept, first, memo);
-                    return memo;
-                }, _ => { });
+                Parallel.ForEach(Partitioner.Create(0, h, RowsPerTask), po, range => {
+                    Collect(rows, translucent, w, h, range.Item1, range.Item2, foundX, foundKept, first);
+                });
                 for (int y = 0; y < h; y++) {
                     first[y + 1] += first[y];
                 }
@@ -152,7 +151,7 @@ namespace Iroca {
 
             // 行 [y0, y1) の選んだ半透明の画素の、列と、4 近傍に不透明な選択があるか(直に残る)を書き、数を first[y + 1] へ書く。
             private static void Collect(MaterialStrengthRows rows, TranslucentRows translucent, int w, int h, int y0, int y1,
-                ushort* foundX, byte* foundKept, int[] first, MaterialMap.SoftEdgeMemo memo) {
+                ushort* foundX, byte* foundKept, int[] first) {
                 int words = (w + 63) >> 6;
                 float* row = stackalloc float[w];
                 ulong* bits = stackalloc ulong[words * 3];
@@ -208,7 +207,7 @@ namespace Iroca {
                     if (x1 < x0) {
                         return;
                     }
-                    rows.Row(at, x0, x1 + 1, row, memo);
+                    rows.Row(at, x0, x1 + 1, row);
                     for (int x = x0; x <= x1; x++) {
                         if (row[x] > 0f) {
                             set[x >> 6] |= 1UL << (x & 63);

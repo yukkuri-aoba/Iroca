@@ -52,12 +52,9 @@ namespace Iroca {
                 int* mixRows = z.Memo.MixRows != null ? z.Memo.MixRows.Items : null;
                 MixPaint* mixList = mixRows != null ? z.Memo.Mix.Items : null;
                 int mixMinY = z.Memo.MixMinY;
-                // 境の帯(新しい選択)の選んでいない升の画素は、混ぜ直す。
-                BandPixels band = MaterialBandOf(run, z, needSources: rcMaxX >= 0);
-                bool remixActive = band.Active;
-                // 帯の升の画素の F(選んだ側の色)は、選択の段と同じ組の控え((領域, 色) → F)から引く。色だけ変えた手では同じ帯なので、
-                // F の計算(近くの領域の数だけ exp)をやり直さない。控えが無い帯(組が多すぎる)だけ画素ごとに計算する。参照はこのメソッドの終わりで返す。
-                using SoftEdgePairMemo remixPairs = remixActive && band.Sources == null && rcMaxX >= 0 ? band.Map.AcquireSoftPairs(band.Edge, (byte*)originalPixels, w, h) : null;
+                // 新しい選択の色移りの升の画素は、升の式で塗る(MaterialMap.TintCell)。
+                PaintPixels paint = PaintPixelsOf(run, z);
+                bool tintActive = paint.Active;
 
                 // 再着色色は画素の色(RGBA と色から求めた V)とゾーン定数だけで決まる。成分別 L マップ
                 // (無彩パス)を使わないゾーンでは色ごとに 1 回だけ求めて配る。表の大きさが再着色の
@@ -92,13 +89,11 @@ namespace Iroca {
                     ? NextRecolorMemoEpoch() : 0;
                 // rcMaxX<0 はマッチ画素なし → 全画素 continue で何もしないのと同じ(出力不変)。
                 if (rcMaxX >= 0) {
-                    RowLoop.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegRefs == null ? RemixMemo.Rent() : default, (y, remixMemo) => {
+                    RowLoop.For(rcMinY, rcMaxY + 1, po, () => tintActive && zRegRefs == null ? TintMemo.Rent() : default, (y, tintMemo) => {
                         int rowOff = y * w;
-                        long lastRemixKey = -1L;
-                        long lastPairKey = -1L;
-                        int lastPairSlot = -1;
-                        float lastRemixMid = float.NaN, lastRemixUp = float.NaN;
-                        RemixDelta lastRemix = default;
+                        long lastTintKey = -1L;
+                        float lastTintMid = float.NaN, lastTintUp = float.NaN;
+                        TintDelta lastTint = default;
                         // メモは行の初めに 1 回だけ取り出す。直前の画素と同じ(色番号, 地色基準 L)なら、その結果をそのまま使う
                         // (隣り合う画素は同じ色・同じ成分であることが多い。どちらも同じ入力で RecolorPixel を呼んだ結果)。
                         RecolorMemo memo = recolorMemoEpoch != 0 ? RecolorMemoOfThread() : null;
@@ -116,8 +111,8 @@ namespace Iroca {
                         for (int x = rcMinX; x <= rcMaxX; x++) {
                             int i = rowOff + x;
                             float s = strengthForRecolor[i];
-                            // 色移りの升の画素は、混色帯・淡い地・縁の置き換えでなく、下の混ぜ直し(色移りの式)で塗る(二重に掛けない)。
-                            bool tintPx = remixActive && band.IsTint(i);
+                            // 色移りの升の画素は、混色帯・淡い地・縁の置き換えでなく、下の升の式で塗る(二重に掛けない)。
+                            bool tintPx = tintActive && paint.IsTint(i);
                             float maRaw = -1f;
                             int mixColorAt = 0;
                             if (i == mixNext) {
@@ -207,50 +202,28 @@ namespace Iroca {
                             int regRef = zRegRefs != null ? zRegRefs[i] : ComponentRef.None;
                             float regMid = regRef != ComponentRef.None ? refMid[regRef] : zRegLmid;
                             float regUp = regRef != ComponentRef.None ? refUp[regRef] : AchromaFormOffset;
-                            if (remixActive && band.IsSettled(i)) {
-                                int bandLabel = band.LabelAt(i);
-                                {
-                                    // 帯の升の画素 p(強さ s): 選んだ色 F を塗り先へ写して混ぜ直す。out = p + s·(R(F) − F)。F = p + (1 − s)·(近くの選んだ色の平均 − 選んでいない色の平均)。
-                                    // F を四捨五入した色が p と同じなら(s = 1 など)、ふつうの経路(画素そのものの再着色)をそのまま使う。
-                                    RemixDelta rd;
-                                    long rkey = ((long)bandLabel << 32) | ((long)((op.r << 16) | (op.g << 8) | op.b) << 8) | op.a;
-                                    // この画素の F の控えの置き場(色移りの升は F が塗り先と無関係な別の式なので使わない)。
-                                    uint* fSlot = null;
-                                    if ((band.Sources != null || remixPairs != null) && !(band.Edge.TintOn != null && band.Edge.TintOn[bandLabel])) {
-                                        if (band.Sources != null) {
-                                            fSlot = band.Sources + i;
-                                        } else {
-                                            long pairKey = SoftEdgePairMemo.KeyOf(bandLabel, op.r, op.g, op.b);
-                                            if (pairKey != lastPairKey) {
-                                                lastPairKey = pairKey;
-                                                lastPairSlot = remixPairs.Find(pairKey);
-                                            }
-                                            if (lastPairSlot >= 0) {
-                                                fSlot = remixPairs.SourceAt(lastPairSlot);
-                                            }
-                                        }
-                                    }
-                                    if (remixMemo.Active) {
-                                        rd = remixMemo.Get(rkey, band, bandLabel, op, in rcParams, regMid, regUp, fSlot);
-                                    } else if (rkey == lastRemixKey && regMid == lastRemixMid && regUp == lastRemixUp) {
-                                        rd = lastRemix;
-                                        if (fSlot != null && *fSlot == 0u) {
-                                            *fSlot = rd.F;
-                                        }
-                                    } else {
-                                        rd = ComputeRemixDelta(band, bandLabel, op, in rcParams, regMid, regUp, fSlot);
-                                        lastRemixKey = rkey; lastRemixMid = regMid; lastRemixUp = regUp; lastRemix = rd;
-                                    }
-                                    if (rd.Valid) {
-                                        Color32 baseColor = topMost ? op : pixels[i];
-                                        pixels[i] = new Color32(
-                                            (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.r + es * rd.R), 0, 255),
-                                            (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.g + es * rd.G), 0, 255),
-                                            (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.b + es * rd.B), 0, 255),
-                                            (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.a + es * rd.A), 0, 255));
-                                        SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
-                                        continue;
-                                    }
+                            // 色移りの升の画素 p(強さ s): 選んだ側の色 F を塗り先へ写して混ぜ直す。out = p + s·(R(F) − F)。
+                            // ぼかしの升は、その画素自身の塗り替えを強さのぶんだけ混ぜる(塗る面の側とも段なしに続く)ので、下のふつうの経路で塗る。
+                            if (tintPx && !paint.CellAt(i).IsBlend) {
+                                TintDelta td;
+                                long key = ((long)paint.LabelAt(i) << 32) | ((long)((op.r << 16) | (op.g << 8) | op.b) << 8) | op.a;
+                                if (tintMemo.Active) {
+                                    td = tintMemo.Get(key, in paint.CellAt(i), op, in rcParams, regMid, regUp);
+                                } else if (key == lastTintKey && regMid == lastTintMid && regUp == lastTintUp) {
+                                    td = lastTint;
+                                } else {
+                                    td = ComputeTintDelta(in paint.CellAt(i), op, in rcParams, regMid, regUp);
+                                    lastTintKey = key; lastTintMid = regMid; lastTintUp = regUp; lastTint = td;
+                                }
+                                if (td.Valid) {
+                                    Color32 baseColor = topMost ? op : pixels[i];
+                                    pixels[i] = new Color32(
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.r + es * td.R), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.g + es * td.G), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.b + es * td.B), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.a + es * td.A), 0, 255));
+                                    SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
+                                    continue;
                                 }
                             }
                             Color32 recolored;
@@ -289,40 +262,24 @@ namespace Iroca {
                             }
                             SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
                         }
-                        return remixMemo;
-                    }, remixMemo => remixMemo.Return());
+                        return tintMemo;
+                    }, tintMemo => tintMemo.Return());
                 }
                 _sub.Mark(SpRecolorLoop);
                 debug?.RecordStage(zone.id, DebugStages.Recolor, ToManaged(strength, len), w, h);
             }
         }
 
-        // 境の帯の混ぜ直しの差 D = R(F) − F(RGB と α)。Valid が偽なら F が p と同じ色で、ふつうの経路(画素そのものの再着色)に戻す。
-        private struct RemixDelta {
+        // 色移りの升の、選んだ側の色 F の塗り替えの差 D = R(F) − F(RGB と α)。Valid が偽なら F が画素と同じ色で、ふつうの経路(画素そのものの再着色)に戻す。
+        private struct TintDelta {
             public bool Valid;
             public float R, G, B, A;
-            /// <summary>四捨五入した F(<see cref="SoftEdgePairMemo.Pack"/>)。Valid が偽でも入る(控えへ書くため)。</summary>
-            public uint F;
         }
 
-        // 帯の升の画素 op の差 D: 選んだ側の色 F(MaterialMap.SoftEdgeSource)を四捨五入した RGB を再着色の核に通した R(F) − F。
-        // V は F の最大成分 / 255、α・地色基準 L・白側の余白はその画素のもの。
-        // fSlot は、この画素の F の控えの置き場(組の控えか、縮小の画素ごとの写し。無ければ null)。値があれば exp の和(SoftEdgeSource)を回さず、無ければ計算して書く。
-        private static RemixDelta ComputeRemixDelta(BandPixels band, int label, Color32 op, in RecolorParams p, float regMid, float regUp, uint* fSlot) {
-            RemixDelta d = default;
-            int ir, ig, ib;
-            uint packed = fSlot != null ? *fSlot : 0u;
-            if (packed == 0u) {
-                band.Map.SoftEdgeSource(band.Edge, label, op.r, op.g, op.b, out float fr, out float fg, out float fb);
-                packed = SoftEdgeKernel.PackRounded(fr, fg, fb);
-                if (fSlot != null) {
-                    *fSlot = packed;
-                }
-            }
-            ir = (int)((packed >> 16) & 255u);
-            ig = (int)((packed >> 8) & 255u);
-            ib = (int)(packed & 255u);
-            d.F = packed;
+        // 升 cell の画素 op の差 D: F を四捨五入した RGB を再着色の核に通した R(F) − F。V は F の最大成分 / 255、α・地色基準 L・白側の余白はその画素のもの。
+        private static TintDelta ComputeTintDelta(in MaterialMap.TintCell cell, Color32 op, in RecolorParams p, float regMid, float regUp) {
+            TintDelta d = default;
+            int ir = Mathf.Clamp(Mathf.RoundToInt(cell.R), 0, 255), ig = Mathf.Clamp(Mathf.RoundToInt(cell.G), 0, 255), ib = Mathf.Clamp(Mathf.RoundToInt(cell.B), 0, 255);
             if (ir == op.r && ig == op.g && ib == op.b) {
                 return d;
             }
@@ -336,23 +293,23 @@ namespace Iroca {
             return d;
         }
 
-        // 混ぜ直しの差の控え(スレッドごとに 1 つ。成分別 L マップが無いゾーンだけ: 同じ領域・同じ色なら差は同じ)。衝突したら計算し直して上書きするだけ。
+        // 升の差の控え(スレッドごとに 1 つ。成分別 L マップが無いゾーンだけ: 同じ升・同じ色なら差は同じ)。衝突したら計算し直して上書きするだけ。
         // 中身(1 本 100KB を超える)は作業配列のプールから借りる。管理配列で作ると、色や許容範囲を動かしている間、コマごとに
         // 2MB 近くが Mono のヒープに積もり、1 秒に 1 回ほど GC が回って、そのコマだけ 20〜30ms 遅れた(2026-12-24)。
-        private readonly struct RemixMemo {
-            private const int RemixSlots = 4096;
+        private readonly struct TintMemo {
+            private const int TintSlots = 4096;
             private readonly long* _keys;
-            private readonly RemixDelta* _values;
+            private readonly TintDelta* _values;
 
-            private RemixMemo(byte* buffer) {
+            private TintMemo(byte* buffer) {
                 _keys = (long*)buffer;
-                _values = (RemixDelta*)(_keys + RemixSlots);
-                new System.Span<long>(_keys, RemixSlots).Fill(-1L);
+                _values = (TintDelta*)(_keys + TintSlots);
+                new System.Span<long>(_keys, TintSlots).Fill(-1L);
             }
 
             public bool Active => _keys != null;
 
-            public static RemixMemo Rent() => new RemixMemo(s_bytePool.Rent(RemixSlots * (sizeof(long) + sizeof(RemixDelta))));
+            public static TintMemo Rent() => new TintMemo(s_bytePool.Rent(TintSlots * (sizeof(long) + sizeof(TintDelta))));
 
             public void Return() {
                 if (Active) {
@@ -360,16 +317,12 @@ namespace Iroca {
                 }
             }
 
-            public RemixDelta Get(long key, BandPixels band, int label, Color32 op, in RecolorParams p, float regMid, float regUp, uint* fSlot) {
-                int slot = (int)(((uint)key * 2654435761u) ^ (uint)(key >> 32) * 40503u ^ (uint)(key >> 12)) & (RemixSlots - 1);
+            public TintDelta Get(long key, in MaterialMap.TintCell cell, Color32 op, in RecolorParams p, float regMid, float regUp) {
+                int slot = (int)(((uint)key * 2654435761u) ^ (uint)(key >> 32) * 40503u ^ (uint)(key >> 12)) & (TintSlots - 1);
                 if (_keys[slot] == key) {
-                    RemixDelta hit = _values[slot];
-                    if (fSlot != null && *fSlot == 0u) {
-                        *fSlot = hit.F;
-                    }
-                    return hit;
+                    return _values[slot];
                 }
-                RemixDelta d = ComputeRemixDelta(band, label, op, in p, regMid, regUp, fSlot);
+                TintDelta d = ComputeTintDelta(in cell, op, in p, regMid, regUp);
                 _keys[slot] = key;
                 _values[slot] = d;
                 return d;

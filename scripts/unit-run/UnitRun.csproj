@@ -80,11 +80,6 @@
     <Compile Include="..\..\Code\UI\JapaneseWrap.cs" />
     <!-- プレビューのズームの刻みと、スクロールした量から倍率を決める規則。 -->
     <Compile Include="..\..\Code\UI\ZoomSteps.cs" />
-    <!-- 境の帯の組の控え((領域, 色) → (強さ, F)。MaterialMap に依らない部品)。 -->
-    <Compile Include="..\..\Code\Core\Selection\Material\SoftEdgePairMemo.cs" />
-    <Compile Include="..\..\Code\Core\Selection\Material\SoftEdgeRegion.cs" />
-    <!-- 境の帯が読む「近くの領域」の一覧(地図に依らない部品)。 -->
-    <Compile Include="..\..\Code\Core\Selection\Material\NearRegionLists.cs" />
     <Compile Include="..\..\Code\Core\Foundation\Bits.cs" />
     <Compile Include="UnitRun.cs" />
   </ItemGroup>

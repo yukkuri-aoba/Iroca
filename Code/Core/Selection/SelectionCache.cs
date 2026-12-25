@@ -867,17 +867,16 @@ namespace Iroca {
             void AddRef();
             /// <summary>地図がゾーンごとに持つ物のうち、liveZoneIds に無いゾーンの分を手放す(<see cref="RetainOnly"/> と一緒に呼ばれる)。</summary>
             void RetainZones(ICollection<string> liveZoneIds);
-            /// <summary>動かしている間だけ持つ控えを、ゾーンの 1 つだけにする(<see cref="SettleZone"/> から)。残すのは材料 used の選択の物。null か、もう持っていなければ一番新しい物。</summary>
-            void KeepNewest(string zoneId, DecisionNote used);
+            /// <summary>動かしている間だけ持つ控えを、ゾーンの 1 つだけにする(<see cref="SettleZone"/> から)。残すのは一番新しい物。</summary>
+            void KeepNewest(string zoneId);
         }
 
         /// <summary>
-        /// ゾーンの操作が終わった(離した後の確定)ことを地図へ伝える。動かしている間の控えを、確定した選択(決めた材料 used)の 1 つだけにする。
-        /// 前の値へ戻して離したときは、確定した選択の控えが一番新しいとは限らない。
+        /// ゾーンの操作が終わった(離した後の確定)ことを地図へ伝える。動かしている間の控えを、1 つだけにする。
         /// </summary>
-        internal void SettleZone(string zoneId, DecisionNote used) {
+        internal void SettleZone(string zoneId) {
             lock (_gate) {
-                _scene?.KeepNewest(zoneId, used);
+                _scene?.KeepNewest(zoneId);
             }
         }
 

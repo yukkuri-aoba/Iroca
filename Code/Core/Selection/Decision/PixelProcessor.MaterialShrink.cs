@@ -30,9 +30,9 @@ namespace Iroca {
             }
 
             internal float* Strength => (float*)_buffer.Ptr;
-            /// <summary>この控えの強さの、選んだ領域・境の帯。</summary>
+            /// <summary>この控えの強さの、選んだ領域と、領域ごとの印。</summary>
             internal bool[] Selected => _note.Selected;
-            internal MaterialMap.SoftEdge Edge => _note.Edge;
+            internal MaterialMap.RegionPaint Paint => _note.Paint;
 
             /// <summary>どの画素も強さ 0 の控えにする。</summary>
             internal void Clear() {
@@ -50,7 +50,7 @@ namespace Iroca {
                 return _note != null && _note.SameAs(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
             }
 
-            /// <summary>選択を決めた材料が、選んだ領域・境の帯のほかは note と同じで、除外マスクも変わっていないか。</summary>
+            /// <summary>選択を決めた材料が、選んだ領域・色移りの升のほかは note と同じで、除外マスクも変わっていないか。</summary>
             internal bool SameButRegions(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
                 return _note != null && _note.SameButRegions(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
             }
@@ -89,7 +89,7 @@ namespace Iroca {
                     kept.Reach = null;
                     kept.Reach = rows.ReachOf(scene.Translucent, keepX, keepY, run.Po);
                     if (source != null) {
-                        rows.ShrinkMoved(kept, source, source.Selected, source.Edge, run.Po);
+                        rows.ShrinkMoved(kept, source, source.Selected, source.Paint, run.Po);
                     } else {
                         rows.ShrinkInto(kept, run.Po);
                     }

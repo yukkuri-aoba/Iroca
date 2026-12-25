@@ -23,15 +23,8 @@ namespace Iroca
     /// 選んだ素材は、輪郭の無い布の途中で塗りが切れないよう、面ごとに過半でそろえる(<see cref="FaceMap"/>・<see cref="AlignWithinFaces"/>)。
     /// </para>
     /// <para>
-    /// 選択が「なだらかな接触」(接触の辺が全部なだらかな組)の上で終わる所(入力に境が無い勾配の途中)は、領域の升目をそのまま境にせず、
-    /// 境の帯(<see cref="SoftEdgeBand"/>)の画素の強さを「近くの領域の色への近さの比」で決める。領域の面積で重みを掛けた、選んだ領域の核の和 / 全部の和が、
-    /// なだらかにつながる近い色の画素のうち選んだ画素の割合 ρ で、核は幅 WidthMax のガウス。選んだ領域 1 つの面積は、近くの選んでいない画素の数までにする(<see cref="SoftEdgeKernel.MostArea"/>)。強さは smoothstep(min(1, 2ρ))(過半が選ばれていれば 1)。
-    /// 領域の代表色は階調の格子に並ぶので、ガウスの和が格子の凹凸を均し、強さの等値線は升目の階段ではなくなだらかな線になる。
-    /// 帯の升の画素(混色の画素を除く)は選択が決めた最終の値なので、後の段(無彩の固め・色抜き・縁の混色帯・再着色の統計)は触らない・数えない。
-    /// 再着色の合成では、帯の升の画素 p(強さ s)を「選んだ側の色 F が s・ほかの色 B が 1 − s で混ざった色」と見て、
-    /// F だけを塗り先 R(F) へ写して混ぜ直す: out = s·R(F) + (1 − s)·B = p + s·(R(F) − F)。F は p が連続につながる形
-    /// F = p + (1 − s)·(近くの選んだ色の平均 − 近くの選んでいない色の平均)(<see cref="SoftEdgeSource"/>)で、s = 1 なら F = p(選んだ側の内側と同じ)。
-    /// 新しい定数は核の打ち切り(<see cref="SoftEdgeReach"/>)だけ。
+    /// 選択が、輪郭の無い階調の途中で終わる所は、領域の升目をそのまま境にせず、途中の領域を色移りの升にして、画素の色から塗る割合を決める(<see cref="TintRegions"/>)。
+    /// 升の画素は選択が決めた最終の値なので、後の段(無彩の固め・色抜き・縁の混色帯・再着色の統計)は触らない・数えない。
     /// </para>
     /// </summary>
     internal sealed unsafe class MaterialMap
@@ -72,13 +65,11 @@ namespace Iroca
         // 境目のはっきりした白は、ツヤとも別の部品とも言えるので、ごく小さいものだけ足す(GlintTinyArea)。
         // なだらかにつながるなら(選んだ領域との接触のうち GlintSoftContact 以上)ツヤなので GlintArea まで足す。
         internal const double GlintContact = 0.3;
-        // WidthMax(領域の色の幅の上限 16)から分けた、選ぶ側の 3 つの役。値は同じ(出力は変わらない)。根拠は台帳。
+        // WidthMax(領域の色の幅の上限 16)から分けた、選ぶ側の 2 つの役。値は同じ(出力は変わらない)。根拠は台帳。
         // 色移りの島の色みの長さの下限(F⊥ の長さ)。
         internal const double TintLengthMin = 16.0;
         // 色移りの領域が F⊥ の線の上にあると見る残差の上限。
         internal const double TintLineWidth = 16.0;
-        // 境の帯の核の幅(色の階調)。
-        internal const double SoftEdgeBandWidth = 16.0;
         internal const double GlintArea = 1e-4;
         internal const double GlintTinyArea = 3e-5;
         internal const double GlintSoftContact = 0.3;
@@ -96,8 +87,6 @@ namespace Iroca
         internal const double TubeLightMargin = 0.15;
         // つまみ(許容範囲)の既定。これ以下は狭め、これより上は広げる(広げる量の割合 s = (広さ − 既定) / (1 − 既定))。利用者の設定の既定値(ZonesJsonDefaults)と同じ値。
         internal const float ToleranceStandard = ZonesJsonDefaults.Tolerance;
-        // クリックした色は、選んだ側と選んでいない側の票が少なくとも同じ(五分)と見る。境の帯の倍率 λ の下限。
-        internal const double ClickEvenOdds = 1.0;
         // 領域の間をなだらかにつなぐのに要る、なだらかな辺(隣の差が StepMax 以下)の本数の下限。1 本でもあればなだらかな接触がある。
         internal const int SoftEdgesMin = 1;
         // 彩度の高い素材は (a, b) の揺れも大きいので、管の幅は線の彩度のこの割合までは広げる。
@@ -111,6 +100,8 @@ namespace Iroca
         internal const double SpreadMajority = 0.5;
         // ゼロ割りと重みの 0 を避ける小さな値。
         private const double TubeGuard = 1e-3;
+        // ぼかしの途中とみる領域の厚みの上限(境のところのぼかしの幅との比)。これを超えて急に厚くなる領域は、もう面(AddBlends)。
+        internal const double FadeGrowth = 3.0;
         // スポイト色がクリックの素材の色と言えるか(その素材のどこかの領域との OkLab の距離)。
         internal const double SampleOnMaterial = 0.03;
 
@@ -1443,13 +1434,116 @@ namespace Iroca
         }
 
         /// <summary>
-        /// 色移りの升(<see cref="TintRegions"/> の結果)。領域ごとに、色移りの升か(On)と、選んだ側の色 F(島ごとに 1 つ)。
+        /// 色移りの升 1 つの、画素の色から塗る割合を決める式と、塗る色。3 種類ある: 選んだ領域に囲まれた島、選んだ領域から薄まって消える所(<see cref="Fading"/>。島は消える所の無い同じ形)、
+        /// 色のある面どうしのぼかし(<see cref="Blend"/>)。
         /// </summary>
+        internal readonly struct TintCell : IEquatable<TintCell> {
+            // 消える所の無い升(選んだ領域に囲まれた島)の FadeEnd。
+            internal const float NoFade = -1f;
+
+            /// <summary>選んだ側の色 F(0〜255)。ぼかしの升では使わない。</summary>
+            public readonly float R, G, B;
+            /// <summary>薄まって消える升の、地の色の位置(白 0〜F 1。ここで強さが 0 になる)。</summary>
+            private readonly float _fadeEnd;
+            /// <summary>ぼかしの升の、割合の式 LineR·r + LineG·g + LineB·b + LineK。ほかの升は 0。</summary>
+            private readonly float _lineR, _lineG, _lineB, _lineK;
+
+            private TintCell(float r, float g, float b, float fadeEnd, float lineR, float lineG, float lineB, float lineK) {
+                R = r;
+                G = g;
+                B = b;
+                _fadeEnd = fadeEnd;
+                _lineR = lineR;
+                _lineG = lineG;
+                _lineB = lineB;
+                _lineK = lineK;
+            }
+
+            /// <summary>選んだ側の色 (r, g, b) と白の混ざりの升。fadeEnd = 強さが 0 になる位置(<see cref="NoFade"/> なら白)。</summary>
+            public static TintCell Fading(float r, float g, float b, float fadeEnd) => new TintCell(r, g, b, fadeEnd, 0f, 0f, 0f, 0f);
+
+            /// <summary>色のある面どうしのぼかしの升。割合は、塗らない側の色 (r, g, b) で 0、そこから (dr, dg, db) だけ離れた塗る側の色で 1。</summary>
+            public static TintCell Blend(double r, double g, double b, double dr, double dg, double db) {
+                double length = dr * dr + dg * dg + db * db;
+                return new TintCell(0f, 0f, 0f, NoFade, (float)(dr / length), (float)(dg / length), (float)(db / length), (float)(-(r * dr + g * dg + b * db) / length));
+            }
+
+            public bool IsBlend => _lineR != 0f || _lineG != 0f || _lineB != 0f;
+
+            /// <summary>
+            /// 画素の色 c の、塗る割合。ぼかしの升は線の上の位置。ほかの升は、画素を「白 + 選んだ色 F の混ざり + 無彩の陰」とみなした、F の混ざりの割合:
+            /// 無彩の軸を除いた成分で b = clamp01((p⊥·F⊥) / |F⊥|²)(p⊥ = p − mean(p)·(1,1,1))。画素の色だけで決まる。
+            /// </summary>
+            public float ShareOf(UnityEngine.Color32 c) {
+                if (IsBlend) {
+                    float at = _lineR * c.r + _lineG * c.g + _lineB * c.b + _lineK;
+                    return at < 0f ? 0f : (at > 1f ? 1f : at);
+                }
+                float fmean = (R + G + B) / 3f;
+                float pmean = (c.r + c.g + c.b) / 3f;
+                float ar = R - fmean, ag = G - fmean, ab = B - fmean;
+                float share = ((c.r - pmean) * ar + (c.g - pmean) * ag + (c.b - pmean) * ab) / (ar * ar + ag * ag + ab * ab);
+                if (_fadeEnd >= 0f) {
+                    share = _fadeEnd < 1f ? (share - _fadeEnd) / (1f - _fadeEnd) : 0f;
+                    share = share < 0f ? 0f : (share > 1f ? 1f : share);
+                    return share * share * (3f - 2f * share);
+                }
+                return share < 0f ? 0f : (share > 1f ? 1f : share);
+            }
+
+            public bool Equals(TintCell o) => R == o.R && G == o.G && B == o.B && _fadeEnd == o._fadeEnd
+                && _lineR == o._lineR && _lineG == o._lineG && _lineB == o._lineB && _lineK == o._lineK;
+            public override bool Equals(object obj) => obj is TintCell o && Equals(o);
+            public override int GetHashCode() => HashCode.Combine(R, G, B, _fadeEnd, _lineR, _lineG, _lineB, _lineK);
+        }
+
+        /// <summary>色移りの升(<see cref="TintRegions"/> の結果)。領域ごとに、升か(On)と、升の式。作った後は書き換えない。</summary>
         internal sealed class Tint {
-            public bool[] On;
-            public float[] R, G, B;
-            public int Count;
-            public long Area;
+            public readonly bool[] On;
+            public readonly TintCell[] Cells;
+
+            public Tint(int regionSlots) {
+                On = new bool[regionSlots];
+                Cells = new TintCell[regionSlots];
+            }
+
+            public void Set(int region, TintCell cell) {
+                On[region] = true;
+                Cells[region] = cell;
+            }
+        }
+
+        /// <summary>
+        /// 選択が領域ごとに決めて、強さと再着色の段が読む物: 選んだ領域・色移りの升・統計に数えない領域。領域の数の配列だけを持ち、作った後は書き換えない。
+        /// </summary>
+        internal sealed class RegionPaint {
+            /// <summary>選んだ領域。</summary>
+            public bool[] Selected;
+            /// <summary>色移りの升(無ければ null)。</summary>
+            public Tint Tint;
+            /// <summary>
+            /// 塗るが、再着色の統計(基準色・部品ごとの明るさ)には数えない領域。選んだ素材と同じ色の余白と、ツヤとして足した領域。余白は布の何倍も広いことが、
+            /// ツヤは白い柄の花びらのように数が多いことがあり、数えると布の濃淡の基準が余白や柄の色になる。部品どうしを 1 つにつなぐ働きは、ほかの選んだ領域と同じ。
+            /// 無ければ null。
+            /// </summary>
+            public bool[] Uncounted;
+
+            public bool IsTint(int region) => Tint != null && Tint.On[region];
+
+            /// <summary>領域 region の升の扱い(升か・その式)が、a と b(どちらも null 可)で同じか。</summary>
+            public static bool SameTint(RegionPaint a, RegionPaint b, int region) {
+                bool on = a != null && a.IsTint(region);
+                return on == (b != null && b.IsTint(region)) && (!on || a.Tint.Cells[region].Equals(b.Tint.Cells[region]));
+            }
+
+            /// <summary>選んだ領域・升・数えない印が全部同じか(null どうしは同じ)。</summary>
+            public static bool Same(RegionPaint a, RegionPaint b) {
+                if (a == null || b == null) {
+                    return a == b;
+                }
+                return a.Selected.AsSpan().SequenceEqual(b.Selected) && a.Uncounted.AsSpan().SequenceEqual(b.Uncounted)
+                    && (a.Tint?.On).AsSpan().SequenceEqual(b.Tint?.On) && (a.Tint?.Cells).AsSpan().SequenceEqual(b.Tint?.Cells);
+            }
         }
 
         /// <summary>
@@ -1461,7 +1555,7 @@ namespace Iroca
         /// 仮の選択 E(<see cref="AddGlints"/> が、淡い側のごく小さいことの免除だけで足した領域)は、島の材料と条件の数え方では選んでいないものとする。採った島の領域は全部、色移りの升にして(E は硬い選択からも外す)、採らなかった島の E は選んだまま(従来)。
         /// F = 島の外周の選んだ領域の代表色の、接触の辺の数で重みを付けた平均。島を採れば、その島の領域が色移りの升。
         /// 画素 p の強さは b = clamp01((p⊥·F⊥) / |F⊥|²)(⊥ は RGB の平均を引いた成分。白の無彩の陰は動かさない)で、画素の色だけで決まる(同じ色は同じ扱い。領域の割れ方・面積に依らない)。
-        /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB(境の帯と同じ)。
+        /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
         /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。
         /// </summary>
@@ -1508,7 +1602,7 @@ namespace Iroca
                 }
             }
             if (queue.Count == 0) {
-                return AddSoftTint(hard, null, trace, margin);
+                return AddBlends(hard, AddSoftTint(hard, null, trace, margin), trace, margin);
             }
             while (queue.Count > 0) {
                 int r = queue.Dequeue();
@@ -1591,22 +1685,17 @@ namespace Iroca
                 if (reason == "ok") {
                     // 採った島の領域は全部、色移りの升にする(領域の色が線分 W→F から外れていても、画素ごとの b が決める。白そのものは b = 0 で塗らない)。
                     foreach (int r in island) {
-                        if (result == null) {
-                            result = new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
-                        }
-                        result.On[r] = true;
+                        result ??= new Tint(n);
+                        result.Set(r, TintCell.Fading((float)fr, (float)fg, (float)fb, TintCell.NoFade));
                         trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintAccepted, traceValue, traceLimit);
                         if (glintDecisive != null && glintDecisive[r]) {
                             hard[r] = false;
                             trace?.Drop(r, MaterialStage.Tint, MaterialReason.TintTakesGlint);
                         }
-                        result.R[r] = (float)fr; result.G[r] = (float)fg; result.B[r] = (float)fb;
-                        result.Count++;
-                        result.Area += table[r].Area;
                     }
                 }
             }
-            return AddSoftTint(hard, result, trace, margin);
+            return AddBlends(hard, AddSoftTint(hard, result, trace, margin), trace, margin);
         }
 
         // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
@@ -1620,6 +1709,8 @@ namespace Iroca
             RegionInfo* table = _regions.Regions;
             // 伝ってきた元の番号(選んだ領域に接する領域は自分)と、その基準(F)の明度・彩度・色。種が見つかるまで作らない。
             int[] reference = null;
+            var grounds = new Dictionary<int, int>();
+            var colored = new Dictionary<int, bool>();     // 素材(まとめる前)の地の色に、割合を測れるだけの色みがあるか
             var seeds = new List<(double light, double chroma, double red, double green, double blue)> { default };
             var queue = new Queue<int>();
             for (int r = 1; r < n; r++) {
@@ -1632,9 +1723,9 @@ namespace Iroca
                     int s = _neighbors[k];
                     if (selected[s]) {
                         contact += _neighborContact[k];
-                        double c = _neighborSoft[k];
+                        double c = Colored(s) ? _neighborSoft[k] : 0.0;
                         soft += c;
-                        f.light += c * _lab[s * 3];
+                        f.light += c == 0.0 ? 0.0 : c * Math.Max(_lab[s * 3], _lab[GroundOf(s) * 3]);
                         f.chroma += c * Chroma(s);
                         f.red += c * table[s].R;
                         f.green += c * table[s].G;
@@ -1648,13 +1739,27 @@ namespace Iroca
                     f.green /= soft;
                     f.blue /= soft;
                     double mean = (f.red + f.green + f.blue) / 3.0, x = f.red - mean, y = f.green - mean, z = f.blue - mean;
-                    if (x * x + y * y + z * z >= TintLengthMin * TintLengthMin && Fits(r, f)) {
+                    if (Fits(r, f)) {
                         reference ??= new int[n];
                         reference[r] = seeds.Count;
                         seeds.Add(f);
                         queue.Enqueue(r);
                     }
                 }
+            }
+            int GroundOf(int s) {
+                if (!grounds.TryGetValue(SubOfRegion[s], out int g)) {
+                    grounds[SubOfRegion[s]] = g = GroundRegion(MaterialOfRegion[s], SubOfRegion[s]);
+                }
+                return g;
+            }
+            bool Colored(int s) {
+                if (!colored.TryGetValue(SubOfRegion[s], out bool yes)) {
+                    RegionInfo g = table[GroundOf(s)];
+                    double mean = (g.R + g.G + g.B) / 3.0, x = g.R - mean, y = g.G - mean, z = g.B - mean;
+                    colored[SubOfRegion[s]] = yes = x * x + y * y + z * z >= TintLengthMin * TintLengthMin;
+                }
+                return yes;
             }
             bool Fits(int r, in (double light, double chroma, double red, double green, double blue) f) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.light && Chroma(r) <= f.chroma && OnLine(table, r, f.red, f.green, f.blue, TintLineWidth);
             if (queue.Count == 0) {
@@ -1684,21 +1789,241 @@ namespace Iroca
                     }
                 }
             }
+            // かたまりごとの、地の色の位置(白 0〜F 1)。ここで強さが 0 になる。
+            var places = new List<(double value, double weight)>[pieces + 1];
+            for (int r = 1; r < n; r++) {
+                if (faded[r]) {
+                    (places[pieceOf[r]] ??= new List<(double value, double weight)>()).Add((PlaceOnTint(r, seeds[reference[r]]), table[r].Area));
+                }
+            }
+            var ground = new double[pieces + 1];
+            for (int p = 1; p <= pieces; p++) {
+                ground[p] = WeightedQuantile(places[p], RegionMap.MajorityShare);
+            }
+            double PlaceOnTint(int r, in (double light, double chroma, double red, double green, double blue) f) {
+                double fm = (f.red + f.green + f.blue) / 3.0, cm = (table[r].R + table[r].G + table[r].B) / 3.0;
+                double x = f.red - fm, y = f.green - fm, z = f.blue - fm;
+                return Math.Min(1.0, Math.Max(0.0, ((table[r].R - cm) * x + (table[r].G - cm) * y + (table[r].B - cm) * z) / (x * x + y * y + z * z)));
+            }
             for (int r = 1; r < n; r++) {
                 if (!faded[r] || softOf[pieceOf[r]] < RegionMap.MajorityShare * contactOf[pieceOf[r]]) {
                     continue;
                 }
                 var f = seeds[reference[r]];
-                result ??= new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
-                result.On[r] = true;
-                result.R[r] = (float)f.red;
-                result.G[r] = (float)f.green;
-                result.B[r] = (float)f.blue;
-                result.Count++;
-                result.Area += table[r].Area;
+                result ??= new Tint(n);
+                result.Set(r, TintCell.Fading((float)f.red, (float)f.green, (float)f.blue, (float)ground[pieceOf[r]]));
                 trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
             }
             return result;
+        }
+
+        // 塗る面と塗らない面が、境の過半でなだらかに接している所(輪郭の無い階調。毛先だけ色の付いた髪など)は、途中の領域を、画素ごとの割合で塗る升にする。どこで塗り終えても、
+        // 階調の途中に元に無い境ができるため。割合は、両側の面のいちばん広い領域の色(塗る側 F で 1・塗らない側 G で 0)を結ぶ線の上の位置。
+        // 途中の領域は、境から両側へ、なだらかな接触を伝い、色が線に乗っていて、位置が F(G)へ一方向に近づく間で、しかも厚み(面積 ÷ 手前との接触)が、手前までの
+        // ぼかしの幅の FadeGrowth 倍を超えない間だけ。急に厚くなったら、そこはもう面(髪との境が数画素ぼけた先の、広い肌の陰)なので、薄く染めない。
+        private Tint AddBlends(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
+            int n = selected.Length;
+            RegionInfo* table = _regions.Regions;
+            int[] face = Faces.FaceOfRegion;
+            bool Free(int r) => (result == null || !result.On[r]) && (margin == null || !margin[r]) && (_background == null || !_background[r]);
+            bool Soft(int k) => _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k];
+            var borders = new Dictionary<(int own, int other), (double soft, double contact)>();
+            for (int r = 1; r < n; r++) {
+                for (int k = _neighborStart[r]; selected[r] && Free(r) && k < _neighborStart[r + 1]; k++) {
+                    int nb = _neighbors[k];
+                    if (!selected[nb] && Free(nb)) {
+                        borders.TryGetValue((face[r], face[nb]), out var b);
+                        borders[(face[r], face[nb])] = (b.soft + _neighborSoft[k], b.contact + _neighborContact[k]);
+                    }
+                }
+            }
+            if (borders.Count == 0) {
+                return result;
+            }
+            var own = new List<int>[Faces.Count + 1];
+            var other = new List<int>[Faces.Count + 1];      // 面 → 塗る領域・塗らない領域
+            for (int r = 1; r < n; r++) {
+                if (Free(r)) {
+                    ((selected[r] ? own : other)[face[r]] ??= new List<int>()).Add(r);
+                }
+            }
+            int Largest(List<int> of) {
+                int best = of[0];
+                foreach (int r in of) {
+                    if (table[r].Area > table[best].Area) {
+                        best = r;
+                    }
+                }
+                return best;
+            }
+            // 塗る面と塗らない面の組 → 元の絵では見えない境で直接つながっている領域の組。
+            var unseen = new Dictionary<(int own, int other), List<(int own, int other)>>();
+            RegionAdjacency* adjacency = _regions.Adjacency;
+            for (int k = 0; k < _regions.AdjacencyCount; k++) {
+                int a = adjacency[k].A, b = adjacency[k].B;
+                if (selected[a] == selected[b] || !Free(a) || !Free(b) || adjacency[k].UnseenContact < SoftMergeContact * adjacency[k].Contact) {
+                    continue;
+                }
+                (int r, int nb) = selected[a] ? (a, b) : (b, a);
+                if (!unseen.TryGetValue((face[r], face[nb]), out var list)) {
+                    unseen[(face[r], face[nb])] = list = new List<(int own, int other)>();
+                }
+                list.Add((r, nb));
+            }
+            var pairs = new List<KeyValuePair<(int own, int other), (double soft, double contact)>>(borders);
+            // 先に扱った組が領域を取る。同点の順は、向きに依らない領域の番号(面の番号)で決める(List.Sort は同点の順を保証しない)。
+            pairs.Sort((a, b) => a.Value.soft != b.Value.soft ? b.Value.soft.CompareTo(a.Value.soft)
+                : a.Value.contact != b.Value.contact ? b.Value.contact.CompareTo(a.Value.contact) : a.Key.CompareTo(b.Key));
+            var width = new double[n];      // 升にした領域までの、ぼかしの幅
+            var seen = new int[n];
+            var blends = new List<int>();   // ぼかしの升にした領域
+            for (int p = 0; p < pairs.Count; p++) {
+                (int ownFace, int otherFace) = pairs[p].Key;
+                if (pairs[p].Value.soft < RegionMap.MajorityShare * pairs[p].Value.contact) {
+                    continue;
+                }
+                int endOwn = Largest(own[ownFace]), endOther = Largest(other[otherFace]);
+                RegionInfo f = table[endOwn], g = table[endOther];
+                double dr = f.R - g.R, dg = f.G - g.G, db = f.B - g.B, length = dr * dr + dg * dg + db * db;
+                bool blurred = Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) >= RegionMap.MixtureEndsMin;
+                if (!(length > 0.0) || (!blurred && !unseen.ContainsKey(pairs[p].Key))) {
+                    continue;
+                }
+                double PlaceOf(int r) => ((table[r].R - g.R) * dr + (table[r].G - g.G) * dg + (table[r].B - g.B) * db) / length;
+                bool Between(int r) {
+                    double t = PlaceOf(r), x = table[r].R - g.R - t * dr, y = table[r].G - g.G - t * dg, z = table[r].B - g.B - t * db;
+                    return t > 0.0 && t < 1.0 && x * x + y * y + z * z <= TintLineWidth * TintLineWidth;
+                }
+                var steps = new List<int>();
+                for (int side = 0; blurred && side < 2; side++) {
+                    bool painted = side == 0;
+                    int there = painted ? otherFace : ownFace, mark = 2 * p + side + 1;
+                    var line = new List<(double at, int region)>();
+                    foreach (int r in painted ? own[ownFace] : other[otherFace]) {
+                        if (Free(r) && Between(r)) {
+                            line.Add((painted ? PlaceOf(r) : -PlaceOf(r), r));
+                        }
+                    }
+                    line.Sort((a, b) => a.at != b.at ? a.at.CompareTo(b.at) : a.region.CompareTo(b.region));     // 境に近い方から
+                    foreach (var (at, r) in line) {
+                        double contact = 0.0, before = 0.0;
+                        for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                            int nb = _neighbors[k];
+                            if (!Soft(k)) {
+                                continue;
+                            }
+                            if (selected[nb] != painted && face[nb] == there && Free(nb) && Between(nb)) {
+                                // 境の向こう側の、途中の領域の、境から見た厚み(向こう側が面そのものなら、ぼかしの幅は分からないので数えない)。
+                                double across = 0.0;
+                                for (int m = _neighborStart[nb]; m < _neighborStart[nb + 1]; m++) {
+                                    across += selected[_neighbors[m]] == painted ? _neighborContact[m] : 0.0;
+                                }
+                                contact += _neighborContact[k];
+                                before += _neighborContact[k] * Math.Max(across, 1.0) / table[nb].Area;
+                            } else if (seen[nb] == mark) {
+                                contact += _neighborContact[k];
+                                before += _neighborContact[k] / width[nb];
+                            }
+                        }
+                        if (!(contact > 0.0)) {
+                            continue;
+                        }
+                        before = contact / before;      // 接触で重みを付けた調和平均(薄い所と厚い所の両方に接するときは、薄い所のぼかしの幅を採る)
+                        double thick = table[r].Area / contact;
+                        if (thick > FadeGrowth * before) {
+                            continue;
+                        }
+                        width[r] = before;      // 比べる相手は、いつも境のところの幅(足し込むと、少しずつ厚くなって面まで入る)
+                        seen[r] = mark;
+                        steps.Add(r);
+                    }
+                }
+                if (unseen.TryGetValue(pairs[p].Key, out var seams)) {
+                    foreach ((int r, int nb) in seams) {
+                        if ((r == endOwn || Between(r)) && (nb == endOther || Between(nb))) {
+                            steps.Add(r);
+                            steps.Add(nb);
+                        }
+                    }
+                }
+                // 両側を決めてから升にする(片側を先に升にすると、もう片側から見た境の向こう側が無くなる)。
+                foreach (int r in steps) {
+                    if (result != null && result.On[r]) {
+                        continue;
+                    }
+                    result ??= new Tint(n);
+                    result.Set(r, TintCell.Blend(g.R, g.G, g.B, dr, dg, db));
+                    blends.Add(r);
+                    trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
+                }
+            }
+            if (blends.Count > 0) {
+                EndBlendsAtFaces(selected, result, blends, margin);
+            }
+            return result;
+        }
+
+        // ぼかしの升(AddBlends)の割合の両端を、升ごとに、その場の面の色へ替える: 塗る側・塗らない側それぞれ、升でない領域の色を、なだらかな接触で近い升から順に伝える
+        // (接触の長さで重みを付けた平均)。面のいちばん広い領域の色のままだと、道が途中で終わる所で割合が 1・0 に着かず、領域の形がそのまま境になる。
+        // どちらかの側の色が届かない升と、両端の色が近すぎる升は、元の線のまま。
+        private void EndBlendsAtFaces(bool[] selected, Tint tint, List<int> blends, bool[] margin) {
+            int n = selected.Length;
+            RegionInfo* table = _regions.Regions;
+            var end = new double[2][];
+            for (int side = 0; side < 2; side++) {
+                double[] color = end[side] = new double[3 * n];
+                var level = new int[n];     // 0 = まだ・1 = 面・2〜 = 面から何番目の升か
+                for (int r = 1; r < n; r++) {
+                    if (!tint.On[r] && table[r].HasCore && selected[r] == (side == 0) && (margin == null || !margin[r]) && (_background == null || !_background[r])) {
+                        level[r] = 1;
+                        color[3 * r] = table[r].R;
+                        color[3 * r + 1] = table[r].G;
+                        color[3 * r + 2] = table[r].B;
+                    }
+                }
+                var waiting = new List<int>(blends);
+                for (int step = 1; waiting.Count > 0; step++) {
+                    var next = new List<int>();
+                    foreach (int r in waiting) {
+                        double weight = 0.0, red = 0.0, green = 0.0, blue = 0.0;
+                        for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                            int nb = _neighbors[k];
+                            if (level[nb] > 0 && level[nb] <= step && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k]) {
+                                weight += _neighborContact[k];
+                                red += _neighborContact[k] * color[3 * nb];
+                                green += _neighborContact[k] * color[3 * nb + 1];
+                                blue += _neighborContact[k] * color[3 * nb + 2];
+                            }
+                        }
+                        if (weight > 0.0) {
+                            color[3 * r] = red / weight;
+                            color[3 * r + 1] = green / weight;
+                            color[3 * r + 2] = blue / weight;
+                            level[r] = step + 1;
+                        } else {
+                            next.Add(r);
+                        }
+                    }
+                    if (next.Count == waiting.Count) {
+                        break;
+                    }
+                    waiting = next;
+                }
+                foreach (int r in waiting) {
+                    color[3 * r] = -1.0;
+                }
+            }
+            foreach (int r in blends) {
+                double[] f = end[0], g = end[1];
+                if (f[3 * r] < 0.0 || g[3 * r] < 0.0) {
+                    continue;
+                }
+                double dr = f[3 * r] - g[3 * r], dg = f[3 * r + 1] - g[3 * r + 1], db = f[3 * r + 2] - g[3 * r + 2];
+                if (Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) < RegionMap.MixtureEndsMin) {
+                    continue;
+                }
+                tint.Set(r, TintCell.Blend(g[3 * r], g[3 * r + 1], g[3 * r + 2], dr, dg, db));
+            }
         }
 
         // 印の付いた領域を、なだらかな接触でつながるかたまりに分ける。戻り値は領域ごとのかたまりの番号(1 から。印の無い領域は 0)、count はかたまりの数。
@@ -1819,7 +2144,7 @@ namespace Iroca
 
         /// <summary>
         /// 余白として扱う領域の印。クリックが余白の上のとき(余白そのものを塗る)と、余白が無い絵では null。位置の無いゾーンでは余白として扱う。
-        /// 選んだ素材と同じ色の余白は塗るが、再着色の統計に数えず(<see cref="SoftEdge.Uncounted"/>)、ひとつながりの所をたどるとき(連続領域・色移りの升)は伝わらない。
+        /// 選んだ素材と同じ色の余白は塗るが、再着色の統計に数えず(<see cref="RegionPaint.Uncounted"/>)、ひとつながりの所をたどるとき(連続領域・色移りの升)は伝わらない。
         /// 違う色の余白は、つまみで広げるときの候補と累積の分母から外す(<see cref="WidenInMaterial"/>)。
         /// 限界: 画像の 4 辺まで届く平らな服は、画素だけでは余白と見分けられず、余白とみなすことがある。塗り残しは出ないが、しわだけが統計に入るので、地が塗り先より明るく塗られうる。
         /// </summary>
@@ -2066,674 +2391,6 @@ namespace Iroca
             var result = new int[colors.Count];
             colors.CopyTo(result);
             return result;
-        }
-
-        /// <summary>
-        /// 境の帯(<see cref="SoftEdgeBand"/>)。帯の升(近くの領域の一覧を持つ領域)の印と、領域ごとの選んだ・選んでいない(強さの分子を数える)、
-        /// 色の核の幅(色の階調)。一覧そのもの(<see cref="NearRegionLists"/>)は地図の持ち物で、全部の帯が共有する。
-        /// </summary>
-        internal sealed class SoftEdge {
-            /// <summary>領域ごとの「近くの領域」の一覧。帯の升(<see cref="Listed"/>)の分は作り終えている。色移りの升だけの帯では null。</summary>
-            public NearRegionLists Lists;
-            /// <summary>帯の升 = 強さを「近くの領域の色への近さの比」で決める領域(長さは領域の数 + 1)。帯の写しの間で共有し、書き換えない。</summary>
-            public bool[] Listed;
-            public bool[] Selected;
-            /// <summary>後ろの段が帯の画素として扱う領域(<see cref="Listed"/> と色移りの升)。</summary>
-            public bool[] InBand;
-            /// <summary>
-            /// 帯を作ったときの、領域ごとの重み・代表色・選んだか(添字は領域の番号)。強さの和はこれを一覧の番号で引く。
-            /// 帯の写しの間で共有し、書き換えない。帯を作るたびに新しい配列なので、強さ・F の控えの鍵にも使う(参照が同じなら同じ帯)。
-            /// </summary>
-            public SoftEdgeRegion[] Table;
-            public double Width;
-            /// <summary>色移りの升(<see cref="TintRegions"/>)。領域ごとの On と選んだ側の色 F。無ければ null。</summary>
-            public bool[] TintOn;
-            public float[] TintR, TintG, TintB;
-            /// <summary>
-            /// 塗るが、再着色の統計(基準色・部品ごとの明るさ)には数えない領域。選んだ素材と同じ色の余白と、ツヤとして足した領域。余白は布の何倍も広いことが、
-            /// ツヤは白い柄の花びらのように数が多いことがあり、数えると布の濃淡の基準が余白や柄の色になる。部品どうしを 1 つにつなぐ働きは、ほかの選んだ領域と同じ。
-            /// 無ければ null。
-            /// </summary>
-            public bool[] Uncounted;
-            /// <summary>クリックした色が選んだ側と少なくとも五分になる、選んだ側の票の倍率(1 以上。1 なら従来の式と 1 ビットも変わらない)。</summary>
-            public double Lambda = 1.0;
-
-            /// <summary>
-            /// 帯の写し。一覧・帯の升の印・領域の表は読むだけなので共有し、書き足される升の印(InBand)と選んだ領域(Selected)は別の配列に写す。
-            /// 色移りの升・数えない領域・倍率は写さない(呼ぶ側が書く)。
-            /// </summary>
-            public SoftEdge Copy() {
-                return new SoftEdge {
-                    Lists = Lists, Listed = Listed, Selected = (bool[])Selected.Clone(), InBand = (bool[])InBand.Clone(),
-                    Table = Table, Width = Width,
-                };
-            }
-        }
-
-        // 核の打ち切り(幅の何倍まで見るか)。ガウスの 3σ より外の寄与は 1% ほど。
-        internal const double SoftEdgeReach = 3.0;
-
-        // 境の帯がなだらかな接触と数える、接する辺の数の下限。
-        internal const int SoftEdgeMinContactEdges = 3;
-
-        // 境の帯が伝わるなだらかな接触か: 接触の辺が全部なだらかな組だけ(部品どうしの境は、大半が硬く、ごく一部の辺だけなだらかなことがあり、
-        // そこから別の部品へ伝わらないように)。試作の切り替え SoftEdgeAny では、差 12 以下の辺が 1 本でもある組まで広げる。
-        private bool SoftEdgeContact(int k) {
-            bool soft = DebugCaptureHooks.SoftEdgeAny ? _neighborSoft[k] >= SoftEdgesMin : _neighborSoft[k] >= SoftEdgesMin && _neighborSoft[k] == _neighborContact[k];
-            // 辺が 1〜2 本の接触(角・針の穴)は、連続したなだらかさの証拠にしない。根拠: dev_safe/_spike/gradient_2026-12-16/diag/x3_cmp19.txt
-            return soft && _neighborContact[k] >= SoftEdgeMinContactEdges;
-        }
-
-        private readonly object _nearGate = new object();
-        private NearRegionLists _near;
-
-        /// <summary>
-        /// 領域ごとの「近くの領域」の一覧(なだらかな接触を伝って届き、色の箱の隙間が reach より小さい領域)。地図の持ち物で、選択・ゾーンに依らない。
-        /// 使う領域は、読む前に <see cref="NearRegionLists.Ensure"/> する。持つのは 1 つだけ(幅はふつう変わらない)。
-        /// </summary>
-        internal NearRegionLists NearRegions(double reach) {
-            bool contactAny = DebugCaptureHooks.SoftEdgeAny;
-            lock (_nearGate) {
-                if (_near == null || _near.Reach != reach || _near.ContactAny != contactAny) {
-                    _near = new NearRegionLists(_regions.RegionCount, r => (_regions.Regions[r].BoxMin, _regions.Regions[r].BoxMax), _neighborStart, _neighbors,
-                        SoftEdgeContact, reach, contactAny);
-                }
-                return _near;
-            }
-        }
-
-        /// <summary>
-        /// 境の帯。選んだ領域 s と選んでいない領域 u がなだらかに接する(入力に境が無い)所は、選択が終わる所を段差にせず、
-        /// 画素の強さを「近くの領域の色への近さの比」で決める(<see cref="SoftEdgeStrength"/>)。
-        /// 境の升 = そのような s と u の両方。帯の升 T = 境の升と、そこからなだらかな接触だけを伝って届く領域のうち、起点の境の升の色の箱との隙間が
-        /// 打ち切りの幅(<see cref="SoftEdgeReach"/> × width)より小さいもの。T の升 X ごとに、X 自身と、X からなだらかな接触だけを伝って届き X の箱との隙間が
-        /// 打ち切りの幅より小さい領域(選んだ・選んでいない・T の外も含む)を「近くの領域」の一覧にする。width は色の幅の上限(倍率 × WidthMax)で、
-        /// 結果は領域の集合と色だけで決まる(番号・走査の順・向きに依らない。一覧は番号の昇順)。境の升が無ければ null。
-        /// 領域の数の配列だけを持つ(画素数の大きさの配列は作らない)。
-        /// </summary>
-        internal SoftEdge SoftEdgeBand(bool[] selected, double width, string zoneId = null) {
-            // 帯は、選んだ領域・幅・なだらかな接触の判定(診断の切り替えを含む)だけで決まる。ゾーンごとに直近の数個を持ち、入力が同じ手(許容範囲だけ
-            // 動かして選ぶ領域が変わらない手・行き来して前の選び方に戻った手・ほかのゾーンだけ変えた手)は使い回す。強さと F の控えも一緒に残る。
-            // 返すのは写し(呼ぶ側が升の印や倍率を書き足すので、控えは書かせない)。
-            bool contactAny = DebugCaptureHooks.SoftEdgeAny;
-            lock (_bandGate) {
-                int k = _bands.FindIndex(held => held.Width == width && held.ContactAny == contactAny && selected.AsSpan().SequenceEqual(held.Selected));
-                if (k >= 0) {
-                    HeldBand hit = _bands[k];
-                    _bands.RemoveAt(k);
-                    _bands.Insert(0, hit);
-                    return hit.Edge?.Copy();
-                }
-            }
-            SoftEdge built = SoftEdgeBandCompute(selected, width);
-            var added = new HeldBand {
-                ZoneId = zoneId ?? "", Selected = built != null ? built.Selected : (bool[])selected.Clone(), Width = width, ContactAny = contactAny, Edge = built,
-            };
-            lock (_bandGate) {
-                _bands.Insert(0, added);
-                KeepNewestBandsLocked(added.ZoneId, MaxBandsPerZone);
-                if (_bands.Count > MaxHeldBands) {
-                    HeldBand oldest = _bands[_bands.Count - 1];
-                    DropBandsLocked(held => held == oldest);
-                }
-            }
-            return built?.Copy();
-        }
-
-        /// <summary>
-        /// 前に <see cref="SoftEdgeBand"/> が返した帯 edge(null か、升なしの帯なら、いつも真)を、まだ持っているか。持っていれば、使ったことにして
-        /// 一番新しい所へ移す(強さと F の控えが一緒に残る)。
-        /// </summary>
-        internal bool StillHeld(SoftEdge edge) {
-            if (edge == null || edge.Lists == null) {
-                return true;
-            }
-            lock (_bandGate) {
-                int k = _bands.FindIndex(held => held.Edge != null && held.Edge.Table == edge.Table);
-                if (k > 0) {
-                    HeldBand hit = _bands[k];
-                    _bands.RemoveAt(k);
-                    _bands.Insert(0, hit);
-                }
-                return k >= 0;
-            }
-        }
-
-        /// <summary>ゾーンの境の帯。</summary>
-        private sealed class HeldBand {
-            public string ZoneId;
-            public bool[] Selected;
-            public double Width;
-            public bool ContactAny;
-            public SoftEdge Edge;       // null = 帯は無い
-        }
-
-        // 持つ帯の数の上限(全部のゾーンの合計)。無くなったゾーンの分は RetainZoneBands が、動かし終えたゾーンの古い分は KeepNewestBand が外す。
-        internal const int MaxHeldBands = 32;
-        // 1 つのゾーンの、持つ帯の数の上限。許容範囲を既定より下げると、部分が 1 つ外れるごとに帯が替わる。ウィンドウのつまみの既定より下は 21 画素分なので、
-        // 行き来してもその全部を作り直さずに済む数にする(3 のときは、行き来のたびに追い出し合って、画面の更新が半分以下になった)。
-        internal const int MaxBandsPerZone = 24;
-
-        private readonly object _bandGate = new object();
-        private readonly List<HeldBand> _bands = new List<HeldBand>();   // 新しい順
-
-        // 帯を外す(_bandGate を持って呼ぶ)。外した帯の強さ・F の控えは二度と引けない(鍵の表は帯を作るたびに新しい)ので、一緒に手放す。
-        private void DropBandsLocked(Predicate<HeldBand> which) {
-            for (int k = _bands.Count - 1; k >= 0; k--) {
-                if (which(_bands[k])) {
-                    SoftEdge edge = _bands[k].Edge;
-                    _bands.RemoveAt(k);
-                    ReleaseSoftPairsOf(edge);
-                }
-            }
-        }
-
-        // ゾーンの帯を、新しい順に keep 個だけ残す(_bandGate を持って呼ぶ)。
-        private void KeepNewestBandsLocked(string zoneId, int keep) {
-            List<HeldBand> own = _bands.FindAll(held => held.ZoneId == zoneId);
-            if (own.Count > keep) {
-                own.RemoveRange(0, keep);
-                DropBandsLocked(own.Contains);
-            }
-        }
-
-        /// <summary>ゾーンの境の帯を、一番新しい 1 つだけにする(動かし終えた後の確定から。帯の控えは大きいので、行き来のための分は残さない)。</summary>
-        internal void KeepNewestBand(string zoneId) {
-            lock (_bandGate) {
-                KeepNewestBandsLocked(zoneId ?? "", 1);
-            }
-        }
-
-        /// <summary>liveZoneIds に無いゾーンの境の帯を手放す(<see cref="SelectionCache.RetainOnly"/> から)。</summary>
-        internal void RetainZoneBands(ICollection<string> liveZoneIds) {
-            lock (_bandGate) {
-                DropBandsLocked(held => !liveZoneIds.Contains(held.ZoneId));
-            }
-        }
-
-        // 面の片側(選んだ側・選んでいない側)の、色の平均と広がりを出すための和。
-        private struct FaceSide {
-            public double Area, R, G, B, RR, GG, BB, RG, GB, BR;
-
-            public void Add(in RegionInfo region) {
-                double area = region.Area, r = region.R, g = region.G, b = region.B;
-                Area += area;
-                R += area * r;
-                G += area * g;
-                B += area * b;
-                RR += area * r * r;
-                GG += area * g * g;
-                BB += area * b * b;
-                RG += area * r * g;
-                GB += area * g * b;
-                BR += area * b * r;
-            }
-
-            // 単位ベクトル (x, y, z) の向きの、色の標準偏差。
-            public double Deviation(double x, double y, double z) {
-                double mean = (R * x + G * y + B * z) / Area;
-                double square = (RR * x * x + GG * y * y + BB * z * z + 2.0 * (RG * x * y + GB * y * z + BR * z * x)) / Area;
-                return Math.Sqrt(Math.Max(0.0, square - mean * mean));
-            }
-        }
-
-        // 面の片側の番号(BandWidthOfSide の添字)。
-        private int SideOf(int region, bool[] selected) => 2 * Faces.FaceOfRegion[region] + (selected[region] ? 1 : 0);
-
-        /// <summary>
-        /// 面(<see cref="FaceMap"/>)の片側(選んだ側・選んでいない側)ごとの、境の帯の核の幅。上限は width。
-        /// 幅が一定だと、色の近い 2 つの平らな面(黒と濃紺など)が接する所で、選んでいない面の全体が薄く塗られる。向かいの面の票が、この面の平均の色で、
-        /// 選んでいない側なら塗らない強さ(<see cref="PixelProcessor.RecolorMinStrength"/>)に、選んだ側なら全部塗る強さに収まる、いちばん広い幅にする。
-        /// 向かいの面が小さければ票も小さいので、狭まらない。2 つの面の色の広がり(一様に広がっているとみた幅 = 標準偏差の √3 倍)が重なるなら、階調の続きなので狭めない(狭めると、階調の途中に境ができる)。
-        /// </summary>
-        internal double[] BandWidthOfSide(bool[] selected, double width) {
-            var widthOfSide = new double[2 * (Faces.Count + 1)];
-            for (int s = 0; s < widthOfSide.Length; s++) {
-                widthOfSide[s] = width;
-            }
-            // 色の集計は、境で向かい合う面だけ(面は数万あり、向かい合うのは一部)。slot は面の番号 → 集計の番号(1 から。0 は集計しない)。
-            var slot = new int[Faces.Count + 1];
-            int facing = 0;
-            for (int r = 1; r < selected.Length; r++) {
-                for (int k = _neighborStart[r]; selected[r] && k < _neighborStart[r + 1]; k++) {
-                    if (FacesAcross(r, k, selected)) {
-                        Need(Faces.FaceOfRegion[r]);
-                        Need(Faces.FaceOfRegion[_neighbors[k]]);
-                    }
-                }
-            }
-            void Need(int face) {
-                if (slot[face] == 0) {
-                    slot[face] = ++facing;
-                }
-            }
-            if (facing == 0) {
-                return widthOfSide;
-            }
-            var sides = new FaceSide[2 * (facing + 1)];
-            for (int r = 1; r < selected.Length; r++) {
-                int s = slot[Faces.FaceOfRegion[r]];
-                if (s != 0) {
-                    sides[2 * s + (selected[r] ? 1 : 0)].Add(_regions.Regions[r]);
-                }
-            }
-            // 強さは、選んだ票の割合 ρ の smoothstep(ρ / 過半) ≦ 3 (ρ / 過半)²。塗らない強さになる ρ と、選んでいない票に対する選んだ票の比。
-            double faint = Math.Sqrt(PixelProcessor.RecolorMinStrength / 3.0) * RegionMap.MajorityShare, odds = faint / (1.0 - faint);
-            for (int r = 1; r < selected.Length; r++) {
-                if (!selected[r]) {
-                    continue;
-                }
-                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    if (!FacesAcross(r, k, selected)) {
-                        continue;
-                    }
-                    int o = _neighbors[k], on = SideOf(r, selected), off = SideOf(o, selected);
-                    ref FaceSide a = ref sides[2 * slot[Faces.FaceOfRegion[r]] + 1], b = ref sides[2 * slot[Faces.FaceOfRegion[o]]];
-                    double x = b.R / b.Area - a.R / a.Area, y = b.G / b.Area - a.G / a.Area, z = b.B / b.Area - a.B / a.Area;
-                    double distance = Math.Sqrt(x * x + y * y + z * z);
-                    if (!(distance > Math.Sqrt(3.0) * (a.Deviation(x / distance, y / distance, z / distance) + b.Deviation(x / distance, y / distance, z / distance)))) {
-                        continue;
-                    }
-                    // 両側に同じ幅を使う(違う幅だと、境で強さが一度に変わる)。幅は面の片側ごとに 1 つなので、色の近い面と遠い面の両方に接する面では、遠い面との境で両側の幅が違う。
-                    // 境ごとに幅を決めると、色の近い小さな面が並ぶ所で帯が細くなりすぎ、1 階調の揺れが塗る・塗らないに分かれる(試して不採用)。
-                    double limit = Math.Min(WidthFor(distance, b.Area / a.Area), WidthFor(distance, a.Area / b.Area / odds));
-                    widthOfSide[on] = Math.Min(widthOfSide[on], limit);
-                    widthOfSide[off] = Math.Min(widthOfSide[off], limit);
-                }
-            }
-            return widthOfSide;
-        }
-
-        // 選んだ領域 r と、その k 番の隣が、境の帯の接触で、選んでいない別の面の領域か。
-        private bool FacesAcross(int r, int k, bool[] selected) =>
-            !selected[_neighbors[k]] && Faces.FaceOfRegion[r] != Faces.FaceOfRegion[_neighbors[k]] && SoftEdgeContact(k);
-
-        // 距離 distance の色から入る票が、ratio 分の 1 に薄まる核の幅(ratio ≦ 1 なら、どの幅でもよい)。
-        private static double WidthFor(double distance, double ratio) => ratio > 1.0 ? distance / Math.Sqrt(2.0 * Math.Log(ratio)) : double.PositiveInfinity;
-
-        private SoftEdge SoftEdgeBandCompute(bool[] selected, double width) {
-            if (!(width > 0.0)) {
-                return null;
-            }
-            int regionCount = _regions.RegionCount;
-            var boundary = new bool[regionCount + 1];
-            bool any = false;
-            for (int r = 1; r <= regionCount; r++) {
-                if (!selected[r]) {
-                    continue;
-                }
-                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    int nb = _neighbors[k];
-                    if (SoftEdgeContact(k) && !selected[nb]) {
-                        boundary[r] = true;
-                        boundary[nb] = true;
-                        any = true;
-                    }
-                }
-            }
-            if (!any) {
-                return null;
-            }
-            // 帯の升 = 境の升の一覧に載っている領域。その領域の一覧も要る。
-            NearRegionLists lists = NearRegions(SoftEdgeReach * width);
-            lists.Ensure(boundary);
-            var inBand = new bool[regionCount + 1];
-            lists.MarkListed(boundary, inBand);
-            lists.Ensure(inBand);
-            var table = new SoftEdgeRegion[regionCount + 1];
-            RegionInfo* infos = _regions.Regions;
-            double[] widthOfSide = BandWidthOfSide(selected, width);
-            for (int r = 1; r <= regionCount; r++) {
-                table[r] = new SoftEdgeRegion(infos[r].Area, infos[r].R, infos[r].G, infos[r].B, selected[r], widthOfSide[SideOf(r, selected)]);
-            }
-            return new SoftEdge { Lists = lists, Listed = inBand, Selected = (bool[])selected.Clone(), InBand = inBand, Table = table, Width = width };
-        }
-
-        /// <summary>
-        /// 境の帯の強さ: 領域 region(帯の升)の画素(色 r, g, b。0〜255)について、近くの領域 r' の「重み × 代表色 m への近さ」
-        /// K = 面積 × exp(−|c − m|² / (2 σ²))(RGB のユークリッド距離。σ は region の側の核の幅 <see cref="BandWidthOfSide"/>)の、選んだ領域の和 / 全部の和を ρ とする。
-        /// ρ は「なだらかにつながる近い色の画素のうち、選んだ画素の割合」で、面積で重みを掛けるので数画素の切れ端は広い面を動かさない。強さ = smoothstep(min(1, 2ρ))。ρ ≥ 0.5(近い色の画素の過半が選ばれている)なら 1 で、そこから外へだけ落ちる
-        /// (0.5 は多数決の点)。分母が 0(下溢れ)のときは、region が選ばれていれば 1、いなければ 0。和は double で番号の昇順に取る。帯の外は 0。
-        /// </summary>
-        internal float SoftEdgeStrength(SoftEdge edge, int region, int r, int g, int b) {
-            if (!edge.Listed[region]) {
-                return edge.Selected[region] ? 1f : 0f;
-            }
-            double inv = edge.Table[region].InvWidth;
-            double num = 0.0, den = 0.0;
-            byte[] page = edge.Lists.Page(region, out int at, out int count);
-            fixed (byte* packed = page)
-            fixed (SoftEdgeRegion* table = edge.Table) {
-                byte* p = packed + at;
-                SoftEdgeRegion* q = table;
-                for (int i = 0; i < count; i++) {
-                    int step = *p++;    // 前の番号との差(NearRegionLists.Page)
-                    if (step >= 128) {
-                        step = NearRegionLists.ReadRest(step, ref p);
-                    }
-                    q += step;
-                    double dr = r - q->R, dg = g - q->G, db = b - q->B;
-                    double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
-                    den += q->Weight * e;
-                    num += q->SelectedWeight * e;
-                }
-            }
-            if (!(den > 0.0)) {
-                return edge.Selected[region] ? 1f : 0f;
-            }
-            if (num > 0.0 && den - num > 0.0) {
-                double un = den - num;
-                num = CappedVotes(edge, region, r, g, b, num, un);
-                den = num + un;
-            }
-            return SoftEdgeKernel.Strength(num, den, edge.Lambda);
-        }
-
-        // 選んだ側の票の合計 sel を、1 つの領域の面積に上限(SoftEdgeKernel.MostArea)を掛けて数え直した値。un = 選んでいない側の票の合計。
-        private static double CappedVotes(SoftEdge edge, int region, int r, int g, int b, double sel, double un) {
-            double inv = edge.Table[region].InvWidth, near = 0.0, most = double.PositiveInfinity, votes = 0.0;
-            byte[] page = edge.Lists.Page(region, out int at, out int count);
-            fixed (byte* packed = page)
-            fixed (SoftEdgeRegion* table = edge.Table) {
-                for (int pass = 0; pass < 2; pass++) {
-                    byte* p = packed + at;
-                    SoftEdgeRegion* q = table;
-                    for (int i = 0; i < count; i++) {
-                        int step = *p++;
-                        if (step >= 128) {
-                            step = NearRegionLists.ReadRest(step, ref p);
-                        }
-                        q += step;
-                        if (q->SelectedWeight > 0.0 != (pass == 1)) {
-                            continue;
-                        }
-                        double dr = r - q->R, dg = g - q->G, db = b - q->B;
-                        double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
-                        near = pass == 0 ? Math.Max(near, e) : near;
-                        votes += Math.Min(q->SelectedWeight, most) * e;
-                    }
-                    if (!(near > 0.0)) {
-                        return sel;
-                    }
-                    most = SoftEdgeKernel.MostArea(un, near);
-                }
-            }
-            return votes;
-        }
-
-        /// <summary>
-        /// クリックの倍率 λ: クリックの画素(領域 region・色 r, g, b)が帯の升なら、その色での選んだ領域の票 S と選んでいない領域の票 U(<see cref="SoftEdgeStrength"/> と同じ核)から
-        /// λ = max(1, U / S)(クリックの色は、少なくとも五分で選んだ側と見る)。帯の外・U = 0・S = 0 なら 1。
-        /// </summary>
-        internal double SoftEdgeClickLambda(SoftEdge edge, int region, int r, int g, int b) {
-            if (region <= 0 || !edge.Listed[region]) {
-                return 1.0;
-            }
-            double inv = edge.Table[region].InvWidth;
-            double sel = 0.0, un = 0.0;
-            foreach (int near in edge.Lists.ToArray(region)) {
-                SoftEdgeRegion q = edge.Table[near];
-                double dr = r - q.R, dg = g - q.G, db = b - q.B;
-                double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
-                sel += q.SelectedWeight * e;
-                un += (q.Weight - q.SelectedWeight) * e;
-            }
-            if (!(sel > 0.0) || !(un > 0.0)) {
-                return 1.0;
-            }
-            return Math.Max(ClickEvenOdds, un / CappedVotes(edge, region, r, g, b, sel, un));
-        }
-
-        /// <summary>
-        /// 境の帯の画素 p(色 r, g, b)の、混ぜ直しの「選んだ側の色」F。p = s·F + (1 − s)·B(s は <see cref="SoftEdgeStrength"/> と同じ値)と見て、
-        /// F − B を、近くの領域の「選んだ色の平均 Fbar − 選んでいない色の平均 Ubar」(同じ一覧・同じ核 K の重みつき平均。double で番号の昇順)で見積もる:
-        /// F = p + (1 − s)·(Fbar − Ubar)(成分ごとに 0〜255 へ収める)。s → 1 で F → p(選んだ側の内側と同じ式)、s → 0 で F → p + (Fbar − Ubar)。
-        /// 選んだ側か選んでいない側の和が 0 なら F = p。常に true(呼ぶ側を単純にするため)。
-        /// </summary>
-        internal bool SoftEdgeSource(SoftEdge edge, int region, int r, int g, int b, out float fr, out float fg, out float fb) {
-            if (edge.TintOn != null && edge.TintOn[region]) {
-                fr = edge.TintR[region]; fg = edge.TintG[region]; fb = edge.TintB[region];
-                return true;
-            }
-            if (!edge.Listed[region]) {
-                fr = r;
-                fg = g;
-                fb = b;
-                return true;
-            }
-            double inv = edge.Table[region].InvWidth;
-            SoftEdgeKernel.Sums sums = default;
-            byte[] page = edge.Lists.Page(region, out int at, out int count);
-            fixed (byte* packed = page)
-            fixed (SoftEdgeRegion* table = edge.Table) {
-                byte* p = packed + at;
-                SoftEdgeRegion* q = table;
-                for (int i = 0; i < count; i++) {
-                    int step = *p++;    // 前の番号との差(NearRegionLists.Page)
-                    if (step >= 128) {
-                        step = NearRegionLists.ReadRest(step, ref p);
-                    }
-                    q += step;
-                    double dr = r - q->R, dg = g - q->G, db = b - q->B;
-                    double e = Math.Exp(-(dr * dr + dg * dg + db * db) * inv);
-                    sums.Add(q, q->Weight * e, q->SelectedWeight * e, (q->Weight - q->SelectedWeight) * e);
-                }
-            }
-            double un = sums.Den - sums.Sel;
-            sums.Source(edge.Lambda, sums.Sel > 0.0 && un > 0.0 ? CappedVotes(edge, region, r, g, b, sums.Sel, un) : sums.Sel, r, g, b, out fr, out fg, out fb);
-            return true;
-        }
-
-        // 組の控え((領域, 色) → (強さ, F)。新しい順。空の控えは「組が多すぎて作れない」の印。<see cref="SoftEdgePairMemo"/>)。
-        private readonly object _pairGate = new object();
-        private readonly List<SoftEdgePairMemo> _pairMemos = new List<SoftEdgePairMemo>();
-
-        /// <summary>
-        /// 帯 edge(画像 w × h。rgba は画素ごとの 4 バイト R, G, B, A = Color32 の並び)の、組の控え((領域, 色) → (強さ, F))を借りる(使い終わったら <see cref="SoftEdgePairMemo.Release"/>)。
-        /// 同じ帯の控えがあればそれを、無ければ全部の組をまとめて求めて(<see cref="SoftEdgeKernel.FillPairs"/>)一覧へ入れる。
-        /// 同じゾーンのほかの帯の控えがあれば、一番新しいものから値の変わらない組を写し、変わった組だけを求める
-        /// (<see cref="SoftEdgePairMemo.TryCarry"/>。許容範囲を 1 段動かすと選ぶ領域が少しだけ変わる)。
-        /// 近くの領域が無い帯・組が多すぎる帯(表が上限を超える)は null(呼ぶ側は画素ごとに計算する)。多すぎた帯は空の控えを一覧に置いて、手ごとに数え直さない。
-        /// </summary>
-        internal SoftEdgePairMemo AcquireSoftPairs(SoftEdge edge, byte* rgba, int w, int h) {
-            if (edge == null || edge.Lists == null) {
-                return null;
-            }
-            lock (_pairGate) {
-                SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
-                if (known != null) {
-                    return known.IsEmpty ? null : known.AddRef();
-                }
-            }
-            SoftEdgePairMemo previous = AcquireNewestOfZone(edge, out SoftEdge before);
-            long bandPixels = 0;    // 帯の升の画素の数(領域の表の面積から)。組の数はこれを超えない
-            for (int r = 1; r <= _regions.RegionCount; r++) {
-                if (edge.Listed[r]) {
-                    bandPixels += _regions.Regions[r].Area;
-                }
-            }
-            int maxPairs = (int)Math.Min(SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes), bandPixels);
-            SoftEdgePairMemo built;
-            try {
-                built = previous != null
-                    ? SoftEdgePairMemo.TryCarry(previous, edge, before.Listed, _regions, rgba, w, h, maxPairs)
-                    : SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, _regions.Labels, rgba, w, h, maxPairs);
-            } finally {
-                previous?.Release();
-            }
-            if (!built.IsEmpty) {
-                try {
-                    SoftEdgeKernel.FillPairs(built, edge, PixelProcessor.RecolorMinStrength);
-                } catch {
-                    built.Release();
-                    throw;
-                }
-            }
-            lock (_pairGate) {
-                SoftEdgePairMemo known = FindPairMemoLocked(edge, w, h);
-                if (known != null) {
-                    // 別の仕事が先に同じ控えを入れていた: そちらを使う。
-                    built.Release();
-                    return known.IsEmpty ? null : known.AddRef();
-                }
-                _pairMemos.Insert(0, built);
-                long budget = SoftEdgePairMemo.BudgetBytesFor((long)w * h);
-                long held = 0;
-                for (int k = 0; k < _pairMemos.Count; k++) {
-                    held += _pairMemos[k].Bytes;
-                }
-                while (_pairMemos.Count > 1 && (_pairMemos.Count > MaxHeldBands || held > budget)) {
-                    SoftEdgePairMemo old = _pairMemos[_pairMemos.Count - 1];
-                    _pairMemos.RemoveAt(_pairMemos.Count - 1);
-                    held -= old.Bytes;
-                    old.Release();
-                }
-                return built.IsEmpty ? null : built.AddRef();
-            }
-        }
-
-        /// <summary>
-        /// 帯 edge の升の画素(labels・rgba は w × h の画素ごとの領域番号と 4 バイトの色)の F を、まとめて求めて sources へ書く(0 = まだ、の所だけ)。
-        /// 値は <see cref="SoftEdgeSource"/> を四捨五入した物と同じ。操作中の縮小の画素は平均した色なので、元の解像度の組の控えに無く、1 画素ずつ求めると
-        /// 帯が替わったコマだけ 0.4 秒止まっていた(4096 の黒い布。.NET・16 並列)。組にまとめると、指数関数の項を同じ色の画素で使い回せる。
-        /// 書くのは強さ strength が strengthMin より大きい画素だけ(塗らない画素の F は読まれない)。色移りの升(別の式)と、近くの領域の和が 0 の組も
-        /// 書かない。書かなかった画素の F が要れば、使う所で 1 つずつ求める。
-        /// </summary>
-        internal void FillSources(SoftEdge edge, int* labels, byte* rgba, int w, int h, float* strength, float strengthMin, uint* sources) {
-            if (edge.Lists == null) {
-                return;
-            }
-            // 求める画素だけ領域の番号を残し、ほかは 0(帯の升でない)にした写し。
-            using var wantedBuffer = new NativeBuffer((long)w * h * sizeof(int), NativeUsage.Work);
-            int* wanted = (int*)wantedBuffer.Ptr;
-            int wantedCount = 0;
-            RowLoop.For(0, h, CoreParallelism.Options(), y => {
-                int found = 0;
-                for (int i = y * w, end = i + w; i < end; i++) {
-                    int label = labels[i];
-                    bool want = sources[i] == 0u && strength[i] > strengthMin && edge.Listed[label] && !(edge.TintOn != null && edge.TintOn[label]);
-                    wanted[i] = want ? label : 0;
-                    found += want ? 1 : 0;
-                }
-                if (found > 0) {
-                    System.Threading.Interlocked.Add(ref wantedCount, found);
-                }
-            });
-            if (wantedCount == 0) {
-                return;
-            }
-            // 組の数は、求める画素の数を超えない(帯が同じ間は、許容範囲を動かして新しく塗る画素だけなので、組を集める表が小さく済む)。
-            using SoftEdgePairMemo pairs = SoftEdgePairMemo.TryBuild(edge.Listed, edge.Table, edge.Width, edge.Lambda, wanted, rgba, w, h,
-                Math.Min(wantedCount, SoftEdgePairMemo.MaxPairsFor(SoftEdgePairMemo.MaxTableBytes)));
-            if (pairs.IsEmpty) {
-                return;
-            }
-            SoftEdgeKernel.FillPairs(pairs, edge, -1f);     // どの強さの組の F も求める(縮小の画素の強さは、組の強さと別に決まる)
-            RowLoop.For(0, h, CoreParallelism.Options(), y => {
-                for (int i = y * w, end = i + w; i < end; i++) {
-                    if (wanted[i] != 0) {
-                        byte* p = rgba + (long)i * 4;
-                        int slot = pairs.Find(SoftEdgePairMemo.KeyOf(wanted[i], p[0], p[1], p[2]));
-                        sources[i] = slot >= 0 ? *pairs.SourceAt(slot) : 0u;
-                    }
-                }
-            });
-        }
-
-        // 帯 edge と同じゾーンのほかの帯の、組の控えのうち一番新しいものを借りる(無ければ null。使い終わったら Release)。before はその帯。
-        private SoftEdgePairMemo AcquireNewestOfZone(SoftEdge edge, out SoftEdge before) {
-            lock (_bandGate) {
-                string zoneId = _bands.Find(held => held.Edge != null && held.Edge.Table == edge.Table)?.ZoneId;
-                foreach (HeldBand held in _bands) {
-                    before = held.Edge;
-                    if (held.ZoneId != zoneId || before == null || before.Table == edge.Table || before.Lists != edge.Lists || before.Width != edge.Width) {
-                        continue;
-                    }
-                    SoftEdgeRegion[] table = before.Table;
-                    lock (_pairGate) {
-                        SoftEdgePairMemo memo = _pairMemos.Find(m => m.IsOf(table) && !m.IsEmpty);
-                        if (memo != null) {
-                            return memo.AddRef();
-                        }
-                    }
-                }
-            }
-            before = null;
-            return null;
-        }
-
-        /// <summary>地図が持っている組の控えの数(検査用)。</summary>
-        internal int SoftPairMemoCount {
-            get {
-                lock (_pairGate) {
-                    return _pairMemos.Count;
-                }
-            }
-        }
-
-        // 一覧から同じ鍵の控えを探し、あれば先頭へ移して返す(_pairGate を持って呼ぶ)。
-        private SoftEdgePairMemo FindPairMemoLocked(SoftEdge edge, int w, int h) {
-            for (int k = 0; k < _pairMemos.Count; k++) {
-                if (_pairMemos[k].Matches(edge.Table, edge.Width, edge.Lambda, w, h)) {
-                    SoftEdgePairMemo hit = _pairMemos[k];
-                    _pairMemos.RemoveAt(k);
-                    _pairMemos.Insert(0, hit);
-                    return hit;
-                }
-            }
-            return null;
-        }
-
-        // 帯 edge(null 可)の、強さと F の控えを手放す(使っている最中の仕事は自分の参照を持つ)。
-        private void ReleaseSoftPairsOf(SoftEdge edge) {
-            if (edge == null) {
-                return;
-            }
-            lock (_pairGate) {
-                for (int k = _pairMemos.Count - 1; k >= 0; k--) {
-                    if (_pairMemos[k].IsOf(edge.Table)) {
-                        _pairMemos[k].Release();
-                        _pairMemos.RemoveAt(k);
-                    }
-                }
-            }
-        }
-
-        /// <summary>組の控えを全部手放す(地図を手放すとき)。使っている最中の仕事は自分の参照を持つので、そちらが返したときに解放される。</summary>
-        internal void ReleaseSoftPairs() {
-            lock (_pairGate) {
-                for (int k = 0; k < _pairMemos.Count; k++) {
-                    _pairMemos[k].Release();
-                }
-                _pairMemos.Clear();
-            }
-        }
-
-        /// <summary>
-        /// 境の帯の強さの控え(スレッドごとに 1 つ)。同じ領域・同じ色の画素は同じ強さなので、直接写像の小さな表(鍵 = 領域の番号と RGB)に覚える。
-        /// 衝突したら計算し直して上書きするだけで、結果は <see cref="SoftEdgeStrength"/> と 1 ビットも変わらない。
-        /// </summary>
-        internal sealed class SoftEdgeMemo {
-            private const int Slots = 4096;
-            private readonly long[] _keys = new long[Slots];
-            private readonly float[] _values = new float[Slots];
-
-            public SoftEdgeMemo() {
-                Array.Fill(_keys, -1L);
-            }
-
-            public float Strength(MaterialMap map, SoftEdge edge, int region, int r, int g, int b) {
-                int rgb = (r << 16) | (g << 8) | b;
-                long key = ((long)region << 24) | (uint)rgb;
-                int slot = (int)(((uint)region * 2654435761u) ^ ((uint)rgb * 40503u) ^ ((uint)rgb >> 7)) & (Slots - 1);
-                if (_keys[slot] == key) {
-                    return _values[slot];
-                }
-                float v = map.SoftEdgeStrength(edge, region, r, g, b);
-                _keys[slot] = key;
-                _values[slot] = v;
-                return v;
-            }
         }
 
         private static int Quantized(float r, float g, float b) {
@@ -3050,8 +2707,7 @@ namespace Iroca
             float alpha = zone.sampleColor.a;
             zone.sampleColor = new UnityEngine.Color(table[largest].R / 255f, table[largest].G / 255f, table[largest].B / 255f, alpha);
             // スポイト位置も地色の領域へ移す(投票で素材を移したとき、元の位置を見て元の素材へ戻らないように)。
-            // 移す先は、領域の代表色にいちばん近い色の画素。塗る側は、この画素の色から境の帯の強さを決める(MaterialBandBuild)。領域の端の画素は、ぼけの途中の色のことがあり、
-            // 走査で最初に当たった画素にすると、画像の向きによって違う端に当たって、上下を反転した絵で帯の塗りが変わる。
+            // 移す先は、領域の代表色にいちばん近い色の画素。領域の端の画素は、ぼけの途中の色のことがあり、走査で最初に当たった画素にすると、画像の向きによって違う端に当たる。
             int* regionOf = _regions.Labels;
             RegionInfo ground = table[largest];
             (int distance, int color, int at) best = (int.MaxValue, 0, -1);

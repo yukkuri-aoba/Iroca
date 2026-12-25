@@ -476,14 +476,6 @@ namespace Iroca {
             if (Environment.GetEnvironmentVariable("IROCA_MATERIAL_SELECTION") == "1") {
                 DebugCaptureHooks.UseMaterialSelection = true;
             }
-            // IROCA_SOFT_EDGE_ANY: 計測用(試作)。境の帯が伝わる接触を、差 12 以下の辺が 1 本でもある組まで広げる(既定は辺が全部なだらかな組だけ)。
-            if (Environment.GetEnvironmentVariable("IROCA_SOFT_EDGE_ANY") == "1") {
-                DebugCaptureHooks.SoftEdgeAny = true;
-            }
-            // IROCA_SOFT_EDGE_NOTE=1: 計測用(試作)。λ > 1 になった帯を標準エラーへ 1 行出す。
-            if (Environment.GetEnvironmentVariable("IROCA_SOFT_EDGE_NOTE") == "1") {
-                DebugCaptureHooks.SoftEdgeNote = line => Console.Error.WriteLine(line);
-            }
             if (Environment.GetEnvironmentVariable("IROCA_TINT") == "0") {
                 DebugCaptureHooks.Tint = false;
             }

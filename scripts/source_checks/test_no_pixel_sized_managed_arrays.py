@@ -58,7 +58,7 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
     ("Code/Core/Selection/Material/MaterialMap.cs", "new long[planeA.Length]"):
         "領域の数の大きさ(領域ごとの、同じ色とみなす升の番号)",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[selected.Length]"):
-        "領域の数の大きさ(領域ごとの、帯の升・統計に数えない領域の印)",
+        "領域の数の大きさ(領域ごとの、統計に数えない領域の印)",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[scene.Materials.MaterialOfRegion.Length]"):
         "領域の数の大きさ(ツヤとして足した領域の印)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new bool[selected.Length]"):
@@ -67,10 +67,6 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "面の数の大きさ(面ごとの、塗るか)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new int[face.Length]"):
         "領域の数の大きさ(領域ごとの、面の番号・面の中の部分の番号)",
-    ("Code/Core/Selection/Material/SoftEdgeKernel.cs", "new float[_keys.Length]"):
-        "1 つの区画の (領域, 色) の組の数(_keys と同じ長さ。組の領域の核の幅)",
-    ("Code/Core/Selection/Material/SoftEdgeKernel.cs", "new long[Math.Max(count, _keys.Length * 2)]"):
-        "1 つの区画の (領域, 色) の組の数(ふつう 64 前後。1 色を多くの領域が使う絵でも、領域の数まで)。画素数ではない",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new double[selected.Length]"):
         "領域の数(KeepCoreAndSoftlyJoined の、戻すのに足りない接触の長さ)",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[core.Length]"):

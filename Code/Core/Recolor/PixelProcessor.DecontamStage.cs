@@ -18,7 +18,7 @@ namespace Iroca {
                     return;
                 }
                 // 新しい選択では、この段は内部の強さを 1 に固めるだけ。元の解像度の選択を縮めた強さ(操作中のコマ)は塗る画素の割合なので、固めない(AchromaSolidifyStage と同じ)。
-                if (z.Buffers.BandFromFull) {
+                if (z.Buffers.PaintFromFull) {
                     return;
                 }
                 // ProcessPixelsArrayCore と同じ名前のローカルへ展開する(切り出した本体をそのまま読めるように)。
@@ -76,7 +76,7 @@ namespace Iroca {
                         decontaminationRadius, effInteriorThreshold,
                         builder, hasPostBox, cancellationToken,
                         deconExcluded, ppMinX, ppMinY, ppMaxX, ppMaxY,
-                        solidifyOnly: zMixMode || z.MaterialSelected, interiorMix: MaterialBandOf(run, z), shares: z.MaterialSelected);
+                        solidifyOnly: zMixMode || z.MaterialSelected, interiorMix: PaintPixelsOf(run, z), shares: z.MaterialSelected);
                     z.Memo.Decontam = builder?.Build();
                 }
                 _sub.Mark(SpDecontam);

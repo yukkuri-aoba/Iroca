@@ -154,7 +154,7 @@ namespace Iroca {
             CheckWidenAmongManyParts(check);
             CheckSameColorLeftovers(check);
             CheckSameColorCut(check);
-            CheckBandBetweenFlatFaces(check);
+            CheckEdgeBetweenFlatFaces(check);
             CheckPressedDetail(check);
             CheckPressedDot(check);
             CheckShadeOfWhite(check);
@@ -182,6 +182,7 @@ namespace Iroca {
             CheckThinBlends(check);
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
+            CheckBroadBlend(check);
             CheckVividNeighbor(check);
             CheckEdgeShare(check);
             CheckKnobReachesWhite(check);
@@ -204,7 +205,7 @@ namespace Iroca {
             CheckDragMatchesConfirm(check);
             CheckDarkCast(check);
             CheckPressedMinority(check);
-            CheckBandBesideWideFace(check);
+            CheckPartBesideWideFace(check);
         }
 
         // 灰色の線をはさんだ黒い布の、わずかに紫へにじんだ所(押した所)と、にじみの無い所。JPEG の 3 階調ほどのにじみなので、同じ黒い布として両方塗る
@@ -268,7 +269,7 @@ namespace Iroca {
         }
 
         // 広い平らな紫灰の面が、ぼけた境で、青緑寄りの灰色の部品の暗い端につながる。暗い端は細く、部品の残りは明るい側へ移る。紫灰だけを塗るとき、部品の暗い端は、色が離れているので塗らない。
-        private static unsafe void CheckBandBesideWideFace(Action<bool, string> check) {
+        private static unsafe void CheckPartBesideWideFace(Action<bool, string> check) {
             const int W = 1024, H = 128, From = 872, To = 880, End = 888;
             Color32 wide = new Color32(89, 88, 106, 255), dark = new Color32(108, 120, 127, 255), light = new Color32(163, 171, 167, 255);
             var px = new Color32[W * H];
@@ -286,14 +287,23 @@ namespace Iroca {
                 var sel = new bool[m.RegionCount + 1];
                 int big = m.Labels[10], end = m.Labels[(To + End) / 2];
                 sel[big] = true;
-                MaterialMap.SoftEdge edge = map.SoftEdgeBand(sel, RegionMapSettings.Default.WidthMax);
-                check(edge != null && edge.Listed[end] && big != end && m.Regions[end].Area * 10 < m.Regions[big].Area, "広い面の隣: 場面では、部品の暗い端は、広い面よりずっと小さい帯の升");
-                if (edge == null) {
-                    return;
-                }
-                float onBig = map.SoftEdgeStrength(edge, big, wide.r, wide.g, wide.b), onEnd = map.SoftEdgeStrength(edge, end, dark.r, dark.g, dark.b);
+                check(big != end && m.Regions[end].Area * 10 < m.Regions[big].Area, "広い面の隣: 場面では、部品の暗い端は、広い面よりずっと小さい別の領域");
+                float[] row = FirstRowStrength(px, W, H, m, map, sel);
+                float onBig = row[10], onEnd = row[(To + End) / 2];
                 check(onBig == 1f && onEnd < 0.05f, $"広い面の隣: 広い面は塗り、色の離れた部品の端は、面積の差があっても塗らない(強さ {onBig:F3}・{onEnd:F3})");
             }
+        }
+
+        // 領域 selected を選んだときの、いちばん上の行の強さ(色移りの升を決めて、強さの段を通す)。
+        private static unsafe float[] FirstRowStrength(Color32[] px, int w, int h, RegionMap m, MaterialMap map, bool[] selected) {
+            var picked = (bool[])selected.Clone();
+            var paint = new MaterialMap.RegionPaint { Selected = picked, Tint = map.TintRegions(picked) };
+            var row = new float[w];
+            fixed (Color32* p = px)
+            fixed (float* r = row) {
+                new PixelProcessor.MaterialStrengthRows(m, paint, p, w, h, picked, null).Row(0, 0, w, r);
+            }
+            return row;
         }
 
         // 上は明るい赤から暗い赤へ移る布、下は硬い輪郭で離れた平らな部品。布の暗い側だけが選ばれていて、部品が布の暗い側と同じ色なら、布を丸ごと外すと、同じ色が塗られる所と塗られない所に分かれる。
@@ -486,8 +496,8 @@ namespace Iroca {
             }
         }
 
-        // 境の帯の核の幅。色の近い 2 つの平らな面(黒と濃紺)が、ぼけた境でなだらかに接する。黒だけを選んだとき、濃紺の面の真ん中は塗らず、黒の真ん中は全部塗り、間はなめらかに移る。
-        private static unsafe void CheckBandBetweenFlatFaces(Action<bool, string> check) {
+        // 色の近い 2 つの平らな面(黒と濃紺)が、ぼけた境でなだらかに接する。黒だけを選んだとき、濃紺の面の真ん中は塗らず、黒の真ん中は全部塗り、間はなめらかに移る。
+        private static unsafe void CheckEdgeBetweenFlatFaces(Action<bool, string> check) {
             const int W = 512, H = 128, From = 246, To = 266;
             Color32 dark = new Color32(43, 43, 43, 255), navy = new Color32(23, 31, 52, 255);
             var px = new Color32[W * H];
@@ -504,24 +514,20 @@ namespace Iroca {
                 var map = MaterialMap.Build(m);
                 int left = m.Labels[W / 4], right = m.Labels[3 * W / 4];
                 int[] face = map.Faces.FaceOfRegion;
-                check(face[left] != face[right], "帯の幅: 場面では、黒と濃紺は別の面");
+                check(face[left] != face[right], "近い色の 2 つの面: 場面では、黒と濃紺は別の面");
                 var sel = new bool[m.RegionCount + 1];
                 for (int r = 1; r < sel.Length; r++) {
                     sel[r] = face[r] == face[left];
                 }
-                var edge = map.SoftEdgeBand(sel, RegionMapSettings.Default.WidthMax);
-                check(edge != null, "帯の幅: ぼけた境には帯ができる");
-                if (edge == null) {
-                    return;
-                }
-                float At(int x) => map.SoftEdgeStrength(edge, m.Labels[x], px[x].r, px[x].g, px[x].b);
+                float[] row = FirstRowStrength(px, W, H, m, map, sel);
+                float At(int x) => row[x];
                 float jump = 0f, rise = 0f;
                 for (int x = From - 4; x < To + 4; x++) {
                     jump = Mathf.Max(jump, At(x) - At(x + 1));
                     rise = Mathf.Max(rise, At(x + 1) - At(x));
                 }
-                check(At(W / 4) == 1f && At(3 * W / 4) < 0.02f, $"帯の幅: 選んだ面の真ん中は 1、選んでいない面の真ん中は塗らない(強さ {At(W / 4):F3}・{At(3 * W / 4):F3})");
-                check(jump < 0.5f && rise < 0.02f, $"帯の幅: 境では、強さが一度に落ちずに移る(最大の段 {jump:F3}・逆向き {rise:F3})");
+                check(At(W / 4) == 1f && At(3 * W / 4) < 0.02f, $"近い色の 2 つの面: 選んだ面の真ん中は 1、選んでいない面の真ん中は塗らない(強さ {At(W / 4):F3}・{At(3 * W / 4):F3})");
+                check(jump < 0.5f && rise < 0.02f, $"近い色の 2 つの面: 境では、強さが一度に落ちずに移る(最大の段 {jump:F3}・逆向き {rise:F3})");
             }
         }
 
@@ -1071,6 +1077,27 @@ namespace Iroca {
             tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2((x + 0.5f) / w, (y + 0.5f) / h),
         };
 
+        // 毛先だけ色の付いた黒い髪: 房(12 画素幅)ごとに、色の付き始めの高さが違う、輪郭の無い広い階調。毛先を押したとき、元でなだらかな所に、塗った色との段を作らない。
+        private static void CheckBroadBlend(Action<bool, string> check) {
+            const int W = 240, H = 520;
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W, start = 60 + 37 * (x / 12) % 61;
+                bool rim = x < 6 || y < 6 || x >= W - 6 || y >= H - 6;
+                px[i] = rim ? new Color32(255, 255, 255, 255) : Color32.Lerp(new Color32(34, 66, 80, 255), new Color32(44, 45, 48, 255), Mathf.Clamp01((y - start) / 120f));
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 100, 30));
+            int Step(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));
+            int worst = 0;
+            for (int y = 8; y < H - 9; y++) {
+                for (int x = 8; x < W - 9; x++) {
+                    int i = y * W + x;
+                    worst = Math.Max(worst, Step(painted[i], painted[i + W]) - Step(px[i], px[i + W]));
+                }
+            }
+            check(painted[30 * W + 100].r != px[30 * W + 100].r && worst <= 16, $"輪郭の無い階調: 途中に段を作らない(元より増えた段 {worst} 階調)");
+        }
+
         // 明るい髪の中の、2 画素幅の影の線が、茶色の部品に突き当たる。影の線の色は髪と茶色の混ざりに見えるが、線の先端だけ塗り方が変わらない(ぼけた境ではない)。
         private static void CheckLineEnd(Action<bool, string> check) {
             const int W = 160, H = 120, End = 80;
@@ -1519,8 +1546,7 @@ namespace Iroca {
             }
         }
 
-        // 部品の中の棒の、にじんだ縁を押して、自動調整がスポイト位置を部品の地色へ移すとき、移し先の画素の色は、画像を上下・左右に反転しても同じ(塗る側は、この画素の色から
-        // 境の帯の強さを決める)。部品は、下の端だけがなだらかに、広い布へぼける。
+        // 部品の中の棒の、にじんだ縁を押して、自動調整がスポイト位置を部品の地色へ移すとき、移し先の画素の色は、画像を上下・左右に反転しても同じ。部品は、下の端だけがなだらかに、広い布へぼける。
         private static unsafe void CheckMovedSample(Action<bool, string> check) {
             const int N = 256, X0 = 113, X1 = 143, Y0 = 113, Y1 = 143, Fade = 12, BarX = 128, BarY = 119;
             Color32 cloth = new Color32(190, 150, 150, 255), part = new Color32(160, 155, 185, 255), bar = new Color32(90, 210, 90, 255), line = new Color32(20, 18, 18, 255);

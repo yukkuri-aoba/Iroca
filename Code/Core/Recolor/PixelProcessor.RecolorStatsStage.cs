@@ -40,8 +40,8 @@ namespace Iroca {
                     out float zSL, out float zSa, out float zSb);
                 bool zOkGray = Mathf.Sqrt(zSa * zSa + zSb * zSb) <= 1e-4f;
                 var st = new StatsAnalysis { RegLmid = 0.5f };
-                // 新しい選択では、境の帯の升の画素(混色の画素を除く)で 0 < 強さ < 1 のものを統計に入れない(選んだ領域だけで決める)。
-                BandPixels statsMix = MaterialBandOf(run, z);
+                // 新しい選択では、色移りの升の画素(混色の画素を除く)は、強さに依らず、選んだ領域のものだけを統計に入れる。
+                PaintPixels statsMix = PaintPixelsOf(run, z);
                 // 基準色の推定と彩度の分位は同じコア画素を数えるので、色の表があれば 1 回だけ数える
                 // (AnchorCoreCounts。出力は変わらない。個数の配列はここの終わりで返す)。
                 using (var anchorCounts = zone.autoRecolorAnchor && !zOkGray
@@ -252,20 +252,20 @@ namespace Iroca {
                 // 背景よりわずかに暗いだけの明るい対象がベタ黒へ潰れない。null のときは
                 // zRegLmid(全体中央値)へフォールバック。
                 ushort* zRegRefs = null;
-                // 成分の地図は帯の前の(硬い)選択で作る: 帯の升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
+                // 成分の地図は硬い選択で作る: 色移りの升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
                 // 硬くした強さの写しは作らず、地図を作る側が画素の印を付けるときに直に判定する(MarkComponentRow)。
                 // 元の解像度の選択を縮めた強さ(操作中)は、選んだ領域の外側の画素にも小さな値を持つので、床を過半に上げる(DownsampledMemberMin)。
-                float mapThr = zb.BandFromFull ? DownsampledMemberMin : ColorZone.MatchStrengthFloor;
+                float mapThr = zb.PaintFromFull ? DownsampledMemberMin : ColorZone.MatchStrengthFloor;
                 // 新しい選択は縁の混色(隣の色との中間)まで塗るので、成分の地色の基準は芯の画素だけで数える(細い部品の基準が
                 // 縁の明るさへ寄り、芯が部品ごとに違う明るさで塗られる)。硬くした強さではなく、選択の強さそのもので芯かを見る。
                 bool refFromCore = z.MaterialSelected;
-                BandPixels bm = default;
-                // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
+                PaintPixels tints = default;
+                // 地図は塗り先に依らない(読むのは原本・含める前の強さ・色移りの升・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
                 // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
                 bool canKeepMaps = zHasRegL && z.Memo.Serial != 0 && z.Memo.StatsReady && !(includedPx != null && z.IncludedBox.Has);
-                bool keptMaps = canKeepMaps && z.Memo.RegRef != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
+                bool keptMaps = canKeepMaps && z.Memo.RegRef != null && z.Memo.RegMapsFromFull == zb.PaintFromFull;
                 if (zHasRegL && !keptMaps) {
-                    bm = MaterialBandOf(run, z);
+                    tints = PaintPixelsOf(run, z);
                 }
                 if (keptMaps) {
                     zb.RegRefs = zRegRefs = (ushort*)s_bytePool.Rent(ComponentMapBytes(w, h));
@@ -273,7 +273,7 @@ namespace Iroca {
                 } else if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
-                    zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, null, refFromCore,
+                    zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, tints, null, refFromCore,
                         cancellationToken, palette);
                 }
 
@@ -289,24 +289,24 @@ namespace Iroca {
                 // 違う所がなだらかにつながる所を選択の境が横切ると、境に濃淡の逆転したぎざぎざの段差が出た。
                 // 含めるマスクのある無彩寄りのゾーンでだけ、地図をもう 1 回数える。
                 if (zHasRegL && includedPx != null && z.IncludedBox.Has) {
-                    // 帯の升の画素も、含めた画素は選ばれた扱い(includedPx を渡す)。
+                    // 色移りの升の画素も、含めた画素は選ばれた扱い(includedPx を渡す)。
                     if (zRegRefs != null) {
-                        BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
+                        BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, tints, includedPx, refFromCore,
                             cancellationToken, palette, zRegRefs);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
-                        zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
+                        zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, tints, includedPx, refFromCore,
                             cancellationToken, palette);
                     }
                 }
 
-                // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
-                if (bm.Active && zRegRefs != null) {
-                    SpreadComponentRefToBand(strength, w, h, zRegRefs, bm, zRegLmid, z.Scan, cancellationToken);
+                // 色移りの升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
+                if (tints.Active && zRegRefs != null) {
+                    SpreadComponentRefToTint(strength, w, h, zRegRefs, tints, zRegLmid, z.Scan, cancellationToken);
                 }
                 // 控えの地図は、除外にも依らない(除外する画素にも配ってある。塗らない画素の値は、後の段が読まない)。
                 if (canKeepMaps && !keptMaps && zRegRefs != null) {
-                    KeepRegMaps(z.Memo, zRegRefs, w, h, zb.BandFromFull);
+                    KeepRegMaps(z.Memo, zRegRefs, w, h, zb.PaintFromFull);
                 }
 
                 // 新しい選択では、ここまでの段(無彩の固め・デコンタミ・基準色・彩度の分位・領域 L・成分ごとの地図)が、除外を掛ける前の強さを読んだ。

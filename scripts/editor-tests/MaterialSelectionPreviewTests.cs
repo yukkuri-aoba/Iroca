@@ -119,10 +119,10 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 選択の境がなだらかな所(赤 → 青のぼかし)は、確定では「選んだ色だけを塗り先へ写して混ぜ直す」。操作中(元の解像度の選択を縮めた強さ)が
-        // 境の帯を持たないと、混ぜ直さずに塗って色がずれる(帯を捨てていたときの最大の差は 69)。
+        // 選択の境がなだらかな所(赤 → 青のぼかし)は、色移りの升の割合で塗る。操作中(元の解像度の選択を縮めた強さ)が
+        // 升を持たないと、縁を固める段や統計の数え方が確定と変わって、色がずれる。
         [Test]
-        public unsafe void ProxyFromFull_SoftEdge_IsRemixedLikeTheFinalOutput() {
+        public unsafe void ProxyFromFull_Blend_IsPaintedLikeTheFinalOutput() {
             using (MaterialSelectionFlag.On()) {
                 var image = new Color32[W * H];
                 for (int y = 0; y < H; y++) {

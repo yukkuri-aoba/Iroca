@@ -5,124 +5,102 @@ using UnityEngine;
 namespace Iroca {
     internal static unsafe partial class PixelProcessor {
         /// <summary>
-        /// 境の帯の画素の見分け(<see cref="MaterialMap.SoftEdgeBand"/>)。領域の数の配列(帯の升か)と、領域の層の画素の領域番号・種類だけを指す。
-        /// 帯の升の画素のうち、混色の画素(種類が被覆率 = 128 以上)を除くものが <see cref="Is"/>。帯が無い・旧い選択のゾーンは Active が偽。
+        /// 新しい選択のゾーンの、画素ごとの印の引き方: 画素の領域の番号から、選択が領域ごとに決めた物(<see cref="MaterialMap.RegionPaint"/>。色移りの升・統計に数えない領域)を引く。
+        /// 升が無い・旧い選択のゾーンは Active が偽。領域の数の配列と、領域の層だけを指す。
         /// </summary>
-        internal readonly struct BandPixels {
+        internal readonly struct PaintPixels {
             private readonly int* _labels;
             private readonly byte* _mix;
-            private readonly bool[] _inBand;
-            /// <summary>帯(一覧つき)と地図。合成の段が、選んでいない升の画素の「選んだ側の色」を引く。帯が無ければ null。</summary>
-            public readonly MaterialMap.SoftEdge Edge;
-            public readonly MaterialMap Map;
-            /// <summary>
-            /// 縮小の画素へ抜いた写し(<see cref="SampledBandPixels"/>)の、画素ごとの F の控え。写しでなければ null。
-            /// 写しでは、地図の控え(元の解像度の領域番号で引く)の代わりにこれを使う。
-            /// </summary>
-            public readonly uint* Sources;
-            /// <summary>新しい選択のゾーンか(帯が無くても真)。基準色の集計に、真っ黒の画素を数えない(<see cref="IsAnchorCore"/>)。</summary>
+            private readonly MaterialMap.RegionPaint _paint;
+            private readonly bool[] _tintOn;
+            /// <summary>新しい選択のゾーンか(印が 1 つも無くても真)。基準色の集計に、真っ黒の画素を数えない(<see cref="IsAnchorCore"/>)。</summary>
             public readonly bool Material;
-            /// <summary>帯の無い、新しい選択のゾーン。</summary>
-            public static BandPixels WithoutBand => new BandPixels(null, null, null, null, null);
-            public BandPixels(int* labels, byte* mix, bool[] inBand, MaterialMap.SoftEdge edge, MaterialMap map, uint* sources = null) {
+            /// <summary>印の無い、新しい選択のゾーン。</summary>
+            public static PaintPixels Unmarked => new PaintPixels(null, null, null);
+            public PaintPixels(int* labels, byte* mix, MaterialMap.RegionPaint paint) {
                 Material = true;
-                Sources = sources;
                 _labels = labels;
                 _mix = mix;
-                _inBand = inBand;
-                Edge = edge;
-                Map = map;
+                _paint = paint;
+                _tintOn = paint?.Tint?.On;
             }
-            public bool Active => _inBand != null;
-            public bool Is(int i) => _inBand[_labels[i]] && _mix[i] < RegionMap.MixCoverageMin;
+            /// <summary>色移りの升があるか。</summary>
+            public bool Active => _tintOn != null;
+            /// <summary>色移りの升の画素(混色の画素も含む。Active のときだけ)。混色帯・淡い地・縁の置き換えより、升の式を優先する。</summary>
+            public bool IsTint(int i) => _tintOn[_labels[i]];
+            /// <summary>色移りの升の画素のうち、混色の画素(種類が被覆率 = 128 以上)を除くもの(Active のときだけ)。</summary>
+            public bool IsPlainTint(int i) => IsTint(i) && _mix[i] < RegionMap.MixCoverageMin;
+            /// <summary>画素の升の式(<see cref="IsTint"/> が真の画素だけ)。</summary>
+            public ref readonly MaterialMap.TintCell CellAt(int i) => ref _paint.Tint.Cells[_labels[i]];
             public int LabelAt(int i) => _labels[i];
-            /// <summary>色移りの升の画素(混色の画素も含む)。混色帯・淡い地・縁の置き換えより色移りの式を優先する。</summary>
-            public bool IsTint(int i) => Edge.TintOn != null && Edge.TintOn[_labels[i]];
             /// <summary>
-            /// 強さを選択の段が最終の値として決めていて、後ろの段(デコンタミの縁の候補・無彩の固め・混色帯の縁の候補・コンポーズの混ぜ直しの分岐)が
-            /// 上書きしてはいけない画素。境の帯の升の画素(<see cref="Is"/>)と、色移りの升の画素(<see cref="IsTint"/>。混色の画素 Mix 128 以上を含む。
-            /// 升の式の割合 b や、相手が別の部品のときに掛けた被覆率が強さに入っている)。
+            /// 後ろの段(デコンタミの縁の候補・無彩の固め・混色帯の縁の候補)が画素 i の強さを固めてよいか・縁の候補にしてよいか。色移りの升の画素(混色の画素も含む。
+            /// 升の式の割合や、相手が別の部品のときに掛けた被覆率が強さに入っている)だけ偽: 選択の段が最終の値を決めている。
+            /// 升が無い・旧い選択のゾーンではいつも真。再着色の段が強さを書き換える所は、必ずここで確かめる(source_checks が見張る)。
             /// </summary>
-            public bool IsSettled(int i) => Is(i) || IsTint(i);
-            /// <summary>
-            /// 後ろの段が画素 i の強さを固めてよいか・縁の候補にしてよいか。選択が最終の値を決めた画素(<see cref="IsSettled"/>)だけ偽。
-            /// 帯が無い・旧い選択のゾーンではいつも真。再着色の段が強さを書き換える所は、必ずここで確かめる(source_checks が見張る)。
-            /// </summary>
-            public bool MayAdjust(int i) => !Active || !IsSettled(i);
-            /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.SoftEdge.Uncounted"/>)か。</summary>
-            public bool IsUncounted(int i) => HasUncounted && Edge.Uncounted[_labels[i]];
-            public bool HasUncounted => Edge != null && Edge.Uncounted != null;
-            /// <summary>画素の領域が選ばれているか(帯があるときだけ。領域の数の表から引く)。</summary>
-            public bool SelectedAt(int i) => Edge.Selected[_labels[i]];
+            public bool MayAdjust(int i) => !Active || !IsTint(i);
+            /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.RegionPaint.Uncounted"/>)か。</summary>
+            public bool IsUncounted(int i) => HasUncounted && _paint.Uncounted[_labels[i]];
+            public bool HasUncounted => _paint != null && _paint.Uncounted != null;
+            /// <summary>画素の領域が選ばれているか(Active のときだけ)。</summary>
+            public bool SelectedAt(int i) => _paint.Selected[_labels[i]];
         }
 
         /// <summary>
-        /// 新しい選択のゾーンの、境の帯の画素の見分け。旧い選択・帯が無いときは無効。選択が帯を決めていればそれを、
-        /// 選択キャッシュから戻したときは、項目が覚えている帯か、同じ地図と選択で作り直したもの(同じ結果)を使う。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
+        /// 新しい選択のゾーンの、画素ごとの印の引き方。旧い選択では無効。選択が決めた物があればそれを、
+        /// 選択キャッシュから戻したときは、項目が覚えている物か、同じ地図と選択で作り直したもの(同じ結果)を使う。地図は処理(選択キャッシュがあればキャッシュ)が持つものを使い、無ければ作る。
         /// 画素数の大きさの配列は作らない。
         /// </summary>
-        private static BandPixels MaterialBandOf(RunContext run, ZoneState z, bool needSources = false) {
+        private static PaintPixels PaintPixelsOf(RunContext run, ZoneState z) {
             if (!z.MaterialSelected) {
                 return default;
             }
             Color32* original = run.Original;
             int w = run.W, h = run.H;
             ZoneBuffers zb = z.Buffers;
-            if (zb.BandFromFull) {
-                return MaterialBandFromFull(run, z, needSources);
+            if (zb.PaintFromFull) {
+                return PaintPixelsFromFull(run, z);
             }
             var scene = run.Materials ??= run.SelectionCache != null
                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
                 : new MaterialScene(original, w, h);
-            if (!zb.BandKnown) {
-                if (!scene.HeldBandOf(zb.Kept, out zb.Band)) {
-                    zb.Band = DecideMaterialRegions(scene, z.Zone, w, h, original).Edge;
+            if (!zb.PaintKnown) {
+                if (!scene.PaintOf(zb.Kept, out zb.Paint)) {
+                    zb.Paint = DecideMaterialRegions(scene, z.Zone, w, h).Paint;
                 }
-                zb.BandKnown = true;
+                zb.PaintKnown = true;
             }
-            return zb.Band == null ? BandPixels.WithoutBand : new BandPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Band.InBand, zb.Band, scene.Materials);
+            return zb.Paint == null ? PaintPixels.Unmarked : new PaintPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Paint);
         }
 
         /// <summary>
-        /// 操作中の処理で、元の解像度で選んだゾーンの境の帯を、縮小の画素へ写したもの。帯(領域の数の表)は元の解像度の地図のものを参照し、
-        /// 画素ごとの値は <see cref="SampledBandPixels"/> が持つ。段の控え(<see cref="StageMemo"/>)に入れるので、選択が同じ間
-        /// (塗り先の色だけ変えたコマ)は作り直さない。
+        /// 操作中の処理で、元の解像度で選んだゾーンの、領域ごとの印(元の解像度の地図の領域の物)と、それを縮小の画素から引くための写し。
+        /// 段の控え(<see cref="StageMemo"/>)に入れるので、選択が同じ間(塗り先の色だけ変えたコマ)は作り直さない。
         /// </summary>
-        private sealed class SampledBand {
-            internal readonly MaterialMap.SoftEdge Edge;   // null = このゾーンに帯は無い
-            internal readonly MaterialMap Map;
-            internal readonly SampledBandPixels Pixels;     // 参照を 1 つ持つ(Edge が null なら null)
+        private sealed class SampledPaint {
+            internal readonly MaterialMap.RegionPaint Paint;    // null = このゾーンに印は無い
+            internal readonly SampledRegions Regions;           // 参照を 1 つ持つ(Paint が null なら null)
 
-            internal SampledBand(MaterialMap.SoftEdge edge, MaterialMap map, SampledBandPixels pixels) {
-                Edge = edge;
-                Map = map;
-                Pixels = pixels;
+            internal SampledPaint(MaterialMap.RegionPaint paint, SampledRegions regions) {
+                Paint = paint;
+                Regions = regions;
             }
-            internal long Bytes => Pixels?.Bytes ?? 0;
-            internal void Release() => Pixels?.Release();
+            internal long Bytes => Regions?.Bytes ?? 0;
+            internal void Release() => Regions?.Release();
         }
 
         /// <summary>
-        /// 縮小の画素ごとの、元の解像度の地図の領域番号・種類(1 画素ずつ抜いた写し。<see cref="PointSampleIndex"/>)と、合成の段が求めた
-        /// 「選んだ側の色 F」(<see cref="SoftEdgePairMemo.Pack"/>。0 = まだ)。F は (帯の一覧・幅・倍率, 領域, 縮小の画素の色) だけで決まり、
-        /// 縮小の画素の色は原本と寸法で決まるので、帯の一覧が同じ間(許容範囲だけ動かして選ぶ領域が変わらないコマ)は使い回せる。
-        /// 控えは元の解像度の地図(<see cref="MaterialScene"/>)が持ち、地図と一緒に手放す。同じ画素へ別の処理が書いても同じ値になる。
+        /// 縮小の画素ごとの、元の解像度の地図の領域番号・種類(1 画素ずつ抜いた写し。<see cref="PointSampleIndex"/>)。原本と寸法だけで決まるので、
+        /// 全部のゾーン・コマで使い回せる。元の解像度の地図(<see cref="MaterialScene"/>)が持ち、地図と一緒に手放す。
         /// </summary>
-        internal sealed class SampledBandPixels {
-            private readonly SoftEdgeRegion[] _table;
-            private readonly double _width, _lambda;
+        internal sealed class SampledRegions {
             private readonly int _w, _h;
-            private readonly NativeBuffer _buffer;          // 領域番号(int)・F(uint)・種類(byte)の順。どれも縮小の画素数ぶん
+            private readonly NativeBuffer _buffer;          // 領域番号(int)・種類(byte)の順。どちらも縮小の画素数ぶん
 
-            internal SampledBandPixels(MaterialMap.SoftEdge edge, RegionMap regions, int fullW, int fullH, int w, int h) {
-                _table = edge.Table;
-                _width = edge.Width;
-                _lambda = edge.Lambda;
+            internal SampledRegions(RegionMap regions, int fullW, int fullH, int w, int h) {
                 _w = w;
                 _h = h;
-                int len = w * h;
-                _buffer = new NativeBuffer((long)len * (sizeof(int) + sizeof(uint) + sizeof(byte)), NativeUsage.Selection);
-                new System.Span<uint>(Sources, len).Clear();
+                _buffer = new NativeBuffer((long)w * h * (sizeof(int) + sizeof(byte)), NativeUsage.Selection);
                 float scale = fullW >= fullH ? w / (float)fullW : h / (float)fullH;
                 int* labels = Labels, srcLabels = regions.Labels;
                 byte* mix = Mix, srcMix = regions.Mix;
@@ -136,20 +114,13 @@ namespace Iroca {
                 });
             }
 
-            internal bool Matches(MaterialMap.SoftEdge edge, int w, int h) =>
-                ReferenceEquals(_table, edge.Table)
-                && _width == edge.Width && _lambda == edge.Lambda && _w == w && _h == h;
+            internal bool IsOf(int w, int h) => _w == w && _h == h;
 
             internal int* Labels => (int*)_buffer.Ptr;
-            internal uint* Sources => (uint*)_buffer.Ptr + (long)_w * _h;
-            internal byte* Mix => (byte*)((uint*)_buffer.Ptr + 2L * _w * _h);
+            internal byte* Mix => (byte*)((int*)_buffer.Ptr + (long)_w * _h);
             internal long Bytes => _buffer.Bytes;
 
-            /// <summary>塗る画素の、まだ求めていない F をまとめて求める(<see cref="MaterialMap.FillSources"/>)。original・strength は縮小の画素とその強さ。</summary>
-            internal void FillSources(MaterialMap map, MaterialMap.SoftEdge edge, Color32* original, float* strength) {
-                map.FillSources(edge, Labels, (byte*)original, _w, _h, strength, RecolorMinStrength, Sources);
-            }
-            internal SampledBandPixels AddRef() {
+            internal SampledRegions AddRef() {
                 _buffer.AddRef();
                 return this;
             }
@@ -157,32 +128,21 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 操作中の処理で、元の解像度で選んだゾーンの境の帯(<see cref="SampledBand"/>)。段の控えにあればそれを使う。無ければ、同じコマの
-        /// 元の解像度の選択が決めた帯(<see cref="ZoneBuffers.Band"/>。分からなければ、同じ地図と選択で決め直す)を縮小の画素へ写す。
-        /// needSources = 画素ごとの F を読む(合成の段)。まだなら、ここでまとめて求める。
+        /// 操作中の処理で、元の解像度で選んだゾーンの、画素ごとの印の引き方(<see cref="SampledPaint"/>)。段の控えにあればそれを使う。無ければ、同じコマの
+        /// 元の解像度の選択が決めた物(<see cref="ZoneBuffers.Paint"/>。分からなければ、同じ地図と選択で決め直す)を縮小の画素から引けるようにする。
         /// </summary>
-        private static BandPixels MaterialBandFromFull(RunContext run, ZoneState z, bool needSources) {
-            SampledBand band = z.Memo.Band;
-            if (band == null) {
+        private static PaintPixels PaintPixelsFromFull(RunContext run, ZoneState z) {
+            SampledPaint sampled = z.Memo.Paint;
+            if (sampled == null) {
                 ZoneBuffers zb = z.Buffers;
-                var fs = run.FullSource;
-                Color32* full = fs.Pixels;
-                int fw = fs.W, fh = fs.H;
                 MaterialScene scene = FullMaterialsOf(run);
-                if (!zb.BandKnown) {
-                    zb.Band = DecideMaterialRegions(scene, z.Zone, fw, fh, full).Edge;
-                    zb.BandKnown = true;
+                if (!zb.PaintKnown) {
+                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.FullSource.W, run.FullSource.H).Paint;
+                    zb.PaintKnown = true;
                 }
-                band = z.Memo.Band = new SampledBand(zb.Band, scene.Materials,
-                    zb.Band != null ? scene.AcquireSampledBand(zb.Band, run.W, run.H) : null);
+                sampled = z.Memo.Paint = new SampledPaint(zb.Paint, zb.Paint != null ? scene.AcquireSampled(run.W, run.H) : null);
             }
-            if (band.Edge == null) {
-                return BandPixels.WithoutBand;
-            }
-            if (needSources) {
-                band.Pixels.FillSources(band.Map, band.Edge, run.Original, z.Strength);
-            }
-            return new BandPixels(band.Pixels.Labels, band.Pixels.Mix, band.Edge.InBand, band.Edge, band.Map, band.Pixels.Sources);
+            return sampled.Paint == null ? PaintPixels.Unmarked : new PaintPixels(sampled.Regions.Labels, sampled.Regions.Mix, sampled.Paint);
         }
 
         /// <summary>
@@ -252,7 +212,7 @@ namespace Iroca {
                         // 解析(塗り先に依らない)。結果の並びと範囲は段の控えへ(0.5.0 の E2・E1)。
                         ThinLeftover thin = default;
                         // 元の解像度の選択を縮めたゾーン(操作中)では、細い画素も選択が決めた割合で塗る。縮小した画像の地図は作らない。
-                        if (z.MaterialSelected && !z.Buffers.BandFromFull) {
+                        if (z.MaterialSelected && !z.Buffers.PaintFromFull) {
                             var materialScene = run.Materials ??= run.SelectionCache != null
                                 ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(originalPixels, w, h), run.Ct)
                                 : new MaterialScene(originalPixels, w, h);
@@ -265,19 +225,19 @@ namespace Iroca {
                                 builder, mixAlpha,
                                 rcMinX, rcMinY, rcMaxX, rcMaxY,
                                 out memo.MixMinX, out memo.MixMinY, out memo.MixMaxX, out memo.MixMaxY,
-                                mixExcluded, cancellationToken, zone, thin, z.MaterialSelected, MaterialBandOf(run, z));
+                                mixExcluded, cancellationToken, zone, thin, z.MaterialSelected, PaintPixelsOf(run, z));
                             if (z.MaterialSelected) {
                                 var rowCount = new int[rcMaxY - rcMinY + 2];
                                 fixed (int* rows = rowCount) {
                                     AnalyzeShareEdges(originalPixels, strengthForRecolor, mixAlpha, w, h, decontaminationRadius, zRegRefs, includedPx,
-                                        builder, rows, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
+                                        builder, rows, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, PaintPixelsOf(run, z), po);
                                 }
                             }
                             memo.Mix = builder.Build();
                         }
                         _sub.Mark(SpMixBand);
                         // 淡い地の被覆率: 混色帯の後に、選択が淡い勾配の途中で切れている所の塗りを弱める(PixelProcessor.PaleGround.cs)。
-                        // 新しい選択では、境の帯が強さを連続に決めているので要らない。
+                        // 新しい選択では、色移りの升が強さを連続に決めているので要らない。
                         if (!z.MaterialSelected) {
                             PaleGroundResult pg = AnalyzePaleGround(originalPixels, strengthForRecolor, mixAlpha,
                                 memo.MixMinX, memo.MixMinY, memo.MixMaxX, memo.MixMaxY, w, h,
@@ -318,7 +278,7 @@ namespace Iroca {
                             int rows = rcMaxY - rcMinY + 1, minY = rcMinY;
                             memo.MixRows = new PaintList<int>(rows + 1);
                             AnalyzeShareEdges(originalPixels, strengthForRecolor, null, w, h, decontaminationRadius, zRegRefs, includedPx,
-                                builder, memo.MixRows.Items, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
+                                builder, memo.MixRows.Items, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, PaintPixelsOf(run, z), po);
                             memo.Mix = builder.BuildByRow(memo.MixRows.Items, rows, e => e.Index / w - minY);
                         }
                         memo.MixMinX = rcMinX; memo.MixMinY = rcMinY; memo.MixMaxX = rcMaxX; memo.MixMaxY = rcMaxY;

@@ -37,7 +37,7 @@ namespace Iroca {
         /// <summary>領域ごとの TSV(領域番号・面積・代表色・素材・入った段・外した段・理由の段・理由・量・しきい・最後に試した段と理由・旗・選択段の強さの平均)。</summary>
         private static void WriteMaterialTraceTsv(string path, MaterialTrace tr) {
             var sb = new StringBuilder();
-            sb.Append("region\tarea\trgb\tmaterial\tenter\tdrop\treason_stage\treason\tvalue\tlimit\tlast_stage\tlast_reason\tkept_out\tfinal\ttint\tband\tglint_e\tmean_strength\n");
+            sb.Append("region\tarea\trgb\tmaterial\tenter\tdrop\treason_stage\treason\tvalue\tlimit\tlast_stage\tlast_reason\tkept_out\tfinal\ttint\tglint_e\tmean_strength\n");
             for (int r = 1; r < tr.Count; r++) {
                 byte fl = tr.Flags[r];
                 sb.Append(r).Append('\t').Append(tr.Area[r]).Append('\t')
@@ -53,7 +53,6 @@ namespace Iroca {
                     .Append((fl & MaterialTrace.FlagKeptOut) != 0 ? 1 : 0).Append('\t')
                     .Append((fl & MaterialTrace.FlagFinal) != 0 ? 1 : 0).Append('\t')
                     .Append((fl & MaterialTrace.FlagTint) != 0 ? 1 : 0).Append('\t')
-                    .Append((fl & MaterialTrace.FlagBand) != 0 ? 1 : 0).Append('\t')
                     .Append((fl & MaterialTrace.FlagDecisive) != 0 ? 1 : 0).Append('\t')
                     .Append(F(tr.MeanStrength[r])).Append('\n');
             }

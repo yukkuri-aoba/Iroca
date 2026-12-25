@@ -42,7 +42,7 @@ namespace Iroca {
             public SelectionCache SelectionCache;
             // 新しい選択(T5)の領域と素材の地図(使うときに作り、処理の終わりに手放す。RunMaterialSelection)。
             public MaterialScene Materials;
-            // 操作中の処理が、元の解像度で選んだゾーンの境の帯を引くための、元の解像度の地図(MaterialBandOf。持ち方は Materials と同じ)。
+            // 操作中の処理が、元の解像度で選んだゾーンの領域ごとの印を引くための、元の解像度の地図(PaintPixelsOf。持ち方は Materials と同じ)。
             public MaterialScene FullMaterials;
             // 段の控え(StageMemo)の鍵の 1 つ: 処理を終えた上のゾーンの控えの番号(上から順。添えない控えは 0)。
             // 上のゾーンの占有率(Claimed)が控えの判定に入るので、上が同じ控えのときだけ下の控えを使う。
@@ -134,9 +134,9 @@ namespace Iroca {
             /// <summary>この手の控えの鍵と、選択を決めた材料(決めていなければ null)。</summary>
             public string Key;
             public SelectionCache.DecisionNote Note;
-            /// <summary>選択を決めた境の帯(BandKnown が偽なら、決めた帯が分からない。Band の null は「帯が無い」)。</summary>
-            public MaterialMap.SoftEdge Band;
-            public bool BandKnown;
+            /// <summary>選択が決めた領域ごとの印(PaintKnown が偽なら、まだ分からない。Paint の null は「印が無い」)。</summary>
+            public MaterialMap.RegionPaint Paint;
+            public bool PaintKnown;
 
             /// <summary>地図 scene・元の解像度の選択の鍵 fullKey の強さを控えていれば取り出す。</summary>
             public bool TryServe(MaterialScene scene, string fullKey) {
@@ -148,14 +148,14 @@ namespace Iroca {
                 if (!TryCopy()) {
                     return false;
                 }
-                KnowBand(scene, Cache.DecisionOf(ZoneId, EntryId));
+                KnowPaint(scene, Cache.DecisionOf(ZoneId, EntryId));
                 return true;
             }
 
-            /// <summary>取り出した選択を決めた材料 decision の境の帯を地図がまだ持っていれば、それを使う(領域の選択からやり直さない)。</summary>
-            public void KnowBand(MaterialScene scene, SelectionCache.DecisionNote decision) {
-                if (!BandKnown) {
-                    BandKnown = scene.HeldBandOf(decision, out Band);
+            /// <summary>取り出した選択を決めた材料 decision の領域ごとの印を使う(領域の選択からやり直さない)。</summary>
+            public void KnowPaint(MaterialScene scene, SelectionCache.DecisionNote decision) {
+                if (!PaintKnown) {
+                    PaintKnown = scene.PaintOf(decision, out Paint);
                 }
             }
 
@@ -221,14 +221,14 @@ namespace Iroca {
             // 除外マスクの画素の位置。デコンタミ・混色帯・無彩のフチ消しのうち、最初に要る段が借り、どの段も自分の読む範囲を
             // 埋めてから読む(ゼロ初期化されない。前の段が埋めた所が残っていても壊れない作り)。除外マスクが無ければ借りない。
             public bool* MaskExcluded;
-            // 新しい選択の境の帯(選択が決めたもの。BandKnown が偽なら、後の段が、選択キャッシュの項目が覚えている材料 Kept から取り出すか、
+            // 新しい選択の、領域ごとの印(選択が決めたもの。PaintKnown が偽なら、後の段が、選択キャッシュの項目が覚えている材料 Kept から取り出すか、
             // 決め直す)。
-            public MaterialMap.SoftEdge Band;
-            public bool BandKnown;
+            public MaterialMap.RegionPaint Paint;
+            public bool PaintKnown;
             public SelectionCache.DecisionNote Kept;
-            // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。縮めた 1 画素の中で塗る画素が占める割合なので、1 に固める段は掛けない。境の帯も元の解像度の地図から引き、縮小の画素への写し
-            // (SampledBand)を段の控えに持つ(MaterialBandOf)。Band・BandKnown は元の解像度の帯を指す。
-            public bool BandFromFull;
+            // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。縮めた 1 画素の中で塗る画素が占める割合なので、1 に固める段は掛けない。領域ごとの印も元の解像度の地図から引き、縮小の画素への写し
+            // (SampledPaint)を段の控えに持つ(PaintPixelsOf)。Paint・PaintKnown は元の解像度の領域の物を指す。
+            public bool PaintFromFull;
             // 混色帯の被覆率(AnalyzeMixtureBand が書き、淡い地の段が読む。混色帯モードのゾーンだけ)。解析が終わったら返す。後の段は並びの方(StageMemo.Mix)を読む。
             // この 2 つも、ゾーンの中で書いてから読み、ゾーンの後に読む所は無い。2026-11-13 まで 1 回の処理の終わりまで
             // 持っていたので、続くゾーンの選択の間も寝ていた(4K で最大 80MB・8K で最大 320MB)。
@@ -335,8 +335,8 @@ namespace Iroca {
 
         /// <summary>
         /// 選択と再着色の境目(0.4.0 の計画の 3-7a)。選択(<see cref="RunSelection"/>・<see cref="RunMaterialSelection"/>)は、
-        /// どちらもこの形で出す。旧い選択では、再着色の段が選択から読むのはこれだけ。新しい選択では、ほかに境の帯
-        /// (<see cref="MaterialBandOf"/>)・素材の色(<see cref="ZoneState.MaterialColor"/>)・領域の地図が説明しなかった細い画素
+        /// どちらもこの形で出す。旧い選択では、再着色の段が選択から読むのはこれだけ。新しい選択では、ほかに領域ごとの印(色移りの升など)
+        /// (<see cref="PaintPixelsOf"/>)・素材の色(<see cref="ZoneState.MaterialColor"/>)・領域の地図が説明しなかった細い画素
         /// (ThinLeftoverOf)を読む。強さだけでは、縁の混色を元の色へ分けられないため。
         /// </summary>
         private struct SelectionResult {

@@ -25,7 +25,7 @@ namespace Iroca {
         /// 処理の間はいつも 1 つある(<see cref="ZoneState.Memo"/>)。判定の段はここへ書き、塗りの段はここから読む。
         /// <list type="bullet">
         /// <item>判定(塗り先を読まない): 無彩の固めとデコンタミの後の強さ、デコンタミの縁の並び、基準色と領域 L(<see cref="StatsAnalysis"/>)、
-        ///   混色帯の並びと範囲、無彩のフチ消しの並び、操作中の境の帯の写し(<see cref="SampledBand"/>)。</item>
+        ///   混色帯の並びと範囲、無彩のフチ消しの並び、操作中の領域ごとの印と写し(<see cref="SampledPaint"/>)。</item>
         /// <item>塗り(塗り先で決まる最後の式): デコンタミの縁の色、成分の地図(色だけの手が続くときは畳んで持つ。<see cref="RegRef"/>)と含めるの適用、
         ///   再着色のパラメータ、混色帯の塗り、合成、フチ消しの塗り。</item>
         /// </list>
@@ -52,7 +52,7 @@ namespace Iroca {
             internal bool Ready;
 
             /// <summary>
-            /// マスクに依らない判定(<see cref="Strength"/>・<see cref="Stats"/>・<see cref="RegRef"/>・<see cref="Band"/>)が、前の手の控えのもの。<see cref="Ready"/> が偽でも
+            /// マスクに依らない判定(<see cref="Strength"/>・<see cref="Stats"/>・<see cref="RegRef"/>・<see cref="Paint"/>)が、前の手の控えのもの。<see cref="Ready"/> が偽でも
             /// これが真なら、混色帯とフチ消しの判定だけを回す(除外・含めるマスクだけが変わった手。<see cref="TakeStats"/>)。
             /// </summary>
             internal bool StatsReady;
@@ -65,10 +65,10 @@ namespace Iroca {
             internal int MixMinX, MixMinY, MixMaxX, MixMaxY; // 混色帯が書いた範囲
             internal PaintList<int> MixRows;              // Mix は行の順・行の中は左から順で、行 MixMinY + r は [r] 番目から [r + 1] 番目の手前まで(混色帯が走らなければ null)
             internal PaintList<EdgePaint> Fringe;         // 無彩のフチ消し(走らなければ null)
-            internal SampledBand Band;                    // 操作中に元の解像度の地図から引いた境の帯(それ以外の道・まだ引いていないなら null)
+            internal SampledPaint Paint;                  // 操作中に元の解像度の地図から引いた領域ごとの印(それ以外の道・まだ引いていないなら null)
 
             /// <summary>
-            /// 成分ごとの地色の基準の地図(中央値と白側の余白。境の帯へ配った後)。塗り先に依らないが、4096 で 1 枚 64MB あり、許容範囲を動かしている間は
+            /// 成分ごとの地色の基準の地図(中央値と白側の余白。色移りの升へ配った後)。塗り先に依らないが、4096 で 1 枚 64MB あり、許容範囲を動かしている間は
             /// 使い回せないので、同じ控えを 2 回目に使った手(色だけ変えた手)で初めて畳んで持つ。まだ持っていないなら null。
             /// </summary>
             internal NativeRunLengthFloats RegRef;
@@ -115,16 +115,16 @@ namespace Iroca {
                 Stats = from.Stats;
                 RegRef = from.RegRef;
                 RegMapsFromFull = from.RegMapsFromFull;
-                Band = from.Band;
+                Paint = from.Paint;
                 from.Strength = null;
                 from.RegRef = null;
-                from.Band = null;
+                from.Paint = null;
                 StatsReady = true;
             }
 
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
             internal override long Bytes =>
-                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (MixRows?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Band?.Bytes ?? 0)
+                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (MixRows?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Paint?.Bytes ?? 0)
                 + (RegRef?.Bytes ?? 0);
 
             internal override void Release() {
@@ -136,7 +136,7 @@ namespace Iroca {
                 Mix?.Release();
                 MixRows?.Release();
                 Fringe?.Release();
-                Band?.Release();
+                Paint?.Release();
                 RegRef?.Release();
                 _include?.Release();
                 _common?.Release();
@@ -146,7 +146,7 @@ namespace Iroca {
                 Mix = null;
                 MixRows = null;
                 Fringe = null;
-                Band = null;
+                Paint = null;
                 RegRef = null;
             }
 

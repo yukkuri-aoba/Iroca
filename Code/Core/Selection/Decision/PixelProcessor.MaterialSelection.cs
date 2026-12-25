@@ -41,13 +41,8 @@ namespace Iroca
             public void Dispose()
             {
                 if (Interlocked.Decrement(ref _refs) == 0) {
-                    Materials.ReleaseSoftPairs();
-                    lock (_sampledBands) {
-                        foreach (var held in _sampledBands) {
-                            held.Release();
-                        }
-                        _sampledBands.Clear();
-                    }
+                    _sampled?.Release();
+                    _sampled = null;
                     lock (_shrunk) {
                         DropShrunk(held => true);
                     }
@@ -55,36 +50,31 @@ namespace Iroca
                 }
             }
 
-            // 操作中の縮小の画素への、境の帯の写し(新しい順。SampledBandPixels)と、その数の上限(1 つ約 2.3MB。色だけ変えたコマは段の控えが持つ)。
-            private const int MaxSampledBands = 3;
-            private readonly List<SampledBandPixels> _sampledBands = new List<SampledBandPixels>();
+            // 操作中の縮小の画素への、領域の番号の写し(寸法が替わるまで使い回す)。
+            private readonly object _sampledGate = new object();
+            private SampledRegions _sampled;
 
-            /// <summary>帯 edge を縮小の画素(w × h)へ写したものを借りる(使い終わったら Release)。同じ帯の写しがあればそれを返す。</summary>
-            internal SampledBandPixels AcquireSampledBand(MaterialMap.SoftEdge edge, int w, int h) {
-                lock (_sampledBands) {
-                    int k = _sampledBands.FindIndex(b => b.Matches(edge, w, h));
-                    SampledBandPixels band = k >= 0 ? _sampledBands[k] : new SampledBandPixels(edge, Regions, Width, Height, w, h);
-                    if (k >= 0) {
-                        _sampledBands.RemoveAt(k);
+            /// <summary>領域の番号と種類を縮小の画素(w × h)へ写したものを借りる(使い終わったら Release)。</summary>
+            internal SampledRegions AcquireSampled(int w, int h) {
+                lock (_sampledGate) {
+                    if (_sampled == null || !_sampled.IsOf(w, h)) {
+                        _sampled?.Release();
+                        _sampled = null;
+                        _sampled = new SampledRegions(Regions, Width, Height, w, h);
                     }
-                    _sampledBands.Insert(0, band);
-                    if (_sampledBands.Count > MaxSampledBands) {
-                        _sampledBands[_sampledBands.Count - 1].Release();
-                        _sampledBands.RemoveAt(_sampledBands.Count - 1);
-                    }
-                    return band.AddRef();
+                    return _sampled.AddRef();
                 }
             }
 
-            // 操作中の縮小後の強さの控え(新しい順)と、その数の上限(1 つ約 1MB)。境の帯が替わる所を行き来しても作り直さないように、同じゾーンの
-            // 分も、帯と同じ数まで持つ。
+            // 操作中の縮小後の強さの控え(新しい順)と、その数の上限(1 つ約 1MB)。許容範囲を既定より下げると、部分が 1 つ外れるごとに選ぶ領域が替わる。
+            // ウィンドウのつまみの既定より下は 21 画素分なので、1 つのゾーンで行き来しても、その全部を作り直さずに済む数にする。
             private const int MaxShrunk = 24;
             private readonly List<ShrunkStrength> _shrunk = new List<ShrunkStrength>();
 
             /// <summary>
             /// ゾーンの縮小後の強さの控えを一覧から外して渡す。note と同じ材料の控えがあればそれを(same が真)、
             /// 無くて上限まで持っていれば書き直してよい一番古いものを渡す(どちらも無ければ null)。使い終わったら <see cref="PutShrunk"/> で戻すか Release する。
-            /// source = same が偽のとき、選んだ領域・帯のほかは note と同じ材料の一番新しい控え(無ければ null)。これも一覧から外して渡すので、
+            /// source = same が偽のとき、選んだ領域・色移りの升のほかは note と同じ材料の一番新しい控え(無ければ null)。これも一覧から外して渡すので、
             /// 読み終えたら先に <see cref="PutShrunk"/> で戻す。
             /// </summary>
             internal ShrunkStrength TakeShrunk(string zoneId, int w, int h, SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged,
@@ -100,7 +90,7 @@ namespace Iroca
                             source = _shrunk[from];
                             _shrunk.RemoveAt(from);
                         }
-                        if (_shrunk.FindAll(Fits).Count + (from >= 0 ? 1 : 0) >= MaterialMap.MaxBandsPerZone) {
+                        if (_shrunk.FindAll(Fits).Count + (from >= 0 ? 1 : 0) >= MaxShrunk) {
                             k = _shrunk.FindLastIndex(Fits);
                         }
                     }
@@ -121,25 +111,18 @@ namespace Iroca
                 }
             }
 
-            /// <summary>
-            /// 控えから取り出した選択を決めた材料 decision の境の帯(null = 帯は無い)。この地図のもので、帯をまだ持っているときだけ true。
-            /// 使ったことにして一番新しい所へ移す。手放した帯は使わない(組の控えの持ち主が一覧に無くなり、ゾーンを消しても返らない)。
-            /// </summary>
-            internal bool HeldBandOf(SelectionCache.DecisionNote decision, out MaterialMap.SoftEdge edge) {
-                if (decision is MaterialDecisionNote made && made.Map == Id && Materials.StillHeld(made.Edge)) {
-                    edge = made.Edge;
+            /// <summary>選択キャッシュから取り出した選択を決めた材料 decision の、領域ごとの印(null = 印は無い)。この地図のものだけ true。</summary>
+            internal bool PaintOf(SelectionCache.DecisionNote decision, out MaterialMap.RegionPaint paint) {
+                if (decision is MaterialDecisionNote made && made.Map == Id) {
+                    paint = made.Paint;
                     return true;
                 }
-                edge = null;
+                paint = null;
                 return false;
             }
 
-            /// <summary>
-            /// 動かしている間だけ持つ控えを、ゾーンの 1 つだけにする(離した後の確定から呼ぶ)。帯は、材料 used の選択の物(null なら一番新しい物)を残す。
-            /// </summary>
-            public void KeepNewest(string zoneId, SelectionCache.DecisionNote used) {
-                HeldBandOf(used, out _);
-                Materials.KeepNewestBand(zoneId);
+            /// <summary>動かしている間だけ持つ縮小後の強さの控えを、ゾーンの一番新しい 1 つだけにする(離した後の確定から呼ぶ)。</summary>
+            public void KeepNewest(string zoneId) {
                 lock (_shrunk) {
                     ShrunkStrength newest = _shrunk.Find(held => held.ZoneId == zoneId);
                     DropShrunk(held => held.ZoneId == zoneId && held != newest);
@@ -157,12 +140,12 @@ namespace Iroca
             }
 
             // 領域の選び方の控え(新しく使った順)と、その数の上限。1 つは領域の数の大きさの表が数個で、同じゾーンの間は、選んだ領域が同じ許容範囲どうしで
-            // 1 つを共有し、違う選び方も、広げる前までの表(Unwidened)は共有する。地図と一緒に手放す。数は、つまみの既定より下の全部が収まるように、帯と同じにする。
+            // 1 つを共有し、違う選び方も、広げる前までの表(Unwidened)は共有する。地図と一緒に手放す。数は、つまみの既定より下の全部が収まるように、縮小後の強さの控えと同じにする。
             private const int MaxChoices = 24;
             private readonly List<RegionChoice> _choices = new List<RegionChoice>();
 
             /// <summary>
-            /// 許容範囲より後の段(境の帯)へ渡す、領域の選び方: 領域の選択 → 色移りの升。作った後は、どの表も書き換えない。
+            /// 許容範囲より後の段へ渡す、領域の選び方: 領域の選択 → 色移りの升 → 領域ごとの印。作った後は、どの表も書き換えないので、コマの間で共有できる。
             /// </summary>
             internal sealed class RegionChoice {
                 internal string Key;            // 許容範囲のほかに選び方を決める物の全部
@@ -174,18 +157,10 @@ namespace Iroca
                 public bool[] BeforeTint, Selected;
                 /// <summary>余白として扱う領域の印(<see cref="MaterialMap.BackgroundToSkip"/>)。</summary>
                 public bool[] Margin;
-                /// <summary>色移りの升(無ければ null)。</summary>
-                public MaterialMap.Tint Tint;
-                /// <summary>この選び方で最後に仕上げた境の帯(まだなら null)。書き換えず、作るたびに差し替える。</summary>
-                public FinishedBand Band;
-            }
-
-            /// <summary>仕上げた境の帯(<see cref="MaterialBandBuild"/>)と、選び方のほかにそれを決めた物。作った後は書き換えないので、コマの間で共有できる。</summary>
-            internal sealed class FinishedBand {
-                internal Vector2 SampleUv, SeedUv;
-                internal double Width;
-                internal bool ContactAny;
-                internal MaterialMap.SoftEdge Edge;     // null = 帯は無い
+                /// <summary>ゾーンにスポイトの位置があるか(余白を統計から外すかが変わる)。</summary>
+                internal bool HasSampleUv;
+                /// <summary>領域ごとの印(色移りの升・統計に数えない領域。1 つも無ければ null)。</summary>
+                public MaterialMap.RegionPaint Paint;
             }
 
             /// <summary>
@@ -209,7 +184,7 @@ namespace Iroca
                 RegionChoice same;
                 lock (_choices) {
                     // 許容範囲が違っても、選んだ領域が同じなら、升は探し直さない。
-                    bool Same(RegionChoice c) => c.Margin == margin && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints);
+                    bool Same(RegionChoice c) => c.Margin == margin && c.HasSampleUv == zone.HasSampleUV && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints);
                     same = _choices.Find(c => c.Key == key && Same(c));
                     if (same != null) {
                         same.Tolerances.Add(tolerance);
@@ -218,19 +193,19 @@ namespace Iroca
                     }
                     same = _choices.Find(Same);
                 }
-                var made = new RegionChoice { Key = key, Margin = margin, Glints = glints, Unwidened = unwidened };
+                var made = new RegionChoice { Key = key, Margin = margin, HasSampleUv = zone.HasSampleUV, Glints = glints, Unwidened = unwidened };
                 made.Tolerances.Add(tolerance);
                 if (same != null) {
                     made.BeforeTint = same.BeforeTint;
                     made.Glint = same.Glint;
                     made.Selected = same.Selected;
-                    made.Tint = same.Tint;
-                    made.Band = same.Band;
+                    made.Paint = same.Paint;
                 } else {
                     made.BeforeTint = before;
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
-                    made.Tint = Materials.TintRegions(made.Selected, glint, null, margin);
+                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, null, margin);
+                    made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin, glints);
                 }
                 lock (_choices) {
                     _choices.Insert(0, made);
@@ -249,7 +224,6 @@ namespace Iroca
             }
 
             public void RetainZones(ICollection<string> liveZoneIds) {
-                Materials.RetainZoneBands(liveZoneIds);
                 lock (_shrunk) {
                     DropShrunk(held => !liveZoneIds.Contains(held.ZoneId));
                 }
@@ -280,7 +254,7 @@ namespace Iroca
 
         /// <summary>
         /// 操作中で、このゾーンを元の解像度で選んで縮めるか。このゾーンを元の解像度で一度でも選んだ(確定か操作中の写しが控えた)ときだけ真。
-        /// 一度も選んでいない最初の 1 回は、地図があっても縮小の道で先に出す(元の解像度の境の帯を作り終えるまで、大きな面では
+        /// 一度も選んでいない最初の 1 回は、地図があっても縮小の道で先に出す(元の解像度の選択を終えるまで、大きな面では
         /// 数秒なにも出ないため。ユーザーの判断「粗くても先に出す」)。確定が届けば置き換わり、次の操作から元の解像度で選ぶ。
         /// 確定の処理が同時に進むと途中で変わるので、ゾーンの処理の初めに 1 度だけ決める。
         /// </summary>
@@ -297,17 +271,12 @@ namespace Iroca
             return run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh), run.Ct);
         }
 
-        // 境の帯の幅(色の階調)。
-        private static double MaterialBandWidth() {
-            return MaterialMap.SoftEdgeBandWidth;
-        }
-
         /// <summary>新しい選択が領域の単位で決めたもの(<see cref="DecideMaterialRegions"/>)。画素数の大きさの配列は持たない。</summary>
         private struct MaterialDecision {
             /// <summary>硬く選んだ領域(領域番号で引く)。色移りの升に採った島は外れている。</summary>
             public bool[] Selected;
-            /// <summary>境の帯と色移りの升(どちらも無ければ null)。</summary>
-            public MaterialMap.SoftEdge Edge;
+            /// <summary>領域ごとの印(色移りの升・統計に数えない領域。1 つも無ければ null)。</summary>
+            public MaterialMap.RegionPaint Paint;
         }
 
         /// <summary>
@@ -320,52 +289,29 @@ namespace Iroca
             /// <summary>領域の番号が指す地図(<see cref="MaterialScene.Id"/>)。縮小した画像の地図と元の解像度の地図では、番号も数もたまたま同じになりうる。</summary>
             public long Map;
             public bool[] Selected;
-            public MaterialMap.SoftEdge Edge;
+            public MaterialMap.RegionPaint Paint;
 
             internal override bool SameAs(SelectionCache.DecisionNote other) {
-                return other is MaterialDecisionNote o && SameButRegions(o) && Selected.AsSpan().SequenceEqual(o.Selected) && SameEdge(Edge, o.Edge);
+                return other is MaterialDecisionNote o && SameButRegions(o) && Selected.AsSpan().SequenceEqual(o.Selected) && MaterialMap.RegionPaint.Same(Paint, o.Paint);
             }
 
-            /// <summary>選んだ領域・境の帯のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
+            /// <summary>選んだ領域・色移りの升のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
             internal bool SameButRegions(SelectionCache.DecisionNote other) {
                 return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance;
-            }
-
-            // 境の帯が同じか。帯の表は、同じ帯の間は同じ配列(作り直せば別の配列)なので、参照で比べる。色移りの升だけの帯は表が空。
-            private static bool SameEdge(MaterialMap.SoftEdge a, MaterialMap.SoftEdge b) {
-                if (a == null || b == null) {
-                    return a == b;
-                }
-                return (a.Table == b.Table || (a.Table.Length == 0 && b.Table.Length == 0)) && a.Width == b.Width && a.Lambda == b.Lambda
-                    && a.TintOn.AsSpan().SequenceEqual(b.TintOn) && a.TintR.AsSpan().SequenceEqual(b.TintR)
-                    && a.TintG.AsSpan().SequenceEqual(b.TintG) && a.TintB.AsSpan().SequenceEqual(b.TintB) && a.Uncounted.AsSpan().SequenceEqual(b.Uncounted);
             }
         }
 
         /// <summary>
-        /// 新しい選択の、領域の単位の決定: 領域の選択 → 許容 0 の扱い → 色移りの升 → 境の帯。選択(<see cref="RunMaterialSelection"/>)と、
-        /// 選択キャッシュから戻したゾーンの再着色の段(<see cref="MaterialBandOf"/>)の両方がここを通る。手順を分けて書くと、強さと帯が食い違う。
+        /// 新しい選択の、領域の単位の決定: 領域の選択 → 許容 0 の扱い → 色移りの升 → 領域ごとの印。選択(<see cref="RunMaterialSelection"/>)と、
+        /// 選択キャッシュから戻したゾーンの再着色の段(<see cref="PaintPixelsOf"/>)の両方がここを通る。手順を分けて書くと、強さと升が食い違う。
         /// 地図・ゾーンの値・原本だけで決まるので、同じ入力なら同じ結果になる。
         /// key(許容範囲を抜いた選択の鍵。null 可)があれば、領域の選び方を地図の控えから引く(<see cref="MaterialScene.ChooseRegions"/>)。
         /// </summary>
-        private static MaterialDecision DecideMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h, Color32* original,
+        private static MaterialDecision DecideMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h,
             MaterialTrace trace = null, string key = null) {
             if (key != null && trace == null && zone.tolerance > 0f && DebugCaptureHooks.Tint) {
                 MaterialScene.RegionChoice choice = scene.ChooseRegions(key, zone);
-                // 帯は、選び方が同じ間(許容範囲だけ動かして選ぶ領域が変わらないコマ)は仕上げたものをそのまま使う。
-                MaterialScene.FinishedBand band = choice.Band;
-                double width = MaterialBandWidth();
-                if (band == null || !band.SampleUv.Equals(zone.sampleUV) || !band.SeedUv.Equals(zone.seedUV) || band.Width != width
-                    || band.ContactAny != DebugCaptureHooks.SoftEdgeAny || !scene.Materials.StillHeld(band.Edge)) {
-                    choice.Band = band = new MaterialScene.FinishedBand {
-                        SampleUv = zone.sampleUV, SeedUv = zone.seedUV, Width = width, ContactAny = DebugCaptureHooks.SoftEdgeAny,
-                        Edge = MaterialBandBuild(scene, zone, choice.Selected, choice.Tint, choice.Margin, choice.Glints, w, h, original),
-                    };
-                }
-                return new MaterialDecision {
-                    Selected = choice.Selected,
-                    Edge = band.Edge,
-                };
+                return new MaterialDecision { Selected = choice.Selected, Paint = choice.Paint };
             }
             var glints = new bool[scene.Materials.MaterialOfRegion.Length];
             bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace, glints);
@@ -373,72 +319,24 @@ namespace Iroca
             if (zone.tolerance <= 0f) {
                 Array.Clear(selected, 0, selected.Length);
             }
-            // 境の帯: 選択が、なだらかな接触の上で終わる所は、強さを近くの領域の色への近さの比で連続に決める(選んだ升の画素も対象)。
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
             MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin) : null;
-            return new MaterialDecision {
-                Selected = selected,
-                Edge = MaterialBandBuild(scene, zone, selected, tint, margin, glints, w, h, original),
-            };
+            return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin, glints) };
         }
 
-        // 升の無い帯(色移りの升・余白の印だけを載せる入れ物)。
-        private static MaterialMap.SoftEdge EmptyBand(bool[] selected) {
-            return new MaterialMap.SoftEdge {
-                Listed = new bool[selected.Length], Selected = (bool[])selected.Clone(), InBand = new bool[selected.Length],
-                Table = new SoftEdgeRegion[0],
-                Width = MaterialBandWidth(),
-            };
-        }
-
-        /// <summary>
-        /// 境の帯を作り、クリックした色(スポイト位置・シード位置の画素)が選んだ側と少なくとも五分になる倍率 λ を決める
-        /// (<see cref="MaterialMap.SoftEdgeClickLambda"/>。位置が無い経路は λ = 1)。
-        /// </summary>
-        private static MaterialMap.SoftEdge MaterialBandBuild(MaterialScene scene, ColorZone zone, bool[] selected, MaterialMap.Tint tint, bool[] margin, bool[] glints, int w, int h, Color32* original)
-        {
-            MaterialMap.SoftEdge edge = scene.Materials.SoftEdgeBand(selected, MaterialBandWidth(), zone.id);
-            // 色移りの升: 選んだ素材よりはっきり淡い領域は、選んだ色と白の混色として、画素ごとの割合で塗る。境の帯が無くても、空の帯(升なし)に載せる。
-            if (tint != null) {
-                edge ??= EmptyBand(selected);
-                edge.TintOn = tint.On; edge.TintR = tint.R; edge.TintG = tint.G; edge.TintB = tint.B;
-                for (int r = 1; r < tint.On.Length; r++) {
-                    if (tint.On[r]) {
-                        edge.InBand[r] = true;
-                    }
-                }
-                DebugCaptureHooks.SoftEdgeNote?.Invoke($"[tint] regions {tint.Count} area {tint.Area}");
-            }
+        /// <summary>選んだ領域 selected・色移りの升 tint(null 可)・余白 margin(null 可)・ツヤとして足した領域 glints を、強さと再着色の段が読む形にする。升も数えない領域も無ければ null。</summary>
+        private static MaterialMap.RegionPaint BuildRegionPaint(ColorZone zone, bool[] selected, MaterialMap.Tint tint, bool[] margin, bool[] glints) {
             // 選んだ素材と同じ色の余白: 布と地続きのことがあり(白い余白に描いた白い布)、画素だけでは見分けられないので、塗る(MaterialStrengthRows)。
             // ただし広いので、基準色や部品ごとの明るさには数えない。ツヤとして足した領域も数えない(数の多い白い柄を足すと、押した地の色が基準から外れる)。
+            bool[] uncounted = null;
             for (int r = 1; r < selected.Length; r++) {
                 if (selected[r] && (glints[r] || (margin != null && zone.HasSampleUV && margin[r]))) {
-                    edge ??= EmptyBand(selected);
-                    edge.Uncounted ??= new bool[selected.Length];
-                    edge.Uncounted[r] = true;
+                    uncounted ??= new bool[selected.Length];
+                    uncounted[r] = true;
                 }
             }
-            if (edge == null) {
-                return edge;
-            }
-            int* labels = scene.Regions.Labels;
-            double lambda = MaterialMap.ClickEvenOdds;
-            for (int s = 0; s < 2; s++) {
-                UnityEngine.Vector2 uv = s == 0 ? zone.sampleUV : zone.seedUV;
-                if (!(uv.x >= 0f)) {
-                    continue;
-                }
-                PreviewCoords.UvToPixel(uv.x, uv.y, w, h, out int x, out int y);
-                int i = y * w + x;
-                Color32 c = original[i];
-                lambda = Math.Max(lambda, scene.Materials.SoftEdgeClickLambda(edge, labels[i], c.r, c.g, c.b));
-            }
-            edge.Lambda = lambda;
-            if (lambda > 1.0) {
-                DebugCaptureHooks.SoftEdgeNote?.Invoke($"[soft-edge] click lambda {lambda:G6}");
-            }
-            return edge;
+            return tint == null && uncounted == null ? null : new MaterialMap.RegionPaint { Selected = selected, Tint = tint, Uncounted = uncounted };
         }
 
         // 除外マスクがどう変わっても、保存した選択を使ってよいか。新しい選択の強さが除外を読むのは、シードから先を切る壁(CutBehindExclusion)だけなので、壁の要らないゾーンでは、
@@ -496,7 +394,7 @@ namespace Iroca
                         }
                         // 選択を決めた材料も、縮小後の強さと一緒に控える。無いと、塗り先の色だけ動かすコマが領域を毎回決め直す。
                         probe.Note ??= selectionCache.DecisionOf(zone.id, readEntryId);
-                        probe.KnowBand(run.Materials, probe.Note);
+                        probe.KnowPaint(run.Materials, probe.Note);
                         return new SelectionResult { Served = true };
                     }
                     float* restored = zb.Strength = s_floatPool.Rent(len);
@@ -513,7 +411,7 @@ namespace Iroca
                 SelectionResult? kept = tryKept();
                 if (kept.HasValue) {
                     if (probe == null) {
-                        selectionCache.SettleZone(zone.id, zb.Kept);
+                        selectionCache.SettleZone(zone.id);
                     }
                     return kept.Value;
                 }
@@ -524,25 +422,25 @@ namespace Iroca
             RegionMap regions = scene.Regions;
             // 追跡(新しい選択の領域ごとの理由)は、デバッグの記録があるときだけ作る。無ければ null で、段は何も記録しない。
             MaterialTrace trace = run.Debug != null ? new MaterialTrace(regions.RegionCount + 1) : null;
-            MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, original, trace, anyToleranceKey);
+            MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, trace, anyToleranceKey);
             if (probe == null && selectionCache != null) {
-                scene.KeepNewest(zone.id, null);
+                scene.KeepNewest(zone.id);
             }
             bool[] selected = decision.Selected;
-            MaterialMap.SoftEdge edge = decision.Edge;
+            MaterialMap.RegionPaint paint = decision.Paint;
             if (trace != null) {
                 trace.Finish(selected);
-                trace.MarkTintAndBand(edge);
+                trace.MarkTint(paint?.Tint);
             }
-            zb.Band = edge;
-            zb.BandKnown = true;
+            zb.Paint = paint;
+            zb.PaintKnown = true;
             if (probe != null) {
-                probe.Band = edge;
-                probe.BandKnown = true;
+                probe.Paint = paint;
+                probe.PaintKnown = true;
             }
             // 許容範囲は、ここまで(領域の決定)でしか読まない。決めた物が前の手と同じなら、強さも同じなので、保存した選択を使い回す
             // (許容範囲を少し動かした手の多くがこれに当たる。後の段の控えも、そのまま使える)。追跡を記録する手は、下で強さから作るので計算し直す。
-            var note = selKey != null ? new MaterialDecisionNote { KeyWithoutTolerance = anyToleranceKey, Map = scene.Id, Selected = selected, Edge = edge } : null;
+            var note = selKey != null ? new MaterialDecisionNote { KeyWithoutTolerance = anyToleranceKey, Map = scene.Id, Selected = selected, Paint = paint } : null;
             if (note != null && trace == null && probe != null && probe.TryServeDecided(note, run.Ct)) {
                 return new SelectionResult { Served = true };
             }
@@ -553,14 +451,11 @@ namespace Iroca
                 }
             }
             MaterialMap map = scene.Materials;
-            // 選んでいない余白(背景の面)には、クリックが余白の上でなければ、境の帯・色移りの升を載せない。クリックの場所が無いゾーンは従来どおり。
+            // 選んでいない余白(背景の面)には、クリックが余白の上でなければ、色移りの升を載せない。クリックの場所が無いゾーンは従来どおり。
             bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
-            // 帯の強さは (帯・領域・画素の色) だけで決まるので、組((領域, 色))ごとに 1 度だけまとめて求めた控えから引く。同じ帯の間
-            // (許容範囲だけ動かして選ぶ領域が変わらない手・色だけ変えた手)は、手をまたいで使い回す。
-            using SoftEdgePairMemo pairMemo = edge != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
             // 強さは除外を掛ける前のもの(除外を掛けるのは ApplyMaskContract)。シードから先を切る壁(下)だけは、ここで除外を読む。
-            var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip);
+            var rows = new MaterialStrengthRows(regions, paint, original, w, h, selected, backgroundSkip);
             bool seeded = CutsBehindExclusion(zone);
             int keepX = -1, keepY = -1;     // スポイト位置(つながらない半透明を外す段が残す所)
             if (zone.HasSampleUV) {
@@ -575,18 +470,17 @@ namespace Iroca
             }
             float* strength = zb.Strength = s_floatPool.Rent(len);
             int translucent = 0;
-            RowLoop.For(0, h, run.Po, rows.NewMemo, (y, memo) => {
-                if (rows.Row(y, 0, w, strength + (long)y * w, memo)) {
+            RowLoop.For(0, h, run.Po, y => {
+                if (rows.Row(y, 0, w, strength + (long)y * w)) {
                     Volatile.Write(ref translucent, 1);
                 }
-                return memo;
-            }, memo => { });
+            });
 
             // 除外は壁: 連続領域のシードがあるとき、除外した画素で切り離された面は塗らない(領域のつながり KeepConnected は除外を見ず、
             // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
-                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
+                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, paint, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
@@ -624,7 +518,7 @@ namespace Iroca
         /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
         /// </summary>
         private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
-            MaterialMap.SoftEdge edge, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
+            MaterialMap.RegionPaint paint, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
             bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
             if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
                 || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
@@ -673,8 +567,7 @@ namespace Iroca
             }
 
             // 除外が無かったとしたら塗る側になりうる領域か(除外した画素を通れるか)。
-            bool Passable(int label) => selected[label] || (edge != null && label > 0
-                && (edge.Listed[label] || (edge.TintOn != null && edge.TintOn[label])));
+            bool Passable(int label) => selected[label] || (paint != null && paint.IsTint(label));
 
             // 行 y のランを数える(start が null でなければ書き出す)。
             int ScanRuns(int y, int* start, int* end, RunKind* kind, out bool hasWall) {
@@ -897,7 +790,7 @@ namespace Iroca
         /// 行える条件: 新しい選択が有効で、元の解像度の領域・素材の地図を <paramref name="cache"/> が既に持っている
         /// (確定の処理か自動調整の受け渡しが作ったもの)。地図が無い最初の 1 回は縮小の道で出し、操作を止めない(元の解像度の地図を
         /// 作ると 4K で 0.4〜1.1 秒かかる)。地図ができた次の回から切り替わる。地図があっても、元の解像度で一度も選んでいないゾーンは
-        /// そのゾーンだけ縮小の道で選ぶ(<see cref="RunMaterialSelection"/>。境の帯を作る間、操作を止めない)。作った物が指す画素・マスクの持ち主は呼び出し側で、
+        /// そのゾーンだけ縮小の道で選ぶ(<see cref="RunMaterialSelection"/>。元の解像度の選択を終えるまで、操作を止めない)。作った物が指す画素・マスクの持ち主は呼び出し側で、
         /// 操作中の処理が返るまで保つこと(ここでは参照を足さない)。
         /// </summary>
         internal static ProxyFromFull TryCreateProxyFromFull(Color32* pixels, int w, int h, in RecolorSettings settings,
@@ -912,7 +805,7 @@ namespace Iroca
         /// <summary>
         /// 元の解像度で選択を決め(<see cref="SimulateSelection"/>。確定の処理と同じ道・同じ強度)、縮小した画素の強さにする
         /// (<see cref="BoxDownsampleStrength"/>)。縮小した画像の領域の地図は選択に使わない。
-        /// 境の帯は元の解像度の地図から引く(<see cref="MaterialBandOf"/>)。帯を捨てると、帯の升の画素の混ぜ直しと統計の数え方が確定と変わり、
+        /// 色移りの升も元の解像度の地図から引く(<see cref="PaintPixelsOf"/>)。升を捨てると、升の画素の塗り方と統計の数え方が確定と変わり、
         /// 選んでいない淡い所まで塗り先の色で塗られたり、無彩の面の明るさが変わったりする。
         ///
         /// 縮小後の強さは、縮小用の選択キャッシュ(<see cref="RunContext.SelectionCache"/>)の項目に控える(<see cref="FullSelectionProbe"/>)。
@@ -944,10 +837,10 @@ namespace Iroca
                 ExclusionUnchanged = MaterialExclusionCheck(zone, maskW, maskH, commonMask, zoneMask),
             };
             SimulateSelectionCore(fs.Pixels, fs.W, fs.H, zone, in fs.Settings, fs.Masks, null, null, run.Ct, fs.Cache, SelectionMatch.Paint, probe);
-            zb.BandFromFull = true;   // 境の帯は、要る段が元の解像度の地図から引く(MaterialBandOf)
-            if (probe.BandKnown) {
-                zb.Band = probe.Band;   // このコマで選び直したなら、選択が決めた帯をそのまま使う
-                zb.BandKnown = true;
+            zb.PaintFromFull = true;   // 領域ごとの印は、要る段が元の解像度の地図から引く(PaintPixelsOf)
+            if (probe.PaintKnown) {
+                zb.Paint = probe.Paint;   // このコマで選び直したなら、選択が決めた物をそのまま使う
+                zb.PaintKnown = true;
             }
             if (probe.Served) {
                 return new SelectionResult { Strength = strength, Box = probe.Box, CacheEntryId = probe.EntryId };
