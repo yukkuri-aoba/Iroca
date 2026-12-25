@@ -198,6 +198,8 @@ namespace Iroca.EditorTests {
         [Test]
         public void SwitchingTextureOrDeletingZoneDuringDrag_ThrowsNothing_AndReturnsEveryBuffer() {
             using (MaterialSelectionFlag.On()) {
+                // AI のテストの後では、AI のサービスが前の画像を持っている。窓を閉じるとそれも手放されて数が合わないので、先に手放させる。
+                MaskSuggestBridge.Service?.CancelAll();
                 long pixelsBefore = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);
                 var rented = RentedCounts();
                 var other = _assets.WritePng("other", Scene(512, 512, shift: 40), 512, 512);
