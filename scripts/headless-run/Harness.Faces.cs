@@ -182,6 +182,7 @@ namespace Iroca {
             CheckThinBlends(check);
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
+            CheckUnseenFadeIntoWhite(check);
             CheckWeaveOfPaleCloth(check);
             CheckPaleClothOnMargin(check);
             CheckBroadBlend(check);
@@ -1142,6 +1143,29 @@ namespace Iroca {
                 double before = Light(thread) - Light(ground), after = Light(painted[80 * N + 80]) - Light(painted[82 * N + 82]);
                 check(painted[82 * N + 82].r != ground.r && after <= 2.0 * before, $"生成りの織り目: 塗っても、明るさの差が元の 2 倍より強くならない({after / before:F2} 倍)");
             }
+        }
+
+        // 3 辺ははっきりした輪郭で、右だけ、水色から白い余白へ 1 階調ずつ消える布。色のある方を押す。勾配の終わりは余白と 1 つの領域になるが、途中で塗りを切らない。
+        // 余白の純白は変えない。
+        private static void CheckUnseenFadeIntoWhite(Action<bool, string> check) {
+            const int N = 256, Pad = 32, Ramp = 150;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                bool cloth = x >= Pad && x < N - Pad && y >= Pad && y < N - Pad;
+                px[i] = cloth ? Color32.Lerp(new Color32(172, 217, 254, 255), new Color32(255, 255, 255, 255), Mathf.Clamp01((x - Pad) / (float)Ramp)) : new Color32(255, 255, 255, 255);
+            }
+            ColorZone zone = PressAt(px, N, N, Pad + 8, N / 2);
+            zone.targetColor = new Color(0.24f, 0.63f, 0.35f);
+            Color32[] painted = PaintByMaterial(px, N, N, zone);
+            int row = N / 2 * N, worst = 0;
+            for (int x = Pad + 2; x < N - 2; x++) {
+                Color32 a = painted[row + x], b = painted[row + x + 1];
+                worst = Math.Max(worst, Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b))));
+            }
+            Color32 margin = painted[5 * N + 5];
+            check(painted[row + Pad + 8].b != px[row + Pad + 8].b && worst <= 24, $"見えない差で白へ消える布: 途中で塗りが切れない(隣との最大の段 {worst} 階調)");
+            check(margin.r == 255 && margin.g == 255 && margin.b == 255, $"見えない差で白へ消える布: 純白の余白は変えない({margin.r},{margin.g},{margin.b})");
         }
 
         // 明るい髪の中の、2 画素幅の影の線が、茶色の部品に突き当たる。影の線の色は髪と茶色の混ざりに見えるが、線の先端だけ塗り方が変わらない(ぼけた境ではない)。

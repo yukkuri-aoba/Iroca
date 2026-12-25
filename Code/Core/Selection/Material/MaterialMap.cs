@@ -1653,7 +1653,7 @@ namespace Iroca
                 }
             }
             if (queue.Count == 0) {
-                return AddBlends(hard, AddSoftTint(hard, null, trace, margin), trace, margin);
+                return AddBlends(hard, AddUnseenFade(hard, AddSoftTint(hard, null, trace, margin), trace), trace, margin);
             }
             while (queue.Count > 0) {
                 int r = queue.Dequeue();
@@ -1746,7 +1746,7 @@ namespace Iroca
                     }
                 }
             }
-            return AddBlends(hard, AddSoftTint(hard, result, trace, margin), trace, margin);
+            return AddBlends(hard, AddUnseenFade(hard, AddSoftTint(hard, result, trace, margin), trace), trace, margin);
         }
 
         // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
@@ -1863,6 +1863,45 @@ namespace Iroca
                 var f = seeds[reference[r]];
                 result ??= new Tint(n);
                 result.Set(r, TintCell.Fading((float)f.red, (float)f.green, (float)f.blue, (float)ground[pieceOf[r]]));
+                trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
+            }
+            return result;
+        }
+
+        // 布の色が白・灰の面(余白を含む)へ、元の絵では見えない差(1 階調以内)で消えている所。勾配の終わりは、その面と 1 つの領域になるので、面の領域を升にして、残った色の
+        // 濃さだけ塗る(塗らないと、勾配の途中で塗りが切れて、その先に元の色が残る)。面のほかの辺が布とはっきりした輪郭で接していてもよい: 面の色そのものは割合 0 で変わらない。
+        // 面は行き止まりで、面の先の部品へは伝わせない。
+        private Tint AddUnseenFade(bool[] selected, Tint result, MaterialTrace trace) {
+            RegionInfo* table = _regions.Regions;
+            var sums = new Dictionary<int, (double weight, double red, double green, double blue)>();
+            RegionAdjacency* adjacency = _regions.Adjacency;
+            for (int k = 0; k < _regions.AdjacencyCount; k++) {
+                if (adjacency[k].UnseenContact < Math.Max(1.0, SoftMergeContact * adjacency[k].Contact)) {
+                    continue;
+                }
+                int a = adjacency[k].A, b = adjacency[k].B;
+                bool cellA = result != null && result.On[a], cellB = result != null && result.On[b];
+                if ((selected[a] || cellA) == (selected[b] || cellB)) {
+                    continue;
+                }
+                (int cloth, int face, bool cell) = selected[a] || cellA ? (a, b, cellA) : (b, a, cellB);
+                if (!_neutralSub[SubOfRegion[face]] || _lab[face * 3] < _lab[cloth * 3]) {
+                    continue;
+                }
+                double c = adjacency[k].UnseenContact, red = cell ? result.Cells[cloth].R : table[cloth].R, green = cell ? result.Cells[cloth].G : table[cloth].G, blue = cell ? result.Cells[cloth].B : table[cloth].B;
+                sums.TryGetValue(face, out var s);
+                sums[face] = (s.weight + c, s.red + c * red, s.green + c * green, s.blue + c * blue);
+            }
+            foreach (KeyValuePair<int, (double weight, double red, double green, double blue)> one in sums) {
+                int r = one.Key;
+                double red = one.Value.red / one.Value.weight, green = one.Value.green / one.Value.weight, blue = one.Value.blue / one.Value.weight;
+                double fm = (red + green + blue) / 3.0, cm = (table[r].R + table[r].G + table[r].B) / 3.0, x = red - fm, y = green - fm, z = blue - fm, length = x * x + y * y + z * z;
+                if (!(length > 0.0) || !OnLine(table, r, red, green, blue, TintLineWidth)) {
+                    continue;
+                }
+                double place = Math.Min(1.0, Math.Max(0.0, ((table[r].R - cm) * x + (table[r].G - cm) * y + (table[r].B - cm) * z) / length));
+                result ??= new Tint(selected.Length);
+                result.Set(r, TintCell.Fading((float)red, (float)green, (float)blue, (float)place));
                 trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
             }
             return result;
