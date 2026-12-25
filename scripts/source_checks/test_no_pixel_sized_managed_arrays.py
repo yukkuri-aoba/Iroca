@@ -133,6 +133,8 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "ゾーンの数(ゾーンごとの取り分の合計)",
     ("Code/Infra/ShadowArea.cs", "new bool[grid.GridW * grid.GridH]"):
         "影の色を合わせるための粗い格子の点(65536 以下)。マテリアルが映す所の印",
+    ("Code/UI/ZoomSteps.cs", "new float[(Stops.Length - 1) * StepsPerStop + 1]"):
+        "プレビューのズームの刻みの表(185 個)",
 }
 
 

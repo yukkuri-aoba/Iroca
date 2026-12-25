@@ -14,7 +14,6 @@ namespace Iroca {
         public bool comparisonMode;
         public bool diffMode;
 
-        private const float MinPreviewZoom = 0.25f;
         // ピクセル単位で確認できるよう、最大ズーム時に「ソース 1px が画面上で最低
         // PixelInspectTargetPx ピクセルになる」ところまで拡大を許可する。高解像度
         // プレビューが映すのはソース画素で、画面倍率は scale*表示倍率なので 表示倍率 = target/scale。
@@ -36,20 +35,12 @@ namespace Iroca {
             return Mathf.Clamp(PixelInspectTargetPx / scale, PixelInspectTargetPx, AbsoluteMaxPreviewZoom);
         }
 
-        // 表示倍率が 104% のような半端な値にならないよう、ズームは「きれいな数字」の
-        // 固定ストップにスナップさせる。1 ノッチ＝隣のストップ。25%〜12800% を網羅
-        // (全体表示が小さい狭いウィンドウでは、同じ表示倍率に届くのにズームの数字が大きくなる)。
-        private static readonly float[] ZoomStops = {
-            0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 5f, 6f,
-            8f, 10f, 12f, 16f, 20f, 24f, 32f, 40f, 48f, 64f, 80f, 96f, 128f
-        };
-
         // ── 全体表示(100%)の倍率 ──────────────────────────────────
         // ズーム 100% は「画像全体がプレビュー枠にちょうど収まる大きさ」。以前は 100% =
         // プレビューテクスチャ(長辺 MaxSize=384)1 画素 = 1pt の固定で、ウィンドウを広げると
         // 画像が左上に小さく残って右と下が大きく空き、狭めると 100% でも画像の一部しか
         // 見えずにスクロールバーが出ていた。枠の大きさから倍率を決め、previewZoom はそれに
-        // 掛ける相対値にする(100%/リセットで常に全体が見える)。
+        // 掛ける相対値にする(100% で常に全体が見える)。
         // 画面上の大きさ(プレビューテクスチャ 1 画素あたりの pt)は EffectiveZoom が正。
         // テクスチャより大きく引き伸ばす分は、詳細プレビュー(フル解像度の切り出し)がくっきり描き直す。
         [System.NonSerialized] private float _fitScale = 1f;
@@ -209,51 +200,6 @@ namespace Iroca {
         }
         private const float ZoomEpsilon = 1e-4f;
 
-        // Ctrl+スクロールズームの感度。マウスホイールやトラックパッドは機種によって
-        // 1 回のスクロール操作で複数の ScrollWheel イベントを発生させたり、1 イベント
-        // あたりの delta.y が大きかったりする。1 イベント = 1 ストップで処理すると、
-        // こうしたデバイスではズームが一気に飛んで「感度が高すぎる」と感じる。
-        // delta.y を蓄積し、この閾値ぶんたまるごとに 1 ストップだけ動かすことで、
-        // デバイス差を吸収して操作感を一定（かつ控えめ）に保つ。値を大きくするほど
-        // 1 ストップ進めるのに必要なスクロール量が増える＝感度が下がる。
-        // 一般的なマウスのノッチ 1 段は delta.y≈3 なので、4.0 にすると概ね
-        // 「1.5 ノッチで 1 ストップ」程度の落ち着いた感度になる。
-        private const float ZoomScrollStepThreshold = 4.0f;
-
-        // 現在のズームから、指定方向(zoomIn=拡大)へ 1 ストップ動いた値を返す。
-        // 上限(maxZoom)・下限(MinPreviewZoom)を超えるストップは選ばない。
-        private static float StepZoom(float current, bool zoomIn, float maxZoom) {
-            if (zoomIn) {
-                for (int i = 0; i < ZoomStops.Length; i++) {
-                    if (ZoomStops[i] > current + ZoomEpsilon && ZoomStops[i] <= maxZoom + ZoomEpsilon) {
-                        return ZoomStops[i];
-                    }
-                }
-                return SnapToStop(maxZoom, maxZoom); // これ以上拡大できない
-            }
-            for (int i = ZoomStops.Length - 1; i >= 0; i--) {
-                if (ZoomStops[i] < current - ZoomEpsilon && ZoomStops[i] >= MinPreviewZoom - ZoomEpsilon) {
-                    return ZoomStops[i];
-                }
-            }
-            return MinPreviewZoom;
-        }
-
-        // 任意のズーム値を、有効範囲内で最も近いストップに丸める。
-        // シリアライズで残った半端な値(例 1.04)を毎フレームここで整える。
-        private static float SnapToStop(float zoom, float maxZoom) {
-            float best = Mathf.Clamp(zoom, MinPreviewZoom, maxZoom);
-            float bestDist = float.MaxValue;
-            foreach (float s in ZoomStops) {
-                if (s < MinPreviewZoom - ZoomEpsilon || s > maxZoom + ZoomEpsilon) {
-                    continue;
-                }
-                float d = Mathf.Abs(zoom - s);
-                if (d < bestDist) { bestDist = d; best = s; }
-            }
-            return best;
-        }
-
         // プレビューの表示(テクスチャ・拡大表示・差分・見た目。PreviewRenderer)。どこに描くかと入力はこのビューが決める。
         [System.NonSerialized] private PreviewRenderer _renderer;
         // 全体の変更後・変更前のテクスチャ(表示寸法)。
@@ -331,9 +277,8 @@ namespace Iroca {
 
         // ── Undo/Redo で巻き戻さないビュー状態 ───────────────────────
         // Unity の Undo はウィンドウのシリアライズ状態を丸ごと記録・書き戻すため、
-        // Ctrl+スクロールズームで未消化のスクロール量。ZoomScrollStepThreshold を
-        // 超えたぶんだけストップを進め、端数は次イベントへ繰り越す（感度を下げるため）。
-        [System.NonSerialized] private float _zoomScrollAccum;
+        // Ctrl+スクロールのズームで、刻みに満たず次へ持ち越すスクロールの量(ZoomSteps.Scroll)。
+        [System.NonSerialized] private float _zoomScrollPending;
         // プレビュー用 ScrollView の実測ビューポート幅。詳細クロップの可視範囲算出に使う。
         // テクスチャ実寸基準ではカラム/ウィンドウ幅と食い違うため、毎フレーム実測する。
         [System.NonSerialized] private float _viewportWidth;
@@ -650,13 +595,12 @@ namespace Iroca {
             // (上限は画面上の表示倍率で決まっているので、全体表示が大きいほどズームの数字は小さく済む)。
             UpdateFitScale(PanelCount, frameW);
             // 極小のテクスチャ(ランプ・パレット)は全体表示の倍率だけで上限を超えるが、100%(全体表示)には必ず届かせる
-            // (届かないと「リセット」が 50% になり、全体が見えない)。
+            // (届かないと「100%」のボタンが 50% になり、全体が見えない)。
             float maxZoom = Mathf.Max(1f, ComputeMaxZoom(scale) / _fitScale);
 
-            // テクスチャ切り替えやデシリアライズで残った半端な/上限超過のズーム値を、
-            // 毎フレーム最も近い「きれいな数字」のストップへ丸める（表示倍率の見映え対策）。
+            // 保存されていた半端なズームの値や、枠の大きさが変わって上限を超えた値を、毎フレームいちばん近い刻みへ整える。
             // 見出しのズームの表示はここで確定した値を写す。
-            previewZoom = SnapToStop(previewZoom, maxZoom);
+            previewZoom = ZoomSteps.Snap(previewZoom, maxZoom);
 
             // 見出し(題名・比較/差分・元を表示・ズーム)とモードの行は PreviewHeader が描く(ここで決めた値を写す)。
             _headerShowsControls = true;
@@ -995,7 +939,7 @@ namespace Iroca {
                     // (比較・差分のモードは見方の好みなので残す)。
                     previewZoom = 1f;
                     _previewScrollPos = Vector2.zero;
-                    _zoomScrollAccum = 0f;
+                    _zoomScrollPending = 0f;
                     DetailView.OnViewMoved();
                 }
                 _shownFor = shownFor;
@@ -1254,7 +1198,7 @@ namespace Iroca {
         internal bool AppearanceAvailable => _appearanceAvailableAtLayout;
 
         /// <summary>見出しに出すズームの値の最大(%)。見出しは、この値の文字が入る幅をいつも取る。</summary>
-        internal static int MaxZoomPercent => Mathf.RoundToInt(ZoomStops[ZoomStops.Length - 1] * 100f);
+        internal static int MaxZoomPercent => Mathf.RoundToInt(ZoomSteps.Max * 100f);
 
         /// <summary>見出しに出すズームの値(%)。</summary>
         internal int ZoomPercent => Mathf.RoundToInt(previewZoom * 100f);
@@ -1332,8 +1276,8 @@ namespace Iroca {
 
         /// <summary>
         /// ズームを初期表示(100%)へ戻し、表示位置も先頭へ戻す。ズームは Ctrl+スクロールのみで、拡大したあと初期表示へ戻す手段が
-        /// スクロールを戻し切ることしか無かったので、リセットボタンだけ置く(−／＋／全体の段階ボタンは見た目が煩雑になったため
-        /// 2026-09-14 に撤去)。100% は上限(1 以上)と下限(MinPreviewZoom)の間に必ずある。
+        /// スクロールを戻し切ることしか無かったので、「100%」のボタンだけ置く(−／＋／全体の段階ボタンは見た目が煩雑になったため
+        /// 2026-09-14 に撤去)。100% は上限(1 以上)と下限の間に必ずある。
         /// </summary>
         internal void ResetZoom() {
             previewZoom = 1f;

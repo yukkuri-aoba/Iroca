@@ -52,29 +52,10 @@ namespace Iroca {
             if (!(e.control || EditorGUI.actionKey) || Mathf.Abs(e.delta.y) <= ZoomEpsilon) {
                 return;
             }
-            // スクロール量を蓄積し、閾値ぶんたまるごとに 1 ストップだけ進める。
-            // 拡大↔縮小で向きが変わったら蓄積をリセットし、逆方向の繰り越しが
-            // 残って一瞬反対に動くのを防ぐ（即応性を保つ）。
-            if (_zoomScrollAccum != 0f && Mathf.Sign(e.delta.y) != Mathf.Sign(_zoomScrollAccum)) {
-                _zoomScrollAccum = 0f;
-            }
-            _zoomScrollAccum += e.delta.y;
-
-            // 閾値を超えたぶんのストップ数。端数は次イベントへ繰り越す。
-            int steps = (int)(_zoomScrollAccum / ZoomScrollStepThreshold);
-            if (steps != 0) {
-                _zoomScrollAccum -= steps * ZoomScrollStepThreshold;
-
-                float oldZoom = previewZoom;
-                // 上スクロール(delta.y<0 ⇒ steps<0)で拡大。
-                bool zoomIn = steps < 0;
-                int count = Mathf.Abs(steps);
-                float newZoom = oldZoom;
-                for (int i = 0; i < count; i++) {
-                    newZoom = StepZoom(newZoom, zoomIn, maxZoom);
-                }
-
-                if (previewTexture != null && Mathf.Abs(newZoom - oldZoom) > 0.0001f) {
+            float oldZoom = previewZoom;
+            float newZoom = ZoomSteps.Scroll(oldZoom, e.delta.y, maxZoom, ref _zoomScrollPending);
+            if (newZoom != oldZoom) {
+                if (previewTexture != null) {
                     // 全体表示(100%)以下でも、枠の下限高で止まる低いウィンドウでは
                     // ビューポートが画像より小さいことがある。画像が収まるときだけ
                     // スクロールを原点へ戻す(アンカー補正の残差が残ると枠からずれたまま
@@ -113,8 +94,8 @@ namespace Iroca {
                 _host.RequestPreviewRepaint();
             }
 
-            // ストップが動かなくてもイベントは消費し、外側スクロールビューが
-            // 動かないようにする（蓄積中も含め Ctrl+スクロールはここで完結）。
+            // 倍率が動かなくてもイベントは消費し、外側スクロールビューが
+            // 動かないようにする（刻みに満たない量も含め Ctrl+スクロールはここで完結）。
             e.Use();
         }
 

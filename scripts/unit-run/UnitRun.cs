@@ -66,6 +66,101 @@ namespace Iroca.UnitRun {
 
     /// <summary>テスト本体。1 メソッド = 1 件。</summary>
     public static class Tests {
+        // ─── ZoomSteps（Ctrl+スクロールのズーム。マウスの 1 目盛りは量 3、上向き = 拡大が負） ───
+
+        private const float ZoomLimit = 128f;
+
+        // 倍率を量 delta のスクロール count 回分動かし、通った倍率を順に返す。
+        private static List<float> ScrollZoom(float zoom, float delta, int count, float max = ZoomLimit) {
+            var seen = new List<float>();
+            float pending = 0f;
+            for (int i = 0; i < count; i++) {
+                seen.Add(zoom = ZoomSteps.Scroll(zoom, delta, max, ref pending));
+            }
+            return seen;
+        }
+
+        // マウスはどの目盛りでも動き、速さは以前と同じ(4 目盛りで、きりのよい倍率 3 つ分)。戻せば同じ倍率を通って戻る。
+        public static void Zoom_EveryMouseNotchMoves_AtTheSameSpeed() {
+            var up = ScrollZoom(1f, -3f, 24);
+            for (int i = 0; i < up.Count; i++) {
+                Check.True(up[i] > (i == 0 ? 1f : up[i - 1]), $"{i + 1} 目盛り目で拡大しない: {string.Join(", ", up)}");
+            }
+            Check.Equal(2f, up[3], "4 目盛りで 100% → 200%(125・150・200)");
+            Check.Equal(5f, up[7], "8 目盛りで 500%");
+            var down = ScrollZoom(up[up.Count - 1], 3f, up.Count);
+            for (int i = 0; i < down.Count - 1; i++) {
+                Check.Equal(up[up.Count - 2 - i], down[i], $"戻しの {i + 1} 目盛り目");
+            }
+            Check.Equal(1f, down[down.Count - 1], "同じだけ戻すと 100%");
+        }
+
+        // タッチパッドの細かい量では、少しずつ(1 回に 1 刻みまで)動き、量の合計が同じならマウスと同じ倍率に着く。
+        public static void Zoom_SmallScrolls_MoveLittleByLittle() {
+            foreach (float delta in new[] { 0.05f, 0.125f, 0.25f, 0.3f, 0.45f, 0.5f }) {   // 0.3・0.45 は刻みを割り切らない(端数の持ち越し)
+                var seen = ScrollZoom(1f, -delta, (int)Math.Round(12.0 / delta));
+                float prev = 1f, largest = 1f;
+                foreach (float z in seen) {
+                    Check.True(z >= prev, $"量 {delta} で拡大中に縮んだ");
+                    largest = Math.Max(largest, z / prev);
+                    prev = z;
+                }
+                Check.True(largest < 1.05f, $"量 {delta} の 1 回で {largest:F3} 倍に飛んだ");
+                Check.True(Math.Abs(prev - 2f) < 0.07f, $"量 {delta} の合計 12 で 200% の近くに着かない: {prev}");
+            }
+        }
+
+        // 向きを変えたら、持ち越した量を捨ててすぐ反対へ動く。
+        public static void Zoom_ReversingTheDirection_ActsAtOnce() {
+            float pending = 0f;
+            float z = ZoomSteps.Scroll(2f, -0.45f, ZoomLimit, ref pending);
+            Check.Equal(2f, z, "刻みに満たない量で動いた");
+            z = ZoomSteps.Scroll(z, 0.5f, ZoomLimit, ref pending);
+            Check.True(z < 2f, "向きを変えた最初の 1 刻みで縮小しない");
+        }
+
+        // 100% を通り過ぎるときは 100% で止まり、次のスクロールで先へ進む。
+        public static void Zoom_StopsAt100OnTheWay() {
+            foreach (float delta in new[] { -3f, 3f, -7f, 7f, -30f }) {
+                for (float start = 0.25f; start < 4f; start += 0.03125f) {
+                    float from = ZoomSteps.Snap(start, ZoomLimit), z = from;
+                    float pending = 0f;
+                    bool hit = false;
+                    for (int i = 0; i < 40 && !hit && (delta < 0f ? z < 1f : z > 1f); i++) {
+                        z = ZoomSteps.Scroll(z, delta, ZoomLimit, ref pending);
+                        hit = z == 1f;
+                    }
+                    if (delta < 0f ? from < 1f : from > 1f) {
+                        Check.True(hit, $"{from} から量 {delta} のスクロールで 100% を飛び越えた");
+                        float next = ZoomSteps.Scroll(1f, delta, ZoomLimit, ref pending);
+                        Check.True(delta < 0f ? next > 1f : next < 1f, "100% から先へ進まない");
+                    }
+                }
+            }
+        }
+
+        // 下限 25% と、画像の大きさで決まる上限を超えない。上限が 100% より小さくても 100% には届く。
+        public static void Zoom_StaysInRange() {
+            Check.Equal(0.25f, ScrollZoom(1f, 3f, 40)[39], "下限");
+            Check.Equal(128f, ScrollZoom(1f, -3f, 80)[79], "上限");
+            Check.Equal(128f, ZoomSteps.Max, "見出しの幅を決める最大の倍率");
+            float limited = ScrollZoom(1f, -3f, 80, 5.3f)[79];
+            Check.True(limited <= 5.3f && limited > 5.1f, $"上限 5.3 の手前で止まらない: {limited}");
+            Check.Equal(limited, ZoomSteps.Snap(40f, 5.3f), "上限が下がったら、上限へ寄せる");
+            Check.Equal(1f, ScrollZoom(0.25f, -3f, 40, 0.5f)[39], "上限が 100% より小さくても 100% まで拡大できる");
+        }
+
+        // 以前の刻み(保存されている倍率)と、いまの刻みの倍率は、そのまま残る。半端な値は近い刻みへ寄せる。
+        public static void Zoom_SnapKeepsTheSteps() {
+            foreach (float z in new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 5f, 6f, 8f, 10f, 12f, 16f, 20f, 24f, 32f, 40f, 48f, 64f, 80f, 96f, 128f }) {
+                Check.Equal(z, ZoomSteps.Snap(z, ZoomLimit), "きりのよい倍率");
+            }
+            foreach (float z in ScrollZoom(0.25f, -0.5f, 200)) {
+                Check.Equal(z, ZoomSteps.Snap(z, ZoomLimit), "スクロールで着く倍率");
+            }
+            Check.Equal(1f, ZoomSteps.Snap(1.01f, ZoomLimit), "半端な値");
+        }
+
         // ─── PathUtils.SanitizeFileName（プリセット保存・エクスポートの新規ファイル名） ───
 
         private static string San(string s) => PathUtils.SanitizeFileName(s, "fallback");
