@@ -63,8 +63,6 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "領域の数の大きさ(ツヤとして足した領域の印)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new bool[selected.Length]"):
         "領域の数の大きさ(同じ色の選ばれた画素の過半に印がある領域)",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new double[sides.Length]"):
-        "面の片側の数の大きさ(片側ごとの、境の帯の核の幅)",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[share.Length]"):
         "面の数の大きさ(面ごとの、塗るか)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new int[face.Length]"):

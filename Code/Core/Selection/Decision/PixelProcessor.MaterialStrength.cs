@@ -139,7 +139,7 @@ namespace Iroca {
                 System.Math.Max(System.Math.Abs(c.r - _sampleR), System.Math.Max(System.Math.Abs(c.g - _sampleG), System.Math.Abs(c.b - _sampleB)));
 
             /// <summary>スレッドごとの控え(組の控えを作れない帯だけ要る。ほかは null)。</summary>
-            public MaterialMap.SoftEdgeMemo NewMemo() => _edge != null && _pairs == null ? new MaterialMap.SoftEdgeMemo() : null;
+            public MaterialMap.SoftEdgeMemo NewMemo() => _edge != null && _edge.Lists != null && _pairs == null ? new MaterialMap.SoftEdgeMemo() : null;
 
             /// <summary>
             /// 行 y の列 [x0, x1) の強さを row(列の番号で引く)へ書く。戻り値は、強さが 0 より大きい半透明の画素(α &lt; OpaqueAlphaMin)があるか。

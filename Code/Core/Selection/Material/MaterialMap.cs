@@ -1395,56 +1395,61 @@ namespace Iroca
         private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
             int n = selected.Length;
             RegionInfo* table = _regions.Regions;
-            var reference = new int[n];   // 伝ってきた元の番号(選んだ領域に接する領域は自分)
-            double[] light = new double[n], chroma = new double[n], red = new double[n], green = new double[n], blue = new double[n];   // 基準(F)の明度・彩度・色
+            // 伝ってきた元の番号(選んだ領域に接する領域は自分)と、その基準(F)の明度・彩度・色。種が見つかるまで作らない。
+            int[] reference = null;
+            var seeds = new List<(double light, double chroma, double red, double green, double blue)> { default };
             var queue = new Queue<int>();
             for (int r = 1; r < n; r++) {
                 if (selected[r] || (result != null && result.On[r])) {
                     continue;
                 }
                 double contact = 0.0, soft = 0.0;
+                (double light, double chroma, double red, double green, double blue) f = default;
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
                     int s = _neighbors[k];
                     if (selected[s]) {
                         contact += _neighborContact[k];
                         double c = _neighborSoft[k];
                         soft += c;
-                        light[r] += c * _lab[s * 3];
-                        chroma[r] += c * Chroma(s);
-                        red[r] += c * table[s].R;
-                        green[r] += c * table[s].G;
-                        blue[r] += c * table[s].B;
+                        f.light += c * _lab[s * 3];
+                        f.chroma += c * Chroma(s);
+                        f.red += c * table[s].R;
+                        f.green += c * table[s].G;
+                        f.blue += c * table[s].B;
                     }
                 }
                 if (soft > 0.0 && soft >= RegionMap.MajorityShare * contact) {
-                    light[r] /= soft;
-                    chroma[r] /= soft;
-                    red[r] /= soft;
-                    green[r] /= soft;
-                    blue[r] /= soft;
-                    double mean = (red[r] + green[r] + blue[r]) / 3.0, x = red[r] - mean, y = green[r] - mean, z = blue[r] - mean;
-                    if (x * x + y * y + z * z >= TintLengthMin * TintLengthMin && Fits(r, r)) {
-                        reference[r] = r;
+                    f.light /= soft;
+                    f.chroma /= soft;
+                    f.red /= soft;
+                    f.green /= soft;
+                    f.blue /= soft;
+                    double mean = (f.red + f.green + f.blue) / 3.0, x = f.red - mean, y = f.green - mean, z = f.blue - mean;
+                    if (x * x + y * y + z * z >= TintLengthMin * TintLengthMin && Fits(r, f)) {
+                        reference ??= new int[n];
+                        reference[r] = seeds.Count;
+                        seeds.Add(f);
                         queue.Enqueue(r);
                     }
                 }
             }
-            bool Fits(int r, int from) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= light[from] && Chroma(r) <= chroma[from] && OnLine(table, r, red[from], green[from], blue[from], TintLineWidth);
+            bool Fits(int r, in (double light, double chroma, double red, double green, double blue) f) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.light && Chroma(r) <= f.chroma && OnLine(table, r, f.red, f.green, f.blue, TintLineWidth);
             while (queue.Count > 0) {
                 int r = queue.Dequeue(), from = reference[r];
+                var f = seeds[from];
                 if (result == null) {
                     result = new Tint { On = new bool[n], R = new float[n], G = new float[n], B = new float[n] };
                 }
                 result.On[r] = true;
-                result.R[r] = (float)red[from];
-                result.G[r] = (float)green[from];
-                result.B[r] = (float)blue[from];
+                result.R[r] = (float)f.red;
+                result.G[r] = (float)f.green;
+                result.B[r] = (float)f.blue;
                 result.Count++;
                 result.Area += table[r].Area;
                 trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
                     int next = _neighbors[k];
-                    if (!selected[next] && reference[next] == 0 && !result.On[next] && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, from)) {
+                    if (!selected[next] && reference[next] == 0 && !result.On[next] && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, f)) {
                         reference[next] = from;
                         queue.Enqueue(next);
                     }
@@ -1461,7 +1466,8 @@ namespace Iroca
             int w = _regions.Width, h = _regions.Height, n = _regions.RegionCount;
             int* labels = _regions.Labels;
             var open = new bool[n + 1];
-            for (int y = 0; y < h; y++) {
+            // どの行も true を書くだけなので、行の順にも、同じ領域へ同時に書くことにも依らない。
+            RowLoop.For(0, h, CoreParallelism.Options(), y => {
                 for (int x = 0; x < w; x++) {
                     int r = labels[y * w + x];
                     if (r <= 0 || open[r]) continue;
@@ -1470,7 +1476,7 @@ namespace Iroca
                         open[r] = true;
                     }
                 }
-            }
+            });
             _openRegion = open;
             return open;
         }
@@ -2035,13 +2041,35 @@ namespace Iroca
         /// 向かいの面が小さければ票も小さいので、狭まらない。2 つの面の色の広がり(一様に広がっているとみた幅 = 標準偏差の √3 倍)が重なるなら、階調の続きなので狭めない(狭めると、階調の途中に境ができる)。
         /// </summary>
         internal double[] BandWidthOfSide(bool[] selected, double width) {
-            var sides = new FaceSide[2 * (Faces.Count + 1)];
-            var widthOfSide = new double[sides.Length];
-            for (int s = 0; s < sides.Length; s++) {
+            var widthOfSide = new double[2 * (Faces.Count + 1)];
+            for (int s = 0; s < widthOfSide.Length; s++) {
                 widthOfSide[s] = width;
             }
+            // 色の集計は、境で向かい合う面だけ(面は数万あり、向かい合うのは一部)。slot は面の番号 → 集計の番号(1 から。0 は集計しない)。
+            var slot = new int[Faces.Count + 1];
+            int facing = 0;
             for (int r = 1; r < selected.Length; r++) {
-                sides[SideOf(r, selected)].Add(_regions.Regions[r]);
+                for (int k = _neighborStart[r]; selected[r] && k < _neighborStart[r + 1]; k++) {
+                    if (FacesAcross(r, k, selected)) {
+                        Need(Faces.FaceOfRegion[r]);
+                        Need(Faces.FaceOfRegion[_neighbors[k]]);
+                    }
+                }
+            }
+            void Need(int face) {
+                if (slot[face] == 0) {
+                    slot[face] = ++facing;
+                }
+            }
+            if (facing == 0) {
+                return widthOfSide;
+            }
+            var sides = new FaceSide[2 * (facing + 1)];
+            for (int r = 1; r < selected.Length; r++) {
+                int s = slot[Faces.FaceOfRegion[r]];
+                if (s != 0) {
+                    sides[2 * s + (selected[r] ? 1 : 0)].Add(_regions.Regions[r]);
+                }
             }
             // 強さは、選んだ票の割合 ρ の smoothstep(ρ / 過半) ≦ 3 (ρ / 過半)²。塗らない強さになる ρ と、選んでいない票に対する選んだ票の比。
             double faint = Math.Sqrt(PixelProcessor.RecolorMinStrength / 3.0) * RegionMap.MajorityShare, odds = faint / (1.0 - faint);
@@ -2050,12 +2078,11 @@ namespace Iroca
                     continue;
                 }
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    int o = _neighbors[k];
-                    if (selected[o] || Faces.FaceOfRegion[r] == Faces.FaceOfRegion[o] || !SoftEdgeContact(k)) {
+                    if (!FacesAcross(r, k, selected)) {
                         continue;
                     }
-                    int on = SideOf(r, selected), off = SideOf(o, selected);
-                    ref FaceSide a = ref sides[on], b = ref sides[off];
+                    int o = _neighbors[k], on = SideOf(r, selected), off = SideOf(o, selected);
+                    ref FaceSide a = ref sides[2 * slot[Faces.FaceOfRegion[r]] + 1], b = ref sides[2 * slot[Faces.FaceOfRegion[o]]];
                     double x = b.R / b.Area - a.R / a.Area, y = b.G / b.Area - a.G / a.Area, z = b.B / b.Area - a.B / a.Area;
                     double distance = Math.Sqrt(x * x + y * y + z * z);
                     if (!(distance > Math.Sqrt(3.0) * (a.Deviation(x / distance, y / distance, z / distance) + b.Deviation(x / distance, y / distance, z / distance)))) {
@@ -2070,6 +2097,10 @@ namespace Iroca
             }
             return widthOfSide;
         }
+
+        // 選んだ領域 r と、その k 番の隣が、境の帯の接触で、選んでいない別の面の領域か。
+        private bool FacesAcross(int r, int k, bool[] selected) =>
+            !selected[_neighbors[k]] && Faces.FaceOfRegion[r] != Faces.FaceOfRegion[_neighbors[k]] && SoftEdgeContact(k);
 
         // 距離 distance の色から入る票が、ratio 分の 1 に薄まる核の幅(ratio ≦ 1 なら、どの幅でもよい)。
         private static double WidthFor(double distance, double ratio) => ratio > 1.0 ? distance / Math.Sqrt(2.0 * Math.Log(ratio)) : double.PositiveInfinity;
