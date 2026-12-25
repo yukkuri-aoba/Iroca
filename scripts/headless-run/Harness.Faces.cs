@@ -706,7 +706,7 @@ namespace Iroca {
                     }
                     check(!selected[right], $"淡い所へ続く色: 場面({name})では、両端は別の素材");
                     MaterialMap.Tint tint = map.TintRegions(selected);
-                    check((tint != null && tint.On[right]) == fades, $"淡い所へ続く色: {name}は{(fades ? "色の濃さだけ塗る" : "別の部品なので広げない")}");
+                    check((tint != null && tint.IsOn(right)) == fades, $"淡い所へ続く色: {name}は{(fades ? "色の濃さだけ塗る" : "別の部品なので広げない")}");
                 }
             }
         }
@@ -904,8 +904,8 @@ namespace Iroca {
                     return picked;
                 }
                 MaterialMap.Tint through = map.TintRegions(Picked()), kept = map.TintRegions(Picked(), null, null, m.Background);
-                check(m.Background != null && m.Background[margin] && through != null && through.On[margin] && through.On[other], "余白へ消える色: 場面では、余白の印を渡さないと、余白と、その先の淡い部品まで升になる");
-                check(kept == null || (!kept.On[margin] && !kept.On[other]), "余白へ消える色: 余白も、余白を伝った先の部品も、升にしない");
+                check(m.Background != null && m.Background[margin] && through != null && through.IsOn(margin) && through.IsOn(other), "余白へ消える色: 場面では、余白の印を渡さないと、余白と、その先の淡い部品まで升になる");
+                check(kept == null || (!kept.IsOn(margin) && !kept.IsOn(other)), "余白へ消える色: 余白も、余白を伝った先の部品も、升にしない");
             }
         }
 
@@ -938,7 +938,7 @@ namespace Iroca {
                     MaterialMap.Tint tint = map.TintRegions(selected);
                     int entry = m.Labels[(scene == "片側" ? 80 : 45) * W + Edge + 4];
                     check(!selected[right] && !selected[entry] && entry != right, $"輪郭を越えない色移り: 場面({scene})では、にじんだ所と淡い面は、選んでいない別の領域");
-                    check(tint == null || !tint.On[right], $"輪郭を越えない色移り: {scene}の輪郭だけがにじんでいても、輪郭のはっきりした淡い面は染めない");
+                    check(tint == null || !tint.IsOn(right), $"輪郭を越えない色移り: {scene}の輪郭だけがにじんでいても、輪郭のはっきりした淡い面は染めない");
                 }
             }
         }

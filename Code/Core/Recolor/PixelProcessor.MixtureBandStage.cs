@@ -12,7 +12,7 @@ namespace Iroca {
             private readonly int* _labels;
             private readonly byte* _mix;
             private readonly MaterialMap.RegionPaint _paint;
-            private readonly bool[] _tintOn;
+            private readonly MaterialMap.Tint _tint;
             /// <summary>新しい選択のゾーンか(印が 1 つも無くても真)。基準色の集計に、真っ黒の画素を数えない(<see cref="IsAnchorCore"/>)。</summary>
             public readonly bool Material;
             /// <summary>印の無い、新しい選択のゾーン。</summary>
@@ -22,16 +22,16 @@ namespace Iroca {
                 _labels = labels;
                 _mix = mix;
                 _paint = paint;
-                _tintOn = paint?.Tint?.On;
+                _tint = paint?.Tint;
             }
             /// <summary>色移りの升があるか。</summary>
-            public bool Active => _tintOn != null;
+            public bool Active => _tint != null;
             /// <summary>色移りの升の画素(混色の画素も含む。Active のときだけ)。混色帯・淡い地・縁の置き換えより、升の式を優先する。</summary>
-            public bool IsTint(int i) => _tintOn[_labels[i]];
+            public bool IsTint(int i) => _tint.IsOn(_labels[i]);
             /// <summary>色移りの升の画素のうち、混色の画素(種類が被覆率 = 128 以上)を除くもの(Active のときだけ)。</summary>
             public bool IsPlainTint(int i) => IsTint(i) && _mix[i] < RegionMap.MixCoverageMin;
             /// <summary>画素の升の式(<see cref="IsTint"/> が真の画素だけ)。</summary>
-            public ref readonly MaterialMap.TintCell CellAt(int i) => ref _paint.Tint.Cells[_labels[i]];
+            public ref readonly MaterialMap.TintCell CellAt(int i) => ref _tint.CellOf(_labels[i]);
             public int LabelAt(int i) => _labels[i];
             /// <summary>
             /// 後ろの段(デコンタミの縁の候補・無彩の固め・混色帯の縁の候補)が画素 i の強さを固めてよいか・縁の候補にしてよいか。色移りの升の画素(混色の画素も含む。

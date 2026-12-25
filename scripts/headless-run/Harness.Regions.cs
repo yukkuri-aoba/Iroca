@@ -1408,10 +1408,13 @@ namespace Iroca {
                                 paint = null;
                                 if (paintBefore != null && !(step == 4 && round % 3 == 0)) {
                                     paint = new MaterialMap.RegionPaint { Selected = selected, Tint = new MaterialMap.Tint(count + 1) };
-                                    paintBefore.Tint.On.CopyTo(paint.Tint.On, 0);
-                                    paintBefore.Tint.Cells.CopyTo(paint.Tint.Cells, 0);
                                     int turned = 1 + rng.Next(count);
-                                    paint.Tint.On[turned] = !paint.Tint.On[turned];
+                                    for (int r = 1; r <= count; r++) {
+                                        bool on = paintBefore.Tint.IsOn(r);
+                                        if (on != (r == turned)) {
+                                            paint.Tint.Set(r, on ? paintBefore.Tint.CellOf(r) : default);
+                                        }
+                                    }
                                     paint.Tint.Set(1 + rng.Next(count), CellOf(rng.Next(6)));
                                 }
                             }
@@ -1500,7 +1503,7 @@ namespace Iroca {
         // 番号 region の領域だけが色移りの升の、領域ごとの印。
         private static MaterialMap.RegionPaint TintOnly(int region) {
             var tint = new MaterialMap.Tint(region + 1);
-            tint.On[region] = true;
+            tint.Set(region, default);
             return new MaterialMap.RegionPaint { Selected = new bool[region + 1], Tint = tint };
         }
 

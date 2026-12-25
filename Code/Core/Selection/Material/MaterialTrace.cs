@@ -230,7 +230,7 @@ namespace Iroca {
         /// <summary>色移りの升の印を付ける(tint が null なら何もしない)。</summary>
         public void MarkTint(MaterialMap.Tint tint) {
             for (int r = 1; tint != null && r < Flags.Length; r++) {
-                if (tint.On[r]) {
+                if (tint.IsOn(r)) {
                     Flags[r] |= FlagTint;
                 }
             }

@@ -160,7 +160,7 @@ namespace Iroca {
             }
 
             // 色移りの升 label の、画素の色 c の塗る割合。
-            private float TintShare(int label, Color32 c) => _paint.Tint.Cells[label].ShareOf(c);
+            private float TintShare(int label, Color32 c) => _paint.Tint.CellOf(label).ShareOf(c);
 
             // 行 y の列 [x0, x1) にある、2 つの領域の混色の画素: 片方だけが選ばれていれば、その側の被覆率。戻り値は Row と同じ。
             private bool MixtureRow(int y, int x0, int x1, float* row) {
