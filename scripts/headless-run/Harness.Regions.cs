@@ -657,49 +657,47 @@ namespace Iroca {
                 int* labels = stackalloc int[Len];
                 byte* mix = stackalloc byte[Len];
                 float* str = stackalloc float[Len];
-                float* mid = stackalloc float[Len];
-                float* up = stackalloc float[Len];
+                ushort* refs = stackalloc ushort[Len];
+                ushort none = PixelProcessor.ComponentRef.None, light = PixelProcessor.ComponentRef.Of(153, 160), middle = PixelProcessor.ComponentRef.Of(128, 130),
+                    dark = PixelProcessor.ComponentRef.Of(26, 40);
                 var scan = new SelectionCache.PostBox { Has = true, MinX = 0, MinY = 0, MaxX = BW - 1, MaxY = BH - 1 };
-                float[] Run(bool flipX, bool flipY) {
+                ushort[] Run(bool flipX, bool flipY) {
                     for (int y = 0; y < BH; y++) {
                         for (int x = 0; x < BW; x++) {
                             int sx = flipX ? BW - 1 - x : x, sy = flipY ? BH - 1 - y : y;
                             int i = y * BW + x;
                             // 左端の列 = 明るい基準の部品、右端の列 = 暗い基準の部品、右下の隅 = 中くらいの部品、間は帯。
-                            float v = sx == 0 ? 0.6f : (sx == BW - 1 && sy < BH - 1 ? 0.1f : (sx == BW - 1 ? 0.5f : -1f));
-                            mid[i] = v;
-                            up[i] = v < 0f ? -1f : v / 4f;
-                            labels[i] = v < 0f ? 1 : 0;
+                            refs[i] = sx == 0 ? light : sx < BW - 1 ? none : sy < BH - 1 ? dark : middle;
+                            labels[i] = refs[i] == none ? 1 : 0;
                             mix[i] = 0;
                             str[i] = sx == 2 && sy == 0 ? 0f : 1f;
                         }
                     }
                     var band = new PixelProcessor.BandPixels(labels, mix, new[] { false, true }, null, null);
-                    PixelProcessor.SpreadComponentRefToBand(str, BW, BH, mid, up, band, Zone, scan, default);
-                    var r = new float[Len * 2];
+                    PixelProcessor.SpreadComponentRefToBand(str, BW, BH, refs, band, Zone, scan, default);
+                    var r = new ushort[Len];
                     for (int y = 0; y < BH; y++) {
                         for (int x = 0; x < BW; x++) {
-                            int i = (flipY ? BH - 1 - y : y) * BW + (flipX ? BW - 1 - x : x);
-                            r[y * BW + x] = mid[i];
-                            r[Len + y * BW + x] = up[i];
+                            r[y * BW + x] = refs[(flipY ? BH - 1 - y : y) * BW + (flipX ? BW - 1 - x : x)];
                         }
                     }
                     return r;
                 }
-                float[] plain = Run(false, false);
-                float At(int x, int y) => plain[y * BW + x];
-                Check(At(1, 2) == 0.6f && At(3, 2) == 0.6f && plain[Len + 2 * BW + 1] == 0.6f / 4f, "帯の基準: 近い部品の基準(mid・up の組)を配る");
-                Check(At(4, 0) == 0.6f, "帯の基準: 同じ距離なら値の大きい方");
-                Check(At(6, 1) == -1f, "帯の基準: ゾーン全体より暗い基準は配らない(ゾーン全体の基準のまま)");
-                Check(At(7, 4) == 0.5f, "帯の基準: 距離が近い方の部品");
-                Check(At(2, 0) == -1f, "帯の基準: 塗らない画素には書かない");
-                Check(At(0, 0) == 0.6f && At(8, 0) == 0.1f, "帯の基準: 地図にあった画素の値は変えない");
+                ushort[] plain = Run(false, false);
+                ushort At(int x, int y) => plain[y * BW + x];
+                Check(At(1, 2) == light && At(3, 2) == light, "帯の基準: 近い部品の基準を配る");
+                Check(At(4, 0) == light, "帯の基準: 同じ距離なら値の大きい方");
+                Check(At(6, 1) == none, "帯の基準: ゾーン全体より暗い基準は配らない(ゾーン全体の基準のまま)");
+                Check(At(7, 4) == middle, "帯の基準: 距離が近い方の部品");
+                Check(At(2, 0) == none, "帯の基準: 塗らない画素には書かない");
+                Check(At(0, 0) == light && At(8, 0) == dark, "帯の基準: 地図にあった画素の値は変えない");
                 bool same = true;
                 foreach (var f in new[] { (true, false), (false, true), (true, true) }) {
                     same &= plain.AsSpan().SequenceEqual(Run(f.Item1, f.Item2));
                 }
                 Check(same, "帯の基準: 左右・上下の反転で変わらない");
                 CheckSpreadMatchesDefinition(Check);
+                CheckComponentRefs(Check);
             }
             CheckPairsMatchDefinition(Check);
             CheckShrinkMatchesDefinition(Check);
@@ -2364,7 +2362,26 @@ namespace Iroca {
                 "取り消したコマ: 控えを手放すと、量が元へ戻る(返し忘れをファイナライザが回収した分も無い)");
         }
 
-        // 帯の画素へ配る基準が、定義どおりの総当たり(箱の中の地図のある画素のうち、4 近傍の距離 → mid の大きい方 → up の大きい方)と同じこと。
+        // 成分の地図の番号が、基準のビンと明部のビンの全部の組で、式どおりの値(余白 = min(0.16, 1.5 × (明部 − 基準)))を返し、番号の大小が (基準, 余白) の大小と同じで、
+        // 同じ値の組は同じ番号になること。
+        private static void CheckComponentRefs(Action<bool, string> check) {
+            bool exact = true, ordered = true;
+            for (int mid = 0; mid < 256; mid++) {
+                ushort last = 0;
+                for (int high = 0; high < 256; high++) {
+                    ushort code = PixelProcessor.ComponentRef.Of(mid, high);
+                    float m = mid / 255f, u = Mathf.Min(0.16f, 1.5f * Mathf.Max(0f, high / 255f - m));
+                    exact &= code != PixelProcessor.ComponentRef.None && PixelProcessor.ComponentRef.Mid[code] == m && PixelProcessor.ComponentRef.Up[code] == u;
+                    ordered &= high == 0 || (code == last) == (u == PixelProcessor.ComponentRef.Up[last]) && code >= last;
+                    last = code;
+                }
+                ordered &= mid == 0 || PixelProcessor.ComponentRef.Of(mid, 0) > PixelProcessor.ComponentRef.Of(mid - 1, 255);
+            }
+            check(exact && PixelProcessor.ComponentRef.Mid[PixelProcessor.ComponentRef.None] < 0f, "成分の地図の番号: どの組も、式どおりの基準と余白を返す");
+            check(ordered, "成分の地図の番号: 番号の大小が、基準 → 余白の大小と同じ(同じ値は同じ番号)");
+        }
+
+        // 帯の画素へ配る基準が、定義どおりの総当たり(箱の中の地図のある画素のうち、4 近傍の距離 → 番号の大きい方)と同じこと。
         // 近い所だけの窓・倍々に広げた窓・全体の 1 つの窓のどれも通るように、配る元の遠さと配る先の多さを変える。並列度にも依らない。
         private static unsafe void CheckSpreadMatchesDefinition(Action<bool, string> check) {
             const int W = 331, H = 257;
@@ -2372,20 +2389,19 @@ namespace Iroca {
             for (int round = 0; round < 12; round++) {
                 int[] labels = new int[W * H];
                 var mix = new byte[W * H];
-                float[] strength = new float[W * H], mid = new float[W * H], up = new float[W * H];
-                Array.Fill(mid, -1f);
-                Array.Fill(up, -1f);
+                var strength = new float[W * H];
+                var refs = new ushort[W * H];
                 var scan = round % 3 == 0
                     ? new SelectionCache.PostBox { Has = true, MinX = 0, MinY = 0, MaxX = W - 1, MaxY = H - 1 }
                     : new SelectionCache.PostBox { Has = true, MinX = 7 + round, MinY = 5, MaxX = W - 11, MaxY = H - 3 - round };
                 int parts = 1 + round % 4;                                  // 地図のある矩形(少ないほど、遠い配る先ができる)
                 for (int k = 0; k < parts; k++) {
                     int rx = rng.Next(W - 20), ry = rng.Next(H - 20), rw = 1 + rng.Next(18), rh = 1 + rng.Next(18);
-                    float v = rng.Next(1, 5) * 0.2f, uv = rng.Next(1, 3) * 0.05f;    // 同じ基準の部品も混ぜる(同点の決め方)
+                    int mid = rng.Next(1, 5) * 51;
+                    ushort v = PixelProcessor.ComponentRef.Of(mid, Math.Min(255, mid + rng.Next(1, 3) * 8));    // 同じ基準の部品も混ぜる(同点の決め方)
                     for (int y = ry; y < ry + rh; y++) {
                         for (int x = rx; x < rx + rw; x++) {
-                            mid[y * W + x] = v;
-                            up[y * W + x] = uv;
+                            refs[y * W + x] = v;
                         }
                     }
                 }
@@ -2402,51 +2418,49 @@ namespace Iroca {
                         // 総当たりを速くするため、まわり 4 画素が全部地図にある画素は、配る元の候補から外す(それより近い画素が必ずある)。
                         int i = y * W + x;
                         bool inner = x > scan.MinX && x < scan.MaxX && y > scan.MinY && y < scan.MaxY
-                            && mid[i - 1] == mid[i] && mid[i + 1] == mid[i] && mid[i - W] == mid[i] && mid[i + W] == mid[i]
-                            && up[i - 1] == up[i] && up[i + 1] == up[i] && up[i - W] == up[i] && up[i + W] == up[i];
-                        if (mid[i] >= 0f && !inner) {
+                            && refs[i - 1] == refs[i] && refs[i + 1] == refs[i] && refs[i - W] == refs[i] && refs[i + W] == refs[i];
+                        if (refs[i] != 0 && !inner) {
                             sources.Add(i);
                         }
                     }
                 }
-                float[] wantMid = (float[])mid.Clone(), wantUp = (float[])up.Clone();
+                var want = (ushort[])refs.Clone();
                 for (int y = scan.MinY; y <= scan.MaxY; y++) {
                     for (int x = scan.MinX; x <= scan.MaxX; x++) {
                         int i = y * W + x;
-                        if (mid[i] >= 0f || !(strength[i] > 0.5f) || labels[i] != 1 || mix[i] >= 128) {
+                        if (refs[i] != 0 || !(strength[i] > 0.5f) || labels[i] != 1 || mix[i] >= 128) {
                             continue;
                         }
                         int best = int.MaxValue;
-                        float bm = -1f, bu = -1f;
+                        ushort nearest = 0;
                         foreach (int s in sources) {
                             int d = Math.Abs(s % W - x) + Math.Abs(s / W - y);
-                            if (d < best || (d == best && (mid[s] > bm || (mid[s] == bm && up[s] > bu)))) {
+                            if (d < best || (d == best && refs[s] > nearest)) {
                                 best = d;
-                                bm = mid[s];
-                                bu = up[s];
+                                nearest = refs[s];
                             }
                         }
-                        if (bm > Zone) {
-                            wantMid[i] = bm;
-                            wantUp[i] = bu;
+                        if (PixelProcessor.ComponentRef.Mid[nearest] > Zone) {
+                            want[i] = nearest;
                         }
                     }
                 }
                 foreach (int degree in new[] { 0, 1, 3 }) {
                     int saved = CoreParallelism.Override;
                     CoreParallelism.Override = degree;
-                    float[] gotMid = (float[])mid.Clone(), gotUp = (float[])up.Clone();
+                    var got = (ushort[])refs.Clone();
                     try {
                         fixed (int* pl = labels)
                         fixed (byte* px = mix)
-                        fixed (float* ps = strength, pm = gotMid, pu = gotUp) {
+                        fixed (float* ps = strength)
+                        fixed (ushort* pr = got) {
                             var band = new PixelProcessor.BandPixels(pl, px, new[] { false, true }, null, null);
-                            PixelProcessor.SpreadComponentRefToBand(ps, W, H, pm, pu, band, Zone, scan, default);
+                            PixelProcessor.SpreadComponentRefToBand(ps, W, H, pr, band, Zone, scan, default);
                         }
                     } finally {
                         CoreParallelism.Override = saved;
                     }
-                    check(gotMid.AsSpan().SequenceEqual(wantMid) && gotUp.AsSpan().SequenceEqual(wantUp),
+                    check(got.AsSpan().SequenceEqual(want),
                         $"帯の基準: 定義どおりの総当たりと同じ(配置 {round}・並列度 {degree})");
                 }
             }

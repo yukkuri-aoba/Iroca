@@ -627,7 +627,7 @@ namespace Iroca {
             byte oRb, byte oGb, byte oBb,
             float oV, float alpha,
             in RecolorParams p,
-            float regLmid, float regUp) {   // regUp: 白側の余白(BuildComponentMedianLMap の upMap、地図が無ければ AchromaFormOffset)
+            float regLmid, float regUp) {   // regUp: 白側の余白(成分の地図の ComponentRef.Up、地図が無ければ AchromaFormOffset)
             // ゾーン不変パラメータをローカルへ展開する。以降の本体ロジックは従来のまま=出力バイト不変。
             float okMagScale = p.okMagScale, okTa = p.okTa, okTb = p.okTb;
             bool okGray = p.okGray;

@@ -321,7 +321,10 @@
 | `AchromaFormOffset` | `0.16f` | 実測 | — | 黒側の余白・白側の余白の上限。基準を P80 にした際、明部の明るさを測って 0.13→0.16 |
 | `AchromaRefPercentile` | `0.80f` | 実測 | — | 成分の地色基準の L 分位。中央値では暗い縁が混ざり模様ごとにばらつき、P80 で std 0.074→0.024 |
 | `AchromaHeadroomPercentile` | `0.90f` | 実測 | — | 白側の余白を測る明部の分位。P95 では細い文字の縁が入り余白が残ったと実測 |
-| `ComponentMapNone` | `-1f` | 定義 | — | 成分の地図で「成分の外(地図なし)」を表す印。成分の代表 L は 0（純黒）以上なので負の値で区別する。NaN は毒入れの 0xFF と見分けられない |
+| `Bins` | `256` | 計算 | — | 成分の地図の番号（`ComponentRef`）で、地色の基準の段の数。基準を求めるヒストグラムのビンの数と同じ。格納の都合だけで、出力に効かない |
+| `Steps` | `(int)(AchromaFormOffset / AchromaFormGain * (Bins - 1)) + 2` | 計算 | — | 同じ番号の、基準 1 段あたりの余白の段の数。余白が `AchromaFormOffset` で頭打ちになる段までを区別し、最後の 1 段を「頭打ち」にする。値は式どおりのままなので、出力に効かない |
+| `Mid` | `new float[Bins * Steps + 1]` | 計算 | — | 同じ番号から地色の基準を引く表（番号 0 = 成分の外は −1） |
+| `Up` | `new float[Bins * Steps + 1]` | 計算 | — | 同じ番号から白側の余白を引く表 |
 | `AchromaRegionCoreThr` | `0.5f` | 不明 | — | 領域の L 中央値に使う strength の下限。選んだ記録なし |
 | `matchThr` | `ColorZone.MatchStrengthFloor` | 設計 | SA | 同上（内部固め側の別名） |
 

@@ -534,9 +534,8 @@ namespace Iroca.EditorTests {
                 }
                 sb.AppendLine("params_own\t" + string.Join(" ", pl));
                 sb.AppendLine($"regLmid_own\t{Hex((float)GetF(z, "RegLmid"))}");
-                float* regMid = (float*)GetP(z, "RegMidMap");
-                float* regUp = (float*)GetP(z, "RegUpMap");
-                sb.AppendLine($"regMap\t{(regMid != null)}");
+                ushort* regRefs = (ushort*)GetP(z, "RegRefs");
+                sb.AppendLine($"regMap\t{(regRefs != null)}");
                 if (paramsFile != null) {
                     // 相手の実行系の値で差し替える(統計の差と、画素ごとの式の差を分けるため)
                     object box2 = Activator.CreateInstance(tPrm);
@@ -560,9 +559,9 @@ namespace Iroca.EditorTests {
                     int i = p[1] * w + p[0];
                     var o = px[i];
                     float oV = pV[PixelProcessor.HsvSlot(pIdx, i)];
-                    bool hasMap = regMid != null && regMid[i] >= 0f;
-                    float rMid = hasMap ? regMid[i] : regLmid;
-                    float rUp = hasMap && regUp != null ? regUp[i] : achromaFormOffset;
+                    int reference = regRefs != null ? regRefs[i] : PixelProcessor.ComponentRef.None;
+                    float rMid = reference != PixelProcessor.ComponentRef.None ? PixelProcessor.ComponentRef.Mid[reference] : regLmid;
+                    float rUp = reference != PixelProcessor.ComponentRef.None ? PixelProcessor.ComponentRef.Up[reference] : achromaFormOffset;
                     var a1 = (Color32)rp.Invoke(null, new object[] { o.r, o.g, o.b, oV, o.a / 255f, prmUse, rMid, rUp });
                     sb.AppendLine($"recolor\t{p[0]},{p[1]}\tin={o.r},{o.g},{o.b},{o.a}\toV={Hex(oV)}\ts={Hex(st[i])}\tregMid={Hex(rMid)}\tregUp={Hex(rUp)}\tout={a1.r},{a1.g},{a1.b},{a1.a}");
                 }

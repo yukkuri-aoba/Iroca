@@ -250,8 +250,7 @@ namespace Iroca {
                 // ゆるいマスクで明るい背景を巻き込んでも、各成分が自分の地色基準で再着色されるので、
                 // 背景よりわずかに暗いだけの明るい対象がベタ黒へ潰れない。null のときは
                 // zRegLmid(全体中央値)へフォールバック。
-                float* zRegMidMap = null;
-                float* zRegUpMap = null;
+                ushort* zRegRefs = null;
                 // 成分の地図は帯の前の(硬い)選択で作る: 帯の升の画素は、強さに依らず領域が選ばれていれば 1・いなければ 0(強さ 0 = 除外・範囲外は 0 のまま)。
                 // 硬くした強さの写しは作らず、地図を作る側が画素の印を付けるときに直に判定する(MarkComponentRow)。
                 // 元の解像度の選択を縮めた強さ(操作中)は、選んだ領域の外側の画素にも小さな値を持つので、床を過半に上げる(DownsampledMemberMin)。
@@ -263,21 +262,18 @@ namespace Iroca {
                 // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
                 // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
                 bool canKeepMaps = zHasRegL && z.Memo.Serial != 0 && z.Memo.Ready && !(includedPx != null && z.IncludedBox.Has);
-                bool keptMaps = canKeepMaps && z.Memo.RegMid != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
+                bool keptMaps = canKeepMaps && z.Memo.RegRef != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
                 if (zHasRegL && !keptMaps) {
                     bm = MaterialBandOf(run, z);
                 }
                 if (keptMaps) {
-                    zb.RegMidMap = zRegMidMap = s_floatPool.Rent(run.Len);
-                    zb.RegUpMap = zRegUpMap = s_floatPool.Rent(run.Len);
-                    z.Memo.RegMid.CopyTo(zRegMidMap, w, h);
-                    z.Memo.RegUp.CopyTo(zRegUpMap, w, h);
+                    zb.RegRefs = zRegRefs = (ushort*)s_bytePool.Rent(ComponentMapBytes(w, h));
+                    z.Memo.RegRef.CopyTo((float*)zRegRefs, ComponentMapWords(w), h);
                 } else if (zHasRegL) {
                     // 成分ごとの地図は、含める前の強さで作る(色で選ばれていた画素の基準は、含めても変わらない)。
                     // 地図はプールから借りる(ゾーンの終わりに返す)。
-                    zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, null, refFromCore,
-                        out zRegUpMap, cancellationToken, palette);
-                    zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
+                    zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, null, refFromCore,
+                        cancellationToken, palette);
                 }
 
                 // 含めるマスクを足す(マスクの契約の 2 つ目。ApplyInclude)。ここまでの段(無彩の固め・デコンタミ・基準色・
@@ -293,23 +289,22 @@ namespace Iroca {
                 // 含めるマスクのある無彩寄りのゾーンでだけ、地図をもう 1 回数える。
                 if (zHasRegL && includedPx != null && z.IncludedBox.Has) {
                     // 帯の升の画素も、含めた画素は選ばれた扱い(includedPx を渡す)。
-                    if (zRegMidMap != null) {
+                    if (zRegRefs != null) {
                         BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
-                            out _, cancellationToken, palette, zRegMidMap, zRegUpMap);
+                            cancellationToken, palette, zRegRefs);
                     } else {
                         // 含める前に成分が無かった(色で選ばれた画素が床を超えていない)。含めた後の地図をそのまま使う。
-                        zRegMidMap = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
-                            out zRegUpMap, cancellationToken, palette);
-                        zb.RegMidMap = zRegMidMap; zb.RegUpMap = zRegUpMap;
+                        zb.RegRefs = zRegRefs = BuildComponentMedianLMap(originalPixels, strength, w, h, mapThr, z.Scan, bm, includedPx, refFromCore,
+                            cancellationToken, palette);
                     }
                 }
 
                 // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
-                if (bm.Active && zRegMidMap != null) {
-                    SpreadComponentRefToBand(strength, w, h, zRegMidMap, zRegUpMap, bm, zRegLmid, z.Scan, cancellationToken);
+                if (bm.Active && zRegRefs != null) {
+                    SpreadComponentRefToBand(strength, w, h, zRegRefs, bm, zRegLmid, z.Scan, cancellationToken);
                 }
-                if (canKeepMaps && !keptMaps && zRegMidMap != null && zRegUpMap != null) {
-                    KeepRegMaps(z.Memo, zRegMidMap, zRegUpMap, w, h, zb.BandFromFull);
+                if (canKeepMaps && !keptMaps && zRegRefs != null) {
+                    KeepRegMaps(z.Memo, zRegRefs, w, h, zb.BandFromFull);
                 }
                 _sub.Mark(SpMedianLMap);
                 _phaseTicks[PhRegionStats] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();
@@ -325,35 +320,29 @@ namespace Iroca {
                     z.MaterialSelected ? FormGainFor(zone.sampleColor, zone.targetColor, zValueBlend) : AchromaFormGain);
                 z.Params = rcParams;
                 z.RegLmid = zRegLmid;
-                z.RegMidMap = zRegMidMap;
-                z.RegUpMap = zRegUpMap;
+                z.RegRefs = zRegRefs;
                 run.Tp = _tp;
             }
 
-            // 成分の地図を畳んで控えに持つ。成分ごとに同じ値が続くのでふつうは小さい。畳んでも 2 枚で画素数 × 4 バイト(元の半分)を超えるなら持たない
+            // 成分の地図を畳んで控えに持つ。成分ごとに同じ番号が続くのでふつうは小さい。畳んでも元の半分を超えるなら持たない
             // (細かくばらけた地図では、戻す時間も持つ量も得にならない)。途中で例外が出ても、控えは「持っていない」ままになる。
-            private static void KeepRegMaps(StageMemo memo, float* mid, float* up, int w, int h, bool fromFull) {
-                memo.RegMid?.Release();
-                memo.RegUp?.Release();
-                memo.RegMid = null;
-                memo.RegUp = null;
-                var midLayout = NativeRunLengthFloats.Measure(mid, w, h);
-                var upLayout = NativeRunLengthFloats.Measure(up, w, h);
-                if (midLayout.TotalWords + upLayout.TotalWords > (long)w * h) {
+            // 畳む部品は 1 語(4 バイト)ずつ、値の意味を見ずにビットで比べるので、番号 2 つを 1 語として渡す。
+            private static void KeepRegMaps(StageMemo memo, ushort* refs, int w, int h, bool fromFull) {
+                memo.RegRef?.Release();
+                memo.RegRef = null;
+                int words = ComponentMapWords(w);
+                var layout = NativeRunLengthFloats.Measure((float*)refs, words, h);
+                if (layout.TotalWords > (long)words * h / 2) {
                     return;
                 }
-                NativeRunLengthFloats keptMid = new NativeRunLengthFloats(midLayout.TotalWords), keptUp = null;
+                var kept = new NativeRunLengthFloats(layout.TotalWords);
                 try {
-                    keptMid.Write(mid, midLayout);
-                    keptUp = new NativeRunLengthFloats(upLayout.TotalWords);
-                    keptUp.Write(up, upLayout);
+                    kept.Write((float*)refs, layout);
                 } catch {
-                    keptMid.Release();
-                    keptUp?.Release();
+                    kept.Release();
                     throw;
                 }
-                memo.RegMid = keptMid;
-                memo.RegUp = keptUp;
+                memo.RegRef = kept;
                 memo.RegMapsFromFull = fromFull;
             }
         }

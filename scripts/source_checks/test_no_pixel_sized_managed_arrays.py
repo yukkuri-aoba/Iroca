@@ -99,6 +99,8 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "Scene クリックの島の塗りの下絵。プレビューテクスチャの寸法(長辺 MaxSize 384 以下)で、原本の大きさに依らない",
     ("Code/Automation/TextureColorSummary.cs", "new Color32[sw * sh]"):
         "長辺 AnalysisMaxSide(256) か InspectThumbnailMaxSide(512) 以下に縮めた画像の画素数",
+    ("Code/Core/Recolor/PixelProcessor.Achroma.cs", "new float[Bins * Steps + 1]"):
+        "成分の地図の番号の数の大きさ(約 7,400。2 つ)",
     ("Code/Core/RecolorPreview.cs", "new Color32[panelW * panelH]"):
         "タイル 3 枚の横並び。比較パネルのタイル。長辺は maxTile 以下に縮めるので、原本の大きさに依らない",
     ("Code/Core/RecolorPreview.cs", "new Color32[tw * th]"):

@@ -14,8 +14,8 @@ namespace Iroca {
         private const int SpreadBlock = 64;
 
         /// <summary>
-        /// 塗る帯の升の画素のうち地図に値が無いものへ、4 近傍の距離で最も近い地図のある画素の基準(mid・up の組)を配る。
-        /// 同じ距離に複数あるときは mid の大きい方(同じなら up の大きい方)。値だけで決めるので、走査の順や上下反転に依らない。
+        /// 塗る帯の升の画素のうち地図に値が無いものへ、4 近傍の距離で最も近い地図のある画素の基準(基準と余白の組の番号。<see cref="ComponentRef"/>)を配る。
+        /// 同じ距離に複数あるときは番号の大きい方(= 基準の高い方。同じなら余白の大きい方)。値だけで決めるので、走査の順や上下反転に依らない。
         /// ゾーン全体の基準(zoneMid)より高い基準(暗く塗れる)のときだけ配る。もとから地図にあった画素の値は変えない。
         /// <para>
         /// 帯は選んだ部品の縁にあるので、最も近い地図の画素はたいてい数画素の所にある。まず配る先ごとに、距離 1 の輪から順に近い所だけを読む。
@@ -24,7 +24,7 @@ namespace Iroca {
         /// 窓の合計が全体の広さに届いたら、全体を 1 つの窓にして並列に求める。どの道でも答えは同じ(定義だけで決まる)。
         /// </para>
         /// </summary>
-        internal static void SpreadComponentRefToBand(float* strength, int w, int h, float* mid, float* up,
+        internal static void SpreadComponentRefToBand(float* strength, int w, int h, ushort* refs,
             BandPixels band, float zoneMid, in SelectionCache.PostBox scan, CancellationToken ct) {
             if (!scan.Has) {
                 return;
@@ -32,18 +32,18 @@ namespace Iroca {
             // 座標は走査の箱(scan)の中で数える。箱の外の画素は、配る先にも配る元にもならない。
             int bw = scan.MaxX - scan.MinX + 1, bh = scan.MaxY - scan.MinY + 1;
             long corner = (long)scan.MinY * w + scan.MinX;
-            float* boxMid = mid + corner, boxUp = up + corner;
+            ushort* box = refs + corner;
             var po = CoreParallelism.Options(ct);
             using var scratch = new WorkScratch();
-            int* targets = SpreadTargets(strength, w, mid, band, scan, po, scratch, out int count);
+            int* targets = SpreadTargets(strength, w, refs, band, scan, po, scratch, out int count);
             if (count == 0) {
                 return;
             }
-            float* gotMid = scratch.Float(count, clear: false), gotUp = scratch.Float(count, clear: false);
+            ushort* got = (ushort*)scratch.Byte(checked(count * sizeof(ushort)), clear: false);
             bool* done = scratch.Bool(count, clear: true);
             // 地図は全部決まるまで書かないので、配る先どうしは独立(分け方で変わるのは、輪を始める距離だけ)。
             RowLoop.For(0, (count + SpreadBlock - 1) / SpreadBlock, po, b =>
-                NearestRefsOnRings(boxMid, boxUp, w, bw, bh, targets, b * SpreadBlock, Math.Min(count, (b + 1) * SpreadBlock), gotMid, gotUp, done));
+                NearestRefsOnRings(box, w, bw, bh, targets, b * SpreadBlock, Math.Min(count, (b + 1) * SpreadBlock), got, done));
             int* open = scratch.Int(count, clear: false);
             int openCount = 0;
             for (int j = 0; j < count; j++) {
@@ -57,7 +57,7 @@ namespace Iroca {
                 SpreadWindow* windows = SpreadWindows(targets, open, openCount, ordered, bw, bh, margin, round, out int windowCount, out int largest);
                 void Solve(int t, SpreadBuffers buffers, ParallelOptions inner) {
                     SpreadWindow win = windows[t];
-                    NearestRefInWindow(boxMid, boxUp, w, win, buffers, inner);
+                    NearestRefInWindow(box, w, win, buffers, inner);
                     int ww = win.X1 - win.X0 + 1;
                     for (int q = win.From; q < win.To; q++) {
                         int j = ordered[q];
@@ -67,9 +67,8 @@ namespace Iroca {
                         int outside = Math.Min(
                             Math.Min(win.X0 > 0 ? x - win.X0 + 1 : int.MaxValue, win.X1 < bw - 1 ? win.X1 - x + 1 : int.MaxValue),
                             Math.Min(win.Y0 > 0 ? y - win.Y0 + 1 : int.MaxValue, win.Y1 < bh - 1 ? win.Y1 - y + 1 : int.MaxValue));
-                        if (outside == int.MaxValue || (buffers.Mid[k] >= 0f && buffers.Dist[k] < outside)) {
-                            gotMid[j] = buffers.Mid[k];
-                            gotUp[j] = buffers.Up[k];
+                        if (outside == int.MaxValue || (buffers.Ref[k] != ComponentRef.None && buffers.Dist[k] < outside)) {
+                            got[j] = buffers.Ref[k];
                             done[j] = true;
                         }
                     }
@@ -96,17 +95,15 @@ namespace Iroca {
             }
             // 配るのは全部決まってから(途中で書くと、配った画素がほかの画素の「地図のある画素」になる)。
             for (int j = 0; j < count; j++) {
-                if (gotMid[j] > zoneMid) {
-                    long i = (long)(targets[j] / bw) * w + targets[j] % bw;
-                    boxMid[i] = gotMid[j];
-                    boxUp[i] = gotUp[j];
+                if (ComponentRef.Mid[got[j]] > zoneMid) {
+                    box[(long)(targets[j] / bw) * w + targets[j] % bw] = got[j];
                 }
             }
         }
 
         // 配る先(塗る帯の升の画素のうち地図に値が無いもの)の並び(箱の中の y * 幅 + x。走査の順)。
         // 画素の 3 つの表を読むのは 1 回だけにし、1 画素 1 ビットの印に残して、並びは印から作る。
-        private static int* SpreadTargets(float* strength, int w, float* mid, BandPixels band, SelectionCache.PostBox scan, ParallelOptions po,
+        private static int* SpreadTargets(float* strength, int w, ushort* refs, BandPixels band, SelectionCache.PostBox scan, ParallelOptions po,
             WorkScratch scratch, out int count) {
             int bw = scan.MaxX - scan.MinX + 1, bh = scan.MaxY - scan.MinY + 1;
             int minX = scan.MinX, minY = scan.MinY;
@@ -114,7 +111,7 @@ namespace Iroca {
             ulong* marks = (ulong*)scratch.Long(checked(words * bh), clear: false);
             int* rowStart = scratch.Int(bh + 1, clear: true);
             RowLoop.For(0, bh, po, y => {
-                rowStart[y + 1] = MarkSpreadTargets(strength, mid, band, (y + minY) * w + minX, bw, marks + (long)y * words);
+                rowStart[y + 1] = MarkSpreadTargets(strength, refs, band, (y + minY) * w + minX, bw, marks + (long)y * words);
             });
             for (int y = 0; y < bh; y++) {
                 rowStart[y + 1] += rowStart[y];
@@ -141,24 +138,23 @@ namespace Iroca {
         }
 
         // 箱の 1 行(先頭の画素が row、幅 bw)の配る先に印を付け、その数を返す。
-        private static int MarkSpreadTargets(float* strength, float* mid, in BandPixels band, int row, int bw, ulong* marks) {
-            ulong signs = 0x8000000080000000UL;
+        private static int MarkSpreadTargets(float* strength, ushort* refs, in BandPixels band, int row, int bw, ulong* marks) {
             int found = 0;
             for (int x0 = 0; x0 < bw; x0 += 64) {
                 int end = Math.Min(bw, x0 + 64);
                 ulong bits = 0;
                 for (int x = x0; x < end; x += 8) {
-                    // 8 画素とも符号が正(地図に値がある)か、8 画素とも強さが 0 なら、配る先は無い。画像の大半はどちらか。
+                    // 8 画素とも地図に値がある(番号が 0 でない)か、8 画素とも強さが 0 なら、配る先は無い。画像の大半はどちらか。
                     if (x + 8 <= end) {
-                        ulong* m = (ulong*)(mid + row + x), s = (ulong*)(strength + row + x);
-                        if (((m[0] | m[1] | m[2] | m[3]) & signs) == 0 || (s[0] | s[1] | s[2] | s[3]) == 0) {
+                        ulong* m = (ulong*)(refs + row + x), s = (ulong*)(strength + row + x);
+                        if ((HasNone(m[0]) | HasNone(m[1])) == 0 || (s[0] | s[1] | s[2] | s[3]) == 0) {
                             continue;
                         }
                     }
                     int stop = Math.Min(end, x + 8);
                     for (int q = x; q < stop; q++) {
                         int i = row + q;
-                        if (mid[i] < 0f && strength[i] > RecolorMinStrength && band.Is(i)) {
+                        if (refs[i] == ComponentRef.None && strength[i] > RecolorMinStrength && band.Is(i)) {
                             bits |= 1UL << (q - x0);
                         }
                     }
@@ -167,20 +163,21 @@ namespace Iroca {
                 found += Bits.PopCount(bits);
             }
             return found;
+            // 4 つ並んだ番号の中に ComponentRef.None(0)があれば 0 でない(16 ビットごとに、1 を引いて桁が借りられる所は 0 だけ)。
+            static ulong HasNone(ulong four) => (four - 0x0001000100010001UL) & ~four & 0x8000800080008000UL;
         }
 
         // 配る先 from〜to-1 について、距離 SpreadFirstMargin までの最も近い地図のある画素を求める。見つかったものだけ done を立てる。
         // 同じ行の前の配る先が g 画素左にあって最も近い距離が d なら、こちらの距離は d - g 以上(三角不等式)。それより内側の輪は読まない。
-        private static void NearestRefsOnRings(float* boxMid, float* boxUp, int w, int bw, int bh, int* targets, int from, int to,
-            float* gotMid, float* gotUp, bool* done) {
+        private static void NearestRefsOnRings(ushort* box, int w, int bw, int bh, int* targets, int from, int to,
+            ushort* got, bool* done) {
             int prevX = 0, prevY = -1, prevDist = 0;
             for (int j = from; j < to; j++) {
                 int y = targets[j] / bw, x = targets[j] - y * bw;
                 int first = y == prevY ? Math.Max(1, prevDist - (x - prevX)) : 1;
-                int dist = NearestRefOnRings(boxMid, boxUp, w, bw, bh, x, y, first, SpreadFirstMargin, out float m, out float u);
+                int dist = NearestRefOnRings(box, w, bw, bh, x, y, first, SpreadFirstMargin, out ushort nearest);
                 if (dist <= SpreadFirstMargin) {
-                    gotMid[j] = m;
-                    gotUp[j] = u;
+                    got[j] = nearest;
                     done[j] = true;
                 }
                 prevX = x;
@@ -190,10 +187,9 @@ namespace Iroca {
         }
 
         // (x, y) からの 4 近傍の距離がちょうど r の画素(ひし形の縁)を、r = first〜last の順に読む。地図のある画素があった最初の輪で止まり、
-        // その輪の中で mid の最も大きい(同じなら up の大きい)基準を返す。戻り値は距離(無ければ last + 1)。first より内側に地図の画素が無いこと。
-        private static int NearestRefOnRings(float* boxMid, float* boxUp, int w, int bw, int bh, int x, int y, int first, int last,
-            out float bestMid, out float bestUp) {
-            float m = -1f, u = -1f;
+        // その輪の中で番号の最も大きい基準を返す。戻り値は距離(無ければ last + 1)。first より内側に地図の画素が無いこと。
+        private static int NearestRefOnRings(ushort* box, int w, int bw, int bh, int x, int y, int first, int last, out ushort best) {
+            ushort b = ComponentRef.None;
             long at = (long)y * w + x;
             int r = first;
             for (; r <= last; r++) {
@@ -202,28 +198,18 @@ namespace Iroca {
                     int dx = r - Math.Abs(dy);
                     long row = at + (long)dy * w;
                     if (dx <= x) {
-                        TakeHigherRef(boxMid, boxUp, row - dx, ref m, ref u);
+                        b = Math.Max(b, box[row - dx]);
                     }
                     if (dx > 0 && dx < bw - x) {
-                        TakeHigherRef(boxMid, boxUp, row + dx, ref m, ref u);
+                        b = Math.Max(b, box[row + dx]);
                     }
                 }
-                if (m >= 0f) {
+                if (b != ComponentRef.None) {
                     break;
                 }
             }
-            bestMid = m;
-            bestUp = u;
+            best = b;
             return r;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void TakeHigherRef(float* boxMid, float* boxUp, long k, ref float m, ref float u) {
-            float v = boxMid[k];
-            if (v >= 0f && (v > m || (v == m && boxUp[k] > u))) {
-                m = v;
-                u = boxUp[k];
-            }
         }
 
         /// <summary>配る先の升 1 つ分の窓(箱の中の座標。端を含む)と、その升の配る先(並べ直した並びの From〜To-1)。</summary>
@@ -289,50 +275,47 @@ namespace Iroca {
         // 窓 1 つの作業用の並び(窓の画素ごとの、最も近い地図のある画素までの距離とその基準)。並列の仕事ごとに 1 つ持つ。
         private sealed class SpreadBuffers : IDisposable {
             public readonly int* Dist;
-            public readonly float* Mid, Up;
+            public readonly ushort* Ref;
             private readonly WorkScratch _scratch = new WorkScratch();
 
             public SpreadBuffers(int pixels) {
                 Dist = _scratch.Int(pixels, clear: false);
-                Mid = _scratch.Float(pixels, clear: false);
-                Up = _scratch.Float(pixels, clear: false);
+                Ref = (ushort*)_scratch.Byte(checked(pixels * sizeof(ushort)), clear: false);
             }
 
             public void Dispose() => _scratch.Dispose();
         }
 
-        // 窓の全部の画素について、窓の中で最も近い地図のある画素(mid が 0 以上)の距離と基準を求める。地図のある画素が無ければ Mid は負。
+        // 窓の全部の画素について、窓の中で最も近い地図のある画素の距離と基準を求める。地図のある画素が無ければ Ref は ComponentRef.None。
         // 行の中の最も近い画素を左右の 2 回で求め、次に列を上下の 2 回で求める(障害物の無い 4 近傍の距離は、行と列に分けても正確)。
         // 行どうし・列どうしは読み書きが交わらないので、po があれば並列に回す。
-        private static void NearestRefInWindow(float* boxMid, float* boxUp, int w, SpreadWindow win, SpreadBuffers buffers, ParallelOptions po) {
+        private static void NearestRefInWindow(ushort* box, int w, SpreadWindow win, SpreadBuffers buffers, ParallelOptions po) {
             int ww = win.X1 - win.X0 + 1, wh = win.Y1 - win.Y0 + 1;
             int* dist = buffers.Dist;
-            float* m = buffers.Mid, u = buffers.Up;
+            ushort* refs = buffers.Ref;
             void Row(int y) {
                 long row = (long)(y + win.Y0) * w + win.X0;
                 int r = y * ww;
                 for (int x = 0; x < ww; x++) {
-                    bool has = boxMid[row + x] >= 0f;
-                    dist[r + x] = has ? 0 : int.MaxValue - 1;
-                    m[r + x] = has ? boxMid[row + x] : -1f;
-                    u[r + x] = has ? boxUp[row + x] : -1f;
+                    refs[r + x] = box[row + x];
+                    dist[r + x] = refs[r + x] != ComponentRef.None ? 0 : int.MaxValue - 1;
                     if (x > 0) {
-                        TakeNearerRef(dist, m, u, r + x, r + x - 1);
+                        TakeNearerRef(dist, refs, r + x, r + x - 1);
                     }
                 }
                 for (int x = ww - 2; x >= 0; x--) {
-                    TakeNearerRef(dist, m, u, r + x, r + x + 1);
+                    TakeNearerRef(dist, refs, r + x, r + x + 1);
                 }
             }
             void Columns(int from, int to) {
                 for (int y = 1; y < wh; y++) {
                     for (int x = from; x < to; x++) {
-                        TakeNearerRef(dist, m, u, y * ww + x, (y - 1) * ww + x);
+                        TakeNearerRef(dist, refs, y * ww + x, (y - 1) * ww + x);
                     }
                 }
                 for (int y = wh - 2; y >= 0; y--) {
                     for (int x = from; x < to; x++) {
-                        TakeNearerRef(dist, m, u, y * ww + x, (y + 1) * ww + x);
+                        TakeNearerRef(dist, refs, y * ww + x, (y + 1) * ww + x);
                     }
                 }
             }
@@ -349,15 +332,14 @@ namespace Iroca {
 
         // 窓の画素ごとに 4 回呼ぶ。Mono は大きめの関数を自分からは展開しないので、指定する。
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void TakeNearerRef(int* dist, float* m, float* u, int k, int from) {
-            if (m[from] < 0f) {
+        private static void TakeNearerRef(int* dist, ushort* refs, int k, int from) {
+            if (refs[from] == ComponentRef.None) {
                 return;
             }
             int d = dist[from] + 1;
-            if (d < dist[k] || (d == dist[k] && (m[from] > m[k] || (m[from] == m[k] && u[from] > u[k])))) {
+            if (d < dist[k] || (d == dist[k] && refs[from] > refs[k])) {
                 dist[k] = d;
-                m[k] = m[from];
-                u[k] = u[from];
+                refs[k] = refs[from];
             }
         }
     }

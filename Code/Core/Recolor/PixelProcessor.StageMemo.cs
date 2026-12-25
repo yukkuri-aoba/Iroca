@@ -26,7 +26,7 @@ namespace Iroca {
         /// <list type="bullet">
         /// <item>判定(塗り先を読まない): 無彩の固めとデコンタミの後の強さ、デコンタミの縁の並び、基準色と領域 L(<see cref="StatsAnalysis"/>)、
         ///   混色帯の並びと範囲、無彩のフチ消しの並び、操作中の境の帯の写し(<see cref="SampledBand"/>)。</item>
-        /// <item>塗り(塗り先で決まる最後の式): デコンタミの縁の色、成分の地図(色だけの手が続くときは畳んで持つ。<see cref="RegMid"/>)と含めるの適用、
+        /// <item>塗り(塗り先で決まる最後の式): デコンタミの縁の色、成分の地図(色だけの手が続くときは畳んで持つ。<see cref="RegRef"/>)と含めるの適用、
         ///   再着色のパラメータ、混色帯の塗り、合成、フチ消しの塗り。</item>
         /// </list>
         /// 選択キャッシュの項目があるゾーン(復元したか、計算し直して保存した)では、終わった控えをその項目に添えて持つ(寿命は選択と同じ。
@@ -64,7 +64,7 @@ namespace Iroca {
             /// 成分ごとの地色の基準の地図(中央値と白側の余白。境の帯へ配った後)。塗り先に依らないが、4096 で 1 枚 64MB あり、許容範囲を動かしている間は
             /// 使い回せないので、同じ控えを 2 回目に使った手(色だけ変えた手)で初めて畳んで持つ。まだ持っていないなら null。
             /// </summary>
-            internal NativeRunLengthFloats RegMid, RegUp;
+            internal NativeRunLengthFloats RegRef;
             internal bool RegMapsFromFull;                // その地図を、元の解像度の選択を縮めた強さで作ったか(成分に数える下限が違う)
 
             private int _released;
@@ -92,7 +92,7 @@ namespace Iroca {
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
             internal override long Bytes =>
                 (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (MixRows?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Band?.Bytes ?? 0)
-                + (RegMid?.Bytes ?? 0) + (RegUp?.Bytes ?? 0);
+                + (RegRef?.Bytes ?? 0);
 
             internal override void Release() {
                 if (Interlocked.Exchange(ref _released, 1) != 0) {
@@ -104,8 +104,7 @@ namespace Iroca {
                 MixRows?.Release();
                 Fringe?.Release();
                 Band?.Release();
-                RegMid?.Release();
-                RegUp?.Release();
+                RegRef?.Release();
                 _include?.Release();
                 Strength = null;
                 Decontam = null;
@@ -113,8 +112,7 @@ namespace Iroca {
                 MixRows = null;
                 Fringe = null;
                 Band = null;
-                RegMid = null;
-                RegUp = null;
+                RegRef = null;
             }
 
             // 2 つのマスクの中身が同じか(どちらも null なら同じ。片方だけ null なら違う)。

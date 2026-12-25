@@ -109,7 +109,6 @@ namespace Iroca {
         /// </summary>
         private static PaleGroundResult AnalyzePaleGround(
             Color32* px, float* strength, float* mixAlpha, int r4x0, int r4y0, int r4x1, int r4y1, int w, int h,
-            float* regMidMap, float* regUpMap, float regLmid,
             Color zoneMaterial, bool* includedPx, bool* maskExcluded,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct, bool orientFree = false) {
             var res = new PaleGroundResult();
@@ -563,11 +562,8 @@ namespace Iroca {
                             } else {
                                 // 元の塗りの強さ = 合成が使う値(確かな選択でも 1 に丸めない。丸めると元より強く塗る)。
                                 float s0 = maHere >= MixAsMaterial ? 1f : Mathf.Min(1f, strength[i]);
-                                bool hasMap = regMidMap != null && regMidMap[i] >= 0f;
                                 chunk.Add(new MixPaint {
                                     Index = i, Alpha = MixSelfBase + s0 * kp, Kind = MixPaintSelf,
-                                    RegL = hasMap ? regMidMap[i] : regLmid,
-                                    RegU = hasMap && regUpMap != null ? regUpMap[i] : AchromaFormOffset,
                                 });
                                 if (x < rMinX) {
                                     rMinX = x;

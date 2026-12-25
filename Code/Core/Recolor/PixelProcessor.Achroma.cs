@@ -21,9 +21,42 @@ namespace Iroca {
         // 倍する形維持リマップ / 彩度=uniform target chroma へ achromaWeight(ComputeAchromaWeight)で連続
         // ブレンドする。有彩×有彩では weight=0 で従来式とバイト不変。不変条件: 成分内で単調・順序保存。
         // 偏差の増幅は AchromaFormGain(知覚補償、下の定数コメント参照)だけ。新しい選択では、塗り先に応じて弱めた値(FormGainFor)。
-        // 成分の地図(BuildComponentMedianLMap)で「この画素は成分の外」を表す印。読む側は >= 0f を「地図あり」とする。
-        // 純黒の成分の代表 L は 0 なので、0 を印にすると純黒が「地図なし」になる。NaN は毒入れの 0xFF と見分けられない。
-        private const float ComponentMapNone = -1f;
+        /// <summary>
+        /// 成分の地図(<see cref="BuildComponentMedianLMap"/>)が画素に持つ、地色の基準(明るさ)と白側の余白の組の番号。値は <see cref="Mid"/>・<see cref="Up"/> から引く。
+        /// 基準も明部の明るさも 256 段のヒストグラムのビンなので、組は数千しか無く、画素ごとに float を 2 つ持つ代わりに 2 バイトで足りる(4096 で 128MB → 32MB)。
+        /// 番号は基準の低い順、同じなら余白の小さい順なので、大小の比べは番号のままできる。同じ値の組は同じ番号。
+        /// </summary>
+        internal static class ComponentRef {
+            /// <summary>成分の外(地図なし)。読む側は全体の中央値へ戻す。</summary>
+            internal const ushort None = 0;
+            private const int Bins = 256;
+            // 余白は AchromaFormOffset で頭打ちなので、明部と基準の差は、頭打ちになる段までを区別する(最後の 1 段が「頭打ち」)。
+            private const int Steps = (int)(AchromaFormOffset / AchromaFormGain * (Bins - 1)) + 2;
+            /// <summary>番号 → 地色の基準(<see cref="None"/> は −1)と、白側の余白。</summary>
+            internal static readonly float[] Mid = new float[Bins * Steps + 1], Up = new float[Bins * Steps + 1];
+
+            static ComponentRef() {
+                Mid[None] = -1f;
+                for (int mid = 0; mid < Bins; mid++) {
+                    for (int step = 0; step < Steps; step++) {
+                        int code = 1 + mid * Steps + step;
+                        Mid[code] = Value(mid);
+                        Up[code] = step == Steps - 1 ? AchromaFormOffset : Headroom(mid, mid + step);
+                    }
+                }
+            }
+
+            /// <summary>基準のビン mid と、明部のビン high(基準より暗ければ余白 0)の組の番号。</summary>
+            internal static ushort Of(int mid, int high) {
+                int step = Headroom(mid, high) >= AchromaFormOffset ? Steps - 1 : Math.Max(0, high - mid);
+                return (ushort)(1 + mid * Steps + step);
+            }
+
+            private static float Value(int bin) => bin / (float)(Bins - 1);
+
+            private static float Headroom(int mid, int high) => Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, Value(high) - Value(mid)));
+        }
+
         private const float AchromaSampleC = 0.06f;  // sample OkLab chroma がこれ未満で無彩扱い(→1)
         // 彩度を塗り先へ一律にする重みの上限を決める「素材の濃い側の彩度」(コア画素の彩度の AchromaDeepChromaPercentile 分位)。
         // 白へ抜ける色の布は、淡い所をクリックしても濃い側に色がある。濃い側が AchromaSampleC の AchromaDeepChromaFloorFrac 倍
@@ -228,25 +261,23 @@ namespace Iroca {
         /// band: 新しい選択の境の帯。帯の升の画素は、強さの大小に依らず、領域が選ばれていれば強さ 1・いなければ 0 とみなす(強さ 0 =
         /// 除外・範囲外は 0 のまま)。included(null 可)を渡すと、含めた画素も選ばれた扱いにする。判定は <see cref="MarkComponentRow"/>。
         /// refFromCore: 地色の基準を、強さが芯(AnchorStrengthMin 以上)の画素だけで数える(芯が 1 つも無い成分は全画素)。
-        /// upMap: 同じ成分ごとに、白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)を配る地図。
-        /// 戻り値の地図と同じ画素に値が入る(戻り値が null なら null)。
-        /// preMap / preUp(どちらも null か、どちらも非 null): 含めるマスクを足す前の強さで作った、この関数の地図
+        /// 地図の値は、基準と、同じ成分の白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)の組の番号(<see cref="ComponentRef"/>)。
+        /// 作業配列は <see cref="ComponentMapBytes"/> だけ借りる。
+        /// preMap: 含めるマスクを足す前の強さで作った、この関数の地図
         /// (RecolorStatsStage)。渡すと新しく借りず、含めた後の強さでつないだ成分の基準をその地図へ書き直す(戻り値は
-        /// preMap、upMap は preUp)。成分の基準は、成分の中の「含める前から地図に値があった画素」(色で選ばれていた画素)
+        /// preMap)。成分の基準は、成分の中の「含める前から地図に値があった画素」(色で選ばれていた画素)
         /// だけで数える。足した画素は基準を動かさず、つながった先の基準をそのまま使う。そうした画素が 1 つの値しか
         /// 持たない成分(含める前の成分 1 つに足した画素がつながった)は、その値をそのまま配る(先に塗れていた画素の色は
         /// 1 バイトも変わらない)。含める前の成分がいくつもつながった成分は、それらの画素を合わせた基準にそろえる
         /// (別々の基準のまま残すと、足した所との境や、足した所に残った小さな成分が段差・点になる)。含める前の画素が
         /// 無い成分(足した画素だけで成る)は、全画素で数える。
         /// </summary>
-        // 返す地図(upMap も)は s_floatPool から借りる(呼び出し側がゾーンの終わりに返す)。preMap を渡したときは借りない。
-        private static float* BuildComponentMedianLMap(
+        // 返す地図は s_bytePool から借りる(呼び出し側がゾーンの終わりに返す)。preMap を渡したときは借りない。
+        private static ushort* BuildComponentMedianLMap(
             Color32* px, float* strength, int w, int h, float thr, in SelectionCache.PostBox scan,
             BandPixels band, bool* included, bool refFromCore,
-            out float* upMap, CancellationToken ct = default,
-            ColorPalette palette = null, float* preMap = null, float* preUp = null) {
-            upMap = null;
-            int len = w * h;
+            CancellationToken ct = default,
+            ColorPalette palette = null, ushort* preMap = null) {
             var bboxPo = CoreParallelism.Options(ct);
             if (!scan.Has) {
                 return null;
@@ -265,7 +296,7 @@ namespace Iroca {
             RunLabels runs = default;
             int* comp = null, order = null;
             int* compStart = null, fillPos = null;
-            float* med = null, up = null;
+            ushort* refs = null;
             try {
                 if (palette != null) {
                     palette.EnsureOklab(bboxPo);
@@ -338,14 +369,12 @@ namespace Iroca {
                     order[fillPos[comp[r]]++] = r;
                 }
 
-                med = s_floatPool.Rent(compCount);
-                up = s_floatPool.Rent(compCount);
+                refs = (ushort*)s_bytePool.Rent(checked(compCount * sizeof(ushort)));
                 int* compStartL = compStart;
-                float* medL = med, upL = up;
-                float* preMapL = preMap, preUpL = preUp;
+                ushort* refsL = refs, preMapL = preMap;
                 var counter = new ComponentRuns {
                     Px = px, Strength = strength, Band = band, W = w, MinX = minX, MinY = minY,
-                    Order = order, X0 = runX0, X1 = runX1, Y = runY, Index = pIdx, BinOf = binOf, PreMid = preMap, PreUp = preUp,
+                    Order = order, X0 = runX0, X1 = runX1, Y = runY, Index = pIdx, BinOf = binOf, Pre = preMap,
                 };
                 // 1 つの成分が選択の大半を占めることが多く(1 枚の布など)、成分ごとの並列だけでは 1 本に偏る。画素の 1/4 を超える成分
                 // (多くて 3 つ)は run の束に分けて数え、整数の個数を足し合わせる(足す順に依らない)。
@@ -367,7 +396,7 @@ namespace Iroca {
                         if (counts.Total == 0) {
                             counter.Count(compStartL[c], compStartL[c + 1], false, counts, all: true);
                         }
-                        counts.Reference(refFromCore, out medL[c], out upL[c]);
+                        refsL[c] = counts.Reference(refFromCore);
                     }
                     return counts;
                 }, _ => { });
@@ -386,67 +415,53 @@ namespace Iroca {
                         if (counts.Total == 0) {
                             counter.CountParallel(compStartL[c], compStartL[c + 1], false, counts, bboxPo, all: true);
                         }
-                        counts.Reference(refFromCore, out medL[c], out upL[c]);
+                        refsL[c] = counts.Reference(refFromCore);
                     }
                 }
 
                 // 成分 → 代表 L の配り直し。行ごとに書き込み先が独立なので並列化しても同一結果。
-                // run の外は ComponentMapNone(読む側は < 0 を「地図なし」として全体の中央値へ戻す)。upMap は地図ありの
-                // 画素だけ読まれるが、run の外も 0 にしておく(借りた配列は前の中身が残る)。
+                // run の外は ComponentRef.None(借りた配列は前の中身が残るので、必ず書く)。
                 // 各画素を 1 回だけ書く: 行ごとに「run の間は印・run は値」を左から順に埋める(run は行の中で左から
                 // 重ならずに並ぶ)。scan の外の行は印だけ。以前は全域を印で埋めてから run をもう 1 回書いていた
-                // (4K で 128MB の全域書き + run の分。書く値は同じなので出力は変わらない)。
+                // (書く値は同じなので出力は変わらない)。
                 if (preMapL != null) {
                     // 書き直し: run の画素だけに書く。run の外は含める前も地図の外(含める前に値があった画素は、強さが
                     // 下がらないので run の中にある)なので、印のまま触らない。
                     RowLoop.For(0, bh, bboxPo, ly => {
                         long rowBase = (long)(ly + minY) * w + minX;
                         for (int k = rowOff[ly]; k < rowOff[ly + 1]; k++) {
-                            float v = medL[comp[k]];
-                            float u = upL[comp[k]];
-                            for (int lx = runX0[k]; lx <= runX1[k]; lx++) {
-                                preMapL[rowBase + lx] = v;
-                                preUpL[rowBase + lx] = u;
-                            }
+                            FillRefs(preMapL + rowBase, runX0[k], runX1[k] + 1, refsL[comp[k]]);
                         }
                     });
-                    upMap = preUpL;
                     return preMapL;
                 }
-                float* map = s_floatPool.Rent(len);
-                float* umap = s_floatPool.Rent(len);
+                ushort* map = (ushort*)s_bytePool.Rent(ComponentMapBytes(w, h));
                 // 呼び出し側へ渡す前に抜けたら(キャンセル)、借りた地図はここで返す。
                 try {
-                    var mapL = map; var umapL = umap;
+                    var mapL = map;
                     RowLoop.For(0, h, bboxPo, y => {
-                        float* mrow = mapL + (long)y * w;
-                        float* urow = umapL + (long)y * w;
+                        ushort* row = mapL + (long)y * w;
                         int x = 0;
                         int ly = y - minY;
                         if (ly >= 0 && ly < bh) {
                             for (int k = rowOff[ly]; k < rowOff[ly + 1]; k++) {
                                 int x0 = minX + runX0[k];
                                 int x1 = minX + runX1[k];
-                                FillRefs(mrow, urow, x, x0, ComponentMapNone, 0f);
-                                FillRefs(mrow, urow, x0, x1 + 1, medL[comp[k]], upL[comp[k]]);
+                                FillRefs(row, x, x0, ComponentRef.None);
+                                FillRefs(row, x0, x1 + 1, refsL[comp[k]]);
                                 x = x1 + 1;
                             }
                         }
-                        FillRefs(mrow, urow, x, w, ComponentMapNone, 0f);
+                        FillRefs(row, x, w, ComponentRef.None);
                     });
                 } catch {
-                    s_floatPool.Return(map);
-                    s_floatPool.Return(umap);
+                    s_bytePool.Return((byte*)map);
                     throw;
                 }
-                upMap = umap;
                 return map;
             } finally {
-                if (up != null) {
-                    s_floatPool.Return(up);
-                }
-                if (med != null) {
-                    s_floatPool.Return(med);
+                if (refs != null) {
+                    s_bytePool.Return((byte*)refs);
                 }
                 if (fillPos != null) {
                     s_intPool.Return(fillPos);
@@ -470,11 +485,13 @@ namespace Iroca {
             }
         }
 
-        // 地図 2 枚の 1 行の [x0, x1) を、同じ値で埋める。
-        private static void FillRefs(float* mid, float* up, int x0, int x1, float midValue, float upValue) {
-            new Span<float>(mid + x0, x1 - x0).Fill(midValue);
-            new Span<float>(up + x0, x1 - x0).Fill(upValue);
-        }
+        // 地図の 1 行の [x0, x1) を、同じ番号で埋める。
+        private static void FillRefs(ushort* row, int x0, int x1, ushort value) => new Span<ushort>(row + x0, x1 - x0).Fill(value);
+
+        // 成分の地図の大きさ。控えに畳むとき(StageMemo.RegRef)は 2 画素を 1 語として読むので、幅が奇数なら 1 行を 1 画素ぶん長く数える。
+        private static int ComponentMapBytes(int w, int h) => checked(ComponentMapWords(w) * h * sizeof(uint));
+
+        private static int ComponentMapWords(int w) => (w + 1) / 2;
 
         // 1 行(先頭の画素が row、幅 bw)の、成分に数える画素に印を付ける。
         // 帯の升の画素は、領域が選ばれているか(included を渡したら、含めた画素も)だけで決める。それ以外は強さが thr を超える画素。
@@ -523,8 +540,8 @@ namespace Iroca {
         private sealed class ComponentCounts {
             // 1 画素はどれか 1 つにだけ数える(3 つの分布へ別々に足すより軽い): 強さが芯(AnchorStrengthMin 以上)・芯でない帯の升の画素・残り。
             public readonly int[] Core = new int[256], Band = new int[256], Rest = new int[256];
-            // 含める前の地図の値(ComponentRuns.Count の preOnly)。まだ見ていなければ FirstMid が負。値が 2 種類以上あれば Uniform が偽。
-            public float FirstMid = -1f, FirstUp;
+            // 含める前の地図の値(ComponentRuns.Count の preOnly)。まだ見ていなければ ComponentRef.None。値が 2 種類以上あれば Uniform が偽。
+            public ushort First;
             public bool Uniform = true;
             public int Total;
 
@@ -541,8 +558,7 @@ namespace Iroca {
                 Array.Clear(Core, 0, Core.Length);
                 Array.Clear(Band, 0, Band.Length);
                 Array.Clear(Rest, 0, Rest.Length);
-                FirstMid = -1f;
-                FirstUp = 0f;
+                First = ComponentRef.None;
                 Uniform = true;
                 Total = 0;
             }
@@ -555,26 +571,23 @@ namespace Iroca {
                     Rest[b] += other.Rest[b];
                 }
                 Total += other.Total;
-                if (other.FirstMid < 0f) {
+                if (other.First == ComponentRef.None) {
                     return;
                 }
-                if (FirstMid < 0f) {
-                    FirstMid = other.FirstMid;
-                    FirstUp = other.FirstUp;
+                if (First == ComponentRef.None) {
+                    First = other.First;
                     Uniform = other.Uniform;
                 } else {
-                    Uniform &= other.Uniform && other.FirstMid == FirstMid && other.FirstUp == FirstUp;
+                    Uniform &= other.Uniform && other.First == First;
                 }
             }
 
-            /// <summary>成分の地色の基準と白側の余白を求める。個数の並びは累計に書き換わるので、続けて数えるなら <see cref="Clear"/> する。</summary>
-            public void Reference(bool refFromCore, out float mid, out float up) {
-                if (FirstMid >= 0f && Uniform) {
+            /// <summary>成分の地色の基準と白側の余白の組(<see cref="ComponentRef"/>)を求める。個数の並びは累計に書き換わるので、続けて数えるなら <see cref="Clear"/> する。</summary>
+            public ushort Reference(bool refFromCore) {
+                if (First != ComponentRef.None && Uniform) {
                     // 含める前の成分 1 つに足した画素がつながった成分: 含める前の値をそのまま配る。数え直すと、含めて
                     // 強さ 1 になった画素がコアに入り、白側の余白がわずかに変わる。
-                    mid = FirstMid;
-                    up = FirstUp;
-                    return;
+                    return First;
                 }
                 int[] core = Core, coreAndBand = Band, all = Rest;
                 int coreSize = 0, coreAndBandSize = 0;
@@ -585,16 +598,16 @@ namespace Iroca {
                     coreAndBandSize += coreAndBand[b];
                 }
                 // 地色の基準。refFromCore なら芯の画素だけで数える(芯が 1 つも無い成分は全画素)。
-                mid = refFromCore && coreSize > 0
-                    ? Histogram.ValueAtPercentile(core, coreSize, AchromaRefPercentile, 1f)
-                    : Histogram.ValueAtPercentile(all, Total, AchromaRefPercentile, 1f);
+                int mid = refFromCore && coreSize > 0
+                    ? Histogram.BinAtPercentile(core, coreSize, AchromaRefPercentile)
+                    : Histogram.BinAtPercentile(all, Total, AchromaRefPercentile);
                 // 明部の幅はコアマッチ(strength≥AnchorStrengthMin。帯の升で選ばれた画素は強さ 1 とみなすので入る)の画素だけで
                 // 測る。AA 縁は素材と隣の色の混色で、隣が明るいと芯より明るい画素が並ぶが、それは陰影ではない(アンカー推定と
                 // 同じ除外)。コアが無い成分(全体が淡い縁など)は全画素で測る。
-                float hi = coreAndBandSize > 0
-                    ? Histogram.ValueAtPercentile(coreAndBand, coreAndBandSize, AchromaHeadroomPercentile, 1f)
-                    : Histogram.ValueAtPercentile(all, Total, AchromaHeadroomPercentile, 1f);
-                up = Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, hi - mid));
+                int high = coreAndBandSize > 0
+                    ? Histogram.BinAtPercentile(coreAndBand, coreAndBandSize, AchromaHeadroomPercentile)
+                    : Histogram.BinAtPercentile(all, Total, AchromaHeadroomPercentile);
+                return ComponentRef.Of(mid, high);
             }
         }
 
@@ -606,7 +619,7 @@ namespace Iroca {
             public int W, MinX, MinY;          // 画像の幅と、run の座標の原点
             public int* Order, X0, X1, Y;      // 成分の順に並べた run の番号と、run の左端・右端(含む)・行
             public int* Index, BinOf;          // 画素 → 色の番号 → ビン(色の表が無ければ BinOf が null)
-            public float* PreMid, PreUp;       // 含める前の地図(preOnly のときだけ読む)
+            public ushort* Pre;                // 含める前の地図(preOnly のときだけ読む)
 
             /// <summary>並びの [from, to) の run の画素数。</summary>
             public long Pixels(int from, int to) {
@@ -638,15 +651,13 @@ namespace Iroca {
                                 continue;
                             }
                             if (preOnly) {
-                                float pm = PreMid[i];
-                                if (pm < 0f) {
+                                ushort pre = Pre[i];
+                                if (pre == ComponentRef.None) {
                                     continue;
                                 }
-                                float pu = PreUp[i];
-                                if (into.FirstMid < 0f) {
-                                    into.FirstMid = pm;
-                                    into.FirstUp = pu;
-                                } else if (pm != into.FirstMid || pu != into.FirstUp) {
+                                if (into.First == ComponentRef.None) {
+                                    into.First = pre;
+                                } else if (pre != into.First) {
                                     into.Uniform = false;
                                 }
                             }

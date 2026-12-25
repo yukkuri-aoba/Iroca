@@ -45,8 +45,8 @@ namespace Iroca {
                 var claimedFlag = run.Buf.ClaimedFlag;
                 var rcParams = z.Params;
                 float zRegLmid = z.RegLmid;
-                float* zRegMidMap = z.RegMidMap;
-                float* zRegUpMap = z.RegUpMap;
+                ushort* zRegRefs = z.RegRefs;
+                float[] refMid = ComponentRef.Mid, refUp = ComponentRef.Up;
                 int rcMinX = z.RcMinX, rcMinY = z.RcMinY, rcMaxX = z.RcMaxX, rcMaxY = z.RcMaxY;
                 // 混色の割合は、並び(StageMemo.Mix)を行ごとに左から引く。混色の画素の色も、並びと同じ順にある。
                 int* mixRows = z.Memo.MixRows != null ? z.Memo.MixRows.Items : null;
@@ -63,7 +63,7 @@ namespace Iroca {
                 // (無彩パス)を使わないゾーンでは色ごとに 1 回だけ求めて配る。表の大きさが再着色の
                 // 範囲より大きい(小さなロゴ等)ときは画素ごとに求めたほうが安いので使わない。
                 Color32* palRecolored = null;
-                if (palette != null && zRegMidMap == null && rcMaxX >= 0
+                if (palette != null && zRegRefs == null && rcMaxX >= 0
                     && (long)palette.Count * 2 <= (long)(rcMaxX - rcMinX + 1) * (rcMaxY - rcMinY + 1)) {
                     int pc = palette.Count;
                     // 表(色の数の長さ)はプールから借り、ゾーンの終わりに返す(0.4.0 の 3-12。管理配列だと
@@ -92,7 +92,7 @@ namespace Iroca {
                     ? NextRecolorMemoEpoch() : 0;
                 // rcMaxX<0 はマッチ画素なし → 全画素 continue で何もしないのと同じ(出力不変)。
                 if (rcMaxX >= 0) {
-                    RowLoop.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegMidMap == null ? RemixMemo.Rent() : default, (y, remixMemo) => {
+                    RowLoop.For(rcMinY, rcMaxY + 1, po, () => remixActive && zRegRefs == null ? RemixMemo.Rent() : default, (y, remixMemo) => {
                         int rowOff = y * w;
                         long lastRemixKey = -1L;
                         long lastPairKey = -1L;
@@ -174,8 +174,7 @@ namespace Iroca {
                                 Color32 decon = decontaminatedLocal[i];
                                 float ea = decon.a / 255f;
                                 if (ea > 0f) {
-                                    bool edgeHasMap = zRegMidMap != null && zRegMidMap[i] >= 0f;
-                                    float edgeUp = edgeHasMap && zRegUpMap != null ? zRegUpMap[i] : AchromaFormOffset;
+                                    float edgeUp = zRegRefs != null && zRegRefs[i] != ComponentRef.None ? refUp[zRegRefs[i]] : AchromaFormOffset;
                                     if (!(edgeUp == lastEdgeUp)) {
                                         Color32 te = edgeFg.Target(in rcParams, edgeUp);
                                         edgeDR = te.r - edgeTR; edgeDG = te.g - edgeTG; edgeDB = te.b - edgeTB;
@@ -205,9 +204,9 @@ namespace Iroca {
                             }
                             Color32 op = originalPixels[i];
                             float alpha = op.a / 255f;
-                            bool hasMapMid = zRegMidMap != null && zRegMidMap[i] >= 0f;
-                            float regMid = hasMapMid ? zRegMidMap[i] : zRegLmid;
-                            float regUp = hasMapMid && zRegUpMap != null ? zRegUpMap[i] : AchromaFormOffset;
+                            int regRef = zRegRefs != null ? zRegRefs[i] : ComponentRef.None;
+                            float regMid = regRef != ComponentRef.None ? refMid[regRef] : zRegLmid;
+                            float regUp = regRef != ComponentRef.None ? refUp[regRef] : AchromaFormOffset;
                             if (remixActive && band.IsSettled(i)) {
                                 int bandLabel = band.LabelAt(i);
                                 {

@@ -354,7 +354,8 @@
   R1 と R2 の判定の後（含める前）の強さ・R2 の縁の並び（`DecontamStage.Analyze` → `PaintDecontamination`）・R3 の基準色と領域 L
   （`RecolorStatsStage.Analyze` → `StatsAnalysis`）・R4 の混色帯の並びと範囲（`AnalyzeMixtureBand` → `PaintMixtureBand`）・
   R6 のフチ消しの並び（`AnalyzeAchromaFringe` → `PaintAchromaFringe`）。並びは `PaintList<T>`（`PixelProcessor.PaintList.cs`）。
-  成分の地図（R3 の `BuildComponentMedianLMap`）は持つと 4K で 128MB なので、毎回作り直す。
+  成分の地図（R3 の `BuildComponentMedianLMap`）は、画素ごとに地色の基準と白側の余白の組の番号（2 バイト。`ComponentRef`）を持つ。4K で 32MB あるので控えには入れず、
+  色だけを続けて動かすときだけ畳んで持つ（`StageMemo.RegRef`）。
 - 選択キャッシュの項目があるゾーン（復元したか、計算し直して保存した）では、控えをその項目に添えて持つ（寿命は選択と同じ）。次の手で鍵が合えば
   R1〜R3 と R4・R6 の判定を飛ばし、塗りだけを回す（色だけ変えた手）。鍵は「無彩の重み（効かない小さな重みは 0）・境界クリーンアップと
   その半径・基準色の自動補正・混色帯モードか・占有率の持ち方」の文字列と、含めるマスクの中身と、上のゾーンの控えの番号の並び

@@ -204,9 +204,7 @@ namespace Iroca {
                 bool* includedPx = z.IncludedPx;
                 var strengthForRecolor = z.Strength;
                 var rcParams = z.Params;
-                float zRegLmid = z.RegLmid;
-                float* zRegMidMap = z.RegMidMap;
-                float* zRegUpMap = z.RegUpMap;
+                ushort* zRegRefs = z.RegRefs;
 
                 // bbox 制限(P2-7): recolor ループは先頭で s<=0.001 を skip し近傍読みをしないため、
                 // strength>0.001 の bbox だけを走査すれば出力はビット不変。マッチ領域が小さいゾーン
@@ -256,7 +254,7 @@ namespace Iroca {
                         }
                         using (var builder = new PaintListBuilder<MixPaint>()) {
                             AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,
-                                zRegMidMap, zRegUpMap, zRegLmid,
+                                zRegRefs,
                                 zoneMaterial, includedPx,
                                 builder, mixAlpha,
                                 rcMinX, rcMinY, rcMaxX, rcMaxY,
@@ -268,7 +266,7 @@ namespace Iroca {
                         // 淡い地の被覆率: 混色帯の後に、選択が淡い勾配の途中で切れている所の塗りを弱める(PixelProcessor.PaleGround.cs)。
                         PaleGroundResult pg = AnalyzePaleGround(originalPixels, strengthForRecolor, mixAlpha,
                             memo.MixMinX, memo.MixMinY, memo.MixMaxX, memo.MixMaxY, w, h,
-                            zRegMidMap, zRegUpMap, zRegLmid, zoneMaterial, includedPx, mixExcluded,
+                            zoneMaterial, includedPx, mixExcluded,
                             rcMinX, rcMinY, rcMaxX, rcMaxY, cancellationToken, z.MaterialSelected);
                         try {
                             ApplyPaleGround(pg, memo, mixAlpha, w, po);
@@ -303,7 +301,7 @@ namespace Iroca {
                         using (var builder = new PaintListBuilder<MixPaint>()) {
                             int rows = rcMaxY - rcMinY + 1, minY = rcMinY;
                             memo.MixRows = new PaintList<int>(rows + 1);
-                            AnalyzeShareEdges(originalPixels, strengthForRecolor, w, h, decontaminationRadius, zRegMidMap, zRegUpMap, zRegLmid, includedPx,
+                            AnalyzeShareEdges(originalPixels, strengthForRecolor, w, h, decontaminationRadius, zRegRefs, includedPx,
                                 builder, memo.MixRows.Items, rcMinX, rcMinY, rcMaxX, rcMaxY, mixExcluded, MaterialBandOf(run, z), po);
                             memo.Mix = builder.BuildByRow(memo.MixRows.Items, rows, e => e.Index / w - minY);
                         }

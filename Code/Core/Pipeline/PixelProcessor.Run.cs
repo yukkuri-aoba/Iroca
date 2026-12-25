@@ -211,8 +211,7 @@ namespace Iroca {
             public float* PalRelaxed;
             public float* PalFill;
             public bool* IncludedPx;       // 含めるマスクをテクスチャ解像度へ展開したもの(除外優先を焼き込み済み)
-            public float* RegMidMap;       // 成分中央値の地図(再着色の統計がプールから借りたとき)
-            public float* RegUpMap;        // 同、白側の余白の地図
+            public ushort* RegRefs;        // 成分の地図(再着色の統計がプールから借りたとき。ComponentRef の番号)
             public Color32* PalRecolored;  // 合成の段の色ごとの再着色の表(色の数の長さ。使うゾーンだけ)
             // デコンタミで AA 縁とした画素と、デコンタミ・混色帯で塗る色(設定が有効なとき。デコンタミの段が借りる)。
             // どちらもゾーンの中で書いてから読むので、ゾーンの終わりに返す(2026-11-08 まで 1 回の処理の初めに借りて
@@ -253,11 +252,8 @@ namespace Iroca {
                 if (MixAlpha != null) {
                     s_floatPool.Return(MixAlpha);
                 }
-                if (RegMidMap != null) {
-                    s_floatPool.Return(RegMidMap);
-                }
-                if (RegUpMap != null) {
-                    s_floatPool.Return(RegUpMap);
+                if (RegRefs != null) {
+                    s_bytePool.Return((byte*)RegRefs);
                 }
                 if (HighlightPot != null) {
                     s_floatPool.Return(HighlightPot);
@@ -286,7 +282,8 @@ namespace Iroca {
                 if (DecontamAaMask != null) {
                     s_boolPool.Return(DecontamAaMask);
                 }
-                RegMidMap = RegUpMap = HighlightPot = Strength = PalFill = PalRelaxed = null;
+                RegRefs = null;
+                HighlightPot = Strength = PalFill = PalRelaxed = null;
                 IncludedPx = DecontamAaMask = MatchConf = MaskExcluded = null;
                 MixAlpha = null;
                 PalRecolored = DecontamPixels = null;
@@ -328,7 +325,7 @@ namespace Iroca {
             // 地図は無ければ null で、指す先は ZoneBuffers)。
             public RecolorParams Params;
             public float RegLmid;
-            public float* RegMidMap, RegUpMap;
+            public ushort* RegRefs;
             // 混色帯: 再着色する範囲(画素が無ければ RcMaxX < 0)と、画像の大きさの形に直した帯の被覆率(デバッグの記録があるときだけ。無ければ null。指す先は ZoneBuffers)。
             public int RcMinX, RcMinY, RcMaxX, RcMaxY;
             public float* MixAlpha;

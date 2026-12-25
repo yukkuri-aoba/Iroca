@@ -185,10 +185,14 @@ namespace Iroca {
         /// <summary>256bin ヒストグラムの percentile(0..1) を実値で返す(値域 [0, scale])。
         /// bin→値は b/(Length-1)·scale(256bin なら b/255·scale)。線形補間の percentile に対し
         /// 最大 1bin(scale/255)の離散化差を許容する(auto_wash_sample の前例に従う)。</summary>
-        internal static float ValueAtPercentile(int[] hist, int total, float pct, float scale) {
+        internal static float ValueAtPercentile(int[] hist, int total, float pct, float scale) =>
+            BinAtPercentile(hist, total, pct) / (float)(hist.Length - 1) * scale;
+
+        /// <summary><see cref="ValueAtPercentile"/> の値になるビン(累積が届かなければ最後のビン)。</summary>
+        internal static int BinAtPercentile(int[] hist, int total, float pct) {
             int target = Mathf.Clamp(Mathf.CeilToInt(total * pct), 1, total);
             int b = FirstBinReaching(hist, hist.Length, target);
-            return b >= 0 ? b / (float)(hist.Length - 1) * scale : scale;
+            return b >= 0 ? b : hist.Length - 1;
         }
 
         /// <summary>
