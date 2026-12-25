@@ -885,8 +885,8 @@ namespace Iroca
         /// 塗る・塗らないを、面(<see cref="FaceMap"/>)ごとに、選ばれた画素の過半でそろえる。外した領域は仮の選択 E(glintDecisive)からも外す(E は選んだ領域の部分集合)。
         /// clicked(押した領域。0 は無し)のうち、ここまでに選ばれている物の面は、過半でなくても塗る側にそろえる(選ばれた押した所を、この段で外さない)。
         /// そろえるとかえってまだらになる面(<see cref="FaceMap.CausesMottle"/>)は、中を色と明度の浅い谷でも分け、つながっていない所どうしも別にした部分ごとにそろえる(<see cref="FaceMap.RefineFaces"/>)。
-        /// 押した所のある面は、まだらになっても分けない(押した布の途中に切れ目を残さない)。ただし、面の過半が押した素材(wanted = 素材の番号 → 選んだ素材か。null なら問わない)でなければ、
-        /// 面は押した布だけの物ではないので、ほかの面と同じに扱う(粗い質感で別の素材までつながった面を、押した所の 2 割を理由に丸ごと塗らない)。
+        /// 押した所のある面で、画素の過半が押した素材(wanted = 素材の番号 → 選んだ素材か。null なら問わない)なら、押した素材の所は部分ごとの過半に依らず全部塗る(押した布の途中に
+        /// 切れ目を残さない)。ほかの素材の所は、部分ごとの過半で決める(押したことを理由に丸ごと塗ると、質感や縁取りでつながった別の色の部品まで塗る)。
         /// 戻り値は、領域ごとの、そろえた単位の番号。
         /// </summary>
         internal int[] AlignWithinFaces(bool[] selected, bool[] glintDecisive, int[] clicked, MaterialTrace trace, bool[] wanted = null) {
@@ -901,17 +901,17 @@ namespace Iroca
             for (int f = 1; f < paint.Length; f++) {
                 paint[f] = share[f] >= line[f];
             }
-            bool[] refine = Faces.CausesMottle(selected, paint);
+            var pressed = new bool[share.Length];
             foreach (int r in clicked) {
                 if (r > 0 && selected[r]) {
-                    refine[Faces.FaceOfRegion[r]] &= ownShare[Faces.FaceOfRegion[r]] < RegionMap.MajorityShare;
+                    pressed[Faces.FaceOfRegion[r]] = ownShare[Faces.FaceOfRegion[r]] >= RegionMap.MajorityShare;
                 }
             }
-            int[] unit = Faces.RefineFaces(refine);
+            int[] unit = Faces.RefineFaces(Faces.CausesMottle(selected, paint));
             Vote(selected, clicked, unit, Faces.UnitCount, out share, out line);
             for (int r = 1; r < selected.Length; r++) {
                 int u = unit[r];
-                if (selected[r] == share[u] >= line[u]) {
+                if (selected[r] == (share[u] >= line[u] || (own[r] && pressed[Faces.FaceOfRegion[r]]))) {
                     continue;
                 }
                 selected[r] = !selected[r];
@@ -1817,9 +1817,9 @@ namespace Iroca
         /// 部品が明度の谷で別の素材に割れたとき(白と灰・クリームと純白)に、提案の中の分だけ拾う。
         /// </summary>
         /// <summary>
-        /// 証拠の段の無彩の守り: 管に色がある(管の結び目の、明度に対する彩度の割合の最大が <see cref="TubeWidthFloor"/> を超える)とき、領域の代表色が無彩の軸のほうが管の中心より近い
+        /// 証拠の段の無彩の守り: 管に色がある(管の結び目の彩度の最大が <see cref="TubeWidthFloor"/> を超える)とき、領域の代表色が無彩の軸のほうが管の中心より近い
         /// (領域の彩度 &lt; 管の中心までの距離)なら true。有彩の素材を選んだときに、提案に見えた別の部品の白・灰・黒を足さないために使う。
-        /// 彩度そのものでなく明度に対する割合で見るのは、影や暗い布の彩度が、明度に比例して小さくなるため(濃紺も、彩度だけ見ると無彩と区別が付かない)。
+        /// 明度に対する割合では見ない: 暗い所では 1〜3 階調の色のにじみ(JPEG)でも割合が大きくなり、黒い布を色のある布と見て、布の一部を外す(2026-12-25 に試して戻した)。
         /// 中心の彩度は管の端(暗部・明部)で 0 へ細る外挿を見ず、結び目の最大で決める。管の端の外の領域は、外挿のために管の中心が軸へ寄るので、守りをすり抜ける(足す側のまま)。
         /// 新しい定数は無い(<see cref="TubeWidthFloor"/> を管に色があるかの下限に使う)。
         /// </summary>
@@ -1832,7 +1832,7 @@ namespace Iroca
             chroma = Math.Sqrt(a * a + b * b);
             double knotChroma = 0.0;
             for (int k = 3; k + 2 < tube.Length; k += 3) {
-                knotChroma = Math.Max(knotChroma, Math.Sqrt((double)tube[k + 1] * tube[k + 1] + (double)tube[k + 2] * tube[k + 2]) / Math.Max((double)tube[k], PlaneLightFloor));
+                knotChroma = Math.Max(knotChroma, Math.Sqrt((double)tube[k + 1] * tube[k + 1] + (double)tube[k + 2] * tube[k + 2]));
             }
             return knotChroma > TubeWidthFloor && chroma < residual;
         }
@@ -2921,10 +2921,8 @@ namespace Iroca
                 return;
             }
             RegionInfo* table = _regions.Regions;
-            // 地色は、クリックの色の仲間(まとめる前の素材 = SubOfRegion)の中でいちばん大きい領域。素材は白とその影をまとめる(選ぶ範囲)が、
-            // 地色まで素材の全体の最大にすると、同じ素材に入った純白の余白が地色になって、淡い色味の面の基準が白に乗ってしまう。
-            int sub = GroundSub(home, material, perRegion);
-            int largest = GroundRegion(material, sub);
+            // 地色は、その素材でいちばん大きい領域。
+            int largest = GroundRegion(material, 0);
             if (largest == 0) return;
             float alpha = zone.sampleColor.a;
             zone.sampleColor = new UnityEngine.Color(table[largest].R / 255f, table[largest].G / 255f, table[largest].B / 255f, alpha);
@@ -2999,40 +2997,6 @@ namespace Iroca
             }
             RegionInfo* table = _regions.Regions;
             return new UnityEngine.Color(table[largest].R / 255f, table[largest].G / 255f, table[largest].B / 255f, 1f);
-        }
-
-        /// <summary>
-        /// 地色を探す、まとめる前の素材の番号。クリックの素材のままなら、クリックした(アンカーへ移した)領域の仲間。
-        /// 投票でほかの素材へ移したなら、その素材の中で AI 提案にいちばん多く見えた仲間。決まらなければ 0(素材の全体から探す)。
-        /// </summary>
-        private int GroundSub(int home, int material, float[] perRegion) {
-            int anchor = AnchorRegion(home);
-            if (MaterialOfRegion[anchor] == material) {
-                return SubOfRegion[anchor];
-            }
-            if (MaterialOfRegion[home] == material) {
-                return SubOfRegion[home];
-            }
-            if (perRegion == null) {
-                return 0;
-            }
-            var seen = new Dictionary<int, double>();
-            for (int r = 1; r <= _regions.RegionCount && r < perRegion.Length; r++) {
-                if (MaterialOfRegion[r] != material || perRegion[r] <= 0f) {
-                    continue;
-                }
-                seen.TryGetValue(SubOfRegion[r], out double v);
-                seen[SubOfRegion[r]] = v + perRegion[r];
-            }
-            int best = 0;
-            double bestValue = 0.0;
-            foreach (var kv in seen) {
-                if (kv.Value > bestValue || (kv.Value == bestValue && kv.Key < best)) {
-                    best = kv.Key;
-                    bestValue = kv.Value;
-                }
-            }
-            return best;
         }
 
         /// <summary>

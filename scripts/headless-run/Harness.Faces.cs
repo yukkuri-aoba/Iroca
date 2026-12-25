@@ -181,8 +181,10 @@ namespace Iroca {
             CheckKnobReachesWhite(check);
             CheckWhiteBesideNavy(check);
             CheckThinOutline(check);
+            CheckSpeckledThreadRim(check);
             CheckLineOwner(check);
             CheckBlackGroundKeepsShading(check);
+            CheckThinWhiteOnDark(check);
             CheckWeave(check);
             CheckGoldThreads(check);
             CheckKnitShade(check);
@@ -194,17 +196,18 @@ namespace Iroca {
             CheckExcludeKeepsColors(check);
             CheckMaskOnlySteps(check);
             CheckDragMatchesConfirm(check);
-            CheckDarkHue(check);
+            CheckDarkCast(check);
             CheckPressedMinority(check);
             CheckBandBesideWideFace(check);
         }
 
-        // 濃紺と、ほとんど同じ明るさの焦げ茶。暗い色は a・b の差がどれも小さいので、管の幅の下限には入る。色の比(彩度 / 明度)では紺に色があるので、軸に近い焦げ茶は、提案に見えていても足さない。
-        private static unsafe void CheckDarkHue(Action<bool, string> check) {
+        // 灰色の線をはさんだ黒い布の、わずかに紫へにじんだ所(押した所)と、にじみの無い所。JPEG の 3 階調ほどのにじみなので、同じ黒い布として両方塗る
+        // (紫の側を「色のある布」と見て、色の無い所を別の部品として外さない)。
+        private static unsafe void CheckDarkCast(Action<bool, string> check) {
             const int Q = 64;
             var px = new Color32[Q * Q];
             for (int i = 0; i < px.Length; i++) {
-                px[i] = i % Q < Q / 2 ? new Color32(27, 37, 41, 255) : new Color32(18, 15, 12, 255);
+                px[i] = i % Q < 24 ? new Color32(32, 30, 35, 255) : i % Q < 40 ? new Color32(150, 150, 150, 255) : new Color32(27, 27, 27, 255);
             }
             RegionMap m;
             fixed (Color32* p = px) {
@@ -212,17 +215,15 @@ namespace Iroca {
             }
             using (m) {
                 var map = MaterialMap.Build(m);
-                int navy = m.Labels[0], brown = m.Labels[Q - 1];
-                OkLab.RgbToOklab(27 / 255f, 37 / 255f, 41 / 255f, out float L, out float a, out float b);
-                OkLab.RgbToOklab(18 / 255f, 15 / 255f, 12 / 255f, out float bL, out float bA, out float bB);
+                int cast = m.Labels[0], plain = m.Labels[Q - 1];
+                OkLab.RgbToOklab(32 / 255f, 30 / 255f, 35 / 255f, out float L, out float a, out float b);
                 var tube = new[] { 0f, L - (float)MaterialMap.TubeLightMargin, L + (float)MaterialMap.TubeLightMargin, L, a, b };
-                check(map.MaterialOfRegion[navy] != map.MaterialOfRegion[brown] && bL > tube[1] && MaterialMap.TubeResidual(tube, bL, bA, bB, out _, out _) < MaterialMap.TubeWidthFloor
-                    && Math.Sqrt(a * a + b * b) < MaterialMap.TubeWidthFloor, "暗い色: 場面では、濃紺と焦げ茶は別の素材で、焦げ茶は管の幅の下限に入る");
-                MaterialMap.SeenKey(m.Regions[brown], out int k0, out int k1, out int k2);
+                check(cast != plain, "黒い布のにじみ: 場面では、にじんだ所とそうでない所が別の領域");
+                MaterialMap.SeenKey(m.Regions[plain], out int k0, out int k1, out int k2);
                 var sel = new bool[m.RegionCount + 1];
-                sel[navy] = true;
+                sel[cast] = true;
                 map.AddEvidenceInTube(sel, tube, new[] { k0, k1, k2 }, null);
-                check(sel[navy] && !sel[brown], "暗い色: 濃紺を押したとき、提案に見えた焦げ茶を足さない(色があるかは、彩度でなく明度に対する割合で見る)");
+                check(sel[cast] && sel[plain], "黒い布のにじみ: 提案に見えた、にじみの無い黒も一緒に塗る");
             }
         }
 
@@ -1552,6 +1553,61 @@ namespace Iroca {
             }
         }
 
+        // 暗い地に、明るい糸で描いた細い輪と、同じ色の丸。糸の色は画素のかたまりごとに揺れ、縁は地へ半分ずつ混ざる。丸を押して塗ったとき、
+        // 塗った糸のすぐ隣に、糸の色の画素が元の色のまま点々と残らない。
+        private static void CheckSpeckledThreadRim(Action<bool, string> check) {
+            var cream = new Color32(232, 224, 210, 255);
+            var ink = new Color32(37, 37, 33, 255);
+            var navy = new Color32(30, 40, 80, 255);
+            int edge = 0, left = 0;
+            foreach (var (ground, width, noise) in new[] { (ink, 2.4, 0.14), (ink, 2.3, 0.12), (navy, 2.5, 0.16) }) {
+                SpeckledThreads(cream, ground, width, noise, ref edge, ref left);
+            }
+            check(edge > 10000 && left < 0.012f * edge, $"色の揺れる細い糸: 塗った糸の隣に、元の色の点が残らない(残った画素 {left} / {edge})");
+        }
+
+        // 上の場面の 1 枚。edge = 糸の色が 4 割以上で、塗った画素に接する画素の数。left = そのうち元の色のままの数。
+        private static void SpeckledThreads(Color32 thread, Color32 ground, double width, double noise, ref int edge, ref int left) {
+            const int N = 360;
+            var px = new Color32[N * N];
+            var part = new bool[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = N - 1 - i / N;     // 上の行から数えた高さ
+                double cx = 60 + x / 120 * 120, cy = 60 + y / 120 * 120, radius = 28 + 3 * (x / 120) + 7 * (y / 120);
+                double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - radius;                    // 線の中心からの距離(外が正)
+                bool disk = x < 120 && y < 120;
+                double cover = Math.Min(Math.Max(disk ? 0.5 - d : width / 2 + 0.5 - Math.Abs(d), 0), 1);
+                uint hash = unchecked((uint)(x / 2 + 1) * 73856093u ^ (uint)(y / 2 + 1) * 19349663u);
+                hash = unchecked((hash ^ (hash >> 13)) * 0x5bd1e995u);
+                hash ^= hash >> 15;
+                double light = 1 + (disk ? 0 : noise) * (hash % 2001 / 1000.0 - 1);                          // 2×2 画素ごとの明るさの揺れ(毎回同じ)
+                byte Mix(byte g, byte t) => (byte)(g * (1 - cover) + Math.Min(t * light, 255) * cover + 0.5);
+                px[i] = new Color32(Mix(ground.r, thread.r), Mix(ground.g, thread.g), Mix(ground.b, thread.b), 255);
+                part[i] = !disk && cover >= 0.4;
+            }
+            Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, 60, N - 1 - 60));
+            var moved = new int[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                moved[i] = Math.Max(Math.Abs(painted[i].r - px[i].r), Math.Max(Math.Abs(painted[i].g - px[i].g), Math.Abs(painted[i].b - px[i].b)));
+            }
+            for (int i = 0; i < px.Length; i++) {
+                if (!part[i]) {
+                    continue;
+                }
+                bool beside = false;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int x = i % N + dx, y = i / N + dy;
+                        beside |= x >= 0 && x < N && y >= 0 && y < N && moved[y * N + x] > 40;
+                    }
+                }
+                if (beside) {
+                    edge++;
+                    left += moved[i] < 8 ? 1 : 0;
+                }
+            }
+        }
+
         // 白い地に描いた、細い(1.2 画素の)輪郭線のある水色の丸。輪郭線を塗った所では、線と白い地の間の画素も、線の割合だけ塗る
         // (地の側に入った縁の画素が元の色のまま残ると、輪郭に点々と元の色が見える)。
         private static void CheckThinOutline(Action<bool, string> check) {
@@ -1580,6 +1636,36 @@ namespace Iroca {
                 }
             }
             check(edge > 1000 && left < 0.01f * edge, $"細い輪郭線の縁: 塗った線に接する縁の画素も塗る(元の色のまま {left} / {edge})");
+        }
+
+        // 濃い紫の布の上の、細い白い斜めの線。布を赤く塗ったとき、線の縁(紫と白の混ざり)は、赤と白の同じ割合の混ざりになる
+        // (布より明るい混ざりを布の影と読むと、縁だけが明るく浮く)。
+        private static void CheckThinWhiteOnDark(Action<bool, string> check) {
+            const int N = 200;
+            Color32 cloth = new Color32(24, 0, 118, 255), white = new Color32(250, 250, 252, 255);
+            var px = new Color32[N * N];
+            var cover = new float[N * N];     // 線の割合
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                float d = Mathf.Abs((x + 0.55f * y) % 24f - 12f) / 1.14f;
+                cover[i] = x > 40 ? Mathf.Clamp01(1.4f - d) : 0f;
+                px[i] = Color32.Lerp(cloth, white, cover[i]);
+            }
+            ColorZone zone = PressAt(px, N, N, 20, 100);
+            zone.targetColor = new Color(0.9f, 0.1f, 0.1f);
+            Color32[] painted = PaintByMaterial(px, N, N, zone);
+            Color32 full = painted[100 * N + 20];
+            double off = 0;
+            int edge = 0;
+            for (int i = 0; i < px.Length; i++) {
+                if (cover[i] > 0.1f && cover[i] < 0.9f) {
+                    Color32 ideal = Color32.Lerp(full, white, cover[i]);
+                    off += Math.Max(Math.Abs(painted[i].r - ideal.r), Math.Max(Math.Abs(painted[i].g - ideal.g), Math.Abs(painted[i].b - ideal.b)));
+                    edge++;
+                }
+            }
+            off /= edge;
+            check(edge > 1000 && off < 8.0, $"濃い布の細い白い線: 縁は、塗った布と白の混ざりの色になる(ずれの平均 {off:F1} 階調・{edge} 画素)");
         }
 
         // 紺の布が、なだらかに暗くなって、真っ黒の地へ消える絵。布を押しても、布の暗い所は暗いまま残る

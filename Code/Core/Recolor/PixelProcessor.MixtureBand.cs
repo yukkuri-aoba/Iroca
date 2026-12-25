@@ -1033,8 +1033,9 @@ namespace Iroca {
                                 }
                                 // 新しい選択: 選ばれた領域の中の画素で、近くに塗らない画素が 1 つも無ければ、混ざる相手が居ない。素材の影らしい色なら、織り目や編み目の
                                 // 暗い糸(素材の濃淡)なので、混色として解かない(解くと、暗い糸の多い所だけ元の色が混ざって、まだらになる)。影らしくない色は別の色の点なので、今までどおり。
+                                float fR = useLocal ? lfR : zRb, fG = useLocal ? lfG : zGb, fB = useLocal ? lfB : zBb;
                                 if (orientFree && st >= MixSolidStrength
-                                    && (useLocal ? MaterialMap.IsShade(lfR - op.r, lfG - op.g, lfB - op.b) : MaterialMap.IsShade(zRb - op.r, zGb - op.g, zBb - op.b))
+                                    && op.r + op.g + op.b < fR + fG + fB && MaterialMap.IsShade(fR - op.r, fG - op.g, fB - op.b)
                                     && !AnyUnpainted(unselL, strength, wpr, w, Mathf.Max(sx0, x - B), Mathf.Max(sy0, y - B), Mathf.Min(sx1, x + B), Mathf.Min(sy1, y + B))) {
                                     continue;
                                 }
