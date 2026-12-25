@@ -76,24 +76,24 @@ namespace Iroca
                 }
             }
 
-            // 操作中の縮小後の強さの控え(新しい順)と、その数の上限(1 つ約 3MB)。境の帯が替わる所を行き来しても作り直さないように、同じゾーンの
+            // 操作中の縮小後の強さの控え(新しい順)と、その数の上限(1 つ約 1MB)。境の帯が替わる所を行き来しても作り直さないように、同じゾーンの
             // 分も、帯と同じ数まで持つ。
             private const int MaxShrunk = 4;
             private readonly List<ShrunkStrength> _shrunk = new List<ShrunkStrength>();
 
             /// <summary>
-            /// ゾーンの縮小後の強さの控えを一覧から外して渡す。離れてよい階調のほかは note と同じ材料の控えがあればそれを(sameButNarrow が真)、
+            /// ゾーンの縮小後の強さの控えを一覧から外して渡す。note と同じ材料の控えがあればそれを(same が真)、
             /// 無くて上限まで持っていれば書き直してよい一番古いものを渡す(どちらも無ければ null)。使い終わったら <see cref="PutShrunk"/> で戻すか Release する。
-            /// source = sameButNarrow が偽のとき、選んだ領域・帯・階調のほかは note と同じ材料の一番新しい控え(無ければ null)。これも一覧から外して渡すので、
+            /// source = same が偽のとき、選んだ領域・帯のほかは note と同じ材料の一番新しい控え(無ければ null)。これも一覧から外して渡すので、
             /// 読み終えたら先に <see cref="PutShrunk"/> で戻す。
             /// </summary>
             internal ShrunkStrength TakeShrunk(string zoneId, int w, int h, SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged,
-                out bool sameButNarrow, out ShrunkStrength source) {
+                out bool same, out ShrunkStrength source) {
                 source = null;
                 lock (_shrunk) {
                     bool Fits(ShrunkStrength held) => held.ZoneId == zoneId && held.W == w && held.H == h;
-                    int k = _shrunk.FindIndex(held => Fits(held) && held.SameButNarrow(note, exclusionUnchanged));
-                    sameButNarrow = k >= 0;
+                    int k = _shrunk.FindIndex(held => Fits(held) && held.Same(note, exclusionUnchanged));
+                    same = k >= 0;
                     if (k < 0) {
                         int from = _shrunk.FindIndex(held => Fits(held) && held.SameButRegions(note, exclusionUnchanged));
                         if (from >= 0) {
@@ -162,7 +162,7 @@ namespace Iroca
             private readonly List<RegionChoice> _choices = new List<RegionChoice>();
 
             /// <summary>
-            /// 許容範囲より後の段(階調の絞り・境の帯)へ渡す、領域の選び方: 領域の選択 → 色移りの升。作った後は、どの表も書き換えない。
+            /// 許容範囲より後の段(境の帯)へ渡す、領域の選び方: 領域の選択 → 色移りの升。作った後は、どの表も書き換えない。
             /// </summary>
             internal sealed class RegionChoice {
                 internal string Key;            // 許容範囲のほかに選び方を決める物の全部
@@ -170,7 +170,7 @@ namespace Iroca
                 internal MaterialMap.Unwidened Unwidened;
                 internal bool[] Glints;         // ツヤとして足した領域
                 internal bool[] Glint;          // ツヤの足し方が決め手で足した領域(升の材料)
-                /// <summary>色移りの升に採る前の選択(階調の絞りが読む)と、採った後の選択。</summary>
+                /// <summary>色移りの升に採る前の選択(同じ選び方かの見分けに使う)と、採った後の選択。</summary>
                 public bool[] BeforeTint, Selected;
                 /// <summary>余白として扱う領域の印(<see cref="MaterialMap.BackgroundToSkip"/>)。</summary>
                 public bool[] Margin;
@@ -189,12 +189,12 @@ namespace Iroca
             }
 
             /// <summary>
-            /// ゾーン zone の領域の選び方。key は、許容範囲のほかにこれを決める物の全部(許容範囲を抜いた選択の鍵)。標準の許容範囲までは選ぶ領域が
-            /// 許容範囲に依らない(絞るのは画素の階調。<see cref="MaterialMap.NarrowLimit"/>)ので、標準以下は同じ控えを使う。
+            /// ゾーン zone の領域の選び方。key は、許容範囲のほかにこれを決める物の全部(許容範囲を抜いた選択の鍵)。許容範囲が違っても
+            /// 選ぶ領域が同じなら、同じ控えを使う。標準の許容範囲より下げると、部分ごとに、平均の色がスポイト色から遠い順に外す(NarrowByParts)。
             /// 許容範囲が 0 のとき(何も塗らない)は呼ばない。
             /// </summary>
             internal RegionChoice ChooseRegions(string key, ColorZone zone) {
-                float tolerance = Mathf.Max(zone.tolerance, MaterialMap.ToleranceStandard);
+                float tolerance = zone.tolerance;
                 MaterialMap.Unwidened unwidened;
                 lock (_choices) {
                     RegionChoice held = _choices.Find(c => c.Key == key && c.Tolerances.Contains(tolerance));
@@ -306,8 +306,6 @@ namespace Iroca
         private struct MaterialDecision {
             /// <summary>硬く選んだ領域(領域番号で引く)。色移りの升に採った島は外れている。</summary>
             public bool[] Selected;
-            /// <summary>スポイト色から離れてよい階調(負 = 絞らない)。</summary>
-            public int Narrow;
             /// <summary>境の帯と色移りの升(どちらも無ければ null)。</summary>
             public MaterialMap.SoftEdge Edge;
         }
@@ -322,17 +320,13 @@ namespace Iroca
             /// <summary>領域の番号が指す地図(<see cref="MaterialScene.Id"/>)。縮小した画像の地図と元の解像度の地図では、番号も数もたまたま同じになりうる。</summary>
             public long Map;
             public bool[] Selected;
-            public int Narrow;
             public MaterialMap.SoftEdge Edge;
 
-            internal override bool SameAs(SelectionCache.DecisionNote other) => other is MaterialDecisionNote o && Narrow == o.Narrow && SameButNarrow(o);
-
-            /// <summary>スポイト色から離れてよい階調のほかは同じか。</summary>
-            internal bool SameButNarrow(SelectionCache.DecisionNote other) {
+            internal override bool SameAs(SelectionCache.DecisionNote other) {
                 return other is MaterialDecisionNote o && SameButRegions(o) && Selected.AsSpan().SequenceEqual(o.Selected) && SameEdge(Edge, o.Edge);
             }
 
-            /// <summary>選んだ領域・境の帯・スポイト色から離れてよい階調のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
+            /// <summary>選んだ領域・境の帯のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
             internal bool SameButRegions(SelectionCache.DecisionNote other) {
                 return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance;
             }
@@ -370,13 +364,11 @@ namespace Iroca
                 }
                 return new MaterialDecision {
                     Selected = choice.Selected,
-                    Narrow = scene.Materials.NarrowLimit(choice.BeforeTint, zone),
                     Edge = band.Edge,
                 };
             }
             var glints = new bool[scene.Materials.MaterialOfRegion.Length];
             bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace, glints);
-            int narrow = scene.Materials.NarrowLimit(selected, zone);
             // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
             if (zone.tolerance <= 0f) {
                 Array.Clear(selected, 0, selected.Length);
@@ -387,7 +379,6 @@ namespace Iroca
             MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin) : null;
             return new MaterialDecision {
                 Selected = selected,
-                Narrow = narrow,
                 Edge = MaterialBandBuild(scene, zone, selected, tint, margin, glints, w, h, original),
             };
         }
@@ -538,12 +529,7 @@ namespace Iroca
                 scene.KeepNewest(zone.id, null);
             }
             bool[] selected = decision.Selected;
-            int narrow = decision.Narrow;
             MaterialMap.SoftEdge edge = decision.Edge;
-            Color32 sample = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.r * 255f), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.g * 255f), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(zone.sampleColor.b * 255f), 0, 255), 255);
-
             if (trace != null) {
                 trace.Finish(selected);
                 trace.MarkTintAndBand(edge);
@@ -556,7 +542,7 @@ namespace Iroca
             }
             // 許容範囲は、ここまで(領域の決定)でしか読まない。決めた物が前の手と同じなら、強さも同じなので、保存した選択を使い回す
             // (許容範囲を少し動かした手の多くがこれに当たる。後の段の控えも、そのまま使える)。追跡を記録する手は、下で強さから作るので計算し直す。
-            var note = selKey != null ? new MaterialDecisionNote { KeyWithoutTolerance = anyToleranceKey, Map = scene.Id, Selected = selected, Narrow = narrow, Edge = edge } : null;
+            var note = selKey != null ? new MaterialDecisionNote { KeyWithoutTolerance = anyToleranceKey, Map = scene.Id, Selected = selected, Edge = edge } : null;
             if (note != null && trace == null && probe != null && probe.TryServeDecided(note, run.Ct)) {
                 return new SelectionResult { Served = true };
             }
@@ -574,7 +560,7 @@ namespace Iroca
             // (許容範囲だけ動かして選ぶ領域が変わらない手・色だけ変えた手)は、手をまたいで使い回す。
             using SoftEdgePairMemo pairMemo = edge != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
             // 強さは除外を掛ける前のもの(除外を掛けるのは ApplyMaskContract)。シードから先を切る壁(下)だけは、ここで除外を読む。
-            var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip, narrow, sample);
+            var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip);
             bool seeded = CutsBehindExclusion(zone);
             int keepX = -1, keepY = -1;     // スポイト位置(つながらない半透明を外す段が残す所)
             if (zone.HasSampleUV) {
@@ -590,7 +576,7 @@ namespace Iroca
             float* strength = zb.Strength = s_floatPool.Rent(len);
             int translucent = 0;
             RowLoop.For(0, h, run.Po, rows.NewMemo, (y, memo) => {
-                if (rows.Row(y, 0, w, strength + (long)y * w, null, memo)) {
+                if (rows.Row(y, 0, w, strength + (long)y * w, memo)) {
                     Volatile.Write(ref translucent, 1);
                 }
                 return memo;
@@ -600,7 +586,7 @@ namespace Iroca
             // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
-                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, narrow >= 0, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
+                CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, edge, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
@@ -633,13 +619,11 @@ namespace Iroca
         /// <summary>
         /// 除外が無ければシードから 4 近傍で届く画素(塗る画素と、除外した画素のうち塗る側になりうる領域のもの = 壁)のうち、壁を通らないと
         /// 届かないものの強さを 0 にする。シードの画素が塗られない・除外されているときは何もしない。
-        /// 許容範囲を既定より下げて画素を絞ったとき(narrowed)は、選んだ領域の中の、絞りで塗られない画素も伝う。壁の向こうかどうかは、許容範囲に依らない
-        /// (絞りで細くなった布が画素の上では途切れ、壁を通せばつながる段でだけ、布が丸ごと消えるのを防ぐ)。
         /// たどる単位は行の中の連続(ラン)で、作業配列の大きさはランの数に比例する(画素数の大きさの配列は持たない)。
         /// 塗るランと壁のランを 1 つの一覧に並べ、先に塗るランどうしだけをつなぎ(除外を避けたつながり)、続けて壁も通してつなぐ
         /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
         /// </summary>
-        private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected, bool narrowed,
+        private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
             MaterialMap.SoftEdge edge, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
             bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
             if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
@@ -698,7 +682,7 @@ namespace Iroca
                 int count = 0, width = w;
                 float* row = strength + (long)y * width;
                 hasWall = false;
-                if (!skipClear && !narrowed && !maskRows[maskRowBase[y] / maskW]) {
+                if (!skipClear && !maskRows[maskRowBase[y] / maskW]) {
                     // 除外の無い行(ほとんどの行): 塗る画素の連続だけ。同じ値の並び(0 か 1)は 2 画素ずつ読む。
                     int x = 0;
                     while (true) {
@@ -737,7 +721,7 @@ namespace Iroca
                         if (IsExcludedAt(colOf, rowBase, x, y, common, own)) {
                             here = Passable(rowLabels[x]) ? RunKind.Wall : RunKind.None;
                         } else {
-                            here = (row[x] > 0f || (narrowed && selected[rowLabels[x]])) && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
+                            here = row[x] > 0f && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
                         }
                     }
                     if (here == current) {

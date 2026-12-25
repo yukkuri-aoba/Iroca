@@ -175,7 +175,10 @@ namespace Iroca {
             CheckShadeOfCloth(check);
             CheckMovedSample(check);
             CheckDarkPartApart(check);
-            CheckWallWhenNarrowed(check);
+            CheckNarrowDropsWholeParts(check);
+            CheckPieceOfLargeFace(check);
+            CheckFoldBesidePainted(check);
+            CheckPressBesideMargin(check);
             CheckVividNeighbor(check);
             CheckEdgeShare(check);
             CheckKnobReachesWhite(check);
@@ -1313,33 +1316,104 @@ namespace Iroca {
             }
         }
 
-        // 左右の布が、真ん中の少し色の違う所でつながり、その下半分だけを除外した絵。左にシードを置いて許容範囲を下げると、真ん中は塗られなくなるが、右の布は、
-        // 除外を避けて(真ん中の上半分を通って)つながっているので、どの許容範囲でも、同じ色の左の布と一緒に塗られる。
-        private static void CheckWallWhenNarrowed(Action<bool, string> check) {
-            const int W = 160, H = 64;
+        // 紫の広い面の縁に、なだらかに暗くなる小さな出っ張りがあり、その両脇に、同じ素材の明るい小さな片(AI の提案の明るさの外)が硬い境で接している。
+        // 小さな片の続きを数えると塗らない片が過半だが、出っ張りは広い面の一部なので外さない(後の面の段が戻すまでの間に、ツヤや色移りの判断が変わる)。
+        private static unsafe void CheckPieceOfLargeFace(Action<bool, string> check) {
+            const int N = 1024;
+            var body = new Color32(140, 130, 160, 255);
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                bool face = x >= 100 && x < 300 && y >= 100 && y < 300, bump = x >= 198 && x < 203 && y >= 300 && y < 308;
+                bool light = y >= 300 && y < 308 && ((x >= 192 && x < 198) || (x >= 203 && x < 209));
+                px[i] = face ? body : bump ? new Color32((byte)(136 - 4 * (y - 300)), (byte)(126 - 4 * (y - 300)), (byte)(156 - 4 * (y - 300)), 255) : light ? new Color32(196, 184, 218, 255) : new Color32(60, 110, 60, 255);
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, N, N, RegionMapSettings.Default);
+                var map = MaterialMap.Build(m);
+                OkLab.RgbToOklab(body.r / 255f, body.g / 255f, body.b / 255f, out float L, out float a, out float b);
+                ColorZone zone = PressAt(px, N, N, 150, 150);
+                zone.materialTube = new[] { (float)MaterialMap.TubeWidthFloor, L - 0.3f, L + 0.03f, L, a, b };
+                var tr = new MaterialTrace(m.RegionCount + 1);
+                bool[] sel = map.SelectedRegions(zone, N, N, out _, tr);
+                int large = m.Labels[150 * N + 150], bumped = m.Labels[306 * N + 200], beside = m.Labels[304 * N + 195];
+                check(large != bumped && map.MaterialOfRegion[beside] == map.MaterialOfRegion[large] && !sel[beside], "広い面の小さな出っ張り: 場面では、出っ張りは別の小さな領域で、両脇は塗らない同じ素材の片");
+                check(sel[large] && sel[bumped] && tr.DropStage[bumped] == 0, "広い面の小さな出っ張り: 両脇の塗らない片が多くても、途中でも外さずに、面と一緒に塗る");
+            }
+        }
+
+        // 左に赤い布、右に白い布。赤い布には、暗い 1 画素のひだの短い線が何本もあり、先が白い布に突き当たる。白い布を押しても、赤い布の中のひだは塗らない
+        // (ひだの色は白い布の影とも言えるが、線の両側は赤い布で、色もそちらに近い)。
+        private static void CheckFoldBesidePainted(Action<bool, string> check) {
+            const int W = 160, H = 96, Edge = 80;
             var px = new Color32[W * H];
-            var excluded = new bool[W * H];
             for (int i = 0; i < px.Length; i++) {
                 int x = i % W, y = i / W;
-                float middle = Mathf.Clamp01(Mathf.Min(x - 50, 110 - x) / 20f);
-                px[i] = x < 4 || x >= W - 4 || y < 4 || y >= H - 4 ? new Color32(20, 20, 24, 255) : Color32.Lerp(new Color32(200, 80, 90, 255), new Color32(200, 104, 114, 255), middle);
-                excluded[i] = x >= 48 && x < 112 && y >= H / 2;
+                bool frame = x < 6 || x >= W - 6 || y < 6 || y >= H - 6, fold = y % 9 == 4 && x >= Edge - 7;
+                px[i] = frame ? new Color32(40, 60, 90, 255) : x >= Edge ? new Color32(246, 246, 246, 255) : fold ? new Color32(160, 130, 130, 255) : new Color32(200, 90, 90, 255);
             }
-            bool together = true, narrowed = false;
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 120, 48));
+            int touched = 0;
+            for (int y = 8; y < H - 8; y++) {
+                for (int x = 8; x < Edge - 2; x++) {
+                    int i = y * W + x;
+                    touched += painted[i].r != px[i].r || painted[i].g != px[i].g || painted[i].b != px[i].b ? 1 : 0;
+                }
+            }
+            check(painted[48 * W + 120].r != px[48 * W + 120].r && touched == 0, $"隣の布のひだ: 塗る布に突き当たる、隣の布の中の線は塗らない(塗った {touched} 画素)");
+        }
+
+        // 白い余白の上の、クリーム色の布。縁の 1 画素は、ほとんど白くにじんでいて、余白と同じ領域に入る。その画素を押しても、余白でなく布を塗る。
+        // 余白の色そのものの画素を押したときは、余白と地続きの白い布かもしれないので、寄せない。
+        private static void CheckPressBesideMargin(Action<bool, string> check) {
+            const int N = 128, Edge = 30;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                bool cloth = x >= Edge && x < N - Edge && y > Edge && y < N - Edge;
+                px[i] = cloth ? new Color32(246, 236, 223, 255) : y == Edge && x >= Edge && x < N - Edge ? new Color32(254, 252, 250, 255) : new Color32(255, 255, 255, 255);
+            }
+            bool Moved(Color32[] painted, int x, int y) => painted[y * N + x].r != px[y * N + x].r;
+            Color32[] rim = PaintByMaterial(px, N, N, PressAt(px, N, N, 60, Edge)), white = PaintByMaterial(px, N, N, PressAt(px, N, N, 60, Edge - 1));
+            check(Moved(rim, 60, 60) && !Moved(rim, 5, 5), "余白のそばの縁: 白くにじんだ縁の画素を押すと、余白でなく布を塗る");
+            check(!Moved(white, 60, 60), "余白のそばの縁: 余白の色の画素を押したときは、布へ寄せない");
+        }
+
+        // 左に、なだらかな濃淡にざらつきの乗った赤い布。右に、硬い輪郭で離れた、同じ素材の少し暗い赤の部品。許容範囲を下げていくと、右の部品は丸ごと外れ、
+        // 押した布は、どこまで下げても欠けない(画素の色の差で切ると、濃淡の途中に粒状の境ができる)。
+        private static void CheckNarrowDropsWholeParts(Action<bool, string> check) {
+            const int W = 240, H = 96;
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W, grain = (x * 7 + y * 13) % 5 - 2;
+                float shade = 1f - 0.25f * y / H;
+                bool cloth = x >= 6 && x < 120, part = x >= 140 && x < 234;
+                Color32 red = cloth ? new Color32((byte)(210 * shade + grain), (byte)(70 * shade + grain), (byte)(74 * shade + grain), 255) : new Color32((byte)(150 + grain), (byte)(50 + grain), (byte)(53 + grain), 255);
+                px[i] = y < 6 || y >= H - 6 || (!cloth && !part) ? new Color32(30, 60, 40, 255) : red;
+            }
+            float Share(Color32[] painted, int from, int to) {
+                int on = 0, all = 0;
+                for (int y = 8; y < H - 8; y++) {
+                    for (int x = from; x < to; x++) {
+                        all++;
+                        on += painted[y * W + x].r != px[y * W + x].r ? 1 : 0;
+                    }
+                }
+                return on / (float)all;
+            }
             string log = "";
-            foreach (float tolerance in new[] { 0.02f, 0.05f, 0.08f, 0.1f, 0.15f, 0.2f }) {
-                ColorZone zone = PressAt(px, W, H, 20, 16);
+            bool whole = true, dropped = false, back = false;
+            foreach (float tolerance in new[] { 0.2f, 0.15f, 0.1f, 0.05f, 0.018f, 0.005f }) {
+                ColorZone zone = PressAt(px, W, H, 60, 20);
                 zone.tolerance = tolerance;
-                zone.useFloodFill = true;
-                zone.seedUV = zone.sampleUV;
-                Color32[] painted = PaintByMaterial(px, W, H, zone, excluded);
-                bool Painted(int x) => painted[16 * W + x].r != px[16 * W + x].r;
-                together &= Painted(20) == Painted(140);
-                narrowed |= Painted(20) && !Painted(80);
-                log += $" {tolerance}:{(Painted(20) ? 1 : 0)}{(Painted(80) ? 1 : 0)}{(Painted(140) ? 1 : 0)}";
+                Color32[] painted = PaintByMaterial(px, W, H, zone);
+                float left = Share(painted, 8, 118), right = Share(painted, 142, 232);
+                whole &= left == 1f && (right == 0f || right == 1f);
+                back |= dropped && right > 0f;
+                dropped |= right == 0f;
+                log += $" {tolerance}:{left:F2}/{right:F2}";
             }
-            check(narrowed, "除外とシード: 場面では、許容範囲を下げると、真ん中だけが塗られない段がある");
-            check(together, $"除外とシード: 除外を避けてつながる布は、どの許容範囲でも一緒に塗られる(許容範囲:左 真ん中 右{log})");
+            check(whole && dropped && !back && log.StartsWith(" 0.2:1.00/1.00"), $"許容範囲を下げる: 押した布は欠けず、色の離れた部品が丸ごと外れて、戻らない(許容範囲:布/部品{log})");
         }
 
         // クリーム色の布(左。上から下へ、なだらかに灰色まで暗くなる)と、硬い輪郭で離れた灰色の部品(右。小さな明るい所が 1 つだけある)。AI の提案が布の明るい所だけを見たとき、

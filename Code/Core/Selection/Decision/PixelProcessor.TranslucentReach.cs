@@ -56,50 +56,42 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 選んだ半透明の画素ごとの、「選択に残る、離れてよい階調の下限」。不透明な選択にもスポイト位置にもつながらない半透明は塗らない
-        /// (<see cref="DropDetachedTranslucent"/>)。つながりは離れてよい階調(<see cref="MaterialMap.NarrowLimit"/>)で変わるが、階調を広げると選ぶ
-        /// 画素は増えるだけなので、画素ごとに「この階調以上なら残る」という境が 1 つ決まる。境 = 不透明な選択(かスポイト位置)までの道のうち、
-        /// 道の上の画素がスポイト色から離れている階調の最大が最も小さいものの、その最大。階調の小さい順に広げて求める。
-        /// 決めた領域・帯・除外マスクが同じ間は、階調だけを変えても使える。
+        /// 選んだ半透明の画素ごとの、「選択に残るか」。不透明な選択にもスポイト位置にもつながらない半透明は塗らない
+        /// (<see cref="DropDetachedTranslucent"/>)。不透明な選択かスポイト位置に隣り合う画素から、選んだ半透明を伝って広げて求める。
+        /// 決めた領域・帯・除外マスクが同じ間は使える。
         /// </summary>
         internal sealed class TranslucentReach {
-            // どの階調でも残らない画素の境。
-            private const ushort Never = 256;
-            // 数える半透明の画素の上限(1 画素に、作業 4 バイトと、選んだものだけ 21 バイト)。超える画像は強さの配列を作る道を使う。
+            // 数える半透明の画素の上限(1 画素に、作業 3 バイトと、選んだものだけ 16 バイト)。超える画像は強さの配列を作る道を使う。
             internal const int MaxPixels = 1 << 22;
             // 行を分ける 1 つの仕事の行の数(仕事の頭で 2 行を余分に求める)。
             private const int RowsPerTask = 64;
 
             private readonly int[] _first;          // 行の先頭の番号(長さ 行数 + 1)
-            private readonly NativeBuffer _buffer;  // 列(ushort)・境(ushort)の順。番号は行の順・列の昇順
+            private readonly NativeBuffer _buffer;  // 列(ushort)・残るか(byte。0 か 1)の順。番号は行の順・列の昇順
 
             private TranslucentReach(int[] first) {
                 _first = first;
-                _buffer = new NativeBuffer(Math.Max(1L, first[first.Length - 1]) * 2 * sizeof(ushort), NativeUsage.Selection);
+                _buffer = new NativeBuffer(Math.Max(1L, first[first.Length - 1]) * (sizeof(ushort) + sizeof(byte)), NativeUsage.Selection);
             }
 
             private ushort* X => (ushort*)_buffer.Ptr;
-            private ushort* Least => X + _first[_first.Length - 1];
+            private byte* Kept => (byte*)(X + _first[_first.Length - 1]);
 
             internal void Release() => _buffer.Release();
 
-            /// <summary>
-            /// 行 y の列 [x0, x1) の強さ row(階調 limit で求めたもの)から、つながらない半透明を外す。level(null 可)には、境の階調の段を書く。
-            /// </summary>
-            public void Apply(int y, int x0, int x1, float* row, byte* level, int limit) {
-                ushort* xs = X, least = Least;
+            /// <summary>行 y の列 [x0, x1) の強さ row から、つながらない半透明を外す。</summary>
+            public void Apply(int y, int x0, int x1, float* row) {
+                ushort* xs = X;
+                byte* kept = Kept;
                 int end = _first[y + 1];
                 for (int k = LowerBound(xs, _first[y], end, x0); k < end && xs[k] < x1; k++) {
-                    if (least[k] > limit) {
+                    if (kept[k] == 0) {
                         row[xs[k]] = 0f;
-                    }
-                    if (level != null) {
-                        level[xs[k]] = least[k] < Never ? ShrunkStrength.LevelOf(least[k]) : ShrunkStrength.NoLevel;
                     }
                 }
             }
 
-            /// <summary>2 つの境(null = 並びが空)で、並びにあるか・境の階調が違う画素の (列, 行) を visit へ渡す。</summary>
+            /// <summary>2 つの境(null = 並びが空)で、並びにあるか・残るかが違う画素の (列, 行) を visit へ渡す。</summary>
             internal static void VisitDifferences(TranslucentReach a, TranslucentReach b, int h, System.Action<int, int> visit) {
                 if (a == b) {
                     return;
@@ -109,7 +101,7 @@ namespace Iroca {
                     int j = b != null ? b._first[y] : 0, jEnd = b != null ? b._first[y + 1] : 0;
                     while (i < iEnd || j < jEnd) {
                         int xa = i < iEnd ? a.X[i] : int.MaxValue, xb = j < jEnd ? b.X[j] : int.MaxValue;
-                        if (xa != xb || a.Least[i] != b.Least[j]) {
+                        if (xa != xb || a.Kept[i] != b.Kept[j]) {
                             visit(Math.Min(xa, xb), y);
                         }
                         i += xa <= xb ? 1 : 0;
@@ -132,17 +124,17 @@ namespace Iroca {
             }
 
             /// <summary>
-            /// 境を求める。open = 離れてよい階調で絞らない強さ、translucent = 画像の半透明の画素(数は <see cref="MaxPixels"/> 以下)、
+            /// 境を求める。rows = 画素の強さ、translucent = 画像の半透明の画素(数は <see cref="MaxPixels"/> 以下)、
             /// (keepX, keepY) = スポイト位置(無ければ負)。
             /// </summary>
-            public static TranslucentReach Build(MaterialStrengthRows open, TranslucentRows translucent, int w, int h, int keepX, int keepY, ParallelOptions po) {
+            public static TranslucentReach Build(MaterialStrengthRows rows, TranslucentRows translucent, int w, int h, int keepX, int keepY, ParallelOptions po) {
                 using var scratch = new WorkScratch();
                 // 1) 選んだ半透明の画素を、行ごとに集める(置き場は画像の半透明の数から決めてある)。
                 ushort* foundX = (ushort*)scratch.Byte(checked(translucent.Count * sizeof(ushort)), clear: false);
-                ushort* foundLeast = (ushort*)scratch.Byte(checked(translucent.Count * sizeof(ushort)), clear: false);
+                byte* foundKept = scratch.Byte(translucent.Count, clear: false);
                 var first = new int[h + 1];
-                Parallel.ForEach(Partitioner.Create(0, h, RowsPerTask), po, open.NewMemo, (range, _, memo) => {
-                    Collect(open, translucent, w, h, range.Item1, range.Item2, foundX, foundLeast, first, memo);
+                Parallel.ForEach(Partitioner.Create(0, h, RowsPerTask), po, rows.NewMemo, (range, _, memo) => {
+                    Collect(rows, translucent, w, h, range.Item1, range.Item2, foundX, foundKept, first, memo);
                     return memo;
                 }, _ => { });
                 for (int y = 0; y < h; y++) {
@@ -150,7 +142,7 @@ namespace Iroca {
                 }
                 var reach = new TranslucentReach(first);
                 try {
-                    reach.Widen(open, translucent, w, h, keepX, keepY, foundX, foundLeast, scratch, po);
+                    reach.Widen(rows, translucent, w, h, keepX, keepY, foundX, foundKept, scratch, po);
                 } catch {
                     reach.Release();
                     throw;
@@ -158,9 +150,9 @@ namespace Iroca {
                 return reach;
             }
 
-            // 行 [y0, y1) の選んだ半透明の画素の、列と、最初の境(4 近傍の不透明な選択から直に残る階調。無ければ Never)を書き、数を first[y + 1] へ書く。
-            private static void Collect(MaterialStrengthRows open, TranslucentRows translucent, int w, int h, int y0, int y1,
-                ushort* foundX, ushort* foundLeast, int[] first, MaterialMap.SoftEdgeMemo memo) {
+            // 行 [y0, y1) の選んだ半透明の画素の、列と、4 近傍に不透明な選択があるか(直に残る)を書き、数を first[y + 1] へ書く。
+            private static void Collect(MaterialStrengthRows rows, TranslucentRows translucent, int w, int h, int y0, int y1,
+                ushort* foundX, byte* foundKept, int[] first, MaterialMap.SoftEdgeMemo memo) {
                 int words = (w + 63) >> 6;
                 float* row = stackalloc float[w];
                 ulong* bits = stackalloc ulong[words * 3];
@@ -185,24 +177,15 @@ namespace Iroca {
                     filled = y;
                     int n = translucent.First[y];
                     for (int x = translucent.X0[y]; x <= translucent.X1[y]; x++) {
-                        if (!Has(here, x) || !open.IsTranslucent(x, y)) {
+                        if (!Has(here, x) || !rows.IsTranslucent(x, y)) {
                             continue;
                         }
-                        int near = Never;
-                        if (x > 0 && Has(here, x - 1) && !open.IsTranslucent(x - 1, y)) {
-                            near = Math.Min(near, open.DistanceAt(x - 1, y));
-                        }
-                        if (x + 1 < w && Has(here, x + 1) && !open.IsTranslucent(x + 1, y)) {
-                            near = Math.Min(near, open.DistanceAt(x + 1, y));
-                        }
-                        if (y > 0 && Has(up, x) && !open.IsTranslucent(x, y - 1)) {
-                            near = Math.Min(near, open.DistanceAt(x, y - 1));
-                        }
-                        if (y + 1 < h && Has(down, x) && !open.IsTranslucent(x, y + 1)) {
-                            near = Math.Min(near, open.DistanceAt(x, y + 1));
-                        }
+                        bool beside = (x > 0 && Has(here, x - 1) && !rows.IsTranslucent(x - 1, y))
+                            || (x + 1 < w && Has(here, x + 1) && !rows.IsTranslucent(x + 1, y))
+                            || (y > 0 && Has(up, x) && !rows.IsTranslucent(x, y - 1))
+                            || (y + 1 < h && Has(down, x) && !rows.IsTranslucent(x, y + 1));
                         foundX[n] = (ushort)x;
-                        foundLeast[n++] = (ushort)Math.Max(near, open.DistanceAt(x, y));
+                        foundKept[n++] = (byte)(beside ? 1 : 0);
                     }
                     first[y + 1] = n - translucent.First[y];
                 }
@@ -225,7 +208,7 @@ namespace Iroca {
                     if (x1 < x0) {
                         return;
                     }
-                    open.Row(at, x0, x1 + 1, row, null, memo);
+                    rows.Row(at, x0, x1 + 1, row, memo);
                     for (int x = x0; x <= x1; x++) {
                         if (row[x] > 0f) {
                             set[x >> 6] |= 1UL << (x & 63);
@@ -234,23 +217,23 @@ namespace Iroca {
                 }
             }
 
-            // 2) 集めた画素を詰めて並べ、つながりを伝って境を下げる。
-            private void Widen(MaterialStrengthRows open, TranslucentRows translucent, int w, int h, int keepX, int keepY,
-                ushort* foundX, ushort* foundLeast, WorkScratch scratch, ParallelOptions po) {
+            // 2) 集めた画素を詰めて並べ、つながりを伝って残る画素を広げる。
+            private void Widen(MaterialStrengthRows rows, TranslucentRows translucent, int w, int h, int keepX, int keepY,
+                ushort* foundX, byte* foundKept, WorkScratch scratch, ParallelOptions po) {
                 int count = _first[h];
                 if (count == 0) {
                     return;
                 }
-                ushort* xs = X, least = Least;
+                ushort* xs = X;
+                byte* kept = Kept;
                 int[] first = _first;
-                byte* own = scratch.Byte(count, clear: false);          // その画素が離れている階調
-                byte* sides = scratch.Byte(count, clear: false);        // 左右の隣も並びにあるか(HasLeft・HasRight)と、境が決まったか(Settled)
+                byte* sides = scratch.Byte(count, clear: false);        // 左右の隣も並びにあるか(HasLeft・HasRight)
                 int* above = scratch.Int(count, clear: false), below = scratch.Int(count, clear: false);    // 上下の隣の番号(無ければ -1)
-                const byte HasLeft = 1, HasRight = 2, Settled = 4;
+                const byte HasLeft = 1, HasRight = 2;
                 RowLoop.For(0, h, po, y => {
                     for (int k = first[y], q = translucent.First[y]; k < first[y + 1]; k++, q++) {
                         xs[k] = foundX[q];
-                        least[k] = foundLeast[q];
+                        kept[k] = foundKept[q];
                     }
                 });
                 RowLoop.For(0, h, po, y => {
@@ -268,67 +251,55 @@ namespace Iroca {
                         above[k] = a < aEnd && xs[a] == x ? a : -1;
                         below[k] = b < bEnd && xs[b] == x ? b : -1;
                         sides[k] = (byte)((k > from && xs[k - 1] == x - 1 ? HasLeft : 0) | (k + 1 < to && xs[k + 1] == x + 1 ? HasRight : 0));
-                        own[k] = (byte)open.DistanceAt(x, y);
                     }
                 });
                 if (keepX >= 0 && keepX < w && keepY >= 0 && keepY < h) {
                     int k = LowerBound(xs, first[keepY], first[keepY + 1], keepX);
                     if (k < first[keepY + 1] && xs[k] == keepX) {
-                        least[k] = own[k];
+                        kept[k] = 1;
                     }
                 }
-                // 境の候補ごとの山(つなぎの並び)へ入れ、小さい方から決めていく。画素が山に入るのは多くて 2 回: 最初の境と、最初に隣が決まったとき
-                // (隣は境の小さい順に決まるので、2 つ目の隣からは下がらない)。1 回目の札は番号 k、2 回目は count + k。
-                int* next = scratch.Int(checked(count * 2), clear: false);
-                int* head = stackalloc int[Never];
-                new Span<int>(head, Never).Fill(-1);
+                // 残ると分かった画素を積み、隣へ広げる。画素を積むのは、残ると分かったときの 1 回だけ。
+                int* stack = scratch.Int(count, clear: false);
+                int top = 0;
                 for (int k = 0; k < count; k++) {
-                    if (least[k] < Never) {
-                        next[k] = head[least[k]];
-                        head[least[k]] = k;
+                    if (kept[k] != 0) {
+                        stack[top++] = k;
                     }
                 }
-                for (int at = 0; at < Never; at++) {
-                    po.CancellationToken.ThrowIfCancellationRequested();
-                    while (head[at] >= 0) {
-                        int ticket = head[at];
-                        head[at] = next[ticket];
-                        int k = ticket < count ? ticket : ticket - count;
-                        if ((sides[k] & Settled) != 0) {
-                            continue;
-                        }
-                        sides[k] |= Settled;
-                        if ((sides[k] & HasLeft) != 0) {
-                            Lower(k - 1, at);
-                        }
-                        if ((sides[k] & HasRight) != 0) {
-                            Lower(k + 1, at);
-                        }
-                        if (above[k] >= 0) {
-                            Lower(above[k], at);
-                        }
-                        if (below[k] >= 0) {
-                            Lower(below[k], at);
-                        }
+                while (top > 0) {
+                    if ((top & 0xFFFF) == 0) {
+                        po.CancellationToken.ThrowIfCancellationRequested();
+                    }
+                    int k = stack[--top];
+                    if ((sides[k] & HasLeft) != 0) {
+                        Keep(k - 1);
+                    }
+                    if ((sides[k] & HasRight) != 0) {
+                        Keep(k + 1);
+                    }
+                    if (above[k] >= 0) {
+                        Keep(above[k]);
+                    }
+                    if (below[k] >= 0) {
+                        Keep(below[k]);
                     }
                 }
+                po.CancellationToken.ThrowIfCancellationRequested();
 
-                // 完全に透明な画素は、つながりに依らず残す(境 = 自分の階調)。
+                // 完全に透明な画素は、つながりに依らず残す。
                 RowLoop.For(0, h, po, y => {
                     for (int k = first[y]; k < first[y + 1]; k++) {
-                        if (open.IsClear(xs[k], y)) {
-                            least[k] = own[k];
+                        if (rows.IsClear(xs[k], y)) {
+                            kept[k] = 1;
                         }
                     }
                 });
 
-                // 境 at で残る画素の隣 k は、at と自分の階調の大きい方で残る。
-                void Lower(int k, int at) {
-                    int through = Math.Max(own[k], at);
-                    if (through < least[k]) {
-                        least[k] = (ushort)through;
-                        next[count + k] = head[through];
-                        head[through] = count + k;
+                void Keep(int k) {
+                    if (kept[k] == 0) {
+                        kept[k] = 1;
+                        stack[top++] = k;
                     }
                 }
             }

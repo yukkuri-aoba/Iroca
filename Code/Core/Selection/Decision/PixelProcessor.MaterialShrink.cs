@@ -8,69 +8,49 @@ using UnityEngine;
 namespace Iroca {
     internal static unsafe partial class PixelProcessor {
         /// <summary>
-        /// 操作中の、1 つのゾーンの縮小後の強さの控え。許容範囲を動かす手の多くは、選ぶ領域が変わらず「スポイト色から離れてよい階調」
-        /// (<see cref="MaterialMap.NarrowLimit"/>)だけが変わる。階調しだいで強さが変わるのは、前といまの階調の間だけ離れた画素だけなので、縮小先の画素ごとに、
-        /// 含まれる元の画素が離れている階調の段の印(<see cref="Levels"/>)を持ち、印が掛かる縮小先の画素だけを求め直す
-        /// (<see cref="MaterialStrengthRows.ShrinkChanged"/>。求め直した値は、全部を求めたときと同じ)。選ぶ領域が変わった手も、変わった領域の周りだけを
-        /// 求め直す(<see cref="MaterialStrengthRows.ShrinkMoved"/>)。
+        /// 操作中の、1 つのゾーンの縮小後の強さの控え。許容範囲を動かして選ぶ領域が変わった手は、前の控えの写しの、変わった領域の周りだけを
+        /// 求め直す(<see cref="MaterialStrengthRows.ShrinkMoved"/>。求め直した値は、全部を求めたときと同じ)。
         /// 持ち主は元の解像度の地図(<see cref="MaterialScene"/>)。使う間は一覧から外して 1 つの処理だけが書く(<see cref="MaterialScene.TakeShrunk"/>)。
         /// </summary>
         internal sealed class ShrunkStrength {
-            // 階調 0〜255 を 4 つずつ 64 段に分ける(印を 1 つの ulong に収める)。
-            private const int LevelShift = 2;
-            /// <summary>どの階調でも強さが 0 の画素の段。</summary>
-            internal const byte NoLevel = 255;
-
             internal readonly string ZoneId;
             internal readonly int W, H;
-            private readonly NativeBuffer _buffer;      // 段の印(ulong)・強さ(float)の順。どちらも W × H
+            private readonly NativeBuffer _buffer;      // 強さ(float)。W × H
             private MaterialDecisionNote _note;
             private NativeBitMask _common, _zone;       // この控えを作った除外マスク(参照を足して持つ)
 
-            /// <summary>つながらない半透明を外すための境(null = 選んだ半透明が無い)。決めた材料(階調を除く)と除外マスクが同じ間は使える。</summary>
+            /// <summary>つながらない半透明を外すための境(null = 選んだ半透明が無い)。決めた材料と除外マスクが同じ間は使える。</summary>
             internal TranslucentReach Reach;
 
             internal ShrunkStrength(string zoneId, int w, int h) {
                 ZoneId = zoneId;
                 W = w;
                 H = h;
-                _buffer = new NativeBuffer((long)w * h * (sizeof(ulong) + sizeof(float)), NativeUsage.Selection);
+                _buffer = new NativeBuffer((long)w * h * sizeof(float), NativeUsage.Selection);
             }
 
-            internal ulong* Levels => (ulong*)_buffer.Ptr;
-            internal float* Strength => (float*)(Levels + (long)W * H);
-            /// <summary>この控えの強さの、スポイト色から離れてよい階調・選んだ領域・境の帯。</summary>
-            internal int Narrow => _note.Narrow;
+            internal float* Strength => (float*)_buffer.Ptr;
+            /// <summary>この控えの強さの、選んだ領域・境の帯。</summary>
             internal bool[] Selected => _note.Selected;
             internal MaterialMap.SoftEdge Edge => _note.Edge;
 
             /// <summary>どの画素も強さ 0 の控えにする。</summary>
             internal void Clear() {
-                long pixels = (long)W * H;
-                new Span<ulong>(Levels, checked((int)pixels)).Clear();
-                new Span<float>(Strength, checked((int)pixels)).Clear();
+                new Span<float>(Strength, checked((int)((long)W * H))).Clear();
             }
 
-            /// <summary>同じ大きさの控え from の強さと段の印を写す。</summary>
+            /// <summary>同じ大きさの控え from の強さを写す。</summary>
             internal void CopyFrom(ShrunkStrength from) {
-                long bytes = (long)W * H * (sizeof(ulong) + sizeof(float));
-                Buffer.MemoryCopy(from.Levels, Levels, bytes, bytes);
+                long bytes = (long)W * H * sizeof(float);
+                Buffer.MemoryCopy(from.Strength, Strength, bytes, bytes);
             }
 
-            /// <summary>階調 distance(0〜255)の段。</summary>
-            internal static byte LevelOf(int distance) => (byte)(distance >> LevelShift);
-
-            /// <summary>階調 lo〜hi(両端を含む。lo ≤ hi ≤ 255)に掛かる段の印。</summary>
-            internal static ulong LevelsBetween(int lo, int hi) {
-                return (ulong.MaxValue << LevelOf(lo)) & (ulong.MaxValue >> (63 - LevelOf(hi)));
+            /// <summary>選択を決めた材料が note と同じで、除外マスクも変わっていないか。</summary>
+            internal bool Same(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
+                return _note != null && _note.SameAs(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
             }
 
-            /// <summary>選択を決めた材料が、離れてよい階調のほかは note と同じで、除外マスクも変わっていないか。</summary>
-            internal bool SameButNarrow(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
-                return _note != null && _note.SameButNarrow(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
-            }
-
-            /// <summary>選択を決めた材料が、離れてよい階調・選んだ領域・境の帯のほかは note と同じで、除外マスクも変わっていないか。</summary>
+            /// <summary>選択を決めた材料が、選んだ領域・境の帯のほかは note と同じで、除外マスクも変わっていないか。</summary>
             internal bool SameButRegions(SelectionCache.DecisionNote note, SelectionCache.MaskReuseCheck exclusionUnchanged) {
                 return _note != null && _note.SameButRegions(note) && exclusionUnchanged(NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone));
             }
@@ -96,22 +76,20 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 操作中の縮小後の強さを、元の解像度の強さの配列を作らずに求めて probe.Into へ書く。同じゾーンの前のコマと、離れてよい階調だけが違うなら、
-        /// 前の控えの変わる所だけを直す。選ぶ領域が違うなら、前の控えの写しの、変わった領域の周りだけを直す。(keepX, keepY) はスポイト位置(無ければ負)。
+        /// 操作中の縮小後の強さを、元の解像度の強さの配列を作らずに求めて probe.Into へ書く。同じゾーンの前のコマと決めた材料が同じなら、
+        /// 前の控えをそのまま使う。選ぶ領域が違うなら、前の控えの写しの、変わった領域の周りだけを直す。(keepX, keepY) はスポイト位置(無ければ負)。
         /// </summary>
         private static void ShrinkStrength(RunContext run, MaterialScene scene, MaterialStrengthRows rows, SelectionCache.DecisionNote note, int keepX, int keepY,
             FullSelectionProbe probe) {
-            ShrunkStrength kept = scene.TakeShrunk(probe.ZoneId, probe.W, probe.H, note, probe.ExclusionUnchanged, out bool sameButNarrow, out ShrunkStrength source);
+            ShrunkStrength kept = scene.TakeShrunk(probe.ZoneId, probe.W, probe.H, note, probe.ExclusionUnchanged, out bool same, out ShrunkStrength source);
             try {
-                if (sameButNarrow) {
-                    rows.ShrinkChanged(kept, kept.Narrow, run.Po);
-                } else {
+                if (!same) {
                     kept ??= new ShrunkStrength(probe.ZoneId, probe.W, probe.H);
                     kept.Reach?.Release();
                     kept.Reach = null;
                     kept.Reach = rows.ReachOf(scene.Translucent, keepX, keepY, run.Po);
                     if (source != null) {
-                        rows.ShrinkMoved(kept, source, source.Selected, source.Edge, source.Narrow, run.Po);
+                        rows.ShrinkMoved(kept, source, source.Selected, source.Edge, run.Po);
                     } else {
                         rows.ShrinkInto(kept, run.Po);
                     }
@@ -209,21 +187,6 @@ namespace Iroca {
                             }
                         }
                         sums[x] = sum;
-                    }
-                }
-            }
-
-            /// <summary>元の 1 行の画素の段(<see cref="ShrunkStrength.LevelOf"/>)を、縮小先の列 [c0, c1) の印へ足す。</summary>
-            public void Mark(byte* level, ulong* seen, int c0, int c1) {
-                fixed (int* cols = _cols) {
-                    for (int x = c0; x < c1; x++) {
-                        ulong bits = seen[x];
-                        for (int kx = cols[2 * x], sx1 = cols[2 * x + 1]; kx <= sx1; kx++) {
-                            if (level[kx] != ShrunkStrength.NoLevel) {
-                                bits |= 1UL << level[kx];
-                            }
-                        }
-                        seen[x] = bits;
                     }
                 }
             }

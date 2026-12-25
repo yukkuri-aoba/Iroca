@@ -710,6 +710,50 @@ namespace Iroca
             return _regions.Labels[y * w + x];
         }
 
+        // 領域 home が余白なら home、余白へほとんどにじんだ細い縁(余白に接し、色が余白に近い、芯の無い領域)なら、その余白。どちらでもなければ 0。
+        private int MarginOf(int home) {
+            if (_background == null || _background[home]) {
+                return _background == null ? 0 : home;
+            }
+            for (int k = _neighborStart[home]; !_regions.Regions[home].HasCore && k < _neighborStart[home + 1]; k++) {
+                int nb = _neighbors[k];
+                if (_background[nb] && DistanceTo(nb, _lab[home * 3], _lab[home * 3 + 1], _lab[home * 3 + 2]) <= AnchorNear) {
+                    return nb;
+                }
+            }
+            return 0;
+        }
+
+        // スポイトの位置の領域。布の縁の、余白の色へほとんどにじんだ画素は、余白と同じ領域か、色が余白に近い細い領域に入る。余白はアバターに写らないので、余白の色そのものでない画素を押して、
+        // すぐ隣に部品があるなら、その部品(いくつもあれば、いちばん大きい領域)を押したとみなす。押した色が余白の色なら、余白と地続きの布かもしれないので、そのまま。
+        private int HomeRegionOfSample(UnityEngine.Color color, UnityEngine.Vector2 uv, int w, int h) => HomeRegionOfSample(color, uv, w, h, out _);
+
+        // beside は、余白から隣の部品へ寄せたか。
+        private int HomeRegionOfSample(UnityEngine.Color color, UnityEngine.Vector2 uv, int w, int h, out bool beside) {
+            beside = false;
+            int home = HomeRegionOfUv(uv, w, h);
+            int margin = MarginOf(home);
+            if (margin == 0) {
+                return home;
+            }
+            RegionInfo ground = _regions.Regions[margin];
+            if (Math.Max(Math.Abs(color.r * 255f - ground.R), Math.Max(Math.Abs(color.g * 255f - ground.G), Math.Abs(color.b * 255f - ground.B))) <= RegionMap.BackgroundStep + 0.5f) {
+                return home;
+            }
+            PreviewCoords.UvToPixel(uv.x, uv.y, w, h, out int x, out int y);
+            int part = 0;
+            for (int yy = Math.Max(0, y - RegionMap.MixtureWindowRadius); yy <= Math.Min(h - 1, y + RegionMap.MixtureWindowRadius); yy++) {
+                for (int xx = Math.Max(0, x - RegionMap.MixtureWindowRadius); xx <= Math.Min(w - 1, x + RegionMap.MixtureWindowRadius); xx++) {
+                    int near = _regions.Labels[yy * w + xx];
+                    if (near > 0 && near != home && !_background[near] && (part == 0 || _regions.Regions[near].Area > _regions.Regions[part].Area)) {
+                        part = near;
+                    }
+                }
+            }
+            beside = part > 0;
+            return beside ? part : home;
+        }
+
         /// <summary>
         /// スポイト色の素材。スポイト位置があり、その場所の素材がスポイト色を含むならそれ(<see cref="RegionOfSample"/>。同じ色の別の素材と迷わない)。
         /// そうでなければ色がいちばん近い領域の素材(スポイト位置が無いゾーン、自動調整が地色へ置き換えたゾーン)。
@@ -719,7 +763,9 @@ namespace Iroca
             OkLab.RgbToOklab(color.r, color.g, color.b, out float L, out float a, out float b);
             if (hasUv)
             {
-                int at = RegionOfSample(HomeRegionOfUv(uv, w, h), L, a, b);
+                int home = HomeRegionOfSample(color, uv, w, h, out bool beside);
+                // 余白から寄せたときのスポイト色は、余白へにじんだ色なので、部品の色とは比べない。
+                int at = beside ? AnchorRegion(home) : RegionOfSample(home, L, a, b);
                 if (at > 0) {
                     return MaterialOfRegion[at];
                 }
@@ -802,6 +848,8 @@ namespace Iroca
                 WidenInMaterial(selected, zone, unwidened.Wanted, trace, skipBackground);
                 AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace);
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
+            } else if (zone.tolerance < ToleranceStandard) {
+                NarrowByParts(selected, unwidened, zone, ClickedRegions(zone, w, h), trace);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
@@ -950,6 +998,10 @@ namespace Iroca
             int n = _regions.RegionCount;
             double limit = GlintArea * _visibleArea;
             bool Piece(int r) => wanted[MaterialOfRegion[r]] && _regions.Regions[r].Area <= limit && (_background == null || !_background[r]);
+            var faceArea = new long[Faces.Count + 1];
+            for (int r = 1; r <= n; r++) {
+                faceArea[Faces.FaceOfRegion[r]] += _regions.Regions[r].Area;
+            }
             var pattern = new int[n + 1];
             var joined = new Queue<int>();
             int count = 0;
@@ -973,7 +1025,7 @@ namespace Iroca
             Vote(selected, clicked, pattern, count, out float[] share, out float[] line);
             for (int r = 1; r <= n; r++) {
                 int p = pattern[r];
-                if (p == 0 || selected[r] == share[p] >= line[p]) {
+                if (p == 0 || selected[r] == share[p] >= line[p] || (selected[r] && faceArea[Faces.FaceOfRegion[r]] > limit)) {
                     continue;
                 }
                 selected[r] = !selected[r];
@@ -984,6 +1036,80 @@ namespace Iroca
                 }
             }
             return pattern;
+        }
+
+        // つまみを既定より下げたとき: 選んだ部分(面の段でそろえた単位。細かい模様は模様ごと)を、平均の色がスポイト色から遠い順に外す。離れてよい差は、既定で選んだ部分の
+        // いちばん遠い差に、つまみの割合を掛けた値。部分ごとに外すので、布の途中に切れ目ができない(画素ごとに切ると、なだらかな濃淡に粒状の境ができる)。
+        // 押した所のある部分は外さない。ツヤは、いちばん長く接する部分と一緒に外す(ツヤだけが先に外れると、布に穴が開く)。
+        private void NarrowByParts(bool[] selected, Unwidened unwidened, ColorZone zone, int[] clicked, MaterialTrace trace) {
+            int n = _regions.RegionCount;
+            RegionInfo* table = _regions.Regions;
+            var part = new int[n + 1];
+            for (int r = 1; r <= n; r++) {
+                if (selected[r] && !unwidened.Glints[r]) {
+                    part[r] = unwidened.Pattern[r] > 0 ? n + unwidened.Pattern[r] : unwidened.Unit[r];
+                }
+            }
+            var waiting = new List<int>();
+            for (int r = 1; r <= n; r++) {
+                if (selected[r] && part[r] == 0) {
+                    waiting.Add(r);
+                }
+            }
+            // ツヤがツヤにだけ接していることもあるので、部分に接する物から順に決める(同じ周の中では、その周に決まった物を見ない)。
+            for (var found = new List<(int Region, int Part)>(); waiting.Count > 0; found.Clear()) {
+                foreach (int r in waiting) {
+                    int best = 0;
+                    float longest = 0f;
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = part[_neighbors[k]];
+                        if (other != 0 && (_neighborContact[k] > longest || (_neighborContact[k] == longest && other < best))) {
+                            longest = _neighborContact[k];
+                            best = other;
+                        }
+                    }
+                    if (best != 0) {
+                        found.Add((r, best));
+                    }
+                }
+                if (found.Count == 0) {
+                    break;
+                }
+                foreach ((int r, int best) in found) {
+                    part[r] = best;
+                }
+                waiting.RemoveAll(r => part[r] != 0);
+            }
+            var sums = new double[4 * (2 * n + 2)];
+            for (int r = 1; r <= n; r++) {
+                if (selected[r] && !unwidened.Glints[r]) {
+                    double area = table[r].Area;
+                    int p = 4 * part[r];
+                    sums[p] += area;
+                    sums[p + 1] += area * table[r].R;
+                    sums[p + 2] += area * table[r].G;
+                    sums[p + 3] += area * table[r].B;
+                }
+            }
+            double red = zone.sampleColor.r * 255.0, green = zone.sampleColor.g * 255.0, blue = zone.sampleColor.b * 255.0, farthest = 0.0;
+            double Away(int p) => sums[4 * p] > 0.0
+                ? Math.Max(Math.Abs(sums[4 * p + 1] / sums[4 * p] - red), Math.Max(Math.Abs(sums[4 * p + 2] / sums[4 * p] - green), Math.Abs(sums[4 * p + 3] / sums[4 * p] - blue))) : 0.0;
+            for (int r = 1; r <= n; r++) {
+                farthest = selected[r] ? Math.Max(farthest, Away(part[r])) : farthest;
+            }
+            var pressed = new HashSet<int>();
+            foreach (int r in clicked) {
+                if (r > 0 && selected[r]) {
+                    pressed.Add(part[r]);
+                }
+            }
+            double limit = zone.tolerance / ToleranceStandard * farthest;
+            for (int r = 1; r <= n; r++) {
+                if (selected[r] && Away(part[r]) > limit && !pressed.Contains(part[r])) {
+                    selected[r] = false;
+                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, (float)Away(part[r]), (float)limit);
+                }
+            }
         }
 
         // つまみで広げた後の塗る・塗らないを、面の段と同じ単位でそろえ直す。広げた領域が入った単位は、面の段の前に選ばれていた画素と広げて入った画素を合わせて過半なら丸ごと塗り、
@@ -1036,7 +1162,7 @@ namespace Iroca
 
         // 押した領域: スポイトの位置の領域と、縁や点なら移した先(AnchorRegion)、Shift+クリックのシードの領域。場所を持たないスポイト色(追加の色も)は、色のいちばん近い領域の全部。0 は無し。
         private int[] ClickedRegions(ColorZone zone, int w, int h) {
-            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
+            int home = zone.HasSampleUV ? HomeRegionOfSample(zone.sampleColor, zone.sampleUV, w, h) : 0;
             int seed = zone.useFloodFill && zone.seedUV.x >= 0f ? HomeRegionOfUv(zone.seedUV, w, h) : 0;
             var clicked = new List<int> { home, home > 0 ? AnchorRegion(home) : 0, seed };
             if (home <= 0) {
@@ -1655,38 +1781,13 @@ namespace Iroca
         private double Chroma(int r) => Math.Sqrt(_lab[r * 3 + 1] * _lab[r * 3 + 1] + _lab[r * 3 + 2] * _lab[r * 3 + 2]);
 
         /// <summary>
-        /// 広さ(許容のスライダー)を既定より下げたときの、スポイト色からの色の差の上限(RGB の最大の差)。既定以上なら -1。
-        /// 値に比例して狭まる。領域の中にも色の幅があるので、絞るのは画素単位。0 は何も選ばない(呼ぶ側で扱う)。
-        /// </summary>
-        public int NarrowLimit(bool[] selected, ColorZone zone)
-        {
-            double width = zone.tolerance, standard = ToleranceStandard;
-            if (width >= standard) return -1;
-            double share = Math.Max(width, 0.0) / standard;
-            int sr = RoundByte(zone.sampleColor.r), sg = RoundByte(zone.sampleColor.g), sb = RoundByte(zone.sampleColor.b);
-            RegionInfo* table = _regions.Regions;
-            int farthest = 0;
-            for (int r = 1; r < selected.Length; r++)
-            {
-                if (!selected[r]) continue;
-                int lo = table[r].BoxMin, hi = table[r].BoxMax;
-                farthest = Math.Max(farthest, Math.Max(Math.Abs((lo & 255) - sr), Math.Abs((hi & 255) - sr)));
-                farthest = Math.Max(farthest, Math.Max(Math.Abs(((lo >> 8) & 255) - sg), Math.Abs(((hi >> 8) & 255) - sg)));
-                farthest = Math.Max(farthest, Math.Max(Math.Abs(((lo >> 16) & 255) - sb), Math.Abs(((hi >> 16) & 255) - sb)));
-            }
-            return (int)Math.Floor(share * farthest);
-        }
-
-        private static int RoundByte(float c) => Clamp((int)(c * 255f + 0.5f), 256);
-
-        /// <summary>
         /// 広さを既定より上げたとき: 選んだ素材のまだ選ばれていない領域(管が落とした陰・ツヤ)だけを足す。
         /// スポイト色からの OkLab の距離の小さい順(同じなら領域番号順)に、候補の面積の累積が t × (候補の面積の合計)に届くまで
         /// (越える領域は足す)。t = (広さ - 既定) / (1 - 既定)。隣接は見ない。ほかの素材の領域は足さない。
         /// </summary>
         // 素材を決めるときと同じ領域(RegionOfSample)。決まらなければ、寄せた先。スポイトの位置が無ければ 0。
         private int SampleRegion(ColorZone zone, int w, int h) {
-            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
+            int home = zone.HasSampleUV ? HomeRegionOfSample(zone.sampleColor, zone.sampleUV, w, h) : 0;
             if (home <= 0) {
                 return 0;
             }
@@ -2809,7 +2910,7 @@ namespace Iroca
         public void TuneZone(ColorZone zone, int w, int h, bool* evidence, int evidenceW, int evidenceH, UnityEngine.Color32* px = null)
         {
             int n = _regions.RegionCount;
-            int home = zone.HasSampleUV ? HomeRegionOfUv(zone.sampleUV, w, h) : 0;
+            int home = zone.HasSampleUV ? HomeRegionOfSample(zone.sampleColor, zone.sampleUV, w, h) : 0;
             if (home <= 0)
             {
                 OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out float L, out float a, out float b);
