@@ -62,7 +62,7 @@
 選択キャッシュの鍵に入る。
 
 ### S0 選択キャッシュ（復元・保存）
-- **名前**: `SelectionCache`（`Code/Core/SelectionCache.cs`）、鍵 `BuildSelectionKey`（`PixelProcessor.SelectionKey.cs`）、
+- **名前**: `SelectionCache`（`Code/Core/Selection/SelectionCache.cs`）、鍵 `BuildSelectionKey`（`PixelProcessor.SelectionKey.cs`）、
   復元 RunSelection.cs:76、保存 :509。`DebugStages.SelectionCacheRestore`。
 - **何を**: 選択に効く入力（ターゲット色など「再着色だけ」の変更は含めない）が同じなら、マスクを掛ける前の強さと後段の範囲を保存から復元し、
   選択フェーズ全体を省く。出力は計算し直したときとビット一致する（契約）。除外マスクが 1 画素でも変われば使わない
@@ -497,7 +497,7 @@
 
 ---
 
-## 6. 自動調整（`Code/Core/AutoTuneFlow.cs`・`Code/Core/ZoneAutoTuner*.cs`）
+## 6. 自動調整（`Code/Core/AutoTune/AutoTuneFlow.cs`・`Code/Core/AutoTune/ZoneAutoTuner*.cs`）
 
 自動調整は、スポイトのクリックから、許容範囲・サンプルの補正・免除・ゲート・「塗らない」を導く。選択（3 章）の外の別の流れで、導いた値を
 ゾーンへ書く。入口は窓の状態 (b)（クリック直後に自動調整）。テストの入口 `dev_safe/scripts/oneshot.py` が製品の段取り

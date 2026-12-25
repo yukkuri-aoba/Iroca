@@ -19,9 +19,9 @@ CODE_DIR = REPO_ROOT / "Code"
 
 # (ファイル, 判定を置いてよいメソッド。None ならファイルのどこでもよい) → 回数。
 ALLOWED = {
-    "Code/Core/IrocaNativeMemory.cs": (None, 1),       # 定義
-    "Code/Core/NativeBuffer.cs": (None, 1),            # 最後の Release は中断中なら解放しない
-    "Code/Core/NativeWorkPool.cs": ("public void Return(T* p)", 1),   # 中断中は貸し出し中のまま残す
+    "Code/Core/Memory/IrocaNativeMemory.cs": (None, 1),       # 定義
+    "Code/Core/Memory/NativeBuffer.cs": (None, 1),            # 最後の Release は中断中なら解放しない
+    "Code/Core/Memory/NativeWorkPool.cs": ("public void Return(T* p)", 1),   # 中断中は貸し出し中のまま残す
 }
 
 # 行コメント / ブロックコメント / 文字列リテラル(test_core_no_editor_dependency.py と同じ)。
@@ -85,7 +85,7 @@ def test_only_memory_owners_check_aborting():
         if uses:
             found[path.relative_to(REPO_ROOT).as_posix()] = (code, uses)
     # 回帰の前提。定義が見つからなければ、検出が壊れている。
-    assert "Code/Core/IrocaNativeMemory.cs" in found, "CurrentThreadAborting の定義が見つかりません(検出の退行?)"
+    assert "Code/Core/Memory/IrocaNativeMemory.cs" in found, "CurrentThreadAborting の定義が見つかりません(検出の退行?)"
     bad = []
     for rel, (code, uses) in found.items():
         if rel not in ALLOWED:

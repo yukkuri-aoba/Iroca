@@ -234,9 +234,9 @@
 | A | `Code/Core/Selection/PixelProcessor.FloodFill.cs` | `ApplyConnectedComponentMask` | ランプ内の画素を包絡ゲートで落とさない |
 | B | `Code/Core/Recolor/PixelProcessor.Recolor.cs` | `RecolorPixel`・`TryComputeRecolorAnchor` | ランプ写像。アンカーをランプの中央に置く |
 | B | `Code/Core/Recolor/PixelProcessor.Achroma.cs` | `AchromaFormGain`・`AchromaFormOffset` | 無彩グラデーションでは増幅をやめランプ写像にする |
-| C | `Code/Core/ZoneAutoTuner.Evidence.cs` | `BuildEvidenceDomain`・`ApplyEvidenceGates` | 証拠ドメインをランプ基準にする |
-| C | `Code/Core/ZoneAutoTuner.Tolerance.cs` | `TryDeriveChromaticTolerance`・`FinishChromaticTolerance` | 許容範囲を「ランプからの外れ」で導く |
-| C | `Code/Core/ZoneAutoTuner.Cut.cs` | `CutToleranceAtVisibleBoundary` | グラデーションでは切り詰めない |
+| C | `Code/Core/AutoTune/ZoneAutoTuner.Evidence.cs` | `BuildEvidenceDomain`・`ApplyEvidenceGates` | 証拠ドメインをランプ基準にする |
+| C | `Code/Core/AutoTune/ZoneAutoTuner.Tolerance.cs` | `TryDeriveChromaticTolerance`・`FinishChromaticTolerance` | 許容範囲を「ランプからの外れ」で導く |
+| C | `Code/Core/AutoTune/ZoneAutoTuner.Cut.cs` | `CutToleranceAtVisibleBoundary` | グラデーションでは切り詰めない |
 | D | `Code/Core/Selection/ColorZone.Match.cs` | `IsGrayModeSample`・`matchCutoff` | 無彩グラデーションでは `matchCutoff` を入れない |
 | E | `dev_safe/Tests/regression/grad_scenes.py` | 新規シーン・正解・指標 | RGB グラデーションの合成シーンを追加 |
 

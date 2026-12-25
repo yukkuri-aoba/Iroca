@@ -5,16 +5,16 @@
     "Code/Debug/": "開発者だけが使う診断(デバッグの記録・再現データの書き出し)。配布の zip に入らない(Build-VpmPackage.ps1 が除く)。2026-10-28 決定"
   },
   "allowed": {
-    "Code/Core/MaskRle.cs": {
+    "Code/Core/Masks/MaskRle.cs": {
       "new bool[len]": 2
     },
-    "Code/Core/MaskSnapshot.cs": {
+    "Code/Core/Masks/MaskSnapshot.cs": {
       "new ulong[(len + 63) >> 6]": 1
     },
-    "Code/Core/NativeBools.cs": {
+    "Code/Core/Memory/NativeBools.cs": {
       "new bool[Length]": 1
     },
-    "Code/Core/NativePixels.cs": {
+    "Code/Core/Memory/NativePixels.cs": {
       "new Color32[Length]": 1
     },
     "Code/Core/Pipeline/PixelProcessor.cs": {
@@ -40,10 +40,10 @@
     }
   },
   "reasons": {
-    "Code/Core/MaskRle.cs": "bool[] への展開(MaskRle.Decode)。製品のマスクは 1 ビットの詰めた形で読むので、残る呼び出しはテストとハーネスと MaskStateCodec.Decode の口",
-    "Code/Core/MaskSnapshot.cs": "1 画素 1 ビットの配列。自動調整の再現データの証拠(8K で 8MB/ゾーン、ReproDump が読む)とハーネスの口",
-    "Code/Core/NativeBools.cs": "ToArray。テスト・ハーネスの口",
-    "Code/Core/NativePixels.cs": "ToArray。テスト・デバッグの口と、まれな形式の SetPixels32(Unity の API が管理配列しか受け取らない)",
+    "Code/Core/Masks/MaskRle.cs": "bool[] への展開(MaskRle.Decode)。製品のマスクは 1 ビットの詰めた形で読むので、残る呼び出しはテストとハーネスと MaskStateCodec.Decode の口",
+    "Code/Core/Masks/MaskSnapshot.cs": "1 画素 1 ビットの配列。自動調整の再現データの証拠(8K で 8MB/ゾーン、ReproDump が読む)とハーネスの口",
+    "Code/Core/Memory/NativeBools.cs": "ToArray。テスト・ハーネスの口",
+    "Code/Core/Memory/NativePixels.cs": "ToArray。テスト・デバッグの口と、まれな形式の SetPixels32(Unity の API が管理配列しか受け取らない)",
     "Code/Core/Pipeline/PixelProcessor.cs": "BoxDownsampleRegion の配列を返す口。ハーネスだけが使う(製品は BoxDownsampleRegionInto)",
     "Code/Core/Recolor/PixelProcessor.RecolorBranchRecorder.cs": "デバッグの分岐の記録。取るときだけ確保する",
     "Code/Debug/DebugCaptureContext.cs": "exempt のとおり",

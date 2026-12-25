@@ -103,8 +103,18 @@
 
 | ファイル | 数 |
 |---|---|
-| `Code/Core/AutoTuneFlow.cs` | 0 |
-| `Code/Core/AutoTuneTrace.cs` | 0 |
+| `Code/Core/AutoTune/AutoTuneFlow.cs` | 0 |
+| `Code/Core/AutoTune/AutoTuneTrace.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Cut.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Evidence.cs` | 7 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Leak.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.LeakLines.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.LeakLinesGrow.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Material.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Normalize.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Tolerance.cs` | 4 |
+| `Code/Core/AutoTune/ZoneAutoTuner.Verify.cs` | 0 |
+| `Code/Core/AutoTune/ZoneAutoTuner.cs` | 39 |
 | `Code/Core/Color/OkLab.cs` | 43 |
 | `Code/Core/Color/PixelProcessor.Hsv.cs` | 0 |
 | `Code/Core/Color/PixelProcessor.Palette.cs` | 0 |
@@ -162,16 +172,6 @@
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
 | `Code/Core/UvChartMap.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Cut.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Evidence.cs` | 7 |
-| `Code/Core/ZoneAutoTuner.Leak.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.LeakLines.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.LeakLinesGrow.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Material.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Normalize.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.Tolerance.cs` | 4 |
-| `Code/Core/ZoneAutoTuner.Verify.cs` | 0 |
-| `Code/Core/ZoneAutoTuner.cs` | 39 |
 | `Code/Core/ZoneEdits.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestGranularity.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestUse.cs` | 0 |
@@ -193,7 +193,7 @@
 | `Code/MaskSuggest/Ops/SamProposalSteps.cs` | 0 |
 | `Code/MaskSuggest/Ops/SamZoomOps.cs` | 0 |
 
-## `Code/Core/AutoTuneFlow.cs`
+## `Code/Core/AutoTune/AutoTuneFlow.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -697,7 +697,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `Inf` | `PaddingInf` | 量子化 | — | PaddingInf を関数の中で別名にしたもの（距離変換の番兵） |
 | `Chunk` | `1 << 18` | 計算 | — | 画素ごとに独立なループ（初期化・距離の丸め・半径の外を落とす・マスク作り）を並列に分ける区間。どう分けても出力は同じ |
 
-## `Code/Core/ZoneAutoTuner.Cut.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Cut.cs`
 
 測ったのは開発側の 33 被写体 × クリック 6 か所 = 198 件の設計 IoU と、「元に無い線」の物差し（2026-11-14）。採った値の組は、
 赤い布の 5 件が 0.79 → 0.98、残りの 193 件は出力が変わらない。継ぎ目の割合（切ると境目になる、入力では見分けられない組 ÷
@@ -719,7 +719,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `EvCutNoStep` | `byte.MaxValue` | 計算 | TC | 格子の点ごとの「最初に選ばれる目盛り」の、選ばれない印 |
 | `Chunk` | `4096` | 計算 | TC | 証拠の芯を数える並列区間の長さ。整数の和なので出力は変わらない |
 
-## `Code/Core/ZoneAutoTuner.Evidence.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Evidence.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -750,7 +750,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `HB` | `512` | 近似 | EG | 色相のずれのビン数（1 bin≈0.35°）。結果は bin の上端に丸まる |
 | `Chunk` | `4096` | 計算 | EV | 被覆を数える並列区間の長さ。整数の和なので出力は変わらない |
 
-## `Code/Core/ZoneAutoTuner.Leak.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Leak.cs`
 
 測ったのは試作（dev_safe の `_spike/autotune_gap/leak_check.py`、記録は `docs/autotune_gap_2026-11-14.md` の 9.20）で、
 開発側の 33 被写体 × クリック 6 か所 = 198 件の設計 IoU（実 C# の再生。外す範囲をゾーンの除外マスクにした）。
@@ -788,7 +788,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `LeakColumnBlock` | `64` | 計算 | LK | 距離変換の列の処理を並列に分ける幅。どう分けても結果は同じ |
 | `LeakScanUncheckedMax` | `64` | 計算 | LK | 判断の記録（`LeakBlobScan.Unchecked`。ハーネスの autotuneTrace）に並べる、確かめなかった塊の数の上限。記録の大きさを抑えるだけで、選ぶ塊・判定には効かない（総数は `UncheckedCount` に別に残る） |
 
-## `Code/Core/ZoneAutoTuner.LeakLines.cs`・`Code/Core/ZoneAutoTuner.LeakLinesGrow.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.LeakLines.cs`・`Code/Core/AutoTune/ZoneAutoTuner.LeakLinesGrow.cs`
 
 漏れの確かめの線の段（外すと決めた部品の中の、サンプルと同じ色相の淡い線を「ここも塗る」で戻す。2026-12-01）。**新しい定数は無い。**
 使う値と根拠（記録は dev_safe の `_spike/pale_part_blotch_2026-11-29/` の `lines2_notes.md`・`lines3_notes.md`）:
@@ -805,7 +805,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
   形の決まり（定数なし）。既知の弱点（むらのある線・線と同じ濃さの陰の上を通る線・縫い目に接して深まる陰）は直していない。
 - 開発側の 198 件では関門を通る提案が無く、出力は変わらない（段 13）。良さは再現データ 1 枚（ホールドアウトの被写体）でしか示せない。
 
-## `Code/Core/ZoneAutoTuner.Normalize.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Normalize.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -819,7 +819,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `NormAchromaSatBins` | `16` | 近似 | NM | 無彩クリックの彩度の分割（帯幅で正規化）。tint の有無を分けられる分解能 |
 | `NormAchromaValBins` | `128` | 近似 | NM | 無彩クリックの明度の分割。V 0.95 と 1.00 を別の bin にできる分解能 |
 
-## `Code/Core/ZoneAutoTuner.Tolerance.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Tolerance.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -858,7 +858,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `AutoToneSatBins` | `64` | 近似 | — | 近傍の彩度 P10 を取るヒストグラムの分割 |
 | `AutoToneGapFloorFrac` | `0.0005f` | 不明 | — | V ヒストグラムの「空の谷」を判定する床（総数比）。由来の記録なし |
 
-## `Code/Core/ZoneAutoTuner.Verify.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.Verify.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -872,7 +872,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `SheenVConnMarginBins` | `2` | 設計 | CV | 連結域の上端から許す V の余白。連結歩行の橋渡し幅（2 bin）に揃えた |
 | `SheenTolGrowSteps` | `{ 1.15f, 1.3f, 1.5f }` | 近似 | CV | 明部のツヤの取りこぼしを救うとき tolerance を上げて試す倍率の候補（3 段） |
 
-## `Code/Core/ZoneAutoTuner.cs`
+## `Code/Core/AutoTune/ZoneAutoTuner.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|

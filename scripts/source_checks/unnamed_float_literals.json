@@ -94,7 +94,7 @@
       "0.01f",
       "0.999f"
     ],
-    "Code/Core/ZoneAutoTuner.cs": [
+    "Code/Core/AutoTune/ZoneAutoTuner.cs": [
       "0.001f",
       "0.02f",
       "0.05f",
@@ -135,7 +135,7 @@
       "0.95f",
       "0.98f"
     ],
-    "Code/Core/ZoneAutoTuner.Evidence.cs": [
+    "Code/Core/AutoTune/ZoneAutoTuner.Evidence.cs": [
       "0.25f",
       "0.40f",
       "0.58f",
@@ -144,7 +144,7 @@
       "0.88f",
       "0.98f"
     ],
-    "Code/Core/ZoneAutoTuner.Tolerance.cs": [
+    "Code/Core/AutoTune/ZoneAutoTuner.Tolerance.cs": [
       "0.01f",
       "0.10f",
       "0.10f",

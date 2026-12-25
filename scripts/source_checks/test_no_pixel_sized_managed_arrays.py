@@ -85,9 +85,9 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "label は上の縮めた画像の塊の番号。同じく 6.6 万以下",
     ("Code/SentisIntegration/SentisMaskSuggestService.cs", "new float[src.Length]"):
         "デコーダの出力(低解像度のロジット 4×256×256 と予測スコア 4)。モデルで決まり、原本の大きさに依らない",
-    ("Code/Core/ZoneAutoTuner.Normalize.cs", "new double[SB * VB]"):
+    ("Code/Core/AutoTune/ZoneAutoTuner.Normalize.cs", "new double[SB * VB]"):
         "彩度 × 明度の 2 次元ヒストグラムの bin の数",
-    ("Code/Core/ZoneAutoTuner.Normalize.cs", "new int[SB * VB]"):
+    ("Code/Core/AutoTune/ZoneAutoTuner.Normalize.cs", "new int[SB * VB]"):
         "彩度 × 明度の 2 次元ヒストグラムの bin の数",
     ("Code/Automation/IrocaAutomation.Analysis.cs", "new float[indices.Length]"):
         "iroca_inspect の標本の数(CoverageSamples 前後か、聞かれた場所の 1 か所)",
@@ -115,11 +115,11 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "プリセットの一覧のファイルの数(このテクスチャで作ったかの印)",
     ("Code/UI/PresetsView.cs", "new int[files.Length]"):
         "プリセットの一覧のファイルの数(並べ替えの順番)",
-    ("Code/Core/AutoTuneFlow.cs", "new bool[blobs.Length]"):
+    ("Code/Core/AutoTune/AutoTuneFlow.cs", "new bool[blobs.Length]"):
         "漏れの確かめの塊の数(多くても ZoneAutoTuner.LeakMaxBlobs の 2 倍 = 12)。塊ごとの「背景まで広がった」の印",
-    ("Code/Core/AutoTuneFlow.cs", "new bool[props.Length]"):
+    ("Code/Core/AutoTune/AutoTuneFlow.cs", "new bool[props.Length]"):
         "漏れの確かめの塊の数(多くても 12)。塊ごとの「細かい提案が要る」の印",
-    ("Code/Core/AutoTuneFlow.cs", "new bool[cands.Length]"):
+    ("Code/Core/AutoTune/AutoTuneFlow.cs", "new bool[cands.Length]"):
         "線の段の候補の数(外す部品 1 つにつき多くても ZoneAutoTuner.LeakMaxBlobs = 6、部品は多くても 12)。候補ごとの「背景まで広がった」の印",
     ("Code/Infra/ZoneShareGrid.cs", "new int[gridW * gridH]"):
         "影の色を合わせるための粗い格子の点(ZoneShareGrid.TargetCells = 65536 以下。原本の大きさに依らない)",

@@ -28,8 +28,8 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TUNER_CS = REPO_ROOT / "Code" / "Core" / "ZoneAutoTuner.cs"
-VERIFY_CS = REPO_ROOT / "Code" / "Core" / "ZoneAutoTuner.Verify.cs"
+TUNER_CS = REPO_ROOT / "Code" / "Core" / "AutoTune" / "ZoneAutoTuner.cs"
+VERIFY_CS = REPO_ROOT / "Code" / "Core" / "AutoTune" / "ZoneAutoTuner.Verify.cs"
 COLORZONE_CS = REPO_ROOT / "Code" / "Core" / "ColorZone.cs"
 SERVICE_CS = REPO_ROOT / "Code" / "Application" / "AutoTuneService.cs"
 UI_CS = REPO_ROOT / "Code" / "UI" / "IrocaWindow.AutoTune.cs"

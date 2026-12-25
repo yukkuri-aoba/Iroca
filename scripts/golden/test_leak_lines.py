@@ -1,4 +1,4 @@
-"""漏れの確かめの線の段（Code/Core/ZoneAutoTuner.LeakLines.cs・LeakLinesGrow.cs と、AutoTuneFlow の段取り）を、
+"""漏れの確かめの線の段（Code/Core/AutoTune/ZoneAutoTuner.LeakLines.cs・LeakLinesGrow.cs と、AutoTuneFlow の段取り）を、
 Harness の --autotune-script（製品の AutoTuneFlow を、AI の代わりにシナリオで指定した提案で回す）で合成の画像に当てて確かめる。
 
 場面（256 × 256、raw の並び = 行 0 が下）: 灰色の地に、クリックする明るい水色の部品 A（ツヤの帯つき。導いたゾーンが

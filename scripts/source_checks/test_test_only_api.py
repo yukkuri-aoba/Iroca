@@ -30,7 +30,7 @@ TEST_ONLY_CALLS: dict[str, set[str]] = {
     # bool[] 一式 → スナップショット（製品は MaskWorkspace.ToSnapshot / MaskStateCodec.ToSnapshot）
     r"\bMaskSnapshot\.FromBuffers\(": set(),
     # bool[] の RLE（製品は EncodeBits / DecodeBits の系統）。MaskStateCodec の bool[] の API が中で使う
-    r"\bMaskRle\.(?:Encode|Decode|EncodeIfAny)\(": {"Code/Core/MaskStateCodec.cs"},
+    r"\bMaskRle\.(?:Encode|Decode|EncodeIfAny)\(": {"Code/Core/Masks/MaskStateCodec.cs"},
     # bool[] → ヒープの外のマスク
     r"\bNativeBitMask\.FromBools\(": set(),
     r"\bNativeBools\.CopyOf\(": set(),
@@ -38,12 +38,12 @@ TEST_ONLY_CALLS: dict[str, set[str]] = {
 
 # 定義の形（その API がまだあることを確かめる。消したのに一覧が残ると、一覧が嘘になる）。
 DEFINITIONS: dict[str, tuple[str, str]] = {
-    r"\bMaskStateCodec\.Encode\(": ("Code/Core/MaskStateCodec.cs", r"public static void Encode\("),
-    r"\bMaskStateCodec\.Decode\(": ("Code/Core/MaskStateCodec.cs", r"public static bool Decode\("),
-    r"\bMaskSnapshot\.FromBuffers\(": ("Code/Core/MaskSnapshot.cs", r"public static MaskSnapshot FromBuffers\("),
-    r"\bMaskRle\.(?:Encode|Decode|EncodeIfAny)\(": ("Code/Core/MaskRle.cs", r"public static string Encode\(bool\[\]"),
-    r"\bNativeBitMask\.FromBools\(": ("Code/Core/NativeBitMask.cs", r"public static NativeBitMask FromBools\("),
-    r"\bNativeBools\.CopyOf\(": ("Code/Core/NativeBools.cs", r"public static NativeBools CopyOf\(bool\[\]"),
+    r"\bMaskStateCodec\.Encode\(": ("Code/Core/Masks/MaskStateCodec.cs", r"public static void Encode\("),
+    r"\bMaskStateCodec\.Decode\(": ("Code/Core/Masks/MaskStateCodec.cs", r"public static bool Decode\("),
+    r"\bMaskSnapshot\.FromBuffers\(": ("Code/Core/Masks/MaskSnapshot.cs", r"public static MaskSnapshot FromBuffers\("),
+    r"\bMaskRle\.(?:Encode|Decode|EncodeIfAny)\(": ("Code/Core/Masks/MaskRle.cs", r"public static string Encode\(bool\[\]"),
+    r"\bNativeBitMask\.FromBools\(": ("Code/Core/Memory/NativeBitMask.cs", r"public static NativeBitMask FromBools\("),
+    r"\bNativeBools\.CopyOf\(": ("Code/Core/Memory/NativeBools.cs", r"public static NativeBools CopyOf\(bool\[\]"),
 }
 
 

@@ -1,4 +1,4 @@
-"""自動調整の後の漏れの確かめ（Code/Core/ZoneAutoTuner.Leak.cs）と、選択だけを回す入口（PixelProcessor.SimulateSelection）を、
+"""自動調整の後の漏れの確かめ（Code/Core/AutoTune/ZoneAutoTuner.Leak.cs）と、選択だけを回す入口（PixelProcessor.SimulateSelection）を、
 Harness の --leak-probe / --leak-judge で合成の小さな画像に当てて確かめる。
 
   - 選択だけの入口: 縁に混色の無い平塗りの画像では、選ばれた画素 = 通常の色替えで変わった画素。

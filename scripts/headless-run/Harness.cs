@@ -881,7 +881,7 @@ namespace Iroca {
             return 0;
         }
 
-        // ─── 漏れの確かめ(--leak-probe / --leak-judge。Code/Core/ZoneAutoTuner.Leak.cs) ───
+        // ─── 漏れの確かめ(--leak-probe / --leak-judge。Code/Core/AutoTune/ZoneAutoTuner.Leak.cs) ───
         // 自動調整の後の段を、AI の提案を外(Python の SAM)から渡して実 C# で回す。製品の Unity 側の流れ(提案の要求・保存)は持たない。
         //   --leak-probe <in.raw RGBA> <mask.raw 1=除外> <zones.json> <sel_out.raw> [--zone i] [--sel sel.raw]
         //     zones JSON の i 番目(既定 0)のゾーン(自動調整を当てた後の値。証拠 evidenceMask が要る)の選択を

@@ -37,16 +37,16 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\..\Code\MaskSuggest\Ops\*.cs" />
-    <Compile Include="..\..\..\Code\Core\NativeBuffer.cs" />
-    <Compile Include="..\..\..\Code\Core\NativeBools.cs" />
-    <Compile Include="..\..\..\Code\Core\NativePixels.cs" />
-    <Compile Include="..\..\..\Code\Core\IrocaNativeMemory.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\NativeBuffer.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\NativeBools.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\NativePixels.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\IrocaNativeMemory.cs" />
     <Compile Include="..\..\..\Code\Core\Foundation\CoreParallelism.cs" />
     <Compile Include="..\..\..\Code\Core\Foundation\RunLabeler.cs" />
     <Compile Include="..\..\..\Code\Core\Color\OkLab.cs" />
-    <Compile Include="..\..\..\Code\Core\MaskRle.cs" />
-    <Compile Include="..\..\..\Code\Core\NativeBitMask.cs" />
-    <Compile Include="..\..\..\Code\Core\NativeWorkPool.cs" />
+    <Compile Include="..\..\..\Code\Core\Masks\MaskRle.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\NativeBitMask.cs" />
+    <Compile Include="..\..\..\Code\Core\Memory\NativeWorkPool.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="UnityEngine.CoreModule">

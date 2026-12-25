@@ -69,11 +69,12 @@ Code/Core/
   Color/       色空間（OkLab）・画素の HSV・色の表
   Pipeline/    PixelProcessor（入口）・ゾーン 1 つ分の流れ・RunContext / RunBuffers / ZoneState / ZoneBuffers・
                SelectionResult（選択と再着色の境目）・強度の範囲
-  Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュの鍵。下の 3 つは新しい選択（既定オフ）
+  Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
+               下の 3 つは新しい選択（既定オフ）
     Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap）・向きに依らない結果のための画像の正準の向き（ImageOrientation）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所もここ）・境の帯の計算と控え・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から境の帯・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
-  Masks/       編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch・「ここも塗る」で
+  Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch・「ここも塗る」で
                範囲を押した色に近い所へ絞るかの規則 PaintHereNarrowing。AI 提案の範囲をマスクの寸法へ写す規則は Ops の ProposalMaskTransfer。窓・自動化・ハーネスの
                --script が同じ部品で編集する）と、除外・含めるの適用（製品の契約）。除外は照合・連結成分の直前・最後の 3 か所で効く
                （連結成分の直前の掛け直しで、除外の線が連結を切る壁になる。閉領域の復帰は除外を通れる。
@@ -81,9 +82,10 @@ Code/Core/
                統計の後の 2 か所で効く。統計が除外の前の強さを読むので、外していない所の色は変わらない）
   Recolor/     再着色の段（無彩・デコンタミ・アンカーと明るさ・混色帯・カーネル・合成）
   Filters/     ぼかし
-  （直下）     ヒープの外のメモリの部品・ColorZone・セッションとプリセット・マスクの形と符号化・自動調整（ZoneAutoTuner）と
-               その段取り（AutoTuneFlow: 証拠の提案を頼む → 解析 → 漏れの確かめ。AI の提案は宿主が渡す）・ゾーンの操作の規則
-               （ZoneEdits: スポイト・塗り先・シード。窓・自動化・ハーネスの --script が共有）・UV の部位（UvChartMap）・
+  AutoTune/    自動調整（ZoneAutoTuner）とその段取り（AutoTuneFlow: 証拠の提案を頼む → 解析 → 漏れの確かめ。AI の提案は宿主が渡す）・
+               判断の記録（AutoTuneTrace）
+  Memory/      ヒープの外のメモリの部品（IrocaNativeMemory・NativeBuffer・NativeWorkPool・NativeBitMask など）
+  （直下）     ColorZone・セッションとプリセット・ゾーンの操作の規則（ZoneEdits: スポイト・塗り先・シード。窓・自動化・ハーネスの --script が共有）・UV の部位（UvChartMap）・
                座標変換と RecolorPreview
 ```
 
