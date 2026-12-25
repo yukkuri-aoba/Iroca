@@ -87,7 +87,7 @@ namespace Iroca.DebugTools {
             s_enableCapture = EditorGUILayout.ToggleLeft(
                 new GUIContent(
                     "段階ごとのキャプチャを有効化 (パイプライン透明化)",
-                    "オンにすると、次回プレビュー/エクスポート時に各パイプライン段階の strength マップ・差分・Recolor サブブランチを採取します。\n" +
+                    "オンにすると、次回プレビュー/書き出し時に各パイプライン段階の strength マップ・差分・Recolor サブブランチを採取します。\n" +
                     "採取はピクセル配列の量子化・コピーを伴うため処理が重くなります。\n" +
                     "実際のパフォーマンスを計測したいときはオフにしてください（デバッグモードの詳細内訳表示は維持されます）。"),
                 s_enableCapture);

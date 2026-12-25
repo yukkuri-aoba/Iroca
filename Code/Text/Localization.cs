@@ -111,7 +111,7 @@ namespace Iroca {
         public static string StepPrefixZones => IsJapanese ? "② " : "2. ";
         public static string StepPrefixPreview => IsJapanese ? "③ " : "3. ";
         public static string StepPrefixExport => IsJapanese ? "④ " : "4. ";
-        // ④ は NDMF があれば非破壊の登録、無ければテクスチャへの書き出し(エクスポート欄の主ボタンと揃える)。
+        // ④ は NDMF があれば非破壊の登録、無ければテクスチャへの書き出し(書き出し欄の主ボタンと揃える)。
 #if IROCA_NDMF_PRESENT
         public static string WorkflowHint => IsJapanese
             ? "① 元テクスチャを選ぶ（このウィンドウへドラッグ＆ドロップ、または Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先カラーを決める → ③ プレビューで確認 → ④ アバターに非破壊で登録"
@@ -635,7 +635,7 @@ namespace Iroca {
             ? "プレビューウィンドウを閉じて、本体ウィンドウ内の表示に戻します"
             : "Closes the preview window and shows the preview inside the main window again.";
 
-        public static string Export => IsJapanese ? "エクスポート" : "Export";
+        public static string Export => IsJapanese ? "書き出し" : "Export";
         public static string NoEnabledZones => IsJapanese
             ? "変更するゾーンがありません。カラーゾーンを追加・有効化してください"
             : "No zones to apply. Add or enable a color zone first.";
@@ -754,8 +754,8 @@ namespace Iroca {
         public static string SavePreset => IsJapanese ? "保存" : "Save";
         public static string LoadPreset => IsJapanese ? "読込" : "Load";
         public static string NoPresets => IsJapanese ? "プリセットがありません" : "No presets saved yet";
-        public static string ExportJson => IsJapanese ? "JSON エクスポート" : "Export JSON";
-        public static string ImportJson => IsJapanese ? "JSON インポート" : "Import JSON";
+        public static string ExportJson => IsJapanese ? "JSON 書き出し" : "Export JSON";
+        public static string ImportJson => IsJapanese ? "JSON 読み込み" : "Import JSON";
         public static string PresetStorageProject => IsJapanese ? "プロジェクト内" : "In Project";
         public static string PresetStorageUser => IsJapanese ? "全プロジェクト共通" : "All Projects";
         public static string PresetSaveDestination => IsJapanese ? "保存先" : "Save To";
@@ -887,7 +887,7 @@ namespace Iroca {
             ? "ゾーンの識別名（処理には影響しません）"
             : "Zone name for identification (does not affect processing).";
         public static string RemoveZoneTooltip => IsJapanese
-            ? "このゾーンを削除します"
+            ? "このゾーンを消します"
             : "Remove this zone.";
         public static string SampleColorTooltip => IsJapanese
             ? "選択する基準色。右の「スポイト」を押してプレビューをクリックすると、テクスチャの色を正確に取れます"
@@ -913,7 +913,7 @@ namespace Iroca {
             ? "全ゾーン共通のマスクには「含める」がありません（どのゾーンの色にするか決まらないため）。上の「編集対象」でゾーンを選ぶと使えます。"
             : "The common mask has no Include (there would be no way to know which zone's color to use). Pick a zone in \"Edit Target\" above to use this.";
         public static string ClearMaskTooltip => IsJapanese
-            ? "いま「編集対象」と「マスクの種類」に選ばれているマスク 1 枚だけを消去します。\nほかのマスクはそのまま残ります。"
+            ? "いま「編集対象」と「マスクの種類」に選ばれているマスク 1 枚を、まるごと消します。\nほかのマスクはそのまま残ります。"
             : "Erases only the mask currently selected by \"Edit Target\" and \"Mask Type\".\nOther masks are left untouched.";
         public static string UndoMaskTooltip => Keys(IsJapanese
             ? "直前の操作を 1 ステップ前に戻します（Unity 標準の Ctrl+Z と同じ）。"
@@ -933,7 +933,7 @@ namespace Iroca {
             : "Shows which mask the editing window currently targets\nSwitch it with \"Edit Target\" and \"Mask Type\" in that window.";
         // {0} = 対象(ゾーンの名前か共通)、{1} = 種類(除外 / 含める)。長い名前は末尾を省略するので、種類を先に書く。
         public static string ClearMaskTargetFormat => IsJapanese
-            ? "{1}マスクをクリア（{0}）" : "Clear {1} Mask ({0})";
+            ? "{1}マスクを消す（{0}）" : "Clear {1} Mask ({0})";
         public static string BrushPaletteNoHost => IsJapanese
             ? "いろかウィンドウが開いていません。"
             : "The Iroca window is not open.";
@@ -1655,7 +1655,7 @@ namespace Iroca {
             : "Show or hide internal parameters such as hole filling, boundary recovery, and the decontamination radius. The defaults are usually fine.";
 
         // ─────────────────────────────────────────────────────────────
-        // エクスポート
+        // 書き出し
         // ─────────────────────────────────────────────────────────────
         public static string RevealInProject => IsJapanese ? "Project で表示" : "Show in Project";
         public static string RevealInProjectTooltip => IsJapanese
@@ -2016,7 +2016,7 @@ namespace Iroca {
         private static string UndoLabel(string ja, string en) => IsJapanese ? "いろか: " + ja : "Iroca: " + en;
         public static string UndoEdit => UndoLabel("設定を変更", "Change Setting");
         public static string UndoAddZone => UndoLabel("ゾーンを追加", "Add Zone");
-        public static string UndoRemoveZone => UndoLabel("ゾーンを削除", "Remove Zone");
+        public static string UndoRemoveZone => UndoLabel("ゾーンを消す", "Remove Zone");
         public static string UndoReorderZones => UndoLabel("ゾーンを並べ替え", "Reorder Zones");
         public static string UndoSampleColor => UndoLabel("サンプルカラーを取る", "Sample Color");
         public static string UndoSetSeed => UndoLabel("シードを指定", "Set Seed");
