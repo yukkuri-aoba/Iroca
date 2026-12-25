@@ -262,7 +262,7 @@ namespace Iroca {
                 BandPixels bm = default;
                 // 地図は塗り先に依らない(読むのは原本・含める前の強さ・境の帯・走査範囲・領域 L で、どれも段の控えの鍵か中身で決まる)ので、
                 // 色だけ変えた手では控えから戻す。含めるマスクがあるゾーンは、含めた後の強さでも作り直すので控えない。
-                bool canKeepMaps = zHasRegL && z.Memo.Serial != 0 && z.Memo.Ready && !(includedPx != null && z.IncludedBox.Has);
+                bool canKeepMaps = zHasRegL && z.Memo.Serial != 0 && z.Memo.StatsReady && !(includedPx != null && z.IncludedBox.Has);
                 bool keptMaps = canKeepMaps && z.Memo.RegRef != null && z.Memo.RegMapsFromFull == zb.BandFromFull;
                 if (zHasRegL && !keptMaps) {
                     bm = MaterialBandOf(run, z);
@@ -300,19 +300,20 @@ namespace Iroca {
                     }
                 }
 
+                // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
+                if (bm.Active && zRegRefs != null) {
+                    SpreadComponentRefToBand(strength, w, h, zRegRefs, bm, zRegLmid, z.Scan, cancellationToken);
+                }
+                // 控えの地図は、除外にも依らない(除外する画素にも配ってある。塗らない画素の値は、後の段が読まない)。
+                if (canKeepMaps && !keptMaps && zRegRefs != null) {
+                    KeepRegMaps(z.Memo, zRegRefs, w, h, zb.BandFromFull);
+                }
+
                 // 新しい選択では、ここまでの段(無彩の固め・デコンタミ・基準色・彩度の分位・領域 L・成分ごとの地図)が、除外を掛ける前の強さを読んだ。
                 // 含めるマスクと同じく、「ここは塗らない」も、残りの塗れている画素の色を動かさない(除外で成分が分かれたり、明るい所だけが
                 // 外れたりしても、基準は替わらない)。ここから後の段は、除外の画素を塗らない画素として読む。
                 if (z.MaterialSelected) {
                     ApplyMaskContract(run, zone, strength, z.ZoneMask);
-                }
-
-                // 帯の升の画素は地図に入らない(選ばれていない領域の画素は成分に数えない)。そのままだとゾーン全体の基準で塗られ、隣の部品と基準が違う所が明るい輪になる。
-                if (bm.Active && zRegRefs != null) {
-                    SpreadComponentRefToBand(strength, w, h, zRegRefs, bm, zRegLmid, z.Scan, cancellationToken);
-                }
-                if (canKeepMaps && !keptMaps && zRegRefs != null) {
-                    KeepRegMaps(z.Memo, zRegRefs, w, h, zb.BandFromFull);
                 }
                 _sub.Mark(SpMedianLMap);
                 _phaseTicks[PhRegionStats] += Stopwatch.GetTimestamp() - _tp; _tp = Stopwatch.GetTimestamp();

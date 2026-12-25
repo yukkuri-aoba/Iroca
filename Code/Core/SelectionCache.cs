@@ -71,6 +71,13 @@ namespace Iroca {
 
         internal void NoteAttachmentHit() => Interlocked.Increment(ref _attachmentHits);
 
+        private int _statsHits;
+
+        /// <summary>除外・含めるマスクだけが変わった手で、段の控えのマスクに依らない部分を引き取った回数(検証用。<see cref="NoteStatsHit"/> が数える)。</summary>
+        internal int StatsHits => Volatile.Read(ref _statsHits);
+
+        internal void NoteStatsHit() => Interlocked.Increment(ref _statsHits);
+
         /// <summary>添えている段の控えのバイト数の合計(計測用)。</summary>
         internal long AttachmentBytes {
             get {

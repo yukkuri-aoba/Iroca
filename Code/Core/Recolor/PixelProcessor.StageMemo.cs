@@ -43,12 +43,19 @@ namespace Iroca {
             private readonly string _key;
             private readonly NativeBitMask _include;   // 含めるマスク(参照を 1 つ持つ。無ければ null)
             private readonly long[] _above;            // 上のゾーンの控えの番号(上から順)
+            private readonly NativeBitMask _common, _zone;   // 除外マスク(共通・ゾーン。参照を 1 つずつ持つ。無ければ null)
 
             /// <summary>選択キャッシュに添えられる控えの番号(上のゾーンの鍵として下のゾーンが覚える)。0 = 添えない使い捨て。</summary>
             internal readonly long Serial;
 
             /// <summary>判定の結果がそろっている(前の手の控えを取り出した)。偽なら判定の段を回してここへ書く。</summary>
             internal bool Ready;
+
+            /// <summary>
+            /// マスクに依らない判定(<see cref="Strength"/>・<see cref="Stats"/>・<see cref="RegRef"/>・<see cref="Band"/>)が、前の手の控えのもの。<see cref="Ready"/> が偽でも
+            /// これが真なら、混色帯とフチ消しの判定だけを回す(除外・含めるマスクだけが変わった手。<see cref="TakeStats"/>)。
+            /// </summary>
+            internal bool StatsReady;
 
             // ── 判定の結果 ──
             internal NativeRunLengthFloats Strength;      // 無彩の固めとデコンタミの後(含める前)の強さ。添える控えだけ持つ
@@ -69,15 +76,17 @@ namespace Iroca {
 
             private int _released;
 
-            internal StageMemo(string key, NativeBitMask include, long[] above, bool attachable) {
+            internal StageMemo(string key, NativeBitMask include, long[] above, NativeBitMask common, NativeBitMask zone, bool attachable) {
                 _key = key;
                 _include = include;
                 _above = above;
+                _common = common;
+                _zone = zone;
                 Serial = attachable ? Interlocked.Increment(ref s_nextSerial) : 0;
             }
 
-            /// <summary>鍵が合うか(文字列・含めるマスクの中身・上のゾーンの控えの番号の並び)。</summary>
-            internal bool Matches(string key, NativeBitMask include, List<long> above) {
+            /// <summary>マスクのほかの鍵が合うか(文字列・上のゾーンの控えの番号の並び)。</summary>
+            internal bool Matches(string key, List<long> above) {
                 if (_key != key || _above.Length != above.Count) {
                     return false;
                 }
@@ -86,7 +95,31 @@ namespace Iroca {
                         return false;
                     }
                 }
-                return SameMask(_include, include);
+                return true;
+            }
+
+            /// <summary>含めるマスクの中身が同じか。</summary>
+            internal bool SameInclude(NativeBitMask include) => SameMask(_include, include);
+
+            /// <summary>作ったときの除外が、いまの除外(共通 ∪ ゾーン)と 1 画素も違わないか。</summary>
+            internal bool SameExclusion(int maskW, int maskH, ulong* common, ulong* zone) =>
+                ExclusionUnchanged(maskW, maskH, NativeBitMask.BitsOf(_common), NativeBitMask.BitsOf(_zone), common, zone);
+
+            /// <summary>
+            /// 除外・含めるマスクだけが違う前の控え from から、マスクに依らない判定を引き取る(持ち主が移る)。新しい選択のゾーンだけで使う: どの判定も、除外を掛ける前・
+            /// 含める前の強さから求めている(<see cref="RecolorStatsStage"/>)。旧い選択は、選択も統計も除外を読む。
+            /// 番号(<see cref="Serial"/>)は引き取らない(下のゾーンは、このゾーンが塗った範囲を読むので、マスクが変われば判定し直す)。
+            /// </summary>
+            internal void TakeStats(StageMemo from) {
+                Strength = from.Strength;
+                Stats = from.Stats;
+                RegRef = from.RegRef;
+                RegMapsFromFull = from.RegMapsFromFull;
+                Band = from.Band;
+                from.Strength = null;
+                from.RegRef = null;
+                from.Band = null;
+                StatsReady = true;
             }
 
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
@@ -106,6 +139,8 @@ namespace Iroca {
                 Band?.Release();
                 RegRef?.Release();
                 _include?.Release();
+                _common?.Release();
+                _zone?.Release();
                 Strength = null;
                 Decontam = null;
                 Mix = null;
@@ -159,28 +194,39 @@ namespace Iroca {
         /// <summary>
         /// ゾーンの段の控えを用意する(<see cref="RunZone"/> が再着色の段の前に呼ぶ。無彩の重みもここで求める)。
         /// 選択キャッシュから選択を復元したゾーンなら、項目に添えた控えを取り出し、鍵が合えばそれを返す(判定がそろっている)。
+        /// 新しい選択で、除外・含めるマスクだけが変わったなら、マスクに依らない判定を引き取った新しい控えを返す(<see cref="StageMemo.TakeStats"/>)。
         /// 合わなければその場で手放し、新しい控え(添えられる)を返す。計算し直した選択を保存したゾーンも、新しい控え(添えられる)になる。
         /// 選択キャッシュの項目が無い・デバッグの記録中・上のゾーンに添えられない控えがある、のどれかなら使い捨ての控え(<see cref="StageMemo.Serial"/> が 0)を返す。
         /// </summary>
-        private static StageMemo OpenStageMemo(RunContext run, ZoneState z, long cacheEntryId, NativeBitMask includeLayer) {
+        private static StageMemo OpenStageMemo(RunContext run, ZoneState z, long cacheEntryId, NativeBitMask includeLayer, NativeBitMask zoneLayer) {
             var zone = z.Zone;
             z.AchromaWeight = ComputeAchromaWeight(zone.sampleColor, zone.targetColor);
             var cache = run.SelectionCache;
             bool attachable = cache != null && cache.KeepAttachments && run.Debug == null && cacheEntryId != 0
                 && !run.MemoChainBroken && !string.IsNullOrEmpty(zone.id);
             if (!attachable) {
-                return new StageMemo(null, null, null, attachable: false);
+                return new StageMemo(null, null, null, null, null, attachable: false);
             }
             string key = BuildStageMemoKey(run, zone, z.AchromaWeight, z.MixMode);
+            StageMemo made = null;
             if (cache.TakeAttachment(zone.id, cacheEntryId) is StageMemo old) {
-                if (old.Ready && old.Matches(key, includeLayer, run.MemoChain)) {
+                bool matches = old.Ready && old.Matches(key, run.MemoChain);
+                if (matches && old.SameInclude(includeLayer) && old.SameExclusion(run.MaskW, run.MaskH, run.CommonBits, z.ZoneMask)) {
                     cache.NoteAttachmentHit();
                     return old;
                 }
+                made = NewStageMemo(run, key, includeLayer, zoneLayer);
+                if (matches && z.MaterialSelected) {
+                    made.TakeStats(old);
+                    cache.NoteStatsHit();
+                }
                 old.Release();   // 鍵が外れた控えは、上限や時機を待たずにその場で手放す
             }
-            return new StageMemo(key, includeLayer?.AddRef(), run.MemoChain.ToArray(), attachable: true);
+            return made ?? NewStageMemo(run, key, includeLayer, zoneLayer);
         }
+
+        private static StageMemo NewStageMemo(RunContext run, string key, NativeBitMask includeLayer, NativeBitMask zoneLayer) =>
+            new StageMemo(key, includeLayer?.AddRef(), run.MemoChain.ToArray(), run.CommonMask?.AddRef(), zoneLayer?.AddRef(), attachable: true);
 
         /// <summary>
         /// 段を回し終えたゾーンの控えを片付ける。添えられる控えは選択キャッシュの項目へ戻し(持ち主が移る)、使い捨ては手放す。
@@ -195,7 +241,7 @@ namespace Iroca {
                 memo.Release();
                 return;
             }
-            memo.Ready = true;
+            memo.Ready = memo.StatsReady = true;
             run.SelectionCache.PutAttachment(z.Zone.id, cacheEntryId, memo, run.Ct);
         }
 

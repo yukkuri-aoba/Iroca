@@ -173,9 +173,9 @@ namespace Iroca {
                     Scan = UnionBox(sel.Box, includedBox),
                 };
                 // 段の控え(0.5.0 の E1)。前の手と判定の入力が同じなら、判定(塗り先に依らない)を飛ばして塗りだけ回す。
-                z.Memo = OpenStageMemo(run, z, sel.CacheEntryId, zoneIncludeLayer);
+                z.Memo = OpenStageMemo(run, z, sel.CacheEntryId, zoneIncludeLayer, zoneMaskLayer);
                 try {
-                    if (z.Memo.Ready) {
+                    if (z.Memo.StatsReady) {
                         RestoreStageStrength(run, z);
                     } else {
                         AchromaSolidifyStage.Run(run, z);

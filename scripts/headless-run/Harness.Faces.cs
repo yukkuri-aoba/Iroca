@@ -192,6 +192,7 @@ namespace Iroca {
             CheckWallBesideClear(check);
             CheckMarginOfZone(check);
             CheckExcludeKeepsColors(check);
+            CheckMaskOnlySteps(check);
             CheckDarkHue(check);
             CheckPressedMinority(check);
             CheckBandBesideWideFace(check);
@@ -1740,6 +1741,112 @@ namespace Iroca {
             }
 
             static int Differ(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));
+        }
+
+        // 除外・含めるマスクだけを変えていく手(なぞって足す・消す・ゾーンだけの除外・「ここも塗る」)で、選択と統計の控えを引き継いでも、控えの無い状態から求めた出力と 1 ビットも違わないこと。
+        // 操作中のコマと確定の両方を回す。連続領域のシードがあるゾーンは、除外が壁になって選択が変わるので、引き継がない。
+        private static unsafe void CheckMaskOnlySteps(Action<bool, string> check) {
+            const int N = 768;
+            var image = new Color32[N * N];
+            for (int i = 0; i < image.Length; i++) {
+                int x = i % N, y = i / N;
+                float shade = 0.6f + 0.4f * Mathf.Clamp01((y - 200) / 300f);
+                bool red = x >= 60 && x < 330 && y >= 80 && y < 690, gray = x >= 400 && x < 710 && y >= 80 && y < 690;
+                float edge = red ? Mathf.Clamp01(Mathf.Min(x - 60, 330 - x) / 4f) : gray ? Mathf.Clamp01(Mathf.Min(x - 400, 710 - x) / 4f) : 0f;
+                var cloth = red ? new Color32((byte)(200 * shade), (byte)(60 * shade), (byte)(70 * shade), 255) : new Color32((byte)(130 * shade), (byte)(132 * shade), (byte)(138 * shade), 255);
+                image[i] = Color32.Lerp(new Color32(238, 230, 205, 255), cloth, edge);
+                if (gray) {
+                    // 明るさの違う島を並べ、間を同じ無彩の明るい地へ長くぼかす(塗る帯の画素へ、近い島の明るさを配る段が動く)。
+                    int cell = (y - 80) / 122;
+                    float into = Mathf.Clamp01(Mathf.Min(Mathf.Min(x - 400, 710 - x), Mathf.Min((y - 80) % 122, 122 - (y - 80) % 122)) / 26f);
+                    byte level = (byte)(cell % 2 == 0 ? 74 : 128);
+                    image[i] = Color32.Lerp(new Color32(172, 172, 174, 255), new Color32(level, level, (byte)(level + 3), 255), into);
+                }
+            }
+            ColorZone Zone(int x, int y, bool wall) {
+                ColorZone z = PressAt(image, N, N, x, y);
+                z.EnsureId();
+                z.targetColor = new Color(0.25f, 0.45f, 0.75f, 1f);
+                z.useFloodFill = wall;
+                z.seedUV = wall ? z.sampleUV : new Vector2(-1f, -1f);
+                return z;
+            }
+            NativeBitMask Stripes(params (int x0, int y0, int x1, int y1)[] parts) {
+                NativeBitMask mask = NativeBitMask.Allocate(N, N);
+                foreach (var (x0, y0, x1, y1) in parts) {
+                    for (int y = y0; y < y1; y++) {
+                        for (int x = x0; x < x1; x++) {
+                            mask.Set(y * N + x, true);
+                        }
+                    }
+                }
+                return mask;
+            }
+            var settings = new SettingsCfg().ToRecolorSettings();
+            PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+            Color32[] small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale);
+            bool saved = DebugCaptureHooks.UseMaterialSelection;
+            DebugCaptureHooks.UseMaterialSelection = true;
+            try {
+                foreach ((string name, List<ColorZone> zones, bool wall) in new[] {
+                    ("有彩の布", new List<ColorZone> { Zone(200, 400, false) }, false), ("無彩の布", new List<ColorZone> { Zone(560, 400, false) }, false),
+                    ("2 つの布", new List<ColorZone> { Zone(200, 400, false), Zone(560, 400, false) }, false), ("壁のあるゾーン", new List<ColorZone> { Zone(200, 400, true) }, true),
+                }) {
+                    MaskSnapshot Mask(NativeBitMask common, NativeBitMask own, NativeBitMask include = null) => new MaskSnapshot {
+                        common = common, width = N, height = N, zones = own != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = own } : null,
+                        zoneIncludes = include != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = include } : null,
+                    };
+                    (int, int, int, int) line = (50, 280, 720, 400), more = (180, 100, 230, 680), grayPart = (440, 320, 700, 560), ownPart = (100, 420, 680, 600), added = (300, 600, 460, 740);
+                    // 除外のある所から始める(控えが最初にできるのが除外のある手で、後から消す順。配る先が除外で決まる物を控えに入れると、ここで食い違う)。
+                    MaskSnapshot[] steps = {
+                        Mask(Stripes(line, more, grayPart), null), Mask(Stripes(more), null), Mask(null, null), Mask(Stripes(line), null),
+                        Mask(Stripes(line, more), Stripes(ownPart)), Mask(null, Stripes(ownPart)), Mask(null, null),
+                        // 「ここも塗る」を足す・除外と重ねる・外す。
+                        Mask(null, null, Stripes(added)), Mask(Stripes(line, more), null, Stripes(added, ownPart)), Mask(Stripes(line), null), Mask(null, null),
+                    };
+                    Color32[] Confirm(MaskSnapshot masks, SelectionCache full) {
+                        var o = (Color32[])image.Clone();
+                        PixelProcessor.ProcessPixelsArray(o, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
+                        return o;
+                    }
+                    Color32[] Drag(MaskSnapshot masks, SelectionCache full, SelectionCache proxy) {
+                        fixed (Color32* source = image) {
+                            var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full);
+                            var o = (Color32[])small.Clone();
+                            PixelProcessor.ProcessPixelsArray(o, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
+                            return o;
+                        }
+                    }
+                    using var full = new SelectionCache();
+                    using var proxy = new SelectionCache();
+                    Confirm(steps[0], full);
+                    int wrong = 0, changed = 0;
+                    Color32[] last = null;
+                    foreach (MaskSnapshot masks in steps) {
+                        using var freshFull = new SelectionCache();
+                        using var freshProxy = new SelectionCache();
+                        Confirm(steps[0], freshFull);
+                        Color32[] dragged = Drag(masks, full, proxy);
+                        wrong += SamePixels(dragged, Drag(masks, freshFull, freshProxy)) ? 0 : 1;
+                        // 同じ除外でもう 1 コマ(引き継いだ控えが、そのまま使える控えに育っていること)。
+                        wrong += SamePixels(dragged, Drag(masks, full, proxy)) ? 0 : 1;
+                        Color32[] confirmed = Confirm(masks, full);
+                        using var none = new SelectionCache();
+                        wrong += SamePixels(confirmed, Confirm(masks, none)) ? 0 : 1;
+                        changed += last != null && !SamePixels(last, confirmed) ? 1 : 0;
+                        last = confirmed;
+                    }
+                    check(changed >= 2, $"マスクだけの手({name}): 場面では、除外を変えると出力が変わる({changed})");
+                    check(wrong == 0, $"マスクだけの手({name}): 控えを引き継いでも、控えの無い状態から求めた出力と同じ(違う手 {wrong})");
+                    // 操作中のコマは、含めるマスクのあるゾーンの強さを控えない(RunMaterialSelectionFromFull)ので、含めるマスクの出入りでは引き継がない。
+                    check(wall ? full.StatsHits <= 2 && proxy.StatsHits == 0 : full.StatsHits >= steps.Length - 1 && proxy.StatsHits >= 6,
+                        $"マスクだけの手({name}): {(wall ? "壁のあるゾーンは、除外が変わったら引き継がない" : "選択と統計の控えを引き継ぐ")}(確定 {full.StatsHits}・操作中 {proxy.StatsHits})");
+                }
+            } finally {
+                DebugCaptureHooks.UseMaterialSelection = saved;
+            }
+
+            static bool SamePixels(Color32[] a, Color32[] b) => System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(b.AsSpan()));
         }
 
         // 余白の印は、押した所が余白のときだけ外す。クリックの場所の無いゾーン(色の欄で選んだ・プリセット)では、余白として扱う(白へ消える色を、余白の先の部品へ広げない)。

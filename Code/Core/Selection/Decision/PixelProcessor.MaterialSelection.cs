@@ -426,6 +426,16 @@ namespace Iroca
             return edge;
         }
 
+        // 除外マスクがどう変わっても、保存した選択を使ってよいか。新しい選択の強さが除外を読むのは、シードから先を切る壁(CutBehindExclusion)だけなので、壁の要らないゾーンでは、
+        // 除外が変わっても計算し直さない(除外は、統計の後の ApplyMaskContract が掛ける)。選択に除外を読む段を足すときは、ここに条件を足すこと。
+        private static SelectionCache.MaskReuseCheck MaterialExclusionCheck(ColorZone zone, int maskW, int maskH, ulong* common, ulong* own) {
+            bool wall = CutsBehindExclusion(zone);
+            return (oldCommon, oldOwn) => !wall || ExclusionUnchanged(maskW, maskH, oldCommon, oldOwn, common, own);
+        }
+
+        // 除外を壁として扱うゾーンか(連続領域のシードがある)。
+        private static bool CutsBehindExclusion(ColorZone zone) => zone.useFloodFill && zone.seedUV.x >= 0f;
+
         private static SelectionResult RunMaterialSelection(RunContext run, ColorZone zone, ZoneBuffers zb, NativeBitMask zoneMaskLayer, bool zMixMode)
         {
             // 操作中で、このゾーンを元の解像度で一度でも選んだ(確定か操作中の写しが控えた)ときだけ、元の解像度で選んで縮める。
@@ -458,7 +468,7 @@ namespace Iroca
                     relaxedSatMin, maskW, maskH, zMixMode, match, material: true);
                 anyToleranceKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses, holeFillMinNeighbors,
                     relaxedSatMin, maskW, maskH, zMixMode, match, material: true, anyTolerance: true);
-                SelectionCache.MaskReuseCheck exclusionUnchanged = (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask);
+                SelectionCache.MaskReuseCheck exclusionUnchanged = MaterialExclusionCheck(zone, maskW, maskH, commonMask, zoneMask);
                 // 縮小後の強さを写し側が控えていれば、ここで止まる(元の解像度の取り出し・縮小をしない)。
                 if (probe != null) {
                     run.Materials ??= selectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct);
@@ -545,7 +555,7 @@ namespace Iroca
             using SoftEdgePairMemo pairMemo = edge != null ? map.AcquireSoftPairs(edge, (byte*)original, w, h) : null;
             // 強さは除外を掛ける前のもの(除外を掛けるのは ApplyMaskContract)。シードから先を切る壁(下)だけは、ここで除外を読む。
             var rows = new MaterialStrengthRows(map, regions, edge, pairMemo, original, w, h, selected, backgroundSkip, narrow, sample);
-            bool seeded = zone.useFloodFill && zone.seedUV.x >= 0f;
+            bool seeded = CutsBehindExclusion(zone);
             int keepX = -1, keepY = -1;     // スポイト位置(つながらない半透明を外す段が残す所)
             if (zone.HasSampleUV) {
                 PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, w, h, out keepX, out keepY);
@@ -929,7 +939,7 @@ namespace Iroca
                     run.RelaxedSatMin, maskW, maskH, zMixMode, SelectionMatch.Paint, material: true, anyTolerance: true),
                 CommonMask = run.CommonMask,
                 ZoneMask = zoneMaskLayer,
-                ExclusionUnchanged = (oldCommon, oldZone) => ExclusionUnchanged(maskW, maskH, oldCommon, oldZone, commonMask, zoneMask),
+                ExclusionUnchanged = MaterialExclusionCheck(zone, maskW, maskH, commonMask, zoneMask),
             };
             SimulateSelectionCore(fs.Pixels, fs.W, fs.H, zone, in fs.Settings, fs.Masks, null, null, run.Ct, fs.Cache, SelectionMatch.Paint, probe);
             zb.BandFromFull = true;   // 境の帯は、要る段が元の解像度の地図から引く(MaterialBandOf)
