@@ -237,6 +237,13 @@ namespace Iroca {
             public void Dispose() => Interlocked.Exchange(ref _palette, null)?.Release();
         }
 
+        /// <summary>
+        /// 原本の色の表を、使う前に作ってキャッシュへ入れておく(塗るゾーンがまだ無いプレビュー。次に色を選んだときの処理が同じ表を引く)。
+        /// </summary>
+        internal static void PreparePalette(Color32* pixels, int w, int h, SelectionCache selectionCache, CancellationToken ct) {
+            GetOrBuildPalette(pixels, w, h, CoreParallelism.Options(ct), null, selectionCache)?.Release();
+        }
+
         /// <summary>色の表のキャッシュを空にする(使っている処理が無い表はすぐ解放される)。CoreMemory.ReleaseIdle が呼ぶ。</summary>
         internal static void ClearPaletteCache() {
             var drop = new ColorPalette[PaletteCacheSize];

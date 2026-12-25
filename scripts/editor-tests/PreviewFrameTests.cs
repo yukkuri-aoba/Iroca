@@ -14,6 +14,7 @@ namespace Iroca.EditorTests {
     /// <list type="bullet">
     /// <item>確定段の表示用の 2 枚は、確定段の出力と原本をそれぞれ表示寸法へ面平均で縮めたものと同じ。</item>
     /// <item>縮小しないテクスチャでは、確定段の出力と原本そのもの(写さない)。</item>
+    /// <item>塗るゾーンが無いときは、確定段の出力が原本そのもの(写さない)。後の色替えが原本へ書き込まない。</item>
     /// <item>テクスチャへ上げたもの(<see cref="PreviewRenderer.UploadPixels"/>)は、SetPixels32 で上げたものと同じ。</item>
     /// <item>受け取られなかった結果・閉じた後に、画素(<see cref="NativeUsage.Pixels"/>)が残らない。</item>
     /// </list>
@@ -85,6 +86,34 @@ namespace Iroca.EditorTests {
                 Assert.AreSame(preview.FullOutput, frame.Processed, "縮小しないなら確定段の出力そのものを上げる");
                 Assert.AreSame(preview.Pipeline.TrueSource, frame.Raw, "縮小しないなら原本そのものを上げる");
             } finally { frame.Release(); }
+        }
+
+        [Test]
+        public void FinalOutput_WithoutZones_IsTheSourceItself_AndIsNeverWritten() {
+            const int w = 640, h = 320;
+            long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);
+            var preview = Open("wide", w, h);
+            var zone = _win.Session.zones[0];
+            zone.enabled = false;
+            Run(preview, dragOnly: false);
+            var source = preview.Pipeline.TrueSource;
+            var original = source.ToArray();
+            Assert.AreSame(source, preview.FullOutput, "塗るゾーンが無いのに、出力を別に持っている");
+            Assert.IsTrue(preview.Pipeline.TakePendingFrame(out var frame), "表示へ渡す結果が無い");
+            try {
+                AssertSamePixels(frame.Raw.ToArray(), frame.Processed.ToArray(), frame.Width, "変更後と変更前");
+            } finally { frame.Release(); }
+
+            // 塗る → 塗らない → 塗る。前の出力(原本)を使い回しの置き場へ入れると、次の色替えが原本へ書き込む。
+            foreach (bool on in new[] { true, false, true, true }) {
+                zone.enabled = on;
+                Run(preview, dragOnly: false);
+                Assert.AreEqual(!on, ReferenceEquals(source, preview.FullOutput), $"ゾーンが {(on ? "有効" : "無効")} のときの出力");
+                AssertSamePixels(original, source.ToArray(), w, "原本");
+            }
+            CloseWindow();
+            PreviewJobMainThread.Drain();
+            Assert.AreEqual(before, IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels), "閉じた後に画素が残った");
         }
 
         [Test]

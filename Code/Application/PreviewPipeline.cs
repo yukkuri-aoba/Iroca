@@ -374,7 +374,8 @@ namespace Iroca {
             if (old == null) {
                 return;
             }
-            if (_outputBuffers != null) {
+            // 塗るゾーンが無いときの出力は原本そのもの(書き込む先に使い回してはいけない)。
+            if (_outputBuffers != null && !ReferenceEquals(old, _fullOutputSource)) {
                 _outputBuffers.Retire(old);
             } else {
                 old.Release();
@@ -1311,7 +1312,10 @@ namespace Iroca {
             marks.Scheduled = PreviewLatencyCycle.Now;
             // 出力バッファ(フル解像度)は前のフル段から使い回す(取り出したものの参照はこのジョブが持つ)。
             var buffers = _outputBuffers;
-            NativePixels reused = buffers?.Take(req.srcW, req.srcH);
+            // 塗るゾーンが無ければ、出力は原本と同じ画素。色替えを通さず、原本をそのまま出力にする(写しの分、4K で 64MB・8K で
+            // 256MB を持たない)。色の表だけは今までどおり先に作る(最初の色を選んだときに待たせない)。
+            bool unchanged = req.zonesSnapshot.Count == 0 && req.debugCap == null;
+            NativePixels reused = unchanged ? null : buffers?.Take(req.srcW, req.srcH);
             // 原本と表示寸法の変更前のコピーは、ジョブが読む間の参照を足し、後始末で返す。
             var src = req.srcPixels.AddRef();
             var rawCached = req.rawDisplay?.AddRef();
@@ -1330,7 +1334,7 @@ namespace Iroca {
                 if (b == null) {
                     return;
                 }
-                if (buffers != null) {
+                if (buffers != null && !ReferenceEquals(b, req.srcPixels)) {
                     buffers.Retire(b);
                 } else {
                     b.Release();
@@ -1340,20 +1344,28 @@ namespace Iroca {
                 work: token => {
                     workStarted = true;
                     marks.WorkStart = PreviewLatencyCycle.Now;
-                    NativePixels pixels = reused ?? NativePixels.Allocate(req.srcW, req.srcH);
+                    NativePixels pixels = unchanged ? src.AddRef() : reused ?? NativePixels.Allocate(req.srcW, req.srcH);
                     bool handedOff = false;
                     NativePixels display = reusedDisplay, processedDisplay = null, rawForJob = null;
                     try {
-                        pixels.CopyFrom(src);
+                        if (!unchanged) {
+                            pixels.CopyFrom(src);
+                        }
                         marks.CoreStart = PreviewLatencyCycle.Now;
-                        // 写し元のソース画素は誰も書き換えない(テクスチャが変われば別の画素になる)ので、
-                        // Core の入力スナップショットにそのまま使う(4K で 64MB の複製を作らない)。
-                        PixelProcessor.ProcessPixelsNative(pixels.Ptr, req.srcW, req.srcH, jobMasks, req.zonesSnapshot,
-                            req.settings, token,
-                            debug: req.debugCap, selectionCache: selCache,
-                            sourcePixels: src.Ptr);
+                        if (unchanged) {
+                            PixelProcessor.PreparePalette(src.Ptr, req.srcW, req.srcH, selCache, token);
+                        } else {
+                            // 写し元のソース画素は誰も書き換えない(テクスチャが変われば別の画素になる)ので、
+                            // Core の入力スナップショットにそのまま使う(4K で 64MB の複製を作らない)。
+                            PixelProcessor.ProcessPixelsNative(pixels.Ptr, req.srcW, req.srcH, jobMasks, req.zonesSnapshot,
+                                req.settings, token,
+                                debug: req.debugCap, selectionCache: selCache,
+                                sourcePixels: src.Ptr);
+                        }
                         marks.CoreEnd = PreviewLatencyCycle.Now;
-                        marks.CoreReport = DebugCaptureHooks.TakeThreadPerfReport();
+                        // 色替えを通さなかったときは、同じスレッドで前に走った処理の計測が残っていることがあるので使わない。
+                        var coreReport = DebugCaptureHooks.TakeThreadPerfReport();
+                        marks.CoreReport = unchanged ? null : coreReport;
                         // いま記録した選択から、どのゾーンがどこを塗るかを粗い格子で読む(影の色をマテリアルごとに合わせる。
                         // 格子は約 6.5 万点なので、確定段 1 回に数 ms)。
                         ZoneShareGrid shares = null;
@@ -1363,14 +1375,6 @@ namespace Iroca {
                                 jobMasks, ZoneShareGrid.Opaque(src.Ptr, samples));
                         }
 
-                        // 表示用(縮小しないテクスチャは表示の上限 IrocaConsts.Preview.MaxSize 以下なので、出力そのものを上げる)。
-                        if (req.scale < 1f) {
-                            processedDisplay = NativePixels.Allocate(req.prevW, req.prevH);
-                            PixelProcessor.BoxDownsampleInto(pixels.Ptr, req.srcW, req.srcH,
-                                processedDisplay.Ptr, req.prevW, req.prevH, req.scale);
-                        } else {
-                            processedDisplay = pixels.AddRef();
-                        }
                         // raw が未確定(キャッシュミス & scale<1)ならバックグラウンドで生成する。
                         // それ以外(キャッシュヒット or scale>=1)は確定済みをそのまま使う。
                         if (rawCached != null) {
@@ -1379,6 +1383,16 @@ namespace Iroca {
                             rawForJob = NativePixels.Allocate(req.prevW, req.prevH);
                             PixelProcessor.BoxDownsampleInto(src.Ptr, req.srcW, req.srcH,
                                 rawForJob.Ptr, req.prevW, req.prevH, req.scale);
+                        }
+                        // 表示用(縮小しないテクスチャは表示の上限 IrocaConsts.Preview.MaxSize 以下なので、出力そのものを上げる)。
+                        if (unchanged) {
+                            processedDisplay = rawForJob.AddRef();
+                        } else if (req.scale < 1f) {
+                            processedDisplay = NativePixels.Allocate(req.prevW, req.prevH);
+                            PixelProcessor.BoxDownsampleInto(pixels.Ptr, req.srcW, req.srcH,
+                                processedDisplay.Ptr, req.prevW, req.prevH, req.scale);
+                        } else {
+                            processedDisplay = pixels.AddRef();
                         }
                         if (dispW > 0) {
                             display ??= NativePixels.Allocate(dispW, dispH);
