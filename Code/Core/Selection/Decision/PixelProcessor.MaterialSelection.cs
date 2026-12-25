@@ -78,7 +78,7 @@ namespace Iroca
 
             // 操作中の縮小後の強さの控え(新しい順)と、その数の上限(1 つ約 1MB)。境の帯が替わる所を行き来しても作り直さないように、同じゾーンの
             // 分も、帯と同じ数まで持つ。
-            private const int MaxShrunk = 4;
+            private const int MaxShrunk = 24;
             private readonly List<ShrunkStrength> _shrunk = new List<ShrunkStrength>();
 
             /// <summary>
@@ -157,8 +157,8 @@ namespace Iroca
             }
 
             // 領域の選び方の控え(新しく使った順)と、その数の上限。1 つは領域の数の大きさの表が数個で、同じゾーンの間は、選んだ領域が同じ許容範囲どうしで
-            // 1 つを共有し、違う選び方も、広げる前までの表(Unwidened)は共有する。地図と一緒に手放す。
-            private const int MaxChoices = 4;
+            // 1 つを共有し、違う選び方も、広げる前までの表(Unwidened)は共有する。地図と一緒に手放す。数は、つまみの既定より下の全部が収まるように、帯と同じにする。
+            private const int MaxChoices = 24;
             private readonly List<RegionChoice> _choices = new List<RegionChoice>();
 
             /// <summary>

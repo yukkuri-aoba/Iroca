@@ -1707,7 +1707,9 @@ namespace Iroca {
                                     selected[z][first + k] = !selected[z][first + k];
                                 }
                                 if (step == 4) {
-                                    Array.Copy(initial[z], selected[z], selected[z].Length);    // 最初の選び方へ戻す(帯から外れる領域も出す)
+                                    // 最初の選び方から 1 つだけ違う所へ動かす(帯から外れる領域も出す)。最初と同じにすると、持っている控えがそのまま返り、引き継ぎを通らない。
+                                    Array.Copy(initial[z], selected[z], selected[z].Length);
+                                    selected[z][first] = !selected[z][first];
                                 }
                                 var edge = map.SoftEdgeBand(selected[z], settings.WidthMax, zones[z]);
                                 if (step == 3) {
@@ -2134,7 +2136,7 @@ namespace Iroca {
                                 }
                                 MaterialMap.Unwidened held = null;
                                 PixelProcessor.MaterialScene.RegionChoice last = null;
-                                foreach (float t in new[] { 0.2f, 0.21f, 0.3f, 0.45f, 0.7f, 1f, 0.55f, 0.24f, 0.3f, 0.1f }) {
+                                foreach (float t in new[] { 0.2f, 0.21f, 0.3f, 0.45f, 0.7f, 1f, 0.55f, 0.24f, 0.3f, 0.1f, 0.02f, 0.15f, 0.05f, 0.1f, 0.25f, 0.1f }) {
                                     at.tolerance = t;
                                     MaterialMap.Unwidened before = held, fresh = null;
                                     bool[] got = scene.Materials.SelectedRegions(at, size, size, ref held), all = scene.Materials.SelectedRegions(at, size, size, ref fresh);

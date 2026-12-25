@@ -817,7 +817,7 @@ namespace Iroca
 
         /// <summary>
         /// つまみ(許容範囲)で広げる前までの、領域の選び方。許容範囲のうちこれを決めるのは、つまみで足す素材(<see cref="Extra"/>)だけなので、
-        /// 許容範囲だけを動かす間は使い回せる。作った後は書き換えない。
+        /// 許容範囲だけを動かす間は使い回せる。作った後は書き換えない(<see cref="Parts"/> だけは、初めて下げたときに書く。いつ書いても同じ値)。
         /// </summary>
         internal sealed class Unwidened {
             /// <summary>クリックした色の素材と、つまみで足す素材(<see cref="LadderExtra"/>。無ければ null)と、その両方。</summary>
@@ -829,6 +829,16 @@ namespace Iroca
             internal bool[] BeforeAlign, Selected;
             internal bool[] GlintDecisive, Glints;
             internal int[] Unit;    // 領域ごとの、面でそろえた単位(AlignWithinFaces)
+            /// <summary>選んだ部分の、スポイト色からの遠さ(<see cref="NarrowByParts"/>)。許容範囲を既定より下げるまでは null。</summary>
+            internal PartDistances Parts;
+        }
+
+        /// <summary>選んだ部分の平均の色が、スポイト色から何階調離れているか。</summary>
+        internal sealed class PartDistances {
+            /// <summary>領域ごとの、入っている部分の遠さ。選んでいない領域と、押した所のある部分の領域は負(どこまで下げても外さない)。</summary>
+            internal double[] OfRegion;
+            /// <summary>いちばん遠い部分の遠さ(押した所のある部分も含む)。</summary>
+            internal double Farthest;
         }
 
         /// <summary>
@@ -849,7 +859,8 @@ namespace Iroca
                 AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace);
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
             } else if (zone.tolerance < ToleranceStandard) {
-                NarrowByParts(selected, unwidened, zone, ClickedRegions(zone, w, h), trace);
+                unwidened.Parts ??= MeasureParts(unwidened, zone, ClickedRegions(zone, w, h));
+                NarrowByParts(selected, unwidened.Parts, zone.tolerance / ToleranceStandard, trace);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
@@ -1041,8 +1052,20 @@ namespace Iroca
         // つまみを既定より下げたとき: 選んだ部分(面の段でそろえた単位。細かい模様は模様ごと)を、平均の色がスポイト色から遠い順に外す。離れてよい差は、既定で選んだ部分の
         // いちばん遠い差に、つまみの割合を掛けた値。部分ごとに外すので、布の途中に切れ目ができない(画素ごとに切ると、なだらかな濃淡に粒状の境ができる)。
         // 押した所のある部分は外さない。ツヤは、いちばん長く接する部分と一緒に外す(ツヤだけが先に外れると、布に穴が開く)。
-        private void NarrowByParts(bool[] selected, Unwidened unwidened, ColorZone zone, int[] clicked, MaterialTrace trace) {
+        private static void NarrowByParts(bool[] selected, PartDistances parts, double share, MaterialTrace trace) {
+            double limit = share * parts.Farthest;
+            for (int r = 1; r < selected.Length; r++) {
+                if (parts.OfRegion[r] > limit) {
+                    selected[r] = false;
+                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, (float)parts.OfRegion[r], (float)limit);
+                }
+            }
+        }
+
+        // 既定で選んだ部分ごとの、スポイト色からの遠さ。許容範囲に依らないので、下げる手の間は使い回す。
+        private PartDistances MeasureParts(Unwidened unwidened, ColorZone zone, int[] clicked) {
             int n = _regions.RegionCount;
+            bool[] selected = unwidened.Selected;
             RegionInfo* table = _regions.Regions;
             var part = new int[n + 1];
             for (int r = 1; r <= n; r++) {
@@ -1103,13 +1126,11 @@ namespace Iroca
                     pressed.Add(part[r]);
                 }
             }
-            double limit = zone.tolerance / ToleranceStandard * farthest;
+            var distances = new double[n + 1];
             for (int r = 1; r <= n; r++) {
-                if (selected[r] && Away(part[r]) > limit && !pressed.Contains(part[r])) {
-                    selected[r] = false;
-                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, (float)Away(part[r]), (float)limit);
-                }
+                distances[r] = selected[r] && !pressed.Contains(part[r]) ? Away(part[r]) : -1.0;
             }
+            return new PartDistances { OfRegion = distances, Farthest = farthest };
         }
 
         // つまみで広げた後の塗る・塗らないを、面の段と同じ単位でそろえ直す。広げた領域が入った単位は、面の段の前に選ばれていた画素と広げて入った画素を合わせて過半なら丸ごと塗り、
@@ -2188,9 +2209,10 @@ namespace Iroca
         }
 
         // 持つ帯の数の上限(全部のゾーンの合計)。無くなったゾーンの分は RetainZoneBands が、動かし終えたゾーンの古い分は KeepNewestBand が外す。
-        internal const int MaxHeldBands = 16;
-        // 1 つのゾーンの、持つ帯の数の上限。許容範囲を行き来すると、直近の数個の帯の間を往復する。
-        internal const int MaxBandsPerZone = 3;
+        internal const int MaxHeldBands = 32;
+        // 1 つのゾーンの、持つ帯の数の上限。許容範囲を既定より下げると、部分が 1 つ外れるごとに帯が替わる。ウィンドウのつまみの既定より下は 21 画素分なので、
+        // 行き来してもその全部を作り直さずに済む数にする(3 のときは、行き来のたびに追い出し合って、画面の更新が半分以下になった)。
+        internal const int MaxBandsPerZone = 24;
 
         private readonly object _bandGate = new object();
         private readonly List<HeldBand> _bands = new List<HeldBand>();   // 新しい順
