@@ -9,9 +9,9 @@
 手元の git の索引・ブランチには触らない（索引の写しでスナップショットのコミットを作り、`refs/remote-test/*` にだけ書く）。
 
 相手の決め方:
-- ssh の Host 名 `iroca-remote`（主）と `iroca-remote-2`（溢れ先）。IP・ユーザー名・鍵は `~/.ssh/config` に書く。
-  公開リポにテスト用の PC の名前やアドレスを書かないため。並びは `IROCA_REMOTE_HOSTS`（カンマ区切り・好む順）で変え、
-  `IROCA_REMOTE_HOST` か `--host` で 1 台に固定する。
+- ssh の Host 名 `iroca-remote`。IP・ユーザー名・鍵は `~/.ssh/config` に書く。公開リポにテスト用の PC の名前や
+  アドレスを書かないため。相手を増やすときは `IROCA_REMOTE_HOSTS`（カンマ区切り・好む順）に並べ、`IROCA_REMOTE_HOST` か
+  `--host` で 1 台に固定する。
 - 相手が複数あるとき（2026-12-08〜）: 前の実行の結果に頼らない実行（is_stateless）は、前の相手のスロットが全部
   埋まっている（か予約の列に待ちがある）ときだけ、次の相手の空いたスロットへ回る。どこも空いていなければ、使える最初の
   相手の列に並ぶ。スロット 0 に固定する実行は、使える最初の相手で回る（例: 主に Unity が無ければ EditMode は次の相手）。
@@ -85,7 +85,7 @@ def find_dev_safe(repo: Path) -> Path:
 DEV_SAFE = find_dev_safe(REPO)
 AGENT_SRC = Path(__file__).resolve().parent / "remote_test_agent.py"
 AGENT_REMOTE = "iroca-remote/agent.py"
-DEFAULT_HOSTS = ("iroca-remote", "iroca-remote-2")  # 好む順（主・溢れ先）
+DEFAULT_HOSTS = ("iroca-remote",)  # 好む順。先頭が主、2 台目からは溢れ先
 DEFAULT_HOST = DEFAULT_HOSTS[0]
 # git では届かない（無視されている）が、テストが入力として読むデータの置き場（dev_safe からの相対）
 DATA_DIRS = ("texture_sample", "Tests/Baselines")

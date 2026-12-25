@@ -29,7 +29,7 @@
 8. **記録** — 何を試して何が効いたか・効かなかったかをまとめ、最終報告に含める。
 
 ### 計測の回し方（手順 1・5）
-テストはテスト用 PC（G83）で回す。つながらないときだけ手元で回る（仕組み・スロット・持ち帰りは `docs/testing-architecture.md` の「テスト用の別 PC で回す」）。
+テストはテスト用 PC（UH93）で回す。つながらないときだけ手元で回る（仕組み・スロット・持ち帰りは `docs/testing-architecture.md` の「テスト用の別 PC で回す」）。
 ```
 python tools/remote_test.py -- -m pytest dev_safe/Tests/regression/ -q
 ```
