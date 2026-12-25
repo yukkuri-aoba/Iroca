@@ -156,7 +156,8 @@ namespace Iroca
                 }
             }
 
-            // 領域の選び方の控え(新しい順)と、その数の上限。1 つは領域の数の大きさの表が数個で、同じ選び方どうしは表を共有する。地図と一緒に手放す。
+            // 領域の選び方の控え(新しく使った順)と、その数の上限。1 つは領域の数の大きさの表が数個で、同じゾーンの間は、選んだ領域が同じ許容範囲どうしで
+            // 1 つを共有し、違う選び方も、広げる前までの表(Unwidened)は共有する。地図と一緒に手放す。
             private const int MaxChoices = 4;
             private readonly List<RegionChoice> _choices = new List<RegionChoice>();
 
@@ -164,7 +165,9 @@ namespace Iroca
             /// 許容範囲より後の段(階調の絞り・境の帯)へ渡す、領域の選び方: 領域の選択 → 色移りの升。作った後は、どの表も書き換えない。
             /// </summary>
             internal sealed class RegionChoice {
-                internal string Key;
+                internal string Key;            // 許容範囲のほかに選び方を決める物の全部
+                internal readonly List<float> Tolerances = new List<float>();   // この選び方になる許容範囲(分かった分だけ)
+                internal MaterialMap.Unwidened Unwidened;
                 internal bool[] Glints;         // ツヤとして足した領域
                 internal bool[] Glint;          // ツヤの足し方が決め手で足した領域(升の材料)
                 /// <summary>色移りの升に採る前の選択(階調の絞りが読む)と、採った後の選択。</summary>
@@ -191,22 +194,32 @@ namespace Iroca
             /// 許容範囲が 0 のとき(何も塗らない)は呼ばない。
             /// </summary>
             internal RegionChoice ChooseRegions(string key, ColorZone zone) {
-                key += BitConverter.SingleToInt32Bits(Mathf.Max(zone.tolerance, MaterialMap.ToleranceStandard));
+                float tolerance = Mathf.Max(zone.tolerance, MaterialMap.ToleranceStandard);
+                MaterialMap.Unwidened unwidened;
                 lock (_choices) {
-                    RegionChoice held = _choices.Find(c => c.Key == key);
+                    RegionChoice held = _choices.Find(c => c.Key == key && c.Tolerances.Contains(tolerance));
                     if (held != null) {
-                        return held;
+                        return UsedChoice(held);
                     }
+                    unwidened = _choices.Find(c => c.Key == key)?.Unwidened;
                 }
-                var glints = new bool[Materials.MaterialOfRegion.Length];
-                bool[] before = Materials.SelectedRegions(zone, Width, Height, out bool[] glint, null, glints);
+                bool[] before = Materials.SelectedRegions(zone, Width, Height, ref unwidened);
+                bool[] glint = unwidened.GlintDecisive, glints = unwidened.Glints;
                 bool[] margin = Materials.BackgroundToSkip(zone, Width, Height);
                 RegionChoice same;
                 lock (_choices) {
                     // 許容範囲が違っても、選んだ領域が同じなら、升は探し直さない。
-                    same = _choices.Find(c => c.Margin == margin && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints));
+                    bool Same(RegionChoice c) => c.Margin == margin && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints);
+                    same = _choices.Find(c => c.Key == key && Same(c));
+                    if (same != null) {
+                        same.Tolerances.Add(tolerance);
+                        same.Unwidened = unwidened;
+                        return UsedChoice(same);
+                    }
+                    same = _choices.Find(Same);
                 }
-                var made = new RegionChoice { Key = key, Margin = margin, Glints = glints };
+                var made = new RegionChoice { Key = key, Margin = margin, Glints = glints, Unwidened = unwidened };
+                made.Tolerances.Add(tolerance);
                 if (same != null) {
                     made.BeforeTint = same.BeforeTint;
                     made.Glint = same.Glint;
@@ -226,6 +239,13 @@ namespace Iroca
                     }
                 }
                 return made;
+            }
+
+            // 控えを、一番新しく使った所へ移して返す(_choices を lock して呼ぶ)。
+            private RegionChoice UsedChoice(RegionChoice choice) {
+                _choices.Remove(choice);
+                _choices.Insert(0, choice);
+                return choice;
             }
 
             public void RetainZones(ICollection<string> liveZoneIds) {

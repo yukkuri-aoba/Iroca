@@ -744,9 +744,64 @@ namespace Iroca
         /// 同じ。glints(null 可。長さは領域の数 + 1)へは、ツヤとして足した領域と、その色と同じなので足した片の印を書く(塗るが、基準色には数えない)。
         /// glintDecisive は、ツヤの足し方(<see cref="AddGlints"/>)で「淡い側の、ごく小さいことの免除が決め手で足した領域」の印(仮の選択 E。選んだ領域の部分集合)。
         /// </summary>
-        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null)
-        {
+        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null) {
+            Unwidened fresh = null;
+            bool[] selected = SelectedRegions(zone, w, h, ref fresh, trace);
+            glintDecisive = fresh.GlintDecisive;
+            if (glints != null) {
+                Array.Copy(fresh.Glints, glints, glints.Length);
+            }
+            return selected;
+        }
+
+        /// <summary>
+        /// つまみ(許容範囲)で広げる前までの、領域の選び方。許容範囲のうちこれを決めるのは、つまみで足す素材(<see cref="Extra"/>)だけなので、
+        /// 許容範囲だけを動かす間は使い回せる。作った後は書き換えない。
+        /// </summary>
+        internal sealed class Unwidened {
+            /// <summary>クリックした色の素材と、つまみで足す素材(<see cref="LadderExtra"/>。無ければ null)と、その両方。</summary>
+            internal bool[] Clicked, Extra, Wanted;
+            /// <summary>面でそろえる前の選択と、そろえて同じ色の片を足した後の選択。</summary>
+            internal bool[] BeforeAlign, Selected;
+            internal bool[] GlintDecisive, Glints;
+            internal int[] Unit;    // 領域ごとの、面でそろえた単位(AlignWithinFaces)
+        }
+
+        /// <summary>
+        /// 同じ。unwidened に、許容範囲のほかは同じゾーンで前に作った物を渡すと、つまみで足す素材が同じ間は、広げる段より前を求め直さない(null 可。使った物か、
+        /// 作り直した物が入る)。追跡(trace)を記録するときは null を渡す。
+        /// </summary>
+        internal bool[] SelectedRegions(ColorZone zone, int w, int h, ref Unwidened unwidened, MaterialTrace trace = null) {
+            bool[] clicked = unwidened != null ? unwidened.Clicked : ClickedMaterials(zone, w, h);
+            bool[] extra = zone.tolerance > ToleranceStandard ? LadderExtra(clicked, zone.tolerance / ToleranceStandard) : null;
+            if (unwidened == null || !extra.AsSpan().SequenceEqual(unwidened.Extra)) {
+                unwidened = SelectUnwidened(zone, w, h, clicked, extra, trace);
+            }
             int n = _regions.RegionCount;
+            var selected = (bool[])unwidened.Selected.Clone();
+            bool[] skipBackground = BackgroundToSkip(zone, w, h);
+            if (zone.tolerance > ToleranceStandard) {
+                WidenInMaterial(selected, zone, unwidened.Wanted, trace, skipBackground);
+                AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
+            }
+            if (zone.useFloodFill && zone.seedUV.x >= 0f)
+            {
+                int seed = HomeRegionOfUv(zone.seedUV, w, h);
+                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, skipBackground, trace);
+            }
+            if (trace != null) {
+                trace.Finish(selected);
+                for (int r = 1; r <= n; r++) {
+                    if (unwidened.GlintDecisive[r] && selected[r]) {
+                        trace.Flags[r] |= MaterialTrace.FlagDecisive;
+                    }
+                }
+            }
+            return selected;
+        }
+
+        // スポイト色と内部サンプルの素材。
+        private bool[] ClickedMaterials(ColorZone zone, int w, int h) {
             var wanted = new bool[Count + 1];
             int mine = MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h);
             if (mine > 0) wanted[mine] = true;
@@ -758,10 +813,12 @@ namespace Iroca
                     if (m > 0) wanted[m] = true;
                 }
             }
-            bool[] ladderExtra = null;
-            if (zone.tolerance > ZonesJsonDefaults.Tolerance) {
-                ladderExtra = LadderExtra(wanted, zone.tolerance / ZonesJsonDefaults.Tolerance);
-            }
+            return wanted;
+        }
+
+        // 広げる段より前の全部。許容範囲(zone.tolerance)を読まないこと(読む段を足すなら、使い回す条件 = Extra の一致に加える)。
+        private Unwidened SelectUnwidened(ColorZone zone, int w, int h, bool[] wanted, bool[] ladderExtra, MaterialTrace trace) {
+            int n = _regions.RegionCount;
             var wantedAll = wanted;
             if (ladderExtra != null) {
                 wantedAll = (bool[])wanted.Clone();
@@ -771,6 +828,7 @@ namespace Iroca
             bool[] skipBackground = BackgroundToSkip(zone, w, h);
             for (int r = 1; r <= n; r++) selected[r] = wanted[MaterialOfRegion[r]] || (wantedAll[MaterialOfRegion[r]] && (skipBackground == null || !skipBackground[r]));
             if (trace != null) {
+                int mine = MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h);
                 for (int r = 1; r <= n; r++) {
                     if (selected[r]) {
                         trace.Enter(r, MaterialStage.Material, MaterialReason.MaterialPicked, MaterialOfRegion[r], mine);
@@ -788,34 +846,18 @@ namespace Iroca
                 }
             }
             if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
-            glintDecisive = new bool[n + 1];
-            bool[] beforeGlints = glints != null ? (bool[])selected.Clone() : null;
+            bool[] glintDecisive = new bool[n + 1], glints = new bool[n + 1], beforeGlints = (bool[])selected.Clone();
             AddGlints(selected, glintDecisive, trace);
-            for (int r = 1; glints != null && r <= n; r++) {
+            for (int r = 1; r <= n; r++) {
                 glints[r] = selected[r] && !beforeGlints[r];
             }
-            bool[] beforeAlign = zone.tolerance > ToleranceStandard ? (bool[])selected.Clone() : null;
+            var beforeAlign = (bool[])selected.Clone();
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace);
             AddSameColorLeftovers(selected, trace, glints);
-            if (beforeAlign != null) {
-                var aligned = (bool[])selected.Clone();
-                WidenInMaterial(selected, zone, wantedAll, trace, skipBackground);
-                AlignWidened(selected, beforeAlign, aligned, unit, trace);
-            }
-            if (zone.useFloodFill && zone.seedUV.x >= 0f)
-            {
-                int seed = HomeRegionOfUv(zone.seedUV, w, h);
-                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, skipBackground, trace);
-            }
-            if (trace != null) {
-                trace.Finish(selected);
-                for (int r = 1; r <= n; r++) {
-                    if (glintDecisive[r] && selected[r]) {
-                        trace.Flags[r] |= MaterialTrace.FlagDecisive;
-                    }
-                }
-            }
-            return selected;
+            return new Unwidened {
+                Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
+                GlintDecisive = glintDecisive, Glints = glints, Unit = unit,
+            };
         }
 
         /// <summary>

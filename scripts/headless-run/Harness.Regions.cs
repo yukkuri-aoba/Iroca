@@ -2147,6 +2147,9 @@ namespace Iroca {
                 // 絵は、素材の中に濃淡・ツヤ・淡い柄のあるもの(glintImage と同じ色の並び)と、いまの平塗りの 2 つ。
                 bool standardSame = true;
                 int standardPicked = 0;
+                // つまみで広げる前までの選び方を使い回しても、最初から求めたのと同じこと(MaterialMap.Unwidened。広げる段より前で許容範囲を読む段が増えると、ここで食い違う)。
+                bool reusedSame = true, choiceShared = true;
+                int reused = 0, sharedChoices = 0;
                 foreach (var (picture, size) in new[] { (image, N), (ShadedCloth(), 256) }) {
                     fixed (Color32* pp = picture) {
                         using var scene = new PixelProcessor.MaterialScene(pp, size, size);
@@ -2166,10 +2169,31 @@ namespace Iroca {
                                 standardSame &= want.AsSpan().SequenceEqual(got) && wantGlint.AsSpan().SequenceEqual(gotGlint);
                             }
                             standardPicked += Array.FindAll(want, v => v).Length;
+                            // つまみを上げて戻す手。管のあるゾーン(自動調整の後)と、無いゾーン。
+                            foreach (bool tube in new[] { false, true }) {
+                                if (tube) {
+                                    PixelProcessor.TuneZoneByMaterial(pp, size, size, at, null, 0, 0);
+                                }
+                                MaterialMap.Unwidened held = null;
+                                PixelProcessor.MaterialScene.RegionChoice last = null;
+                                foreach (float t in new[] { 0.2f, 0.21f, 0.3f, 0.45f, 0.7f, 1f, 0.55f, 0.24f, 0.3f, 0.1f }) {
+                                    at.tolerance = t;
+                                    MaterialMap.Unwidened before = held, fresh = null;
+                                    bool[] got = scene.Materials.SelectedRegions(at, size, size, ref held), all = scene.Materials.SelectedRegions(at, size, size, ref fresh);
+                                    reused += before == held ? 1 : 0;
+                                    reusedSame &= got.AsSpan().SequenceEqual(all) && held.GlintDecisive.AsSpan().SequenceEqual(fresh.GlintDecisive) && held.Glints.AsSpan().SequenceEqual(fresh.Glints);
+                                    var choice = scene.ChooseRegions($"{k}{tube}", at);
+                                    choiceShared &= choice.BeforeTint.AsSpan().SequenceEqual(all) && choice.Glints.AsSpan().SequenceEqual(fresh.Glints);
+                                    sharedChoices += choice == last ? 1 : 0;
+                                    last = choice;
+                                }
+                            }
                         }
                     }
                 }
                 check(standardSame && standardPicked > 100, $"材料と地図: 標準の許容範囲までは、選ぶ領域が許容範囲に依らない(選んだ領域 {standardPicked})");
+                check(reusedSame && choiceShared && reused > 100 && sharedChoices > 20,
+                    $"材料と地図: つまみで広げる前までの選び方を使い回しても同じ(使い回し {reused}・選び方の共有 {sharedChoices})");
                 using var full = new SelectionCache();
                 using var proxy = new SelectionCache();
                 fixed (Color32* px = image) {

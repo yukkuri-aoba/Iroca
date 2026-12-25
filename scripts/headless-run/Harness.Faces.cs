@@ -976,6 +976,18 @@ namespace Iroca {
                     check(map.MaterialOfRegion[home] != map.MaterialOfRegion[other], $"つまみと白: 場面では、別の素材({scene})");
                     check(!At(1f) && !At(1.1f), $"つまみと白: 既定と、わずかに上げただけでは入らない({scene})");
                     check(At(2.5f) == reaches && At(5f) == reaches, $"つまみと白: 大きく上げると、白へ続く布は入り、別の色の布は入らない({scene})");
+                    // つまみで素材が足される所をまたいで動かしても、広げる前までの選び方の使い回しが、最初から求めたのと同じ(足す素材が変わったコマだけ作り直す)。
+                    ColorZone moved = PressAt(px, N, N, 40, 120);
+                    MaterialMap.Unwidened held = null;
+                    bool same = true;
+                    int remade = 0;
+                    foreach (float times in new[] { 1f, 1.05f, 2.5f, 5f, 2.4f, 1.1f, 1f, 4f }) {
+                        moved.tolerance = Mathf.Min(1f, ZonesJsonDefaults.Tolerance * times);
+                        MaterialMap.Unwidened before = held;
+                        same &= map.SelectedRegions(moved, N, N, ref held).AsSpan().SequenceEqual(map.SelectedRegions(moved, N, N));
+                        remade += before != null && before != held ? 1 : 0;
+                    }
+                    check(same && remade == (reaches ? 3 : 0), $"つまみと白: 広げる前までの選び方を使い回しても同じ({scene}・作り直し {remade})");
                 }
             }
         }

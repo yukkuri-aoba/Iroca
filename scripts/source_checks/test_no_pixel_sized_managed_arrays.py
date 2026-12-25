@@ -59,8 +59,6 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "領域の数の大きさ(領域ごとの、同じ色とみなす升の番号)",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[selected.Length]"):
         "領域の数の大きさ(領域ごとの、帯の升・統計に数えない領域の印)",
-    ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[Materials.MaterialOfRegion.Length]"):
-        "領域の数の大きさ(ツヤとして足した領域の印)",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[scene.Materials.MaterialOfRegion.Length]"):
         "領域の数の大きさ(ツヤとして足した領域の印)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new bool[selected.Length]"):
