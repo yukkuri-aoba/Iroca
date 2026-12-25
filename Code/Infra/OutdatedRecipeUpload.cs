@@ -85,15 +85,15 @@ namespace Iroca {
                 return true;
             }
             if (OutdatedRecipeUpload.NamesOmitted(outdated)) {
-                Debug.Log("[Iroca] " + OutdatedRecipeUpload.AllNames(outdated), avatarGameObject);
+                IrocaLog.Info(OutdatedRecipeUpload.AllNames(outdated), avatarGameObject);
             }
             if (Application.isBatchMode) {
-                Debug.LogWarning("[Iroca] " + message, avatarGameObject);
+                IrocaLog.Warning(message, context: avatarGameObject);
                 return true;
             }
             if (!EditorUtility.DisplayDialog(Localization.OutdatedUploadTitle, message,
                     Localization.OutdatedUploadContinue, Localization.OutdatedUploadStop)) {
-                Debug.Log("[Iroca] " + Localization.OutdatedUploadStopped, avatarGameObject);
+                IrocaLog.Warning(Localization.OutdatedUploadStopped, context: avatarGameObject);
                 return false;
             }
             foreach (var recipe in outdated) {

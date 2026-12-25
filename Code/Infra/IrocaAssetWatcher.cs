@@ -21,7 +21,7 @@ namespace Iroca {
             try {
                 RetireCachesOf(assetPath);
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Could not set aside the edits of {assetPath}: {ex.Message}");
+                IrocaLog.Detail(LogText.DeletedAssetEditsNotSetAside(assetPath), ex);
             }
             // アセット本体の削除は Unity に続行させる。
             return AssetDeleteResult.DidNotDelete;

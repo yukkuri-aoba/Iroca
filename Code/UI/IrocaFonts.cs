@@ -142,7 +142,7 @@ namespace Iroca {
             } catch (Exception e) {
                 // フォントは見た目だけなので、作れなくても Unity の標準の表示で動かす。
                 DestroyCreated();
-                Debug.LogException(e);
+                IrocaLog.Detail(LogText.FontsUnavailable, e);
             }
         }
 

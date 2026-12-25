@@ -99,9 +99,9 @@ namespace Iroca {
                 File.Move(temp, path);
                 Trim(dir);
             } catch (IOException ex) {
-                Debug.LogWarning($"[Iroca] 影の色の控えを書けませんでした: {ex.Message}");
+                IrocaLog.Detail(LogText.ShadowRecordNotWritten, ex);
             } catch (UnauthorizedAccessException ex) {
-                Debug.LogWarning($"[Iroca] 影の色の控えを書けませんでした: {ex.Message}");
+                IrocaLog.Detail(LogText.ShadowRecordNotWritten, ex);
             }
         }
 

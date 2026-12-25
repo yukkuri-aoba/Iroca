@@ -338,7 +338,7 @@ namespace Iroca.NdmfIntegration {
                 try {
                     result.TrySetResult(node.Swap(proxies));
                 } catch (System.Exception ex) {
-                    Debug.LogException(ex);
+                    IrocaLog.Unexpected(ex);
                     result.TrySetResult(node);
                 }
             }), TaskScheduler.Default);

@@ -207,7 +207,7 @@ namespace Iroca {
             try {
                 StartBuild(recipe, cancellationToken, Once);
             } catch (Exception ex) {
-                Debug.LogException(ex, recipe);
+                IrocaLog.Unexpected(ex, recipe);
                 Once(null);
             }
         }
@@ -318,7 +318,7 @@ namespace Iroca {
                 try {
                     work();
                 } catch (Exception ex) {
-                    Debug.LogException(ex);
+                    IrocaLog.Unexpected(ex);
                     done(null);
                 }
             });
@@ -360,7 +360,7 @@ namespace Iroca {
             }
             if (tex == null) {
                 if (t.IsFaulted && !(t.Exception.GetBaseException() is OperationCanceledException)) {
-                    Debug.LogException(t.Exception.GetBaseException());
+                    IrocaLog.Unexpected(t.Exception.GetBaseException());
                 }
                 done(null);
                 return;
@@ -388,7 +388,7 @@ namespace Iroca {
             try {
                 return work();
             } catch (Exception ex) {
-                Debug.LogException(ex);
+                IrocaLog.Unexpected(ex);
                 if (partial != null) {
                     UnityEngine.Object.DestroyImmediate(partial);
                 }
@@ -492,7 +492,7 @@ namespace Iroca {
                 // 原本のファイルを開けない(ほかのアプリが掴んでいる・同期サービスのオンライン専用ファイル・
                 // Unity の外で消した等)。取り込み済みテクスチャ(縮小・圧縮済み)では代えず、ビルドでは「元テクスチャを
                 // 読めません」として報告する。
-                Debug.LogWarning($"[Iroca] 元テクスチャのファイルを読めませんでした: {srcPath}\n{openError}", src);
+                IrocaLog.Warning(LogText.SourceUnreadableForRecolor(srcPath) + LogText.Cause(openError), context: src);
                 failure = Failure.SourceUnreadable;
                 return false;
             }
@@ -645,10 +645,10 @@ namespace Iroca {
             if (!s_shapeMismatchWarned.Add(path ?? like.name)) {
                 return;
             }
-            Debug.LogWarning($"[Iroca] {path}: the recolored texture built with the import settings came out as "
-                + $"{tex.width}x{tex.height} {tex.graphicsFormat} (mips {tex.mipmapCount}), but the imported texture is "
-                + $"{like.width}x{like.height} {like.graphicsFormat} (mips {like.mipmapCount}). Built it to match the imported texture instead "
-                + "(mipmap filter settings such as Kaiser are not applied). Asset Import Overrides in Build Settings can cause this.", like);
+            IrocaLog.Warning(LogText.RecoloredShapeAdjusted(path), context: like);
+            IrocaLog.Detail(LogText.RecoloredShapeDetail(
+                $"{tex.width}x{tex.height} {tex.graphicsFormat} (mips {tex.mipmapCount})",
+                $"{like.width}x{like.height} {like.graphicsFormat} (mips {like.mipmapCount})"), context: like);
         }
 
         // 今のビルド対象のプラットフォーム設定(取り込みが使うもの)。上書きしていなければ既定の設定(Standalone の名前で
@@ -828,7 +828,7 @@ namespace Iroca {
                     tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
                 } catch (Exception ex) {
                     // SetPixels32 が扱えない形式など。RGBA32 に戻して中身も戻す(大きさが増えるだけで、見た目は同じ)。
-                    Debug.LogWarning($"[Iroca] 色替えしたテクスチャを {target} にできなかったので RGBA32 のままにします: {ex.Message}");
+                    IrocaLog.Warning(LogText.RecoloredFormatKept(target.ToString()), ex);
                     tex.Reinitialize(tex.width, tex.height, original, mips > 1);
                     for (int m = 0; m < mips; m++) {
                         tex.GetPixelData<Color32>(m).CopyFrom(levels[m]);
@@ -1094,7 +1094,7 @@ namespace Iroca {
                 if (tex != null) {
                     UnityEngine.Object.DestroyImmediate(tex);
                 }
-                Debug.LogWarning($"[Iroca] テクスチャのキャッシュを読めなかったので作り直します: {ex.Message}");
+                IrocaLog.Detail(LogText.TextureCacheUnreadable, ex);
                 try { File.Delete(path); } catch (Exception) { /* 次回また作り直すだけ */ }
                 return null;
             }
@@ -1139,7 +1139,7 @@ namespace Iroca {
 
         // リロード・終了の前に呼ばれる。ここから例外を投げると他ツールの後始末が呼ばれないので、ここで捕まえる。
         private static void DrainStores() {
-            try { WaitForCacheWrites(StoreDrainMilliseconds); } catch (Exception e) { Debug.LogException(e); }
+            try { WaitForCacheWrites(StoreDrainMilliseconds); } catch (Exception e) { IrocaLog.Unexpected(e); }
         }
 
         /// <summary>背景のキャッシュの書き込みが全部終わるまで待つ(メインスレッド。テストも使う)。終われば true。</summary>
@@ -1198,7 +1198,7 @@ namespace Iroca {
             } catch (Exception ex) {
                 data?.Release();
                 // キャッシュは速さのためだけ。書けなくても出来上がりは正しい。
-                Debug.LogWarning($"[Iroca] テクスチャのキャッシュを書けませんでした: {ex.Message}");
+                IrocaLog.Detail(LogText.TextureCacheNotWritten, ex);
             }
         }
 
@@ -1207,7 +1207,7 @@ namespace Iroca {
             public bool linear;
         }
 
-        // 背景のスレッド。中身(buffer)は書き終えたら手放す。失敗は警告に残すだけ(Debug.Log はどのスレッドからでもよい)。
+        // 背景のスレッド。中身(buffer)は書き終えたら手放す。失敗は内部の記録に残すだけ(IrocaLog はどのスレッドからでもよい)。
         // 書いたら、同じレシピの古い出来上がりなど、もう読まれないものを消す(DeleteSuperseded)。
         private static unsafe void WriteCacheFile(string dir, string path, NativeBuffer buffer, CacheHeader h,
             CacheOwner owner, string sharesDir) {
@@ -1229,7 +1229,7 @@ namespace Iroca {
                 DeleteSuperseded(dir, path, owner, sharesDir);
                 TrimCache(dir, sharesDir);
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] テクスチャのキャッシュを書けませんでした: {ex.Message}");
+                IrocaLog.Detail(LogText.TextureCacheNotWritten, ex);
             } finally {
                 buffer.Release();
             }
@@ -1495,7 +1495,7 @@ namespace Iroca {
                 try {
                     SweepCache();
                 } catch (Exception ex) {
-                    Debug.LogWarning($"[Iroca] テクスチャのキャッシュの掃除に失敗しました: {ex.Message}");
+                    IrocaLog.Detail(LogText.TextureCacheNotCleaned, ex);
                 }
             };
         }

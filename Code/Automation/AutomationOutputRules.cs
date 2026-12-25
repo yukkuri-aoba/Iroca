@@ -156,7 +156,7 @@ namespace Iroca {
                 try {
                     SweepPerTexturePngs();
                 } catch (Exception ex) {
-                    Debug.LogWarning($"[Iroca] Could not clean up the automation images: {ex.Message}");
+                    IrocaLog.Detail(LogText.AutomationImagesNotCleaned, ex);
                 }
             };
         }

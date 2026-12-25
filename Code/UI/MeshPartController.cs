@@ -114,7 +114,7 @@ namespace Iroca {
                     }
                     _ = Found;
                     _host.RequestRepaint();
-                } catch (System.Exception ex) { Debug.LogException(ex); }
+                } catch (System.Exception ex) { IrocaLog.Unexpected(ex); }
             };
         }
 

@@ -18,7 +18,7 @@ namespace Iroca {
 
         // パス解決・GUID 指定削除・orphan 整理は SessionFileStore と共通（GuidFileCache）。
         private static readonly GuidFileCache Files =
-            new GuidFileCache(CacheDirRelative, MaskFileExtension, "Mask", "mask");
+            new GuidFileCache(CacheDirRelative, MaskFileExtension, () => LogText.KindMask);
 
         /// <summary>
         /// プロジェクトルート直下の <c>UserSettings/Iroca/MaskCache</c> 絶対パスを返す。
@@ -48,11 +48,10 @@ namespace Iroca {
             if (state == null || IsEmpty(state)) {
                 if (File.Exists(path)) {
                     if (lastLoadFailed) {
-                        Debug.LogWarning(
-                            "[Iroca] マスクファイルの読み込みに失敗したセッションのため、空マスクによる削除をスキップしました: " + path);
+                        IrocaLog.Warning(LogText.MaskKeptAfterLoadFailure(path));
                         return true;
                     }
-                    try { File.Delete(path); } catch (Exception ex) { Debug.LogWarning($"[Iroca] Mask delete failed: {ex.Message}"); return false; }
+                    try { File.Delete(path); } catch (Exception ex) { IrocaLog.Warning(LogText.MaskDeleteFailed(path), ex); return false; }
                 }
                 return true;
             }
@@ -63,15 +62,15 @@ namespace Iroca {
                     // 読めなかった既存データを上書きする前に退避する（失敗しても保存は続行）。
                     try {
                         File.Copy(path, path + ".bak", overwrite: true);
-                        Debug.LogWarning($"[Iroca] 読み込めなかった既存マスクを退避しました: {path}.bak");
-                    } catch (Exception ex) { Debug.LogWarning($"[Iroca] Mask backup failed: {ex.Message}"); }
+                        IrocaLog.Info(LogText.MaskBackedUp(path + ".bak"));
+                    } catch (Exception ex) { IrocaLog.Warning(LogText.MaskBackupFailed(path), ex); }
                 }
                 state.schemaVersion = MaskState.CurrentSchemaVersion;
                 // 自動保存は編集のたびに来るが、マスクが変わっていなければファイルは同じ中身のまま(書かない)。
                 AtomicFile.WriteAllTextIfChanged(path, JsonUtility.ToJson(state));
                 return true;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Mask save failed: {ex.Message}");
+                IrocaLog.Warning(LogText.MaskSaveFailed(path), ex);
                 return false;
             }
         }
@@ -102,7 +101,7 @@ namespace Iroca {
                 if (state == null) { unreadable = true; return null; }
                 return state;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Mask load failed: {ex.Message}");
+                IrocaLog.Warning(LogText.MaskLoadFailed(path), ex);
                 unreadable = true;
                 return null;
             }

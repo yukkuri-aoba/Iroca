@@ -384,7 +384,7 @@ namespace Iroca {
             }
             if (run.Failure == AutoTuneService.Failure.AnalysisFailed) {
                 var ex = run.Error;
-                Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}", SourceTexture);
+                IrocaLog.Error(LogText.AutoTuneFailed, ex, SourceTexture);
             }
             bool repick = PaintPickAsIs(pick);
             NotifyPickWithoutTune(PickSkipReason(run), repick);
@@ -540,11 +540,11 @@ namespace Iroca {
         internal void TickAutoTune() {
             try { TickAutoTuneCore(); } catch (System.Exception e) {
                 EditorApplication.update -= TickAutoTune;
-                Debug.LogException(e);
+                IrocaLog.Unexpected(e);
                 try {
                     CancelAutoTune();
                     ShowNotification(new GUIContent(Localization.AutoTuneEvidenceCancelled));
-                } catch (System.Exception e2) { Debug.LogException(e2); }
+                } catch (System.Exception e2) { IrocaLog.Unexpected(e2); }
             }
         }
 
@@ -721,7 +721,7 @@ namespace Iroca {
                     break;
                 case AutoTuneService.Failure.AnalysisFailed: {
                         var ex = run.Error;
-                        Debug.LogError($"[Iroca] Auto-tune failed: {ex?.Message}\n{ex?.StackTrace}", SourceTexture);
+                        IrocaLog.Error(LogText.AutoTuneFailed, ex, SourceTexture);
                         ShowNotification(new GUIContent(string.Format(Localization.AutoTuneAnalysisFailedFormat, ex?.Message)));
                         break;
                     }

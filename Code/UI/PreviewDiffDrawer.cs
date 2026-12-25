@@ -29,7 +29,7 @@ namespace Iroca {
                 var shader = Shader.Find(ShaderName);
                 if (shader == null) {
                     if (!_missingLogged) {
-                        Debug.LogWarning($"[Iroca] Shader not found: {ShaderName}. The diff view is not drawn.");
+                        IrocaLog.Warning(LogText.DiffViewUnavailable);
                     }
                     _missingLogged = true;
                     return null;

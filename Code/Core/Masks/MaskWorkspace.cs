@@ -685,7 +685,7 @@ namespace Iroca {
             string zone = string.IsNullOrEmpty(zoneId) ? "" : $" of zone {zoneId}";
             string reason = zoneId != null && zoneId.Length == 0 ? "it has no zone id"
                 : $"its data is broken or its size does not match {Width}x{Height}";
-            warn?.Invoke($"[Iroca] Skipped {layer}{zone}: {reason}.");
+            warn?.Invoke($"Skipped {layer}{zone}: {reason}.");
         }
 
         // ─────────────── 処理へ渡す ───────────────

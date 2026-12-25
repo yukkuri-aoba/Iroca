@@ -104,7 +104,7 @@ namespace Iroca {
             }
             string path = MaskHistorySpillPath;
             try { _editing.MaskHistory.SaveTo(path); } catch (System.Exception e) when (e is IOException || e is System.UnauthorizedAccessException) {
-                Debug.LogWarning($"[Iroca] Mask undo history could not be kept across the reload: {e.Message}");
+                IrocaLog.Warning(LogText.MaskUndoNotKept, e);
                 DeleteSpill(path);
             }
         }
@@ -117,7 +117,7 @@ namespace Iroca {
                 return;
             }
             if (!firstSinceEditorStart && !Editing.MaskHistory.LoadFrom(path)) {
-                Debug.LogWarning("[Iroca] Mask undo history from before the reload could not be read.");
+                IrocaLog.Warning(LogText.MaskUndoNotKept);
             }
             DeleteSpill(path);
         }

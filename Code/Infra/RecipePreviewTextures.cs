@@ -156,7 +156,7 @@ namespace Iroca {
                         if (entry.texture != null) {
                             Object.DestroyImmediate(entry.texture);
                         }
-                    } catch (System.Exception e) { Debug.LogException(e); }
+                    } catch (System.Exception e) { IrocaLog.Unexpected(e); }
                 }
             } finally { Entries.Clear(); }
         }

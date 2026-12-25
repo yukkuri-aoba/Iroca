@@ -315,7 +315,7 @@ namespace Iroca {
                     return;
                 }
                 // 受け取り先の例外で、待ち行列とサービスの対応を崩さない。
-                try { cb(proposal); } catch (Exception e) { Debug.LogException(e); }
+                try { cb(proposal); } catch (Exception e) { IrocaLog.Unexpected(e); }
             } finally { proposal?.Release(); }
         }
     }

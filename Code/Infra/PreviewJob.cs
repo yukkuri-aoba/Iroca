@@ -44,7 +44,7 @@ namespace Iroca {
             }
             long start = Stopwatch.GetTimestamp();
             for (int n = Queue.Count; n > 0 && Queue.TryDequeue(out var action); n--) {
-                try { action(); } catch (Exception ex) { Debug.LogException(ex); }
+                try { action(); } catch (Exception ex) { IrocaLog.Unexpected(ex); }
                 if (Stopwatch.GetTimestamp() - start > TickBudgetTicks) {
                     break;
                 }
@@ -138,7 +138,7 @@ namespace Iroca {
                         }
                     });
                 } finally {
-                    try { cleanup?.Invoke(); } catch (Exception ex) { PreviewJobMainThread.Post(() => Debug.LogException(ex)); }
+                    try { cleanup?.Invoke(); } catch (Exception ex) { PreviewJobMainThread.Post(() => IrocaLog.Unexpected(ex)); }
                     NativeMemoryLifecycle.WorkEnded();
                 }
             }, CancellationToken.None, TaskContinuationOptions.DenyChildAttach, TaskScheduler.Default);

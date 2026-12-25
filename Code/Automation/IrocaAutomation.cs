@@ -372,7 +372,7 @@ namespace Iroca {
             }
 
             WriteMcpFile(Path.Combine(AutomationOutputRules.McpDir, "result.json"), resultJson);
-            Debug.Log($"[Iroca][MCP] CLI result: {resultJson}");
+            IrocaLog.Tagged("MCP", $"CLI result: {resultJson}");
             Console.WriteLine($"[Iroca][MCP] {resultJson}");
 
             // batchmode の呼び出し側が終了コードで成否を検知できるようにする。
@@ -693,7 +693,7 @@ namespace Iroca {
                 // 途中まで書けた壊れた JSON を読ませてしまう。
                 AtomicFile.WriteAllText(path, content);
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca][MCP] failed to write {path}: {ex.Message}");
+                IrocaLog.Warning(LogText.AutomationResultNotWritten(path), ex);
             }
         }
 

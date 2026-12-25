@@ -223,7 +223,7 @@ namespace Iroca {
                 token => Bake(sources, w, h, layers, token),
                 baked => Show(baked, found),
                 ex => {
-                    Debug.LogWarning($"[Iroca] UV detail overlay failed: {ex.GetBaseException().Message}");
+                    IrocaLog.Warning(LogText.UvDetailFailed, ex);
                     _failedFor = found;
                     _failedW = w;
                     _failedH = h;

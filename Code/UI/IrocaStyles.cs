@@ -34,7 +34,7 @@ namespace Iroca {
             if (sheet == null) {
                 if (!s_warned) {
                     s_warned = true;
-                    Debug.LogWarning(Localization.StyleSheetMissing(WindowSheet));
+                    IrocaLog.Warning(Localization.StyleSheetMissing(WindowSheet));
                 }
                 return;
             }

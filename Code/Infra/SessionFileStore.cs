@@ -24,7 +24,7 @@ namespace Iroca {
 
         // パス解決・GUID 指定削除・orphan 整理は MaskFileStore と共通（GuidFileCache）。
         private static readonly GuidFileCache Files =
-            new GuidFileCache(CacheDirRelative, SessionFileExtension, "Session", "session");
+            new GuidFileCache(CacheDirRelative, SessionFileExtension, () => LogText.KindSession);
 
         /// <summary>
         /// プロジェクトルート直下の <c>UserSettings/Iroca/SessionCache</c> 絶対パスを返す。
@@ -36,7 +36,7 @@ namespace Iroca {
         // このテクスチャに最後に結び付いたレシピの GUID(1 行。SessionPersistence.RecipeFor)。セッションのファイルと同じ所に置くが、
         // 編集内容ではないので別のファイル(空のセッションはファイルごと消す)。
         private static readonly GuidFileCache BoundRecipeFiles =
-            new GuidFileCache(CacheDirRelative, ".iroca-recipe", "Bound recipe", "bound recipe");
+            new GuidFileCache(CacheDirRelative, ".iroca-recipe", () => LogText.KindBoundRecipe);
 
         /// <summary>テクスチャに最後に結び付いたレシピの GUID を覚える(null・空なら忘れる)。覚えられなくても編集は続けられるので、失敗は警告だけ。</summary>
         public static void SaveBoundRecipeGuid(string texturePath, string recipeGuid) {
@@ -54,7 +54,7 @@ namespace Iroca {
                 Directory.CreateDirectory(CacheDir);
                 AtomicFile.WriteAllTextIfChanged(path, recipeGuid);
             } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) {
-                Debug.LogWarning($"[Iroca] Could not remember the recipe of the texture: {ex.Message}");
+                IrocaLog.Warning(LogText.BoundRecipeNotRemembered, ex);
             }
         }
 
@@ -89,11 +89,10 @@ namespace Iroca {
             if (IsEmpty(state)) {
                 if (File.Exists(path)) {
                     if (lastLoadFailed) {
-                        Debug.LogWarning(
-                            "[Iroca] セッションファイルの読み込みに失敗したセッションのため、空保存による削除をスキップしました: " + path);
+                        IrocaLog.Warning(LogText.SessionKeptAfterLoadFailure(path));
                         return true;
                     }
-                    try { File.Delete(path); } catch (Exception ex) { Debug.LogWarning($"[Iroca] Session delete failed: {ex.Message}"); return false; }
+                    try { File.Delete(path); } catch (Exception ex) { IrocaLog.Warning(LogText.SessionDeleteFailed(path), ex); return false; }
                 }
                 return true;
             }
@@ -108,14 +107,14 @@ namespace Iroca {
                     // 読めなかった既存データを上書きする前に退避する（失敗しても保存は続行）。
                     try {
                         File.Copy(path, path + ".bak", overwrite: true);
-                        Debug.LogWarning($"[Iroca] 読み込めなかった既存セッションを退避しました: {path}.bak");
-                    } catch (Exception ex) { Debug.LogWarning($"[Iroca] Session backup failed: {ex.Message}"); }
+                        IrocaLog.Info(LogText.SessionBackedUp(path + ".bak"));
+                    } catch (Exception ex) { IrocaLog.Warning(LogText.SessionBackupFailed(path), ex); }
                 }
                 // 中身が変わっていなければ書かない(自動保存はマスクだけ・何も変わらない編集でも来る)。
                 AtomicFile.WriteAllTextIfChanged(path, JsonUtility.ToJson(state));
                 return true;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Session save failed: {ex.Message}");
+                IrocaLog.Warning(LogText.SessionSaveFailed(path), ex);
                 return false;
             } finally {
                 state.maskState = savedMask;
@@ -151,7 +150,7 @@ namespace Iroca {
                 }
                 return state;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Session load failed: {ex.Message}");
+                IrocaLog.Warning(LogText.SessionLoadFailed(path), ex);
                 unreadable = true;
                 return null;
             }

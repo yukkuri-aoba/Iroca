@@ -460,7 +460,7 @@ namespace Iroca {
                 _maskView?.ResetActiveTarget();
             });
             string message = string.Format(Localization.RecipeReloadedFormat, recipe.name);
-            Debug.Log("[Iroca] " + message, recipe);
+            IrocaLog.Info(message, recipe);
             ShowNotification(new GUIContent(message));
             Repaint();
         }

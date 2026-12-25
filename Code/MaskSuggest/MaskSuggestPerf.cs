@@ -44,7 +44,7 @@ namespace Iroca {
         /// <summary>オン時のみ Console へ 1 行出す。</summary>
         public static void Log(string message) {
             if (Enabled) {
-                UnityEngine.Debug.Log($"[Iroca][AI計測] {message}");
+                IrocaLog.Tagged("AI計測", message);
             }
         }
 

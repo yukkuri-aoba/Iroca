@@ -234,8 +234,9 @@ namespace Iroca.EditorTests {
     }
 
     /// <summary>
-    /// Debug.LogError・LogException を集める(LogAssert の失敗扱いは外す)。LogException(= Unity が捕まえた未処理の例外)は
-    /// 発見にし、LogError は製品が失敗を知らせる決まりの所もあるので観察として数える。
+    /// Debug.LogError・LogException を集める(LogAssert の失敗扱いは外す)。LogException(= Unity が捕まえた未処理の例外)と、
+    /// 製品が想定外の例外を知らせる LogError(IrocaLog.Unexpected)は発見にし、ほかの LogError は製品が失敗を知らせる決まりの
+    /// 所もあるので観察として数える。
     /// </summary>
     internal sealed class FuzzLogCapture : IDisposable {
         private readonly FuzzRecorder _rec;
@@ -256,9 +257,21 @@ namespace Iroca.EditorTests {
                 return;
             }
             lock (_lock) {
-                string head = (condition ?? "").Split('\n')[0];
-                if (type == LogType.Exception) {
-                    string sig = "LOG-EXCEPTION:" + Normalize(head.Split(':')[0]) + "@" + FirstIrocaFrame(stackTrace);
+                string[] lines = (condition ?? "").Split('\n');
+                string head = lines[0];
+                string exceptionType = head.Split(':')[0];
+                string frames = stackTrace;
+                // IrocaLog.Unexpected は 1 行目が決まった文で、2 行目から例外の全文(型・文・呼び出し元)が続く。
+                bool unexpected = type == LogType.Error && lines.Length > 1
+                    && head.TrimEnd('\r') == "[Iroca] " + LogText.Unexpected;
+                if (unexpected) {
+                    head = lines[1].TrimEnd('\r');
+                    exceptionType = head.Split(':')[0];
+                    exceptionType = exceptionType.Substring(exceptionType.LastIndexOf('.') + 1);   // LogException と同じ短い型名
+                    frames = condition;
+                }
+                if (type == LogType.Exception || unexpected) {
+                    string sig = "LOG-EXCEPTION:" + Normalize(exceptionType) + "@" + FirstIrocaFrame(frames);
                     string input = null;
                     try { input = CurrentInput?.Invoke(); } catch (Exception) { /* 入力が取れなくても記録する */ }
                     _rec.Finding(sig, CurrentSeed, head, ("log.txt", condition + "\n" + stackTrace), ("input.txt", input));
@@ -271,6 +284,9 @@ namespace Iroca.EditorTests {
         private static string FirstIrocaFrame(string stack) {
             foreach (var line in (stack ?? "").Split('\n')) {
                 string l = line.Trim();
+                if (l.StartsWith("at ", StringComparison.Ordinal)) {
+                    l = l.Substring(3);   // 例外の全文の呼び出し元の行
+                }
                 if (l.StartsWith("Iroca.", StringComparison.Ordinal) && !l.StartsWith("Iroca.EditorTests", StringComparison.Ordinal)) {
                     int p = l.IndexOf('(');
                     return p > 0 ? l.Substring(0, p) : l;

@@ -62,7 +62,7 @@ namespace Iroca {
         private void Tick() {
             try { TickCore(); } catch (Exception e) {
                 _due = 0;
-                UnityEngine.Debug.LogException(e);
+                IrocaLog.Unexpected(e);
             }
         }
 

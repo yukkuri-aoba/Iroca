@@ -31,15 +31,13 @@ namespace Iroca {
 
         private readonly string _relativeDir;
         private readonly string _extension;
-        // ログ用の語（"Mask" / "mask" など）。ログ文言を変えないよう小文字形も明示で受け取る。
-        private readonly string _label;
-        private readonly string _labelLower;
+        // ログに出す中身の名前(「マスク」など)。表示言語で変わるので、出すときに作る。
+        private readonly Func<string> _kind;
 
-        public GuidFileCache(string relativeDir, string extension, string label, string labelLower) {
+        public GuidFileCache(string relativeDir, string extension, Func<string> kind) {
             _relativeDir = relativeDir;
             _extension = extension;
-            _label = label;
-            _labelLower = labelLower;
+            _kind = kind;
         }
 
         /// <summary>
@@ -105,7 +103,7 @@ namespace Iroca {
             if (shared == null || !File.Exists(shared) || AssetDatabase.GetMainAssetTypeAtPath(assetPath) == typeof(Texture2D)) {
                 return;
             }
-            try { File.Copy(shared, path); } catch (Exception ex) { Debug.LogWarning($"[Iroca] {_label} could not be carried over: {ex.Message}"); }
+            try { File.Copy(shared, path); } catch (Exception ex) { IrocaLog.Warning(LogText.CarryOverFailed(_kind()), ex); }
         }
 
         /// <summary>
@@ -122,7 +120,7 @@ namespace Iroca {
             // アセットの削除のたびに呼ばれる(IrocaAssetWatcher)。列挙の失敗(入出力のエラー・権限)で削除の処理まで失敗させない。
             string[] subAssets;
             try { subAssets = Directory.GetFiles(CacheDir, guid + "_*" + _extension); } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] {_label} cache scan failed: {ex.Message}");
+                IrocaLog.Detail(LogText.StoredFilesNotListed(_kind()), ex);
                 return;
             }
             foreach (var subAsset in subAssets) {
@@ -150,7 +148,7 @@ namespace Iroca {
             }
             string[] files;
             try { files = Directory.GetFiles(CacheDir); } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] {_label} cache scan failed: {ex.Message}");
+                IrocaLog.Detail(LogText.StoredFilesNotListed(_kind()), ex);
                 return;
             }
             foreach (string file in files) {
@@ -177,7 +175,7 @@ namespace Iroca {
             }
             string[] files;
             try { files = Directory.GetFiles(CacheDir); } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] {_label} cache scan failed: {ex.Message}");
+                IrocaLog.Detail(LogText.StoredFilesNotListed(_kind()), ex);
                 return;
             }
 
@@ -232,7 +230,7 @@ namespace Iroca {
                     File.Delete(orphanPath);
                 }
                 File.Move(file, orphanPath);   // 同一ボリュームの rename は mtime を保つ
-            } catch (Exception ex) { Debug.LogWarning($"[Iroca] Orphan {_labelLower} retire failed: {ex.Message}"); }
+            } catch (Exception ex) { IrocaLog.Detail(LogText.SetAsideFailed(_kind()), ex); }
         }
 
         private void RestoreFromOrphan(string orphan, string activePath) {
@@ -242,7 +240,7 @@ namespace Iroca {
                 } else {
                     File.Move(orphan, activePath);
                 }
-            } catch (Exception ex) { Debug.LogWarning($"[Iroca] Orphan {_labelLower} restore failed: {ex.Message}"); }
+            } catch (Exception ex) { IrocaLog.Warning(LogText.SetAsideRestoreFailed(_kind(), orphan), ex); }
         }
 
         // 作った・書いた時刻(遅い方。コピーは元の更新時刻を引き継ぐので、作った時刻も見る)から age より経っていれば消す。
@@ -253,7 +251,7 @@ namespace Iroca {
                 if (stamp < DateTime.UtcNow - age) {
                     File.Delete(file);
                 }
-            } catch (Exception ex) { Debug.LogWarning($"[Iroca] Leftover {_labelLower} delete failed: {ex.Message}"); }
+            } catch (Exception ex) { IrocaLog.Detail(LogText.OldFileNotDeleted(_kind()), ex); }
         }
 
         private void DeleteOrphanIfExpired(string orphan) {
@@ -261,7 +259,7 @@ namespace Iroca {
                 if (File.GetLastWriteTimeUtc(orphan) < DateTime.UtcNow.AddDays(-OrphanRetentionDays)) {
                     File.Delete(orphan);
                 }
-            } catch (Exception ex) { Debug.LogWarning($"[Iroca] Orphan {_labelLower} delete failed: {ex.Message}"); }
+            } catch (Exception ex) { IrocaLog.Detail(LogText.OldFileNotDeleted(_kind()), ex); }
         }
     }
 }

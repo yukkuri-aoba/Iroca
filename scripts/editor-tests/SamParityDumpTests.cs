@@ -104,15 +104,6 @@ namespace Iroca.EditorTests {
 
             // -nographics・GPU の失敗の切り替えで推論エンジンが LogError を出しても落とさない(ほかの AI のテストと同じ)。
             LogAssert.ignoreFailingMessages = true;
-            var warnings = new List<string>();
-            Application.LogCallback onLog = (msg, stack, type) => {
-                if (type == LogType.Warning || type == LogType.Error || type == LogType.Exception) {
-                    lock (warnings) {
-                        warnings.Add(msg);
-                    }
-                }
-            };
-            Application.logMessageReceived += onLog;
             bool savedKeep = AutoTuneService.KeepEvidenceForRepro;
             try {
                 Assert.IsTrue(ForceBackend(svc, cpu, out string why), why);
@@ -123,12 +114,11 @@ namespace Iroca.EditorTests {
                 // 自動調整の証拠を記録させる(調整に渡った証拠の範囲を書き出す。処理には影響しない)。
                 AutoTuneService.KeepEvidenceForRepro = true;
                 foreach (var tex in cases.textures) {
-                    yield return RunTexture(svc, backend, dir, results, runId, tex, cases.clicks, warnings);
+                    yield return RunTexture(svc, backend, dir, results, runId, tex, cases.clicks);
                 }
                 Append(results, new Dictionary<string, object> { ["kind"] = "done", ["backend"] = backend, ["usesCpu"] = svc.UsesCpuBackend });
             } finally {
                 AutoTuneService.KeepEvidenceForRepro = savedKeep;
-                Application.logMessageReceived -= onLog;
                 ForceBackend(svc, false, out _, recreate: false);
                 LogAssert.ignoreFailingMessages = false;
             }
@@ -136,7 +126,7 @@ namespace Iroca.EditorTests {
 
         // ───────── テクスチャ 1 枚分 ─────────
         static IEnumerator RunTexture(IMaskSuggestService svc, string backend, string dir, string results, string runId,
-                                      TextureDto tex, ClickDto[] clicks, List<string> warnings) {
+                                      TextureDto tex, ClickDto[] clicks) {
             NativePixels px = ReadRaw(tex.raw);
             try {
                 int w = px.Width, h = px.Height;
@@ -178,14 +168,14 @@ namespace Iroca.EditorTests {
                     if (c.texture != tex.id || !c.proposal) {
                         continue;
                     }
-                    yield return RunProposal(svc, backend, dir, results, tex, c, i, w, h, warnings);
+                    yield return RunProposal(svc, backend, dir, results, tex, c, i, w, h);
                 }
                 for (int i = 0; i < clicks.Length; i++) {
                     var c = clicks[i];
                     if (c.texture != tex.id || !c.autotune) {
                         continue;
                     }
-                    yield return RunAutoTune(svc, backend, dir, results, key, tex, c, i, px, warnings);
+                    yield return RunAutoTune(svc, backend, dir, results, key, tex, c, i, px);
                 }
             } finally {
                 px.Release();
@@ -194,7 +184,7 @@ namespace Iroca.EditorTests {
 
         // ───────── (2)(3) クリック 1 件の推論と提案 ─────────
         static IEnumerator RunProposal(IMaskSuggestService svc, string backend, string dir, string results,
-                                       TextureDto tex, ClickDto c, int index, int w, int h, List<string> warnings) {
+                                       TextureDto tex, ClickDto c, int index, int w, int h) {
             string stem = $"c{index:000}";
             var line = new Dictionary<string, object> {
                 ["kind"] = "proposal", ["backend"] = backend, ["click"] = c.id, ["index"] = index, ["texture"] = tex.id,
@@ -224,10 +214,9 @@ namespace Iroca.EditorTests {
             WriteFloats(Path.Combine(dir, stem + "_full_scores.f32"), scores);
 
             // (3) 製品の 1 クリック(後処理・ズーム込み)。
-            int warn0;
-            lock (warnings) {
-                warn0 = warnings.Count;
-            }
+            var fallbacks = svc.GetType().GetField("ZoomFallbacksForTests", Statics);
+            Assert.IsNotNull(fallbacks, "サービスの ZoomFallbacksForTests が見つからない(名前を変えたらこのテストも直す)");
+            int fallbacksBefore = (int)fallbacks.GetValue(null);
             sw.Restart();
             Assert.IsTrue(svc.RequestProposal(c.u, c.v, ParseGran(c.gran), ParseUse(c.use)), "提案を受け付けない");
             yield return WaitFor(svc, () => svc.Phase == MaskSuggestPhase.ProposalReady || svc.Phase == MaskSuggestPhase.Error,
@@ -248,14 +237,7 @@ namespace Iroca.EditorTests {
             line["usesCpu"] = svc.UsesCpuBackend;
             bool zoomPlanned = (bool)Field(svc, "_clickZoomRan").GetValue(svc);
             line["zoomPlanned"] = zoomPlanned;
-            bool fallback = false;
-            lock (warnings) {
-                for (int k = warn0; k < warnings.Count; k++) {
-                    if (warnings[k].Contains("ズームイン再推論に失敗")) {
-                        fallback = true;
-                    }
-                }
-            }
+            bool fallback = (int)fallbacks.GetValue(null) > fallbacksBefore;
             line["fallback"] = fallback;
             line["zoomed"] = zoomPlanned && !fallback;
             if (zoomPlanned) {
@@ -288,7 +270,7 @@ namespace Iroca.EditorTests {
 
         // ───────── (4) 自動調整(本物の推論 + AutoTuneService) ─────────
         static IEnumerator RunAutoTune(IMaskSuggestService svc, string backend, string dir, string results, string key,
-                                       TextureDto tex, ClickDto c, int index, NativePixels px, List<string> warnings) {
+                                       TextureDto tex, ClickDto c, int index, NativePixels px) {
             string stem = $"c{index:000}";
             int w = px.Width, h = px.Height;
             var line = new Dictionary<string, object> {

@@ -211,7 +211,7 @@ namespace Iroca {
                     if (!System.IO.File.Exists(sharedDec)) {
                         System.IO.File.Copy(legacyDec, sharedDec);
                     }
-                    Debug.Log($"[Iroca] 旧フォルダの AI モデルを共有フォルダへ引き継ぎました: {legacy} → {shared}");
+                    IrocaLog.Info(LogText.AiModelsCarriedOver(legacy, shared));
                 }
 
                 // 共有先に同じ大きさのものが揃っていれば、旧フォルダの分はもう要らない(読まれない)。
@@ -219,8 +219,7 @@ namespace Iroca {
                     DeleteLegacyModels(legacy);
                 }
             } catch (System.Exception e) {
-                Debug.LogWarning(
-                    $"[Iroca] AI モデルの共有フォルダ移行に失敗しました(ダウンロードで復帰できます): {e.Message}");
+                IrocaLog.Warning(LogText.AiModelsNotCarriedOver, e);
             }
         }
 
@@ -262,7 +261,7 @@ namespace Iroca {
                 }
             } catch (System.Exception) { /* 残っても害は無い */ }
             if (freed > 0) {
-                Debug.Log($"[Iroca] 共有フォルダへ移した後の古い AI モデルを消しました({freed / (1024 * 1024)} MB): {legacy}");
+                IrocaLog.Info(LogText.AiOldModelsDeleted(freed / (1024 * 1024), legacy));
             }
         }
     }

@@ -97,11 +97,11 @@ namespace Iroca {
                 string json = File.ReadAllText(filePath);
                 var data = Parse(json);
                 if (data == null) {
-                    Debug.LogWarning($"[Iroca] Not a preset file: {filePath}");
+                    IrocaLog.Warning(LogText.NotPresetFile(filePath));
                 }
                 return data;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Preset load failed: {ex.Message}");
+                IrocaLog.Warning(LogText.PresetLoadFailed(filePath), ex);
                 return null;
             }
         }
@@ -119,7 +119,7 @@ namespace Iroca {
                 return AssetDatabase.DeleteAsset(rel);
             }
             if (File.Exists(filePath)) {
-                try { File.Delete(filePath); return true; } catch (Exception ex) { Debug.LogWarning($"[Iroca] Preset delete failed: {ex.Message}"); return false; }
+                try { File.Delete(filePath); return true; } catch (Exception ex) { IrocaLog.Warning(LogText.PresetDeleteFailed(filePath), ex); return false; }
             }
             return false;
         }
@@ -140,7 +140,7 @@ namespace Iroca {
                     ? Directory.GetFiles(folder, "*.json")
                     : Array.Empty<string>();
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Preset list failed ({folder}): {ex.Message}");
+                IrocaLog.Warning(LogText.PresetListFailed(folder), ex);
                 return Array.Empty<string>();
             }
         }
@@ -177,7 +177,7 @@ namespace Iroca {
                 }
                 return true;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Preset folder create failed ({folder}): {ex.Message}");
+                IrocaLog.Warning(LogText.PresetFolderFailed(folder), ex);
                 return false;
             }
         }
@@ -188,7 +188,7 @@ namespace Iroca {
                 AtomicFile.WriteAllText(path, JsonUtility.ToJson(data, true));
                 return true;
             } catch (Exception ex) {
-                Debug.LogWarning($"[Iroca] Preset save failed: {ex.Message}");
+                IrocaLog.Warning(LogText.PresetSaveFailed(path), ex);
                 return false;
             }
         }

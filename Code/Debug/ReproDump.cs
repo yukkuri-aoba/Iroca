@@ -60,9 +60,8 @@ namespace Iroca.DebugTools {
             try {
                 string outDir = Export(win, baseDir);
                 EditorUtility.RevealInFinder(outDir);
-                Debug.Log($"[Iroca] 再現データを書き出しました: {outDir}\n"
-                          + "回帰ケース化: フォルダを dev_safe/Tests/repro_cases/<名前>/ に置く"
-                          + "(詳細は同フォルダの README.md)");
+                IrocaLog.Info(LogText.ReproDumped(outDir));
+                IrocaLog.Detail(LogText.ReproDumpNextStep);
             } catch (Exception ex) {
                 EditorUtility.DisplayDialog("いろか", $"書き出しに失敗しました: {ex.Message}", "OK");
             }

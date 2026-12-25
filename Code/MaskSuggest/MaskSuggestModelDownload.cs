@@ -251,12 +251,12 @@ namespace Iroca {
             try {
                 TickCore();
             } catch (System.Exception e) {
-                UnityEngine.Debug.LogException(e);
+                IrocaLog.Unexpected(e);
                 try {
                     string tmp = _fileIndex >= 0 && _fileIndex < Downloads.Length ? TempPath(Downloads[_fileIndex].file) : null;
                     AbortRequest();
                     Fail(e.Message, tmp);
-                } catch (System.Exception inner) { UnityEngine.Debug.LogException(inner); }
+                } catch (System.Exception inner) { IrocaLog.Unexpected(inner); }
             }
         }
 
@@ -370,7 +370,7 @@ namespace Iroca {
 
         // リロード前・終了時に呼ばれる入口。例外を漏らすと、同じタイミングの他ツールの後始末が飛ばされる。
         static void CleanupOnUnload() {
-            try { AbortRequest(); } catch (System.Exception e) { UnityEngine.Debug.LogException(e); }
+            try { AbortRequest(); } catch (System.Exception e) { IrocaLog.Unexpected(e); }
             if (_fileIndex >= 0 && _fileIndex < Downloads.Length) {
                 try {
                     string tmp = TempPath(Downloads[_fileIndex].file);

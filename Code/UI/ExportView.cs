@@ -69,7 +69,7 @@ namespace Iroca {
         public void Dispose() {
             // ウィンドウを閉じると書き込みの予定も消える。気づかないうちに失われないよう Console に残す。
             if (_exportJob.IsRunning) {
-                Debug.LogWarning("[Iroca] " + Localization.ExportDiscardedByClose);
+                IrocaLog.Warning(Localization.ExportDiscardedByClose);
             }
             _exportJob.Dispose();
             EndExportTask();
@@ -94,7 +94,7 @@ namespace Iroca {
             _exportJob.Cancel();
             EndExportTask();
             _lastError = Localization.ExportInterruptedByReload;
-            Debug.LogWarning("[Iroca] " + _lastError);
+            IrocaLog.Warning(_lastError);
             // 届いている結果(エンコード済みの PNG)を手放す。
             PreviewJobMainThread.Drain();
         }
@@ -324,8 +324,7 @@ namespace Iroca {
             if (source == ExportPipeline.SourceKind.ImportedTexture) {
                 // 取り込み済みテクスチャは maxTextureSize の縮小・圧縮を受けている。出力が原本と
                 // 同じ解像度・画質になるとは限らないので、書き出す前に知らせる。
-                Debug.LogWarning($"[Iroca] Source file could not be decoded ({Path.GetExtension(srcPath)}); "
-                    + $"exporting from the imported texture ({texW}x{texH}).", sourceTexture);
+                IrocaLog.Warning(Localization.ExportFromImportedTexture(texW, texH), context: sourceTexture);
                 _host?.ShowNotification(new GUIContent(Localization.ExportFromImportedTexture(texW, texH)));
             }
 
@@ -426,9 +425,9 @@ namespace Iroca {
                         _exportProgress.Report(1.0f);
                         double seconds = elapsed.Elapsed.TotalSeconds;
                         // Console から書き出したファイルへ飛べるように渡す(Assets/ の外へ書いたときは null)。
-                        Debug.Log($"[Iroca] Saved: {payload.outputPath} ({seconds:F1} s)",
+                        IrocaLog.Info(LogText.Exported(payload.outputPath, seconds),
                             relativePath != null ? AssetDatabase.LoadMainAssetAtPath(relativePath) : null);
-                        // 非モーダル通知: ファイル名とかかった時間だけをウィンドウ右下に短時間表示。詳細パスは Debug.Log。
+                        // 非モーダル通知: ファイル名とかかった時間だけをウィンドウ右下に短時間表示。詳細パスは Console。
                         // 時間は一般向けの唯一の計測の表示(プレビューの ms は開発用の PerfView にだけ出す)。
                         string done = Localization.ExportCompleteWithTime(Path.GetFileName(payload.outputPath), seconds);
                         if (soloAtStart) {
@@ -538,8 +537,8 @@ namespace Iroca {
         private UnityEngine.Object ExportSource => _host != null ? _host.SourceTexture : null;
 
         private void ReportExportFailure(System.Exception ex) {
-            Debug.LogError($"[Iroca] Export failed: {ex.Message}\n{ex.StackTrace}", ExportSource);
-            NotifyError(ex.Message);
+            IrocaLog.Error(LogText.ExportFailed, ex, ExportSource);
+            ShowError(ex.Message);
         }
 
         /// <summary>
@@ -547,7 +546,12 @@ namespace Iroca {
         /// EditorUtility.DisplayDialog は Editor 全体をブロックするため避ける。
         /// </summary>
         private void NotifyError(string message) {
-            Debug.LogError($"[Iroca] {message}", ExportSource);
+            IrocaLog.Error(message, context: ExportSource);
+            ShowError(message);
+        }
+
+        // ウィンドウの通知と欄にだけ出す(Console へは呼び手が出す)。
+        private void ShowError(string message) {
             _host?.ShowNotification(new GUIContent(message));
             // 通知は数秒で消えるので、欄内にも残す（「閉じる」まで消えない）。
             _lastError = message;

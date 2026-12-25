@@ -129,7 +129,7 @@ namespace Iroca.EditorTests {
             if (failEncodes == null || failDecodes == null) {
                 Assert.Ignore("サービスが別の実装(テスト用の印が無い)");
             }
-            LogAssert.ignoreFailingMessages = true;   // 第 1 段へ戻すときの警告と、-nographics のときの GPU の失敗
+            LogAssert.ignoreFailingMessages = true;   // -nographics のときの GPU の失敗(CPU へ切り替える)
             try {
                 yield return RunClick(svc, "encode-fail", MaskSuggestGranularity.Auto, MaskSuggestUse.Region,
                     () => failEncodes.SetValue(null, 1));

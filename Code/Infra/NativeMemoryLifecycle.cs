@@ -15,8 +15,8 @@ namespace Iroca {
     ///   <see cref="WorkEnded"/>)が全部終わった時点でもう一度返す。</item>
     /// <item>編集中も、計算が <see cref="IdleTrimMilliseconds"/>(10 秒)のあいだ無ければ、作業配列のプールの空きを返す
     ///   (<see cref="WorkPools.ReleaseFree"/>。色の表と選択キャッシュは残す。作り直しが重く、次の編集ですぐ使うため)。</item>
-    /// <item>返したあとに、持ち主が返し忘れてファイナライザが解放した塊があれば警告する(不具合。用途つき)。
-    ///   開発者向けの設定を表示しているときは、閉じた後に残っている量も用途ごとにログへ出す。</item>
+    /// <item>返したあとに、持ち主が返し忘れてファイナライザが解放した塊があれば記録する(不具合。用途つき)。
+    ///   閉じた後に残っている量も用途ごとに出す。どちらも詳しいログのときだけ。</item>
     /// </list>
     /// </summary>
     internal static class NativeMemoryLifecycle {
@@ -33,7 +33,7 @@ namespace Iroca {
                 DisposeIdleTimer();
                 PixelProcessor.ReleaseWorkBuffers();
                 WarnFinalized();
-            } catch (System.Exception e) { UnityEngine.Debug.LogException(e); }
+            } catch (System.Exception e) { IrocaLog.Unexpected(e); }
         }
 
         /// <summary>計算が無いまま、作業配列のプールの空きを返すまでの時間(ミリ秒。テストで短くする)。</summary>
@@ -74,7 +74,7 @@ namespace Iroca {
             WorkPools.ReleaseFree();
             try {
                 IdleTrimmed?.Invoke();
-            } catch (System.Exception e) { UnityEngine.Debug.LogException(e); }
+            } catch (System.Exception e) { IrocaLog.Unexpected(e); }
         }
 
         /// <summary>
@@ -91,11 +91,12 @@ namespace Iroca {
             }
         }
 
-        // これまでに警告した返し忘れの数(用途ごと)。
+        // これまでに記録した返し忘れの数(用途ごと)。
         private static readonly int[] s_finalizedWarned = new int[(int)NativeUsage.Other + 1];
 
         /// <summary>
-        /// 持ち主が返し忘れてファイナライザが解放した塊が、前に見たときより増えていれば警告する(不具合を見つけるため)。
+        /// 持ち主が返し忘れてファイナライザが解放した塊が、前に見たときより増えていれば記録する(不具合を見つけるため。
+        /// 利用者がすることは無いので、詳しいログのときだけ出る)。
         /// </summary>
         internal static void WarnFinalized() {
             System.Text.StringBuilder sb = null;
@@ -108,7 +109,7 @@ namespace Iroca {
                 (sb ??= new System.Text.StringBuilder()).Append($" {(NativeUsage)u}={n - seen}");
             }
             if (sb != null) {
-                UnityEngine.Debug.LogWarning("[Iroca] Native memory blocks were not released by their owner and were freed by the finalizer:" + sb);
+                IrocaLog.Detail(LogText.WorkMemoryNotReturned(sb.ToString()));
             }
         }
 
@@ -163,8 +164,8 @@ namespace Iroca {
         /// それが全部終わったときにもう一度返す。
         /// </summary>
         internal static void ReleaseWhenIdle() {
-            // 開発者向けの設定はここ(メインスレッド)で読んで覚えておく(WorkEnded は計算のスレッドから来る)。
-            Volatile.Write(ref s_reportLive, EditorPrefs.GetBool(DeveloperSettingsPrefKey, false));
+            // 詳しいログかはここ(メインスレッド)で読んで覚えておく(WorkEnded は計算のスレッドから来る)。
+            Volatile.Write(ref s_reportLive, IrocaLog.Verbose);
             Volatile.Write(ref s_releaseWhenIdle, 1);
             ReleaseAndReport();
             // 計算が無ければ予約は要らない(上で返した)。この間に終わった計算が予約を使っていても、返すのが 1 回増えるだけ。
@@ -173,7 +174,7 @@ namespace Iroca {
             }
         }
 
-        // 作業配列と色の表をスレッドプールで返し、返し忘れを警告する。開発者向けの設定を表示しているときは、
+        // 作業配列と色の表をスレッドプールで返し、返し忘れを記録する。詳しいログのときは、
         // 返した後に残っている量(開いているほかのウィンドウ・シーンのプレビューが持つ分を含む)も出す。
         // どのスレッドからでも呼ぶ(EditorPrefs は読まない)。
         private static void ReleaseAndReport() {
@@ -181,15 +182,12 @@ namespace Iroca {
             PixelProcessor.ReleaseWorkBuffersInBackground().ContinueWith(_ => {
                 WarnFinalized();
                 if (verbose) {
-                    UnityEngine.Debug.Log("[Iroca] Native memory after release:" + DescribeLive());
+                    IrocaLog.Detail(LogText.WorkMemoryRemaining(DescribeLive()));
                 }
             }, System.Threading.Tasks.TaskScheduler.Default);
         }
 
-        // 返した後に残っている量をログへ出すか(最後に ReleaseWhenIdle を呼んだときの開発者向けの設定)。
+        // 返した後に残っている量をログへ出すか(最後に ReleaseWhenIdle を呼んだときの詳しいログの設定)。
         private static bool s_reportLive;
-
-        // IrocaWindow の「開発者向けの設定を表示」と同じキー(Infra から UI を参照しないので、同じ文字列のキーを Infra 側で読む)。
-        private const string DeveloperSettingsPrefKey = IrocaPrefs.ShowDeveloperSettings;
     }
 }

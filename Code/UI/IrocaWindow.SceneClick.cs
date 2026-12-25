@@ -116,7 +116,7 @@ namespace Iroca {
                         break;
                     }
                     // Scene ビューの描画の途中なので、想定外の例外で Scene ビューやほかのツールの処理を止めない。
-                    try { HandleSceneClick(HandleUtility.GUIPointToWorldRay(e.mousePosition)); } catch (System.Exception ex) { Debug.LogException(ex); }
+                    try { HandleSceneClick(HandleUtility.GUIPointToWorldRay(e.mousePosition)); } catch (System.Exception ex) { IrocaLog.Unexpected(ex); }
                     break;
             }
         }

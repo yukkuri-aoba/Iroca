@@ -25,7 +25,7 @@ namespace Iroca.DebugTools {
         /// </summary>
         public static string DumpAll(DebugCaptureContext ctx, string sourceTextureName) {
             if (ctx == null || ctx.Snapshots.Count == 0) {
-                Debug.LogWarning("[Iroca.Debug] DumpAll: 空の context がわたされました。");
+                IrocaLog.Warning(LogText.DebugDumpEmpty);
                 return null;
             }
 
@@ -74,7 +74,7 @@ namespace Iroca.DebugTools {
 
                 return outDir;
             } catch (Exception ex) {
-                Debug.LogError($"[Iroca.Debug] DumpAll failed: {ex.Message}\n{ex.StackTrace}");
+                IrocaLog.Error(LogText.DebugDumpFailed, ex);
                 return null;
             }
         }

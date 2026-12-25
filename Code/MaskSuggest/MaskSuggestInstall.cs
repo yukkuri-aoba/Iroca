@@ -208,7 +208,7 @@ namespace Iroca {
                     SessionState.SetBool(RestartRecommendedKey, true);
                 }
             } catch (System.Exception e) {
-                Debug.LogException(e);
+                IrocaLog.Unexpected(e);
                 Error = e.Message;
             }
             _request = null;

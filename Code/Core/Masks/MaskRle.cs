@@ -2,7 +2,6 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using UnityEngine;
 
 namespace Iroca {
     /// <summary>
@@ -328,8 +327,7 @@ namespace Iroca {
             try {
                 bytes = System.Convert.FromBase64String(rle ? encoded.Substring(RlePrefix.Length) : encoded);
             } catch (System.Exception ex) {
-                Debug.LogWarning(rle ? $"[Iroca] Mask decode failed: {ex.Message}"
-                                     : $"[Iroca] Mask decode (legacy bitpack) failed: {ex.Message}");
+                CoreLog.MaskDecodeFailed?.Invoke(ex);
                 return false;
             }
             if (bytes.Length < 9) {
@@ -444,7 +442,7 @@ namespace Iroca {
                     }
                     return mask;
                 } catch (System.Exception ex) {
-                    Debug.LogWarning($"[Iroca] Mask decode failed: {ex.Message}");
+                    CoreLog.MaskDecodeFailed?.Invoke(ex);
                     return null;
                 }
             }
@@ -467,7 +465,7 @@ namespace Iroca {
                 }
                 return mask;
             } catch (System.Exception ex) {
-                Debug.LogWarning($"[Iroca] Mask decode (legacy bitpack) failed: {ex.Message}");
+                CoreLog.MaskDecodeFailed?.Invoke(ex);
                 return null;
             }
         }

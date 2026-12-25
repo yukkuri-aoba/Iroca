@@ -41,6 +41,7 @@
     <Compile Include="..\..\..\Code\Core\Memory\NativeBools.cs" />
     <Compile Include="..\..\..\Code\Core\Memory\NativePixels.cs" />
     <Compile Include="..\..\..\Code\Core\Memory\IrocaNativeMemory.cs" />
+    <Compile Include="..\..\..\Code\Core\Foundation\CoreLog.cs" />
     <Compile Include="..\..\..\Code\Core\Foundation\CoreParallelism.cs" />
     <Compile Include="..\..\..\Code\Core\Foundation\RunLabeler.cs" />
     <Compile Include="..\..\..\Code\Core\Color\OkLab.cs" />

@@ -297,7 +297,7 @@ namespace Iroca {
             // 書き出し側に新しい GUID を振るので、上書きした画像がマテリアルから外れる。差し替えられなければ
             // 写さず、通常の取り込み（既定のインポート設定）に任せる。
             if (!MetaFile.TryReplaceGuid(content, guid, out string replaced)) {
-                Debug.LogWarning($"[Iroca] Import settings were not inherited: no GUID line in {srcMeta}.");
+                IrocaLog.Warning(LogText.ImportSettingsNotInherited(srcMeta));
                 return;
             }
             // BOM なしの UTF-8（Unity が書く .meta と同じ）。小さいがアトミックに書く。

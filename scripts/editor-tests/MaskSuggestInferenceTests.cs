@@ -235,7 +235,7 @@ namespace Iroca.EditorTests {
             }
             string id = System.Guid.NewGuid().ToString("N");
 
-            LogAssert.ignoreFailingMessages = true;   // 切り替えの警告と、-nographics のときの GPU の失敗
+            LogAssert.ignoreFailingMessages = true;   // -nographics のときの GPU の失敗
             try {
                 Reset();
                 yield return RunDiscSuggestion(svc, "iroca-test-gpu-first-" + id);

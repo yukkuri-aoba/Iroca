@@ -56,6 +56,8 @@ namespace Iroca.SentisIntegration {
         // テスト専用: ズームの第 2 段で、次の n 回の切り出しのエンコード(埋め込みを受け取った所)・切り出しのデコードを失敗させる
         // (バックエンドに依らない。第 1 段へ戻す経路を確かめる)。
         internal static int FailNextZoomEncodesForTests, FailNextZoomDecodesForTests;
+        // テスト専用: ズームの第 2 段が失敗して第 1 段へ戻した回数(ログはふだん出ないので、テストはここを見る)。
+        internal static int ZoomFallbacksForTests;
 
         void ThrowIfInducedGpuFailure(ref int remaining, string what) {
             if (_backend == BackendType.GPUCompute && remaining > 0) {
@@ -64,10 +66,11 @@ namespace Iroca.SentisIntegration {
             }
         }
 
-        // GPU で失敗した(what は警告に出す、失敗した処理の名前)。数えて CPU に切り替え、ワーカーを作り直す。作れなければ false。
+        // GPU で失敗した(what は内部の記録に出す、失敗した処理の名前)。数えて CPU に切り替え、ワーカーを作り直す。作れなければ false。
         bool FallBackToCpu(string what, string message, out string error) {
             _gpuFailures++;
-            Debug.LogWarning($"[Iroca] GPUCompute での{what}に失敗したため CPU で再試行します: {message}");
+            IrocaLog.Info(LogText.AiRetryOnCpu + LogText.Cause(message));
+            IrocaLog.Detail(LogText.AiFailedGpuStep(what));
             _backend = BackendType.CPU;
             return CreateWorkers(out error);
         }
@@ -590,7 +593,7 @@ namespace Iroca.SentisIntegration {
             _pump.Start(prewarm, 0,
                 onDone: Continue,
                 onError: e => {
-                    Debug.LogWarning($"[Iroca] GPU の推論カーネルの準備に失敗しました(推論はそのまま続けます): {e.Message}");
+                    IrocaLog.Detail(LogText.AiGpuPrepareFailed, e);
                     Continue();
                 },
                 onProgress: null);
@@ -745,8 +748,8 @@ namespace Iroca.SentisIntegration {
         /// ログに出して、処理中のまま止まらないよう Error に落とす(右クリックから選び直せば再試行になる)。
         /// </summary>
         void FailFromEditorCallback(Exception e, string format) {
-            Debug.LogException(e);
-            try { SetPhase(MaskSuggestPhase.Error, error: string.Format(format, e.Message)); } catch (Exception inner) { Debug.LogException(inner); }
+            IrocaLog.Unexpected(e);
+            try { SetPhase(MaskSuggestPhase.Error, error: string.Format(format, e.Message)); } catch (Exception inner) { IrocaLog.Unexpected(inner); }
         }
 
         void OnEncoderError(Exception e) {
@@ -1158,7 +1161,8 @@ namespace Iroca.SentisIntegration {
                 return;
             }
             if (e != null) {
-                Debug.LogWarning($"[Iroca] ズームイン再推論に失敗したため全体推論の提案を表示します: {e.Message}");
+                ZoomFallbacksForTests++;
+                IrocaLog.Detail(LogText.AiZoomFailed, e);
             }
             // ズーム計画の第 1 段マスクは粗マスクのまま(発火時は精密化を省く)。そのまま配信すると品質後退なので、
             // 精密化してから配信する(稀な経路。所要時間は従来の第 1 段精密化と同等)。精密化するかはフローが決める
@@ -1281,17 +1285,17 @@ namespace Iroca.SentisIntegration {
         // 段ごとに止める。
         void DisposeAll() {
             NativeMemoryLifecycle.IdleTrimmed -= OnIdleTrimmed;
-            try { CancelOps(); } catch (Exception e) { Debug.LogException(e); }
-            try { _prepJob?.Dispose(); _prepJob = null; } catch (Exception e) { Debug.LogException(e); }
-            try { _postJob?.Dispose(); _postJob = null; } catch (Exception e) { Debug.LogException(e); }
-            try { DisposeWorkers(); } catch (Exception e) { Debug.LogException(e); }
+            try { CancelOps(); } catch (Exception e) { IrocaLog.Unexpected(e); }
+            try { _prepJob?.Dispose(); _prepJob = null; } catch (Exception e) { IrocaLog.Unexpected(e); }
+            try { _postJob?.Dispose(); _postJob = null; } catch (Exception e) { IrocaLog.Unexpected(e); }
+            try { DisposeWorkers(); } catch (Exception e) { IrocaLog.Unexpected(e); }
             // 埋め込みと、向きをそろえた複製(どちらもヒープの外)も手放す。
             try {
                 ReleaseOrientedSource();
                 SetEmbedding(null);
                 _embeddingCache.Clear();
                 _cropEmbeddingCache.Clear();
-            } catch (Exception e) { Debug.LogException(e); }
+            } catch (Exception e) { IrocaLog.Unexpected(e); }
         }
     }
 }

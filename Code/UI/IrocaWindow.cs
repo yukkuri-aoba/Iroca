@@ -173,7 +173,7 @@ namespace Iroca {
                 s_globalEventHandler.SetValue(null, current + OnGlobalEvent);
                 _globalEscapeInstalled = true;
             } catch (System.Exception ex) {
-                Debug.LogWarning("[Iroca] Global Esc handler could not be installed: " + ex.Message);
+                IrocaLog.Detail(LogText.EscKeyNotInstalled, ex);
             }
         }
 
@@ -186,7 +186,7 @@ namespace Iroca {
                 s_globalEventHandler.SetValue(null, current - OnGlobalEvent);
                 _globalEscapeInstalled = false;
             } catch (System.Exception ex) {
-                Debug.LogWarning("[Iroca] Global Esc handler could not be removed: " + ex.Message);
+                IrocaLog.Detail(LogText.EscKeyNotRemoved, ex);
             }
         }
 
@@ -198,7 +198,7 @@ namespace Iroca {
                     ClearModesOnEscape(e.rawType, e.keyCode, IrocaWindowFocused());
                 }
             } catch (System.Exception ex) {
-                Debug.LogException(ex);
+                IrocaLog.Unexpected(ex);
             }
         }
 

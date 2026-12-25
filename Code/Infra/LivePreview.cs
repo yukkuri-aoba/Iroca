@@ -383,10 +383,10 @@ namespace Iroca {
         private static void ReleaseAll() {
             try {
                 foreach (var slot in Slots.Values) {
-                    try { DestroyGpu(slot); } catch (Exception e) { Debug.LogException(e); }
-                    try { slot.DropPixels(); } catch (Exception e) { Debug.LogException(e); }
+                    try { DestroyGpu(slot); } catch (Exception e) { IrocaLog.Unexpected(e); }
+                    try { slot.DropPixels(); } catch (Exception e) { IrocaLog.Unexpected(e); }
                 }
-            } catch (Exception e) { Debug.LogException(e); } finally {
+            } catch (Exception e) { IrocaLog.Unexpected(e); } finally {
                 Slots.Clear();
                 Current = null;
                 EditorApplication.update -= WatchTargets;

@@ -408,23 +408,16 @@ namespace Iroca.EditorTests {
                 Assert.Ignore("この版・このモデルの変換済みキャッシュがまだ無い（AI を一度使ってから回す）");
             }
 
-            var warnings = new List<string>();
-            Application.LogCallback onLog = (condition, _, type) => {
-                if (type == LogType.Warning && condition.StartsWith("[Iroca]", StringComparison.Ordinal)) {
-                    warnings.Add(condition);
-                }
-            };
-            Application.logMessageReceived += onLog;
-            try {
-                using (new FileStream(cache, FileMode.Open, FileAccess.Read, FileShare.Read)) {
-                    var args = new object[] { onnx, null };
-                    var model = Method(repo, "LoadOrConvert").Invoke(null, args);
-                    Assert.IsNotNull(model, $"読み込めなかった: {args[1]}");
-                }
-            } finally {
-                Application.logMessageReceived -= onLog;
+            // キャッシュを使えなかったことはふだんログに出ないので、サービスの数を見る。
+            var reconversions = repo.GetField("CacheReconversionsForTests", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(reconversions, $"{repo.Name}.CacheReconversionsForTests が見つからない（名前を変えたらこのテストも直す）");
+            int before = (int)reconversions.GetValue(null);
+            using (new FileStream(cache, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                var args = new object[] { onnx, null };
+                var model = Method(repo, "LoadOrConvert").Invoke(null, args);
+                Assert.IsNotNull(model, $"読み込めなかった: {args[1]}");
             }
-            CollectionAssert.IsEmpty(warnings, "キャッシュを使えずに変換し直した");
+            Assert.AreEqual(before, (int)reconversions.GetValue(null), "キャッシュを使えずに変換し直した");
             Assert.IsTrue(File.Exists(cache), "キャッシュを消した");
         }
     }

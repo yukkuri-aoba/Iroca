@@ -142,7 +142,7 @@ namespace Iroca {
                     return;
                 }
                 if (t.IsFaulted) {
-                    Debug.LogException(t.Exception?.InnerException ?? t.Exception);
+                    IrocaLog.Unexpected(t.Exception?.InnerException ?? t.Exception);
                     return;
                 }
                 var h = t.Result;

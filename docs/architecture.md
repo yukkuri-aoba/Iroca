@@ -192,6 +192,18 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   （`PreviewPipeline.DetailWanted`）だけ作る。確定段のジョブが一緒に縮めるか、無ければ背景のジョブで縮め
   （メインスレッドでは縮めない）、拡大していないまま手を止めたら（`NativeMemoryLifecycle.IdleTrimmed`）手放す。
 
+### 3.2 Console へのログ
+
+Console へのログは `Code/Infra/IrocaLog.cs` だけが出す（`test_log_single_outlet` が守る）。接頭辞・言語・詳しさはそこで決める。
+
+- 文は利用者が読むもの（`Code/Text/LogText.cs` か `Localization`。日本語と英語）。例外は文に埋め込まず原因として渡すと、
+  ふだんは原因の 1 行、詳しいログでは例外の全文になる。
+- 「開発者向けの設定を表示」かデバッグモードがオンのときだけ詳しいログにする（スタックトレースと内部の記録）。テスト
+  （batchmode）はオフ。
+- 種類: 利用者がすることがあるものは `Warning`・`Error`、知らせは `Info`、自動で立て直せて利用者がすることが無いものは
+  `Detail`（ふだんは出ない）、想定外の例外は `Unexpected`（報告に要るので全文を付ける）。
+- Core はログを出さない。利用者に知らせたいことは `CoreLog` の差し込み口へ渡し、Infra が文にして出す（ハーネスでは何もしない）。
+
 ## 4. メモリの持ち主
 
 元ファイルを読むのは `TextureIO.DecodeSourceFile` だけ。PNG はヒープの外へ直接デコードする（`PngFileDecoder`。Unity の `LoadImage` は
@@ -375,6 +387,7 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
 | `scripts/source_checks/test_editor_prefs_keys.py` | 6 章の、EditorPrefs / SessionState のキー |
 | `scripts/source_checks/test_algorithm_constants.py` | 定数の台帳と、直書きの小数を増やさない |
 | `scripts/source_checks/test_harness_scope.py` | 視覚レビューのゲートの範囲が、ハーネスのコンパイルする製品ソースと一致する |
+| `scripts/source_checks/test_log_single_outlet.py` | 3.2 の、Console へのログの出口は `IrocaLog` だけ |
 | `scripts/source_checks/test_current_thread_aborting_owners.py` | 4 章の、中断中かを見るのはヒープの外のメモリの持ち主（`NativeBuffer`・プールの `Return`）だけ |
 | golden・abcheck・`RuntimeParityTests` | 作り替えで出力が変わらない（`docs/testing-architecture.md`） |
 

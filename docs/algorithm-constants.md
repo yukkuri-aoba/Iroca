@@ -121,6 +121,7 @@
 | `Code/Core/ColorZone.cs` | 6 |
 | `Code/Core/Filters/PixelProcessor.Blur.cs` | 0 |
 | `Code/Core/Foundation/Bits.cs` | 0 |
+| `Code/Core/Foundation/CoreLog.cs` | 0 |
 | `Code/Core/Foundation/CoreMemory.cs` | 0 |
 | `Code/Core/Foundation/CoreParallelism.cs` | 0 |
 | `Code/Core/Foundation/Histogram.cs` | 0 |

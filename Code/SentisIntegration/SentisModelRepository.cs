@@ -239,6 +239,9 @@ namespace Iroca.SentisIntegration {
             return ContentTag(path);
         }
 
+        // テスト専用: 変換済みのキャッシュがあるのに使えず、変換し直した回数(ログはふだん出ないので、テストはここを見る)。
+        internal static int CacheReconversionsForTests;
+
         /// <summary>
         /// .onnx を Model としてロードする(.sentis キャッシュ経由)。失敗時は null + error。
         /// メインスレッド専用(AssetDatabase を使うため)。
@@ -262,14 +265,14 @@ namespace Iroca.SentisIntegration {
                     }
                     if (locked) {
                         // 別の Unity が開いたまま閉じない。中身は壊れていないので消さずに、今回だけ変換し直す。
-                        UnityEngine.Debug.LogWarning(
-                            $"[Iroca] .sentis キャッシュを別のプログラムが使っていて開けないため、今回は ONNX から変換します: {cachePath}\n{why}");
+                        CacheReconversionsForTests++;
+                        IrocaLog.Detail(LogText.AiModelCacheInUse(cachePath) + LogText.Cause(why));
                     } else if (why != null) {
                         // Save 中クラッシュ・空き容量枯渇等で壊れたキャッシュは「新しいタイムスタンプ」で
                         // 残り続け、従来はユーザーが手動で消すまで AI 機能が永続エラーだった。
                         // 削除して ONNX からの再変換にフォールバックする。
-                        UnityEngine.Debug.LogWarning(
-                            $"[Iroca] .sentis キャッシュの読込に失敗したため削除して再変換します: {cachePath}\n{why}");
+                        CacheReconversionsForTests++;
+                        IrocaLog.Detail(LogText.AiModelCacheBroken(cachePath) + LogText.Cause(why));
                         try { File.Delete(cachePath); } catch { /* 削除失敗でも下の置き換えが上書きする */ }
                     }
                 }
@@ -396,8 +399,7 @@ namespace Iroca.SentisIntegration {
                 } catch (Exception e) when (IsTransient(e) && attempt < OpenRetryDelaysMs.Length) {
                     System.Threading.Thread.Sleep(OpenRetryDelaysMs[attempt]);
                 } catch (Exception e) {
-                    UnityEngine.Debug.LogWarning(
-                        $"[Iroca] 変換した AI モデルをキャッシュに保存できませんでした（次に使うときにもう一度変換します）: {dst}\n{e.Message}");
+                    IrocaLog.Detail(LogText.AiModelCacheNotSaved(dst), e);
                     return;
                 }
             }
@@ -501,7 +503,7 @@ namespace Iroca.SentisIntegration {
                     }
                 }
             } catch (Exception e) {
-                UnityEngine.Debug.LogWarning($"[Iroca] AI モデルの変換で残った一時フォルダを消せませんでした: {e.Message}");
+                IrocaLog.Detail(LogText.AiTempFolderNotDeleted, e);
             }
         }
 
