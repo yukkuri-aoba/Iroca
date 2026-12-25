@@ -94,8 +94,11 @@ namespace Iroca.SentisIntegration {
         // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)。0 以外ならソース画素・埋め込みはその向きの画像で、
         // クリックの UV を同じ向きへ写し、できた提案を元の向きへ戻す。鍵にも向きを付けるので、別の向きの埋め込みは使い回さない。
         int _orientation;
-        // ソース画素(参照を 1 つ持つ。次のソース・CancelAll で返す)。ジョブは読む間の参照を自分で足す。
+        // ソース画素(呼び出し側の向きのまま。参照を 1 つ持つ。次のソース・CancelAll で返す)。ジョブは読む間の参照を自分で足す。
         NativePixels _sourcePixels;
+        // 正準の向きへ並べ替えた複製(向きが 0 なら作らない)。要るとき(エンコードとクリック)に TryGetOrientedSource が作り、計算が
+        // しばらく無ければ手放す(4K で 64MB・8K で 256MB。埋め込みができた後は、次のクリックまで使わない)。
+        NativePixels _orientedPixels;
         int _texW, _texH;
         // 現テクスチャの埋め込み(null=未計算)。埋め込みとエンコーダの入力はヒープの外の float の並び(NativeBuffer)で、
         // ここと各キャッシュがそれぞれ参照を 1 つ持つ(0.4.0 の計画の B4)。推論に渡すときだけ NativeArray に見せる。
@@ -265,6 +268,31 @@ namespace Iroca.SentisIntegration {
         public SentisMaskSuggestService() {
             AssemblyReloadEvents.beforeAssemblyReload += DisposeAll;
             EditorApplication.quitting += DisposeAll;
+            NativeMemoryLifecycle.IdleTrimmed += OnIdleTrimmed;
+        }
+
+        // 計算がしばらく無い(タイマーのスレッドから来るので、メインスレッドで手放す)。知らせてから回るまでに始まった
+        // エンコードとクリックは、使う間の参照を自分で持っている。
+        void OnIdleTrimmed() => PreviewJobMainThread.Post(ReleaseOrientedSource);
+
+        void ReleaseOrientedSource() {
+            var px = _orientedPixels;
+            _orientedPixels = null;
+            px?.Release();
+        }
+
+        // 推論に使う向きの画素(参照はこのクラスが持つ。使う間は、呼んだ側が足す)。複製を作れなければ(メモリ不足)エラーの状態にして
+        // false を返す(例外のまま抜けると、解析中・推論中の表示のまま次のクリックを受けられなくなる)。
+        bool TryGetOrientedSource(out NativePixels px) {
+            try {
+                px = _orientation == 0 || _sourcePixels == null
+                    ? _sourcePixels : _orientedPixels ??= ImageOrientation.Oriented(_sourcePixels, _orientation);
+                return true;
+            } catch (Exception e) {
+                px = null;
+                SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrPreprocessFormat, e.Message));
+                return false;
+            }
         }
 
         public MaskSuggestPhase Phase => _phase;
@@ -407,22 +435,16 @@ namespace Iroca.SentisIntegration {
 
             CancelOps();
             _rawSourceKey = cacheKey;
-            _orientation = 0;
-            NativePixels oriented = null;
-            if (pixelsBottomUp != null && DebugCaptureHooks.UseMaterialSelection) {
-                _orientation = ImageOrientation.Canonical(pixelsBottomUp);
-                if (_orientation != 0) {
-                    // 向きを替えた複製を、このソースの間だけ持つ(元の画素は呼び出し側のもの)。
-                    oriented = ImageOrientation.Oriented(pixelsBottomUp, _orientation);
-                }
-            }
+            _orientation = pixelsBottomUp != null && DebugCaptureHooks.UseMaterialSelection
+                ? ImageOrientation.Canonical(pixelsBottomUp) : 0;
             if (_orientation != 0) {
                 cacheKey += "|orient" + _orientation;
             }
             _sourceKey = cacheKey;
             var old = _sourcePixels;
-            _sourcePixels = oriented ?? pixelsBottomUp?.AddRef();
+            _sourcePixels = pixelsBottomUp?.AddRef();
             old?.Release();
+            ReleaseOrientedSource();
             _texW = pixelsBottomUp?.Width ?? 0;
             _texH = pixelsBottomUp?.Height ?? 0;
             SetEmbedding(null);
@@ -443,8 +465,11 @@ namespace Iroca.SentisIntegration {
                 SetPhase(MaskSuggestPhase.Error, error: workerErr);
                 return;
             }
+            if (!TryGetOrientedSource(out var source)) {
+                return;
+            }
             SetPhase(MaskSuggestPhase.Encoding);
-            StartEncodeJob(_sourcePixels, MaskSuggestPhase.Encoding,
+            StartEncodeJob(source, MaskSuggestPhase.Encoding,
                 onProgress: p => { _progress = p; StateChanged?.Invoke(); },
                 onEmbedding: CompleteEncode,
                 onPrepError: e => SetPhase(MaskSuggestPhase.Error, error: string.Format(Localization.AiErrPreprocessFormat, e.Message)),
@@ -815,6 +840,9 @@ namespace Iroca.SentisIntegration {
         }
 
         void RunDecode(float u, float v, MaskSuggestGranularity granularity, MaskSuggestUse use, double queueWaitMs) {
+            if (!TryGetOrientedSource(out var source)) {
+                return;
+            }
             SetPhase(MaskSuggestPhase.Decoding);
             _clickStartedAt = MaskSuggestPerf.Now;
             _clickQueueWaitMs = queueWaitMs;
@@ -826,7 +854,7 @@ namespace Iroca.SentisIntegration {
             // 向きを替えたソースなら、クリックも同じ向きへ写す(やり直しは元の u, v から)。
             float su = u, sv = v;
             ImageOrientation.MapUv(_orientation, ref su, ref sv);
-            var flow = _flow = new SamProposalFlow(_sourcePixels, _texW, _texH, su, sv, granularity, use);
+            var flow = _flow = new SamProposalFlow(source, _texW, _texH, su, sv, granularity, use);
             flow.Start();   // → 全体のデコード
             long tDec = MaskSuggestPerf.Now;
             StartDecoder(su, sv, cropRect: null,
@@ -1202,6 +1230,7 @@ namespace Iroca.SentisIntegration {
             var px = _sourcePixels;
             _sourcePixels = null;
             px?.Release();
+            ReleaseOrientedSource();
             SetEmbedding(null);
             // Error を持ち越すと以降のクリックが全部無視されるので、モデルが載っているなら
             // Idle に戻す(UI からはテクスチャ切替・右クリックメニューからの選び直しが再試行導線になる)。
@@ -1251,12 +1280,14 @@ namespace Iroca.SentisIntegration {
         // 接続を畳むので、飛ばされるとリロード後に自動でつながらない)。1 段の失敗で残りの後始末も飛ばさないよう、
         // 段ごとに止める。
         void DisposeAll() {
+            NativeMemoryLifecycle.IdleTrimmed -= OnIdleTrimmed;
             try { CancelOps(); } catch (Exception e) { Debug.LogException(e); }
             try { _prepJob?.Dispose(); _prepJob = null; } catch (Exception e) { Debug.LogException(e); }
             try { _postJob?.Dispose(); _postJob = null; } catch (Exception e) { Debug.LogException(e); }
             try { DisposeWorkers(); } catch (Exception e) { Debug.LogException(e); }
-            // 埋め込み(ヒープの外)も手放す。
+            // 埋め込みと、向きをそろえた複製(どちらもヒープの外)も手放す。
             try {
+                ReleaseOrientedSource();
                 SetEmbedding(null);
                 _embeddingCache.Clear();
                 _cropEmbeddingCache.Clear();

@@ -146,6 +146,63 @@ namespace Iroca.EditorTests {
             } finally { LogAssert.ignoreFailingMessages = false; }
         }
 
+        // 新しい選択では、向きをそろえた画像(ImageOrientation)で解析する。並べ替えた複製(画像と同じ大きさ)は計算がしばらく無ければ
+        // 手放し、次のクリックで作り直す。どちらでも提案は同じ。
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator OrientedCopy_IsReleasedWhileIdle_AndTheProposalStaysTheSame() {
+            var svc = MaskSuggestBridge.Service;
+            if (svc == null) {
+                Assert.Ignore("AI 統合アセンブリが無い（Sentis / Inference Engine 未導入）");
+            }
+            if (!MaskSuggestBridge.ModelFilesPresent) {
+                Assert.Ignore("AI モデルが未配置");
+            }
+            var px = DiscImage();
+            px[0] = new Color32(250, 250, 250, 255);   // 走査の最初の画素だけ明るい → 正準の向きは「そのまま」でなくなる
+            var src = NativePixels.CopyOf(px, Size, Size);
+            int savedIdle = NativeMemoryLifecycle.IdleTrimMilliseconds;
+            LogAssert.ignoreFailingMessages = true;   // -nographics のときの GPU の失敗は上のテストと同じ
+            try {
+                using (MaterialSelectionFlag.On()) {
+                    Assert.AreNotEqual(0, ImageOrientation.Canonical(src), "テストの前提: 並べ替えの要る画像");
+                    Assert.IsTrue(svc.TryEnsureModels(), $"モデルのロード失敗: {svc.ErrorMessage}");
+                    svc.CancelAll();   // 前のテストの画像を持っていれば手放させる(下で量を比べる)
+                    long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);
+                    svc.SetSource("iroca-test-orient-" + System.Guid.NewGuid().ToString("N"), src);
+                    yield return WaitFor(
+                        () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error, "解析と暖機");
+                    Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);
+
+                    bool[] Take() {
+                        Assert.AreEqual(MaskSuggestPhase.ProposalReady, svc.Phase, svc.ErrorMessage);
+                        Assert.IsTrue(svc.TryTakeProposal(out var proposal));
+                        var got = proposal.mask.ToArray();
+                        proposal.Release();
+                        return got;
+                    }
+                    bool Settled() => svc.Phase == MaskSuggestPhase.ProposalReady || svc.Phase == MaskSuggestPhase.Error;
+                    Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
+                    yield return WaitFor(Settled, "クリックの推論");
+                    var first = Take();
+                    Assert.AreEqual(before + src.Length * 4L, IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels), "使っている間は複製を 1 枚持つ");
+
+                    NativeMemoryLifecycle.IdleTrimMilliseconds = 50;
+                    NativeMemoryLifecycle.RearmIdleTrim();
+                    yield return WaitFor(() => IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels) == before, "複製を手放すの");
+                    NativeMemoryLifecycle.IdleTrimMilliseconds = savedIdle;
+
+                    Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
+                    yield return WaitFor(Settled, "手放した後のクリックの推論");
+                    CollectionAssert.AreEqual(first, Take(), "手放した後の提案が違う");
+                    svc.CancelAll();
+                }
+            } finally {
+                NativeMemoryLifecycle.IdleTrimMilliseconds = savedIdle;
+                LogAssert.ignoreFailingMessages = false;
+                src.Release();
+            }
+        }
+
         // GPU の失敗の扱い。GPU 固有の失敗(ドライバ・シェーダ)は CPU に切り替えてやり直し、ワーカーを手放した後
         // (いろかのウィンドウを開き直したとき)にもう一度だけ GPU を試す。2 回失敗したら、以後は CPU のまま。
         // 失敗はテスト専用のフラグで 1 回ずつ起こす(AI 統合アセンブリの内部なので名前で呼ぶ)。GPU で推論している環境でだけ意味がある。
