@@ -124,6 +124,8 @@ namespace Iroca
         private readonly long _visibleArea;
         // 背景(余白)の領域の印(領域の番号で引く。背景が無ければ null)。統計(山・谷・まとめ直し)には使わない。つまみで広げるときの候補と分母から外すためだけ。
         private readonly bool[] _background;
+        // 余白と同じ素材に入っていたのを、布だけの分布で決め直した領域(SettleBesideMargin。無ければ null)。
+        private bool[] _besideMargin;
 
         /// <summary>素材の数(番号は 1〜Count)。</summary>
         public int Count { get; private set; }
@@ -249,6 +251,7 @@ namespace Iroca
             var keys = new List<int>(byPeak.Keys);
             keys.Sort();
             int next = 1;
+            var division = new Dictionary<int, (int first, List<int> cuts)>();   // 色の平面の山 → 素材の番号の始まりと、明度の谷
             var light1 = new double[LightBins];
             var kernel = GaussianKernel(LightBandwidth * LightBins);
             foreach (int key in keys)
@@ -263,16 +266,52 @@ namespace Iroca
                 {
                     MaterialOfRegion[r] = next + SegmentOf(cuts, LightBin(r));
                 }
+                division[key] = (next, cuts);
                 next += cuts.Count + 1;
                 while (_peakOfSub.Count < next) {
                     _peakOfSub.Add(key);
                 }
             }
             Count = next - 1;
+            SettleBesideMargin(hist, peak, cellOfRegion, division);
             SubOfRegion = (int[])MaterialOfRegion.Clone();
             _neutralSub = new bool[Count + 1];
             _shadeSub = new bool[Count + 1];
             MergeMaterials(planeA, planeB);
+        }
+
+        // 余白は布ではないが、広いので、色の近い淡い布を自分の山へ引き寄せ、1 枚の布を 2 つの素材に割る。余白と同じ素材に入った布と、余白が無ければその素材に入る布は、
+        // 余白の画素を除いた分布の山で決め直す: 領域の色から登った山の色が属する素材(明度は領域のまま)。ほかの布は動かさない。
+        private void SettleBesideMargin(double[] hist, int[] peak, int[] cellOfRegion, Dictionary<int, (int first, List<int> cuts)> division) {
+            if (_background == null) {
+                return;
+            }
+            RegionInfo* table = _regions.Regions;
+            int ground = 0;
+            for (int r = 1; r < cellOfRegion.Length; r++) {
+                if (_background[r]) {
+                    hist[cellOfRegion[r]] -= table[r].Area;
+                    ground = ground == 0 || table[r].Area > table[ground].Area ? r : ground;
+                }
+            }
+            var density = new double[hist.Length];
+            Blur2D(hist, PlaneSide, PlaneSide, GaussianKernel(PlaneBandwidth / PlaneCell), new double[PlaneSide], density);
+            var clothPeak = new int[hist.Length];
+            ClimbToPeak(density, PlaneSide, PlaneSide, clothPeak);
+            int margin = ground > 0 ? MaterialOfRegion[ground] : 0;
+            for (int r = 1; r < cellOfRegion.Length; r++) {
+                if (_background[r] || !division.TryGetValue(peak[clothPeak[cellOfRegion[r]]], out var place)) {
+                    continue;
+                }
+                int settled = place.first + SegmentOf(place.cuts, LightBin(r));
+                if (settled != margin && MaterialOfRegion[r] == margin) {
+                    _besideMargin ??= new bool[cellOfRegion.Length];
+                    _besideMargin[r] = true;
+                }
+                if (settled == margin || MaterialOfRegion[r] == margin) {
+                    MaterialOfRegion[r] = settled;
+                }
+            }
         }
 
         // 明度の谷のうち、両側が同じ面の中で続いている所(少ない方の画素の過半が、同じ面の中で反対側の同じ数の画素と一緒にある)を外す。
@@ -749,8 +788,13 @@ namespace Iroca
         /// スポイト色の素材。スポイト位置があり、その場所の素材がスポイト色を含むならそれ(<see cref="RegionOfSample"/>。同じ色の別の素材と迷わない)。
         /// そうでなければ色がいちばん近い領域の素材(スポイト位置が無いゾーン、自動調整が地色へ置き換えたゾーン)。
         /// </summary>
-        internal int MaterialOfColor(UnityEngine.Color color, bool hasUv, UnityEngine.Vector2 uv, int w, int h)
-        {
+        internal int MaterialOfColor(UnityEngine.Color color, bool hasUv, UnityEngine.Vector2 uv, int w, int h) {
+            int region = RegionOfColor(color, hasUv, uv, w, h);
+            return region > 0 ? MaterialOfRegion[region] : 0;
+        }
+
+        // スポイト色の素材を決める領域。
+        private int RegionOfColor(UnityEngine.Color color, bool hasUv, UnityEngine.Vector2 uv, int w, int h) {
             OkLab.RgbToOklab(color.r, color.g, color.b, out float L, out float a, out float b);
             if (hasUv)
             {
@@ -758,11 +802,10 @@ namespace Iroca
                 // 余白から寄せたときのスポイト色は、余白へにじんだ色なので、部品の色とは比べない。
                 int at = beside ? AnchorRegion(home) : RegionOfSample(home, L, a, b);
                 if (at > 0) {
-                    return MaterialOfRegion[at];
+                    return at;
                 }
             }
-            int nearest = NearestRegion(L, a, b);
-            return nearest > 0 ? MaterialOfRegion[nearest] : 0;
+            return NearestRegion(L, a, b);
         }
 
         // スポイトの位置 home が指す領域。縁や点なら、寄せた先(AnchorRegion)。寄せた先の素材にスポイト色が無ければ、押した領域そのもの(細い線・小さな点)。どちらの素材にも無ければ 0。
@@ -872,18 +915,26 @@ namespace Iroca
         // スポイト色と内部サンプルの素材。
         private bool[] ClickedMaterials(ColorZone zone, int w, int h) {
             var wanted = new bool[Count + 1];
-            int mine = MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h);
-            if (mine > 0) wanted[mine] = true;
+            Add(RegionOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h));
             if (zone.extraSamples != null)
             {
                 foreach (var extra in zone.extraSamples)
                 {
-                    int m = MaterialOfColor(extra, false, default, w, h);
-                    if (m > 0) wanted[m] = true;
+                    Add(RegionOfColor(extra, false, default, w, h));
                 }
             }
             return wanted;
+
+            void Add(int region) {
+                if (region > 0) {
+                    wanted[MaterialOfRegion[region]] = true;
+                    wanted[0] |= _background != null && _background[region];
+                }
+            }
         }
+
+        // 領域 r が、押した素材(wanted)か。余白そのものを押したとき(wanted[0])は、余白と地続きの布かもしれないので、余白の素材に入っていた布も押した素材とみなす。
+        private bool IsWanted(bool[] wanted, int r) => wanted[MaterialOfRegion[r]] || (wanted[0] && _besideMargin != null && _besideMargin[r]);
 
         // 広げる段より前の全部。許容範囲(zone.tolerance)を読まないこと(読む段を足すなら、使い回す条件 = Extra の一致に加える)。
         private Unwidened SelectUnwidened(ColorZone zone, int w, int h, bool[] wanted, bool[] ladderExtra, MaterialTrace trace) {
@@ -895,7 +946,7 @@ namespace Iroca
             }
             var selected = new bool[n + 1];
             bool[] skipBackground = BackgroundToSkip(zone, w, h);
-            for (int r = 1; r <= n; r++) selected[r] = wanted[MaterialOfRegion[r]] || (wantedAll[MaterialOfRegion[r]] && (skipBackground == null || !skipBackground[r]));
+            for (int r = 1; r <= n; r++) selected[r] = IsWanted(wanted, r) || (IsWanted(wantedAll, r) && (skipBackground == null || !skipBackground[r]));
             if (trace != null) {
                 int mine = MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h);
                 for (int r = 1; r <= n; r++) {
@@ -943,7 +994,7 @@ namespace Iroca
             // 選んだ素材の領域(管や芯の段で外れた分も)と、選ばれている領域。
             var own = new bool[selected.Length];
             for (int r = 1; r < own.Length; r++) {
-                own[r] = wanted == null || selected[r] || wanted[MaterialOfRegion[r]];
+                own[r] = wanted == null || selected[r] || IsWanted(wanted, r);
             }
             Vote(own, Array.Empty<int>(), Faces.FaceOfRegion, Faces.Count, out float[] ownShare, out _);
             Vote(selected, clicked, Faces.FaceOfRegion, Faces.Count, out float[] share, out float[] line);
@@ -999,7 +1050,7 @@ namespace Iroca
         private int[] AlignWithinPatterns(bool[] selected, bool[] wanted, int[] clicked, MaterialTrace trace) {
             int n = _regions.RegionCount;
             double limit = GlintArea * _visibleArea;
-            bool Piece(int r) => wanted[MaterialOfRegion[r]] && _regions.Regions[r].Area <= limit && (_background == null || !_background[r]);
+            bool Piece(int r) => IsWanted(wanted, r) && _regions.Regions[r].Area <= limit && (_background == null || !_background[r]);
             var faceArea = new long[Faces.Count + 1];
             for (int r = 1; r <= n; r++) {
                 faceArea[Faces.FaceOfRegion[r]] += _regions.Regions[r].Area;
@@ -2175,7 +2226,7 @@ namespace Iroca
             var candidates = new List<(double d2, int region)>();
             double total = 0;
             for (int r = 1; r < selected.Length; r++) {
-                if (selected[r] || !wanted[MaterialOfRegion[r]]) {
+                if (selected[r] || !IsWanted(wanted, r)) {
                     continue;
                 }
                 if (skipBackground != null && skipBackground[r]) {
@@ -2217,7 +2268,7 @@ namespace Iroca
             var candidates = new List<(int region, double L, double ratio)>();
             double minL = double.MaxValue, maxL = double.MinValue, maxRatio = 1.0;
             for (int r = 1; r < selected.Length; r++) {
-                if (selected[r] || !wanted[MaterialOfRegion[r]]) {
+                if (selected[r] || !IsWanted(wanted, r)) {
                     continue;
                 }
                 if (skipBackground != null && skipBackground[r]) {

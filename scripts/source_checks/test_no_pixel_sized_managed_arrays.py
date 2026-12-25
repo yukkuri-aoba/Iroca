@@ -55,6 +55,12 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "面と色の組の数の大きさ(組ごとの画素の数)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new int[FaceOfRegion.Length]"):
         "領域の数の大きさ(領域ごとの、そろえる単位の番号)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new double[hist.Length]"):
+        "色の平面の升の数の大きさ(定数。余白のそばの領域を決め直すときの、ぼかした分布)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new int[hist.Length]"):
+        "色の平面の升の数の大きさ(定数。同じく、升ごとの山の番号)",
+    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[cellOfRegion.Length]"):
+        "領域の数の大きさ(余白のそばで決め直した領域の印)",
     ("Code/Core/Selection/Material/MaterialMap.cs", "new long[planeA.Length]"):
         "領域の数の大きさ(領域ごとの、同じ色とみなす升の番号)",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[selected.Length]"):

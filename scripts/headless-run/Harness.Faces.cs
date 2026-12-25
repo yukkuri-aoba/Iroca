@@ -182,6 +182,7 @@ namespace Iroca {
             CheckThinBlends(check);
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
+            CheckPaleClothOnMargin(check);
             CheckBroadBlend(check);
             CheckVividNeighbor(check);
             CheckEdgeShare(check);
@@ -1076,6 +1077,27 @@ namespace Iroca {
             name = "press", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)new Color32(px[y * w + x].r, px[y * w + x].g, px[y * w + x].b, 255), targetColor = new Color(0.15f, 0.4f, 0.5f),
             tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2((x + 0.5f) / w, (y + 0.5f) / h),
         };
+
+        // 広い純白の余白の上に、生成りの布・もっと淡い生成りの布・灰色の部品を離して置く。どちらの布を押しても両方を塗り、余白と灰色は塗らない。
+        // 余白の画素を素材の分布に数えると、淡い布が余白の仲間になって、押す所で範囲が変わる。余白を押したときは、余白と地続きの布かもしれないので、淡い布も塗る。
+        private static void CheckPaleClothOnMargin(Action<bool, string> check) {
+            const int N = 600;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                bool wide = x >= 50 && x < 550;
+                px[i] = wide && y >= 30 && y < 280 ? new Color32(247, 238, 226, 255) : wide && y >= 320 && y < 440 ? new Color32(252, 249, 244, 255)
+                    : x >= 60 && x < 160 && y >= 480 && y < 540 ? new Color32(147, 147, 147, 255) : new Color32(255, 255, 255, 255);
+            }
+            bool Moved(Color32[] painted, int x, int y) => painted[y * N + x].r != px[y * N + x].r;
+            foreach ((string name, int x, int y) in new[] { ("生成り", 300, 100), ("淡い生成り", 300, 380) }) {
+                Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, x, y));
+                check(Moved(painted, 300, 100) && Moved(painted, 300, 380), $"余白のそばの淡い布: {name}を押すと、2 枚とも塗る(生成り {Moved(painted, 300, 100)}・淡い生成り {Moved(painted, 300, 380)})");
+                check(!Moved(painted, 5, 5) && !Moved(painted, 100, 510), $"余白のそばの淡い布: {name}を押しても、余白と灰色の部品は塗らない(余白 {Moved(painted, 5, 5)}・灰色 {Moved(painted, 100, 510)})");
+            }
+            Color32[] ground = PaintByMaterial(px, N, N, PressAt(px, N, N, 5, 5));
+            check(Moved(ground, 5, 5) && Moved(ground, 300, 380), "余白のそばの淡い布: 余白を押すと、余白と、余白とほとんど同じ色の布を塗る");
+        }
 
         // 毛先だけ色の付いた黒い髪: 房(12 画素幅)ごとに、色の付き始めの高さが違う、輪郭の無い広い階調。毛先を押したとき、元でなだらかな所に、塗った色との段を作らない。
         private static void CheckBroadBlend(Action<bool, string> check) {
