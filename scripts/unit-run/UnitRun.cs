@@ -1863,6 +1863,27 @@ namespace Iroca.UnitRun {
             Check.True(UpdateCheck.MiniJson.Parse(new string('[', 10000) + new string(']', 10000)) == null, "deep nesting");
         }
 
+        // ─── OkLab.OklabToRgbInGamut（sRGB の範囲に収める） ───
+
+        // 同じ色相・同じ鮮やかさのまま明度をなだらかに上げていくと、範囲に収めた後の明るさも下がらない。暗い布を塗った濃淡に、元に無い暗い線を出さない。
+        public static void Gamut_DarkGradientStaysInOrder() {
+            float worst = 0f;
+            string where = "";
+            for (float hue = 0f; hue < 360f; hue += 0.5f) {
+                float a = 0.2f * Mathf.Cos(hue * Mathf.Deg2Rad), b = 0.2f * Mathf.Sin(hue * Mathf.Deg2Rad), before = 0f;
+                for (float light = 0.05f; light < 0.6f; light += 0.002f) {
+                    OkLab.OklabToRgbInGamut(light, a, b, out float red, out float green, out float blue, scaled: true);
+                    float shown = 255f * (0.2126f * red + 0.7152f * green + 0.0722f * blue);
+                    if (before - shown > worst) {
+                        worst = before - shown;
+                        where = $"hue {hue} light {light}";
+                    }
+                    before = shown;
+                }
+            }
+            Check.True(worst < 0.5f, $"brightness never drops ({worst} at {where})");
+        }
+
         // ─── ShadowColorMatch（影の色を塗り先に合わせる） ───
 
         private static readonly Color PaleBlue = new Color(0.676f, 0.851f, 0.998f);

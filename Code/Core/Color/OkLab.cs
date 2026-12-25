@@ -152,20 +152,23 @@ namespace Iroca {
         private const float GamutEps = 1e-4f;      // 線形値の丸め誤差として範囲内に数える幅
         private const int GamutBisectSteps = 14;   // 縮める率の分解能 1/16384(8 ビットの出力には十分)
 
-        private static bool InLinearGamut(float lr, float lg, float lb)
-            => lr >= -GamutEps && lr <= 1f + GamutEps
-            && lg >= -GamutEps && lg <= 1f + GamutEps
-            && lb >= -GamutEps && lb <= 1f + GamutEps;
+        private static bool InLinearGamut(float lr, float lg, float lb, float low)
+            => lr >= low && lr <= 1f + GamutEps
+            && lg >= low && lg <= 1f + GamutEps
+            && lb >= low && lb <= 1f + GamutEps;
 
+        // scaled(新しい選択): 下の端の許容を L³ に比例させる。線形の値は L の 3 乗で小さくなるので、固定の幅だと暗い色ほど許容が相対的に広い。青の色相は
+        // 範囲の境をほとんど沿うように走り、許容の広さで縮める率が大きく変わるので、暗い布を青く塗った濃淡に、元に無い段や 1 画素幅の線が出る。
         internal static void OklabToRgbInGamut(float L, float a, float b,
-            out float r, out float g, out float bb) {
+            out float r, out float g, out float bb, bool scaled = false) {
             OklabToLinear(L, a, b, out float lr, out float lg, out float lb);
-            if (!InLinearGamut(lr, lg, lb)) {
+            float low = scaled ? -GamutEps * L * L * L : -GamutEps;
+            if (!InLinearGamut(lr, lg, lb, low)) {
                 float lo = 0f, hi = 1f;
                 for (int it = 0; it < GamutBisectSteps; it++) {
                     float k = (lo + hi) * 0.5f;
                     OklabToLinear(L, a * k, b * k, out float tr, out float tg, out float tb);
-                    if (InLinearGamut(tr, tg, tb)) {
+                    if (InLinearGamut(tr, tg, tb, low)) {
                         lo = k;
                     } else {
                         hi = k;

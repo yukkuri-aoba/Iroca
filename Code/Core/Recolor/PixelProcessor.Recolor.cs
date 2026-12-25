@@ -570,13 +570,14 @@ namespace Iroca {
             public readonly float okClickGain;   // クリックした色を塗り先に合わせる彩度の倍率(1 で無効。AnchorIntentQLo のコメント)
             public readonly float okResidRho;    // 残りの揺れの頭打ちの幅 ρ(0 で無効。ResidualSoftLimitFrac のコメント)
             public readonly float formGain;      // 無彩パスの陰影の増幅率(FormGainFor)
+            public readonly bool scaledGamut;    // 色域に収めるときの許容を明度に合わせるか(OkLab.OklabToRgbInGamut)
             public RecolorParams(
                 float okMagScale, float okTa, float okTb, bool okGray, float okGa, float okGb,
                 float okSL, float okTL, float okSC, float okGateC, bool okSplitChroma, float okInvTC,
                 float valueBlend, float shadowDesaturation, float sS, float tR, float tG, float tB,
                 float washR, float washG, float washB, float washV, bool applyHighlightWash,
                 float achromaWeight, float achromaSampleWeight, float achromaLightWeight, float osat, bool hasRegL,
-                float okClickGain, float okResidRho, float okGateOpen, float formGain) {
+                float okClickGain, float okResidRho, float okGateOpen, float formGain, bool scaledGamut) {
                 this.okMagScale = okMagScale; this.okTa = okTa; this.okTb = okTb;
                 this.okGray = okGray; this.okGa = okGa; this.okGb = okGb;
                 this.okSL = okSL; this.okTL = okTL; this.okSC = okSC; this.okGateC = okGateC;
@@ -590,6 +591,7 @@ namespace Iroca {
                 this.okClickGain = okClickGain; this.okResidRho = okResidRho;
                 this.okGateOpen = okGateOpen;
                 this.formGain = formGain;
+                this.scaledGamut = scaledGamut;
             }
         }
 
@@ -755,7 +757,7 @@ namespace Iroca {
             }
 
             // sRGB の範囲を超えた色は、明度と色相を保ったまま彩度だけ縮める(OklabToRgbInGamut のコメント参照)。
-            OkLab.OklabToRgbInGamut(nL, na, nb, out float outR, out float outG, out float outB);
+            OkLab.OklabToRgbInGamut(nL, na, nb, out float outR, out float outG, out float outB, p.scaledGamut);
             Color result = new Color(Mathf.Clamp01(outR), Mathf.Clamp01(outG), Mathf.Clamp01(outB), 1f);
 
             // ハイライト合成 (P5 軸射影版・residual なし / 2026-05-26):

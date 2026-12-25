@@ -326,7 +326,7 @@ namespace Iroca {
                     zApplyWash, zAchromaWeight, zChromaSampleW,
                     ComputeAchromaLightWeight(ComputeAchromaSampleWeight(zone.sampleColor), zone.targetColor), zOsat, zHasRegL,
                     zClickGain, zResidRho, z.MaterialSelected ? GateOpen(zGateC, zSL) : 0f,
-                    z.MaterialSelected ? FormGainFor(zone.sampleColor, zone.targetColor, zValueBlend) : AchromaFormGain);
+                    z.MaterialSelected ? FormGainFor(zone.sampleColor, zone.targetColor, zValueBlend) : AchromaFormGain, z.MaterialSelected);
                 z.Params = rcParams;
                 z.RegLmid = zRegLmid;
                 z.RegRefs = zRegRefs;
