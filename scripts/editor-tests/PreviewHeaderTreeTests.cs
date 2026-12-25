@@ -187,7 +187,7 @@ namespace Iroca.EditorTests {
             Press(Q<Button>(header, "iroca-preview-header-smooth"));
             Assert.IsTrue(PreviewView.SmoothMagnify, "なめらかのボタンが写らない");
             Press(Q<Button>(header, "iroca-preview-header-reset"));
-            Assert.AreEqual(1f, View.previewZoom, "リセットで 100% に戻らない");
+            Assert.AreEqual(1f, View.previewZoom, "「100%」のボタンで 100% に戻らない");
             Assert.AreEqual(undoGroup, Undo.GetCurrentGroup(), "表示の設定の操作が Undo に載った");
         }
 

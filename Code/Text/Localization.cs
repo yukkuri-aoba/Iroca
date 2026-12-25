@@ -1519,9 +1519,10 @@ namespace Iroca {
             : "Only one zone is being previewed. This does not change what gets saved (every enabled zone is applied).";
 
         // ─────────────────────────────────────────────────────────────
-        // ズームのリセット（ズーム自体は Ctrl+スクロール。拡大後に初期表示へ戻す手段が無かった）
+        // ズームを 100% へ戻すボタン（ズーム自体は Ctrl+スクロール。拡大後に初期表示へ戻す手段が無かった）。
+        // 名前は「リセット」にしない。編集をすべて消すツールバーの「リセット」と見分けが付かないため。
         // ─────────────────────────────────────────────────────────────
-        public static string ZoomReset => IsJapanese ? "リセット" : "Reset";
+        public static string ZoomReset => "100%";
         public static string SmoothMagnify => IsJapanese ? "なめらか" : "Smooth";
         public static string SmoothMagnifyTooltip => IsJapanese
             ? "オン: 拡大したとき、画素の間をなめらかにつないで表示します（ゲームの中で近くから見たときの見え方に近くなります）。\nオフ: 1 画素ずつ四角く表示します（画素単位で確かめたいとき）。\n表示だけの設定で、色替えの結果は変わりません。"
