@@ -182,6 +182,7 @@ namespace Iroca {
             CheckThinBlends(check);
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
+            CheckWeaveOfPaleCloth(check);
             CheckPaleClothOnMargin(check);
             CheckBroadBlend(check);
             CheckVividNeighbor(check);
@@ -1118,6 +1119,29 @@ namespace Iroca {
                 }
             }
             check(painted[30 * W + 100].r != px[30 * W + 100].r && worst <= 16, $"輪郭の無い階調: 途中に段を作らない(元より増えた段 {worst} 階調)");
+        }
+
+        // 生成りの布に、ほとんど見えない明るい織り目がある。濃い色へ塗っても、織り目の明るさの差を、元の 2 倍より強めない。
+        private static void CheckWeaveOfPaleCloth(Action<bool, string> check) {
+            const int N = 160;
+            Color32 ground = new Color32(247, 238, 226, 255), thread = new Color32(252, 248, 241, 255);
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                bool cloth = x >= 20 && x < N - 20 && y >= 20 && y < N - 20;
+                px[i] = !cloth ? new Color32(60, 60, 64, 255) : x % 4 == 0 && y % 4 < 2 ? thread : ground;
+            }
+            double Light(Color32 c) {
+                OkLab.RgbToOklab(c.r, c.g, c.b, out float L, out _, out _);
+                return L;
+            }
+            foreach (Color target in new[] { new Color(0.15f, 0.4f, 0.5f), new Color(0.78f, 0.16f, 0.16f) }) {
+                ColorZone zone = PressAt(px, N, N, 82, 82);
+                zone.targetColor = target;
+                Color32[] painted = PaintByMaterial(px, N, N, zone);
+                double before = Light(thread) - Light(ground), after = Light(painted[80 * N + 80]) - Light(painted[82 * N + 82]);
+                check(painted[82 * N + 82].r != ground.r && after <= 2.0 * before, $"生成りの織り目: 塗っても、明るさの差が元の 2 倍より強くならない({after / before:F2} 倍)");
+            }
         }
 
         // 明るい髪の中の、2 画素幅の影の線が、茶色の部品に突き当たる。影の線の色は髪と茶色の混ざりに見えるが、線の先端だけ塗り方が変わらない(ぼけた境ではない)。

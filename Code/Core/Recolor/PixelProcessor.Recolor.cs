@@ -22,6 +22,9 @@ namespace Iroca {
         // tL<0.5 の暗いターゲットだけ明部(スペキュラ)が白へ暴走せず tL×MULT に収まる。暗い色を
         // ターゲットにしても出力がその暗さに収まるための既定挙動。
         private const float HighlightLMult = 2.0f;
+        // 新しい選択で、明るい側を写すときの、サンプルから白までの明度の幅の下限。白に近い布(生成り)は白までの幅がごく狭く、そのまま写すと、元ではほとんど見えない
+        // 織り目の明るさの差が 3 倍以上に強まるので、幅がこれより狭ければ、明るい側の上端を同じ割合だけ塗り先の明るさへ寄せる。
+        private const float HighlightSpanMin = 0.12f;
 
         // 彩度の写し方(2026-10-24): 画素の彩度 oC を、明度の 2 区間リマップと同じ折れ線で予想できる分 Ĉ と残り oC − Ĉ に分ける。
         //   Ĉ = sC·oL/sL(oL ≤ sL: 陰影・黒との混色) / sC·(1 − oL)/(1 − sL)(oL > sL: 白との混色)
@@ -694,6 +697,9 @@ namespace Iroca {
             // スペキュラが白へ暴走せず tL×MULT に収まる(暗い色ターゲットの出力をその暗さに収める)。
             // tL≥0.5 では topL=1 = 従来どおり(中〜明ターゲットは完全 no-op)。
             float topL = Mathf.Min(1f, okTL * HighlightLMult);
+            if (p.scaledGamut && 1f - okSL < HighlightSpanMin) {
+                topL = okTL + (topL - okTL) * (1f - okSL) / HighlightSpanMin;
+            }
             float remapL = oL <= okSL
                 ? (oL / Mathf.Max(okSL, 1e-4f)) * okTL
                 : okTL + (oL - okSL) / Mathf.Max(1f - okSL, 1e-4f) * (topL - okTL);
