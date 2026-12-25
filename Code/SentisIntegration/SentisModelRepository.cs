@@ -503,7 +503,7 @@ namespace Iroca.SentisIntegration {
                     }
                 }
             } catch (Exception e) {
-                IrocaLog.Detail(LogText.AiTempFolderNotDeleted, e);
+                IrocaLog.Warning(LogText.AiTempFolderNotDeleted(TempImportDirPrefix), e);
             }
         }
 

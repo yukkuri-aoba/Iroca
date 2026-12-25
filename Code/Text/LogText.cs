@@ -284,9 +284,9 @@ namespace Iroca {
             ? $"変換した AI モデルを保存できませんでした（次に使うときにもう一度変換します）: {path}"
             : $"The converted AI model could not be saved (it will be converted again the next time): {path}";
 
-        public static string AiTempFolderNotDeleted => Ja
-            ? "AI モデルの変換に使った一時フォルダを消せませんでした。"
-            : "A temporary folder used to convert the AI model could not be deleted.";
+        public static string AiTempFolderNotDeleted(string prefix) => Ja
+            ? $"AI モデルの変換に使った一時フォルダを消せませんでした。名前が {prefix} で始まるフォルダは、手で消してかまいません。"
+            : $"A temporary folder used to convert the AI model could not be deleted. You can delete the folders whose names start with {prefix} by hand.";
 
         // ───────────── 開発者向け ─────────────
 
