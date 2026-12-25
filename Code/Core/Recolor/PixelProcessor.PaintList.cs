@@ -74,6 +74,28 @@ namespace Iroca {
                 return list;
             }
 
+            /// <summary>
+            /// 積んだものを、行の順(行の中は積んだ順)に 1 本の並びへまとめる。判定は 1 行ぶんを続けて積み、starts[r + 1] に行 r で積んだ数を書いておく
+            /// (rows 行の全部。大きさ rows + 1)。ここで starts を「行 r は [starts[r], starts[r + 1])」に直す。rowOf は要素の行の番号。
+            /// </summary>
+            internal PaintList<T> BuildByRow(int* starts, int rows, Func<T, int> rowOf) {
+                starts[0] = 0;
+                for (int r = 0; r < rows; r++) {
+                    starts[r + 1] = checked(starts[r] + starts[r + 1]);
+                }
+                var list = new PaintList<T>(starts[rows]);
+                T* dst = list.Items;
+                foreach (var c in _chunks) {
+                    for (int k = 0; k < c.Count;) {
+                        int r = rowOf(c.Items[k]), n = starts[r + 1] - starts[r];
+                        long bytes = (long)n * sizeof(T);
+                        Buffer.MemoryCopy(c.Items + k, dst + starts[r], bytes, bytes);
+                        k += n;
+                    }
+                }
+                return list;
+            }
+
             public void Dispose() {
                 foreach (var c in _chunks) {
                     if (c.Items != null) {

@@ -55,7 +55,8 @@ namespace Iroca {
             internal PaintList<EdgePaint> Decontam;       // デコンタミの縁(混色帯モード・デコンタミ無効では null)
             internal StatsAnalysis Stats;
             internal PaintList<MixPaint> Mix;              // 混色帯の並び(混色帯が走らなければ null)
-            internal int MixMinX, MixMinY, MixMaxX, MixMaxY; // 混色帯が書いた範囲(mixAlpha を作り直す範囲)
+            internal int MixMinX, MixMinY, MixMaxX, MixMaxY; // 混色帯が書いた範囲
+            internal PaintList<int> MixRows;              // Mix は行の順・行の中は左から順で、行 MixMinY + r は [r] 番目から [r + 1] 番目の手前まで(混色帯が走らなければ null)
             internal PaintList<EdgePaint> Fringe;         // 無彩のフチ消し(走らなければ null)
             internal SampledBand Band;                    // 操作中に元の解像度の地図から引いた境の帯(それ以外の道・まだ引いていないなら null)
 
@@ -90,7 +91,7 @@ namespace Iroca {
 
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
             internal override long Bytes =>
-                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Band?.Bytes ?? 0)
+                (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (MixRows?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Band?.Bytes ?? 0)
                 + (RegMid?.Bytes ?? 0) + (RegUp?.Bytes ?? 0);
 
             internal override void Release() {
@@ -100,6 +101,7 @@ namespace Iroca {
                 Strength?.Release();
                 Decontam?.Release();
                 Mix?.Release();
+                MixRows?.Release();
                 Fringe?.Release();
                 Band?.Release();
                 RegMid?.Release();
@@ -108,6 +110,7 @@ namespace Iroca {
                 Strength = null;
                 Decontam = null;
                 Mix = null;
+                MixRows = null;
                 Fringe = null;
                 Band = null;
                 RegMid = null;
@@ -211,9 +214,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 控えの混色帯の並びから、混色帯の被覆率 mixAlpha を作り直す(解析が書いたのと同じ値)。解析は範囲の全画素に −1 を書き、
-        /// 並べた画素に被覆率(元の色のままの画素は 0)か「素材そのもの」の印を書いた。同じ画素に印と被覆率を続けて書くことがあり、
-        /// 後に書いた方が残るので、並びの順に 1 本で書く(並びは数万件まで)。
+        /// 混色帯の並びから、画像の大きさの被覆率 mixAlpha を作る(範囲の全画素を −1 にしてから、並べた画素の値を書く)。デバッグの記録だけが使う。
         /// </summary>
         private static void RestoreMixAlpha(StageMemo memo, float* mixAlpha, int w, ParallelOptions po) {
             int x0 = memo.MixMinX, x1 = memo.MixMaxX;
@@ -228,8 +229,7 @@ namespace Iroca {
             var list = memo.Mix;
             MixPaint* items = list.Items;
             for (int k = 0; k < list.Count; k++) {
-                MixPaint e = items[k];
-                mixAlpha[e.Index] = e.Kind == MixPaintMaterial ? MixAsMaterial : e.Alpha;
+                mixAlpha[items[k].Index] = items[k].Alpha;
             }
         }
     }

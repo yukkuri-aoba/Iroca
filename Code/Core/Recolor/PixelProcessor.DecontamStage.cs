@@ -97,7 +97,10 @@ namespace Iroca {
                     if ((!zMixMode && !z.MaterialSelected) || debug != null) {
                         aaMask = z.Buffers.DecontamAaMask = s_boolPool.Rent(len);
                     }
-                    decontaminatedPixels = z.Buffers.DecontamPixels = s_color32Pool.Rent(len);
+                    // 混色帯モードと新しい選択では、縁の色は混色の段が、塗る画素の数だけ借りて書く(MixtureBandStage)。
+                    if (!zMixMode && !z.MaterialSelected) {
+                        decontaminatedPixels = z.Buffers.DecontamPixels = s_color32Pool.Rent(len);
+                    }
                     PaintDecontamination(z.Memo.Decontam, aaMask, decontaminatedPixels, len, zone.targetColor, run.Po);
                     run.Sub.Mark(SpDecontam);
                     debug?.RecordDecontamination(zone.id, ToManaged(aaMask, len), w, h);

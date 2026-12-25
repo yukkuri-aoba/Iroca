@@ -48,7 +48,10 @@ namespace Iroca {
                 float* zRegMidMap = z.RegMidMap;
                 float* zRegUpMap = z.RegUpMap;
                 int rcMinX = z.RcMinX, rcMinY = z.RcMinY, rcMaxX = z.RcMaxX, rcMaxY = z.RcMaxY;
-                float* mixAlphaLocal = z.MixAlpha;
+                // 混色の割合は、並び(StageMemo.Mix)を行ごとに左から引く。混色の画素の色も、並びと同じ順にある。
+                int* mixRows = z.Memo.MixRows != null ? z.Memo.MixRows.Items : null;
+                MixPaint* mixList = mixRows != null ? z.Memo.Mix.Items : null;
+                int mixMinY = z.Memo.MixMinY;
                 // 境の帯(新しい選択)の選んでいない升の画素は、混ぜ直す。
                 BandPixels band = MaterialBandOf(run, z, needSources: rcMaxX >= 0);
                 bool remixActive = band.Active;
@@ -104,12 +107,26 @@ namespace Iroca {
                         Color32 lastOut = default;
                         // 縁の T_eff − T も、直前の縁の画素と白側の余白が同じなら使い回す(成分ごとに同じ値なので)。
                         float lastEdgeUp = float.NaN, edgeDR = 0f, edgeDG = 0f, edgeDB = 0f;
+                        int mixAt = 0, mixEnd = 0, mixNext = -1;
+                        if (mixRows != null) {
+                            mixAt = mixRows[y - mixMinY];
+                            mixEnd = mixRows[y - mixMinY + 1];
+                            mixNext = mixAt < mixEnd ? mixList[mixAt].Index : -1;
+                        }
                         for (int x = rcMinX; x <= rcMaxX; x++) {
                             int i = rowOff + x;
                             float s = strengthForRecolor[i];
                             // 色移りの升の画素は、混色帯・淡い地・縁の置き換えでなく、下の混ぜ直し(色移りの式)で塗る(二重に掛けない)。
                             bool tintPx = remixActive && band.IsTint(i);
-                            float maRaw = mixAlphaLocal != null && !tintPx ? mixAlphaLocal[i] : -1f;
+                            float maRaw = -1f;
+                            int mixColorAt = 0;
+                            if (i == mixNext) {
+                                if (!tintPx) {
+                                    maRaw = mixList[mixAt].Alpha;
+                                    mixColorAt = mixAt;
+                                }
+                                mixNext = ++mixAt < mixEnd ? mixList[mixAt].Index : -1;
+                            }
                             // 淡い地の被覆率で弱めた画素: 強さの代わりに倍率でふつうの経路を塗る(縁の置き換えも使わない)。
                             bool pgSelf = false;
                             if (maRaw >= MixSelfBase) {
@@ -136,7 +153,7 @@ namespace Iroca {
                                 float ma = maRaw;
                                 float a = ma < room ? ma : room;
                                 if (a > 0f) {
-                                    Color32 mo = originalPixels[i], mt = decontaminatedLocal[i];
+                                    Color32 mo = originalPixels[i], mt = decontaminatedLocal[mixColorAt];
                                     if (a >= ma && claimedNow <= 0.0001f) {
                                         pixels[i] = mt;
                                     } else {

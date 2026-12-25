@@ -230,7 +230,7 @@ namespace Iroca {
             // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。境の帯も元の解像度の地図から引き、縮小の画素への写し
             // (SampledBand)を段の控えに持つ(MaterialBandOf)。Band・BandKnown は元の解像度の帯を指す。
             public bool BandFromFull;
-            // 混色帯の被覆率(AnalyzeMixtureBand の出力。混色帯モードのゾーンだけ)。解析が書いた範囲だけを合成の段が読む。
+            // 混色帯の被覆率(AnalyzeMixtureBand が書き、淡い地の段が読む。混色帯モードのゾーンだけ)。解析が終わったら返す。後の段は並びの方(StageMemo.Mix)を読む。
             // この 2 つも、ゾーンの中で書いてから読み、ゾーンの後に読む所は無い。2026-11-13 まで 1 回の処理の終わりまで
             // 持っていたので、続くゾーンの選択の間も寝ていた(4K で最大 80MB・8K で最大 320MB)。
             public float* MixAlpha;
@@ -240,6 +240,11 @@ namespace Iroca {
 
             public float* MixAlphaOrRent(int len) =>
                 MixAlpha != null ? MixAlpha : (MixAlpha = s_floatPool.Rent(len));
+
+            public void ReturnMixAlpha() {
+                s_floatPool.Return(MixAlpha);
+                MixAlpha = null;
+            }
 
             public void ReturnAll() {
                 if (MaskExcluded != null) {
@@ -324,7 +329,7 @@ namespace Iroca {
             public RecolorParams Params;
             public float RegLmid;
             public float* RegMidMap, RegUpMap;
-            // 混色帯: 再着色する範囲(画素が無ければ RcMaxX < 0)と、帯の被覆率(帯が無ければ null。指す先は ZoneBuffers)。
+            // 混色帯: 再着色する範囲(画素が無ければ RcMaxX < 0)と、画像の大きさの形に直した帯の被覆率(デバッグの記録があるときだけ。無ければ null。指す先は ZoneBuffers)。
             public int RcMinX, RcMinY, RcMaxX, RcMaxY;
             public float* MixAlpha;
             // 段の控え(判定の結果。OpenStageMemo が用意し、CloseStageMemo が選択キャッシュへ戻すか手放す)。

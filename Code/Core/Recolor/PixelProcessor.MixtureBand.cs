@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -423,13 +424,14 @@ namespace Iroca {
         }
 
         // MixPaint.Kind: 素材が乗っていない(元の色のまま)/ 近くの素材色 F で塗る / ゾーンの素材色で塗る /
-        // 塗らない「素材そのもの」の印(mixAlpha = MixAsMaterial。段の控えから mixAlpha を作り直すため。RestoreMixAlpha)。
+        // 塗らない「素材そのもの」の印(Alpha = MixAsMaterial。合成の段が全強度で塗る)。
         private const byte MixPaintKeep = 0, MixPaintLocal = 1, MixPaintZone = 2, MixPaintMaterial = 3;
 
         /// <summary>
         /// 混色帯の塗り(塗り先で決まる最後の式)。解析が並べた画素ごとに、素材色 F を再着色した F'(パイプラインが素材の内側を
         /// 塗るのと同じ RecolorPixel)で mixedPixels[i] = p + α·(F'−F) を書く。素材が乗っていない画素は元の色のまま。
         /// zoneMaterial と regLmid は解析に渡したものと同じ(ゾーンの素材色 F とその F' に使う)。
+        /// 色は画素の番号でなく並びの順に書く(mixedPixels は並びの数の大きさ。<see cref="StageMemo.MixRows"/>)。
         /// </summary>
         private static void PaintMixtureBand(PaintList<MixPaint> plan, Color32* originalPixels, Color32* mixedPixels,
                                              in RecolorParams rc, float regLmid, Color zoneMaterial, ParallelOptions po) {
@@ -456,10 +458,9 @@ namespace Iroca {
                     if (e.Kind == MixPaintMaterial) {
                         continue;   // 素材そのもの(mixAlpha の印だけで、ここでは塗らない)
                     }
-                    int i = e.Index;
-                    Color32 op = originalPixels[i];
+                    Color32 op = originalPixels[e.Index];
                     if (e.Kind == MixPaintKeep) {
-                        mixedPixels[i] = op;
+                        mixedPixels[k] = op;
                         continue;
                     }
                     if (e.Kind == MixPaintSelf) {
@@ -470,13 +471,77 @@ namespace Iroca {
                         ? RecolorPixel(fRb, fGb, fBb, Mathf.Max(fRb, Mathf.Max(fGb, fBb)) / 255f, 1f, in rcL, e.RegL, e.RegU)
                         : zTo;
                     float alpha = e.Alpha;
-                    mixedPixels[i] = new Color32(
+                    mixedPixels[k] = new Color32(
                         (byte)Mathf.Clamp(Mathf.RoundToInt(op.r + alpha * (fTo.r - fRb)), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(op.g + alpha * (fTo.g - fGb)), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(op.b + alpha * (fTo.b - fBb)), 0, 255),
                         op.a);
                 }
             });
+        }
+
+        /// <summary>
+        /// 混色帯の並びを、行の順(行の中は左から順)に並べ直し、行 minY + r の始まりの番号を starts[r] に入れる(<see cref="StageMemo.MixRows"/>)。渡した並びは返す。
+        /// 同じ画素が続けて 2 つあれば後の方だけを残す(「素材そのもの」の印の後で、混色と分かった画素)。
+        /// 渡す並びは、1 行の中では、左から順の続きがいくつかつながった形(混色帯の解析の分と、淡い地の分)。
+        /// </summary>
+        private static PaintList<MixPaint> OrderByRow(PaintList<MixPaint> list, int w, int minY, int rows, out PaintList<int> starts) {
+            int n = list.Count;
+            MixPaint* src = list.Items;
+            starts = new PaintList<int>(rows + 1);
+            int* at = starts.Items;
+            new Span<int>(at, rows + 1).Clear();
+            for (int k = 0; k < n; k++) {
+                at[src[k].Index / w - minY + 1]++;
+            }
+            for (int r = 0; r < rows; r++) {
+                at[r + 1] += at[r];
+            }
+            var sorted = new PaintList<MixPaint>(n);
+            MixPaint* dst = sorted.Items;
+            for (int k = 0; k < n; k++) {
+                dst[at[src[k].Index / w - minY]++] = src[k];
+            }
+            list.Release();
+            // ここで at[r] は行 r の終わり。行ごとに続きを混ぜ合わせ、重なりを詰めながら、始まりに直す。
+            var scratch = new List<MixPaint>();
+            int kept = 0, first = 0;
+            for (int r = 0; r < rows; r++) {
+                int end = at[r];
+                MergeRuns(dst + first, end - first, scratch);
+                at[r] = kept;
+                for (int k = first; k < end; k++) {
+                    if (k + 1 == end || dst[k + 1].Index != dst[k].Index) {
+                        dst[kept++] = dst[k];
+                    }
+                }
+                first = end;
+            }
+            at[rows] = kept;
+            return sorted;
+        }
+
+        // 番号の小さい順の続きがいくつかつながった並びを、1 本の小さい順に混ぜ合わせる(同じ番号は元の順のまま)。
+        private static void MergeRuns(MixPaint* items, int n, List<MixPaint> scratch) {
+            for (int mid = 1; mid < n; mid++) {
+                if (items[mid].Index >= items[mid - 1].Index) {
+                    continue;
+                }
+                // [0, mid) は小さい順。続く [mid, end) を後ろから差し込む。
+                int end = mid + 1;
+                while (end < n && items[end].Index >= items[end - 1].Index) {
+                    end++;
+                }
+                scratch.Clear();
+                for (int k = mid; k < end; k++) {
+                    scratch.Add(items[k]);
+                }
+                int a = mid - 1, to = end - 1;
+                for (int b = scratch.Count - 1; b >= 0; to--) {
+                    items[to] = a >= 0 && items[a].Index > scratch[b].Index ? items[a--] : scratch[b--];
+                }
+                mid = end - 1;
+            }
         }
 
         /// <summary>
@@ -950,7 +1015,7 @@ namespace Iroca {
                                     // ことを条件にするので選択の外側へは広がらない(境界の外の画素は外向きの方向に選択が無い)。
                                     if (!isSolid && ((st > 0f && !orientFree) || (thinBits != null && (thinBits[y * wpr + kw] & xBit) != 0) || IsEnclosedBySelection(sb, wpr, x, y, w, h, B))) {
                                         mixAlpha[i] = MixAsMaterial;
-                                        chunk.Add(new MixPaint { Index = i, Kind = MixPaintMaterial });
+                                        chunk.Add(new MixPaint { Index = i, Alpha = MixAsMaterial, Kind = MixPaintMaterial });
                                     }
                                     continue;
                                 }
@@ -1043,63 +1108,105 @@ namespace Iroca {
         /// 新しい選択の、混色帯モードでないゾーン(白・灰・黒の布など。色度で被覆率を測れない)の縁。強さが 0 と 1 の間の画素 p を、近く(±radius)の全部塗る画素の
         /// 色 F と塗らない画素の色 B の混ざりとみて、p が 2 色の混ざりと言えれば(<see cref="OnMixtureLine"/>)その割合を、言えなければ選択が決めた強さを α として、p + α·(F' − F) で塗る
         /// (F' は F を素材の内側と同じに再着色した色)。素材の色も塗り先の色も近くから取るので、部品ごとに明るさの違う布でも、縁が内側と続く。
+        /// 塗る画素は全体のごく一部なので、画像の大きさの配列には書かず、左から順に plan へ並べる。rowCount[y − minY + 1] は行 y で並べた数。
         /// </summary>
         private static void AnalyzeShareEdges(Color32* px, float* strength, int w, int h, int radius,
             float* regMidMap, float* regUpMap, float regLmid, bool* includedPx,
-            PaintListBuilder<MixPaint> plan, float* mixAlpha, int minX, int minY, int maxX, int maxY, bool* maskExcluded, BandPixels interiorMix, ParallelOptions po) {
+            PaintListBuilder<MixPaint> plan, int* rowCount, int minX, int minY, int maxX, int maxY, bool* maskExcluded, BandPixels interiorMix, ParallelOptions po) {
             RowLoop.For(minY, maxY + 1, po, plan.NewChunk, (y, chunk) => {
-                int row = y * w;
-                new Span<float>(mixAlpha + row + minX, maxX - minX + 1).Fill(-1f);
-                int* solid = stackalloc int[Mathf.Max((2 * radius + 1) * (2 * radius + 1), 8 * ThinEdgeReach)];
+                int row = y * w, before = chunk.Count;
+                // 窓は列ごとに数えて覚えておき、隣の画素の窓と重なる列は使い回す(縁の画素は左右に続くことが多い)。
+                int side = 2 * radius + 1, y0 = Mathf.Max(0, y - radius), y1 = Mathf.Min(h - 1, y + radius);
+                EdgeColors* columns = stackalloc EdgeColors[side];
+                for (int k = 0; k < side; k++) {
+                    columns[k].X = -1;
+                }
                 for (int x = minX; x <= maxX; x++) {
                     int i = row + x;
                     float s = strength[i];
                     if (!(s > 0f) || s >= DecontaminationInteriorThreshold || !interiorMix.MayAdjust(i) || (includedPx != null && includedPx[i])) {
                         continue;
                     }
-                    int solidN = 0, groundN = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
-                    for (int yy = Mathf.Max(0, y - radius); yy <= Mathf.Min(h - 1, y + radius); yy++) {
-                        for (int xx = Mathf.Max(0, x - radius); xx <= Mathf.Min(w - 1, x + radius); xx++) {
-                            int j = yy * w + xx;
-                            Color32 c = px[j];
-                            if (strength[j] >= DecontaminationInteriorThreshold) {
-                                solid[solidN++] = j;
-                                fr += c.r; fg += c.g; fb += c.b;
-                            } else if (strength[j] <= 0f && c.a > 0 && (maskExcluded == null || !maskExcluded[j])) {
-                                groundN++;
-                                br += c.r; bg += c.g; bb += c.b;
+                    var near = new EdgeColors { Mid = float.PositiveInfinity };
+                    int x0 = Mathf.Max(0, x - radius), x1 = Mathf.Min(w - 1, x + radius);
+                    for (int xx = x0, at = x0 % side; xx <= x1; xx++) {
+                        EdgeColors* c = columns + at;
+                        if (c->X != xx) {
+                            *c = new EdgeColors { X = xx, Mid = float.PositiveInfinity };
+                            for (int j = y0 * w + xx, end = y1 * w + xx; j <= end; j += w) {
+                                float q = strength[j];
+                                if (q >= DecontaminationInteriorThreshold) {
+                                    c->AddSolid(px[j], j, regMidMap, regUpMap);
+                                } else if (q <= 0f && px[j].a > 0 && (maskExcluded == null || !maskExcluded[j])) {
+                                    c->AddGround(px[j]);
+                                }
                             }
                         }
+                        near.Add(c);
+                        at = at + 1 == side ? 0 : at + 1;
                     }
                     // 数画素かけてぼけた縁の外寄りでは、全部塗る画素が窓の外にある。輪を 1 画素ずつ広げて、最初に見つかった輪から取る。
-                    for (int d = radius + 1; solidN == 0 && d <= ThinEdgeReach; d++) {
+                    for (int d = radius + 1; near.SolidN == 0 && d <= ThinEdgeReach; d++) {
                         for (int yy = Mathf.Max(0, y - d); yy <= Mathf.Min(h - 1, y + d); yy++) {
                             int step = yy == y - d || yy == y + d ? 1 : 2 * d;     // 上下の端の行は全部、ほかの行は左右の端だけ
                             for (int xx = x - d; xx <= x + d; xx += step) {
-                                if (xx < 0 || xx >= w || !(strength[yy * w + xx] >= DecontaminationInteriorThreshold)) {
-                                    continue;
+                                int j = yy * w + xx;
+                                if (xx >= 0 && xx < w && strength[j] >= DecontaminationInteriorThreshold) {
+                                    near.AddSolid(px[j], j, regMidMap, regUpMap);
                                 }
-                                Color32 c = px[yy * w + xx];
-                                solid[solidN++] = yy * w + xx;
-                                fr += c.r; fg += c.g; fb += c.b;
                             }
                         }
                     }
-                    if (solidN == 0) {
+                    if (near.SolidN == 0) {
                         continue;   // 近くに全部塗る画素が無い(素材そのものが細い)。強さのぶんだけ、ふつうの経路で塗る
                     }
-                    float fR = (float)fr / solidN, fG = (float)fg / solidN, fB = (float)fb / solidN, alpha = s;
-                    if (groundN > 0) {
-                        float bR = (float)br / groundN, bG = (float)bg / groundN, bB = (float)bb / groundN;
+                    float fR = (float)near.FR / near.SolidN, fG = (float)near.FG / near.SolidN, fB = (float)near.FB / near.SolidN, alpha = s;
+                    if (near.GroundN > 0) {
+                        float bR = (float)near.BR / near.GroundN, bG = (float)near.BG / near.GroundN, bB = (float)near.BB / near.GroundN;
                         if (OnMixtureLine(px[i], fR, fG, fB, bR, bG, bB, out float t)) {
                             alpha = Mathf.Clamp01(t);
                         }
                     }
-                    chunk.Add(LocalMixPaint(i, alpha, fR, fG, fB, solid, solidN, regMidMap, regUpMap, regLmid, true));
-                    mixAlpha[i] = alpha;
+                    bool hasMapL = near.Mid < float.PositiveInfinity;
+                    chunk.Add(LocalMixPaint(i, alpha, fR, fG, fB, hasMapL ? near.Mid : regLmid, hasMapL && regUpMap != null ? near.Up : AchromaFormOffset));
                 }
+                rowCount[y - minY + 1] = chunk.Count - before;
                 return chunk;
             }, _ => { });
+        }
+
+        // AnalyzeShareEdges の窓(か、その 1 列)の集計: 全部塗る画素と塗らない画素の数と色の和、全部塗る画素の領域の明るさ。明るさは、並びの順に依らないように、
+        // 領域の地図の値(明るさ・上端)が最小の画素から引く(LocalMixPaint の orientFree と同じ)。地図の値がある画素が無ければ Mid は無限大。
+        private struct EdgeColors {
+            public int X;       // 列の番号(列の集計だけ)
+            public int SolidN, FR, FG, FB, GroundN, BR, BG, BB;
+            public float Mid, Up;
+
+            public void AddSolid(Color32 c, int j, float* regMidMap, float* regUpMap) {
+                SolidN++;
+                FR += c.r; FG += c.g; FB += c.b;
+                if (regMidMap != null && regMidMap[j] >= 0f) {
+                    TakeDarker(regMidMap[j], regUpMap != null ? regUpMap[j] : 0f);
+                }
+            }
+
+            public void AddGround(Color32 c) {
+                GroundN++;
+                BR += c.r; BG += c.g; BB += c.b;
+            }
+
+            public void Add(EdgeColors* c) {
+                SolidN += c->SolidN; FR += c->FR; FG += c->FG; FB += c->FB;
+                GroundN += c->GroundN; BR += c->BR; BG += c->BG; BB += c->BB;
+                TakeDarker(c->Mid, c->Up);
+            }
+
+            private void TakeDarker(float mid, float up) {
+                if (mid < Mid || (mid == Mid && up < Up)) {
+                    Mid = mid;
+                    Up = up;
+                }
+            }
         }
 
         // 色 p が、素材 f と背景 b を通る直線の上にあるか(ずれの許しと両端の差は RegionMap.OnMixtureSegment と同じ)。t は f の割合で、1 を超えるのは素材より背景から
@@ -1138,15 +1245,17 @@ namespace Iroca {
                 }
             }
             bool hasMapL = regMidMap != null && regMidMap[fAt] >= 0f;
-            return new MixPaint {
-                Index = i, Alpha = alpha, Kind = MixPaintLocal,
-                FR = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
-                FG = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
-                FB = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
-                RegL = hasMapL ? regMidMap[fAt] : regLmid,
-                RegU = hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset,
-            };
+            return LocalMixPaint(i, alpha, r, g, b, hasMapL ? regMidMap[fAt] : regLmid, hasMapL && regUpMap != null ? regUpMap[fAt] : AchromaFormOffset);
         }
+
+        private static MixPaint LocalMixPaint(int i, float alpha, float r, float g, float b, float regL, float regU) => new MixPaint {
+            Index = i, Alpha = alpha, Kind = MixPaintLocal,
+            FR = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+            FG = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+            FB = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+            RegL = regL,
+            RegU = regU,
+        };
 
         // 矩形(両端を含む)の、bits の立っている画素の中に、強さが 0 の画素があるか。
         private static bool AnyUnpainted(ulong* bits, float* strength, int wpr, int w, int x0, int y0, int x1, int y1) {
