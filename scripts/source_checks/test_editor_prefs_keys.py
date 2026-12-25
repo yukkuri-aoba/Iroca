@@ -72,6 +72,8 @@ PREFS_KEYS = {
     "Iroca.AutoTune.PickNeedsAiNotified",
     "Iroca.Burst.CompileFailed",
     "Iroca.Sentis.RestartRecommended",
+    # 2026-12-25 追加: AI のモデルのファイルの中身の目印(同じ Unity の間、読み直しのたびに全体を読まない)
+    "Iroca.ModelContentTag.",            # + ファイルのパス
 }
 
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)

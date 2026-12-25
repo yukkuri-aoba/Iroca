@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Iroca.EditorTests {
@@ -151,6 +152,57 @@ namespace Iroca.EditorTests {
                 Assert.AreNotEqual(bigFirst, bigAfter, "大きいファイルで、書き換える前に計算した印を使った");
                 Assert.AreEqual(bigAfter, Prefetched());
             } finally {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Test]
+        public void ContentTag_IsKeptAcrossReloads_OnlyWhileTheFileIsUnchanged() {
+            // 同じ Unity の間は、目印をファイルの状態と組で覚え、再読み込みのたびに 44MB の全体を読み直さない。状態が違えば
+            // 覚えた目印を使わず、中身の全体から計算し直す。覚えた目印を使ったかは、覚えた値を書き換えて見分ける。
+            var repo = Repository();
+            var cachePathFor = Method(repo, "CachePathFor");
+            var prefetch = Method(repo, "PrefetchContentTag");
+            var pending = (System.Collections.IDictionary)repo
+                .GetField("s_prefetchedTags", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+            Assert.IsNotNull(pending, "s_prefetchedTags が見つからない（名前を変えたらこのテストも直す）");
+            string dir = Path.Combine(Path.GetTempPath(), "iroca_onnx_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string onnx = Path.Combine(dir, TestStem() + ".onnx");
+            string key = (string)Method(repo, "SessionTagKey").Invoke(null, new object[] { onnx });
+            try {
+                var when = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                var bytes = new byte[3 * 1024 * 1024];
+                void Write(int seed) {
+                    new System.Random(seed).NextBytes(bytes);
+                    File.WriteAllBytes(onnx, bytes);
+                    File.SetLastWriteTimeUtc(onnx, when);
+                }
+                string Prefetched() {
+                    prefetch.Invoke(null, new object[] { onnx });
+                    ((System.Threading.Tasks.Task)pending[onnx]).Wait();
+                    return Path.GetFileName((string)cachePathFor.Invoke(null, new object[] { onnx }));
+                }
+
+                Write(1);
+                string first = Prefetched();
+                // 覚えるのはメインスレッドへ回してから(ほかの仕事が先に積まれていると 1 回では回り切らない)。
+                for (int i = 0; i < 100 && SessionState.GetString(key, "") == ""; i++) {
+                    PreviewJobMainThread.Drain();
+                    System.Threading.Thread.Sleep(2);
+                }
+                string kept = SessionState.GetString(key, "");
+                Assert.IsNotEmpty(kept, "計算した目印を覚えていない");
+                StringAssert.Contains(kept.Split('|')[0], first, "計算した目印を覚えていない");
+                SessionState.SetString(key, "0badf00d|" + kept.Split('|')[1]);
+                StringAssert.Contains("0badf00d", Prefetched(), "ファイルが同じなのに、覚えた目印を使わない");
+
+                Write(2);   // 同じ大きさ・同じ時刻で中身だけ違う
+                string second = Prefetched();
+                StringAssert.DoesNotContain("0badf00d", second, "ファイルが替わったのに、覚えた目印を使った");
+                Assert.AreNotEqual(first, second);
+            } finally {
+                SessionState.EraseString(key);
                 Directory.Delete(dir, recursive: true);
             }
         }

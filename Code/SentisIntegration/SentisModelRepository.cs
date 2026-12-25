@@ -98,8 +98,9 @@ namespace Iroca.SentisIntegration {
         const int SampleBlockCount = 16;
 
         /// <summary>
-        /// ファイルの状態(大きさ・作成と更新の時刻と、中身の見本の SHA-256)。先に計算した目印を、計算した後でファイルが
-        /// 書き換えられていないかを確かめるためだけに使い、目印の代わりにはしない(ドメインをまたいで覚えない)。
+        /// ファイルの状態(大きさ・作成と更新の時刻と、中身の見本の SHA-256)。計算してある目印を、その後でファイルが
+        /// 書き換えられていないかを確かめるためだけに使い、目印の代わりにはしない。目印と組で覚えるのは、同じ Unity の間だけ
+        /// (<see cref="KeepTagForSession"/>。Unity を起動し直したら、中身の全体から計算し直す)。
         /// 時刻と大きさだけにしないのは、以前、更新時刻で有効かを見ていて、ONNX を元の時刻のままコピーして置き直すと
         /// 古い .sentis を使い続けたため。同じ大きさ・同じ時刻で中身だけ違うファイルも、見本の塊のどこかが違えば別とみなす。
         /// </summary>
@@ -113,6 +114,9 @@ namespace Iroca.SentisIntegration {
                 _creationTicks = creationTicks;
                 _sample = sample;
             }
+
+            /// <summary>1 行の文字列(スクリプトの再読み込みをまたいで覚えるため)。</summary>
+            public override string ToString() => $"{_length},{_writeTicks},{_creationTicks},{Convert.ToBase64String(_sample)}";
 
             /// <summary>今の状態。読めなければ null。どのスレッドから呼んでもよい。</summary>
             public static FileStamp TryRead(string path) {
@@ -178,22 +182,41 @@ namespace Iroca.SentisIntegration {
         }
 
         static void PrefetchContentTag(string path) {
-            s_prefetchedTags[path] = Task.Run(() => ComputeTagInBackground(path));
+            string kept = SessionState.GetString(SessionTagKey(path), "");
+            s_prefetchedTags[path] = Task.Run(() => ComputeTagInBackground(path, kept));
         }
 
+        // 同じ Unity の間、目印とファイルの状態を組で覚えておく鍵(ファイルごと。スクリプトの再読み込みをまたぎ、Unity を閉じると消える)。
+        // ウィンドウが開いていると、AI を使わなくても再読み込み(コンパイル・Play)のたびに 2 本の全体(44MB)を読んで
+        // 約 0.27 秒の計算をしていた。状態が覚えたときと同じなら、見本(1 本 1MB)だけを読んで、覚えた目印を使う。
+        static string SessionTagKey(string path) => "Iroca.ModelContentTag." + path;
+
+        static string SessionTagValue(PrefetchedTag tag) => tag.tag + "|" + tag.stamp;
+
+        // 背景の計算が終わったら、メインスレッドで覚える(SessionState はメインスレッドだけ)。
+        static void KeepTagForSession(string path, PrefetchedTag tag) =>
+            PreviewJobMainThread.Post(() => SessionState.SetString(SessionTagKey(path), SessionTagValue(tag)));
+
+        // kept = 同じ Unity の間に計算して覚えた目印と状態(無ければ空)。今の状態と同じなら、全体を読まずにそれを使う。
         // 計算の前後でファイルの状態が変わっていれば使わない(書き換えの途中を読んだかもしれない)。
         // 読めなければ null で、読み込むときにその場で計算し直す(失敗の報告はそちらが受け持つ)。
-        static PrefetchedTag ComputeTagInBackground(string path) {
+        static PrefetchedTag ComputeTagInBackground(string path, string kept) {
             try {
                 var before = FileStamp.TryRead(path);
                 if (before == null) {
                     return null;
                 }
+                int bar = kept.IndexOf('|');
+                if (bar > 0 && kept.Substring(bar + 1) == before.ToString()) {
+                    return new PrefetchedTag(kept.Substring(0, bar), before);
+                }
                 string tag = ContentTag(path);
                 if (!before.SameAs(FileStamp.TryRead(path))) {
                     return null;
                 }
-                return new PrefetchedTag(tag, before);
+                var made = new PrefetchedTag(tag, before);
+                KeepTagForSession(path, made);
+                return made;
             } catch (Exception) {
                 return null;
             }
