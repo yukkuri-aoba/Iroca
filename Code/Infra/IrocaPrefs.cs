@@ -26,6 +26,7 @@ namespace Iroca {
         internal const string LastTextureGuidPrefix = "Iroca.LastTextureGuid.";          // + プロジェクトのパスのハッシュ
         internal const string MaskBrushWindowPlacedPrefix = "Iroca.MaskBrushWindowPlaced:";  // + プロジェクトのパス
         internal const string AiSuggestPerfLog = "Iroca.AiSuggestPerfLog";
+        internal const string WarmCharactersPrefix = "Iroca.Fonts.WarmCharacters:";              // + フォントの名前
         internal const string UpdateCheckEnabled = "Iroca.UpdateCheck.Enabled";
         internal const string UpdateCheckDismissed = "Iroca.UpdateCheck.Dismissed";
         internal const string UpdateCheckLatestPrefix = "Iroca.UpdateCheck.Latest:";           // + Unity のバージョン(+ ":pre")

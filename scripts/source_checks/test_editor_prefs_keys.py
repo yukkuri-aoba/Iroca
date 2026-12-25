@@ -55,6 +55,8 @@ PREFS_KEYS = {
     "Iroca.UvDetail.Wire",
     "Iroca.UvDetail.Overlap",
     "Iroca.UvDetail.HoverInfo",
+    # 2026-12-25 追加: ウィンドウの文字で使った字(次に作るときにまとめて画にする)
+    "Iroca.Fonts.WarmCharacters:",       # + フォントの名前
     # SessionState（エディタを閉じるまで）
     "Iroca.UpdateCheck.Tried",
     "Iroca.WindowEnabled.",              # + ウィンドウの InstanceID

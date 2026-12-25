@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -40,6 +41,39 @@ namespace Iroca.EditorTests {
                     }
                 }
                 Assert.IsTrue(IrocaFonts.HasAtlas(font), "シーンを替えたら文字の画が消えた: " + font.name);
+            }
+        }
+
+        [Test]
+        public void UsedCharacters_AreMadeTogether_WhenTheFontsAreRebuilt() {
+            // 字の画は 1 字ずつ作ると遅い(再読み込みの後の最初の描画が約 0.15 秒止まっていた)。使った字を覚え、作り直すときにまとめて入れる。
+            if (Application.platform != RuntimePlatform.WindowsEditor) {
+                Assert.Ignore("フォントを替えるのは Windows だけ");
+            }
+            IrocaFonts.ApplyTo(new VisualElement());
+            if (IrocaFonts.Created.Count == 0) {
+                Assert.Ignore("Meiryo UI も Yu Gothic UI も無い環境");
+            }
+            const char rare = '鰯';   // 画面の文言に無い字(前から入っていることが無い)
+            string name = IrocaFonts.Created[0].name;
+            string key = IrocaPrefs.WarmCharactersPrefix + name;
+            string before = EditorPrefs.GetString(key, null);
+            try {
+                IrocaFonts.Created[0].TryAddCharacters(rare.ToString());
+                Assert.IsTrue(IrocaFonts.Created[0].HasCharacter(rare), "テストの前提: 字が入る");
+                IrocaFonts.Release();   // 再読み込みの前と同じ
+                Assert.AreEqual(0, IrocaFonts.Created.Count);
+                IrocaFonts.ApplyTo(new VisualElement());
+                var rebuilt = IrocaFonts.Created[0];
+                Assert.AreEqual(name, rebuilt.name);
+                Assert.IsTrue(rebuilt.HasCharacter(rare), "使った字が、作り直したフォントに入っていない");
+                Assert.IsTrue(IrocaFonts.HasAtlas(rebuilt));
+            } finally {
+                if (string.IsNullOrEmpty(before)) {
+                    EditorPrefs.DeleteKey(key);
+                } else {
+                    EditorPrefs.SetString(key, before);
+                }
             }
         }
     }

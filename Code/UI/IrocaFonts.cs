@@ -22,6 +22,8 @@ namespace Iroca {
     ///
     /// 作ったフォントは OS のフォントを読むだけで、アセットには保存しない。ウィンドウをまたいで使い回し、スクリプトの再読み込みの前に捨てる。
     /// シーンを開く・作る・再生するときに中身が片付けられないよう、中のテクスチャとマテリアルにも「残す」印を付ける(Protect)。
+    /// 使った字は覚えておき、次に作ったときにまとめて画にする(Warm)。Unity は描く字を 1 字ずつ画にするので、作り直すたびに
+    /// (再読み込み・起動の後の最初の描画で)約 0.15 秒止まっていた。
     /// </summary>
     internal static class IrocaFonts {
         // 字形を作る大きさ。Unity の内蔵の設定(Inter・Yu Gothic UI とも 90)に合わせる。
@@ -41,6 +43,44 @@ namespace Iroca {
         private static readonly List<FontAsset> s_created = new List<FontAsset>();
         private static FontAsset s_regular, s_bold;
         private static bool s_built;
+
+        // 覚える字の数の上限(フォント 1 つあたり)。ウィンドウの最初の描画で使うのは 200 字あまり。字の画は 1 枚 1MB に約 60 字入る。
+        private const int MaxWarmCharacters = 320;
+
+        // フォントの名前ごとの、使った字を覚えておく鍵。言語とフォントの組が同じなら、使う字はほぼ同じ。
+        private static string WarmKey(FontAsset asset) => IrocaPrefs.WarmCharactersPrefix + asset.name;
+
+        // 前に使った字をまとめて画にする。1 字ずつだと約 0.6ms、まとめると約 0.08ms(224 字で 145 → 18ms。2022.3 の実測)。
+        // 入っていない字や、もう使わない字が混ざっていても害は無い(画が少し増えるだけ)。
+        private static void Warm() {
+            foreach (var asset in s_created) {
+                string characters = EditorPrefs.GetString(WarmKey(asset), "");
+                if (characters.Length > 0) {
+                    asset.TryAddCharacters(characters);
+                    Protect(asset);
+                }
+            }
+        }
+
+        // いまのフォントが持っている字を覚える。捨てる前(再読み込み・Unity の終了)に呼ぶ。
+        private static void RememberCharacters() {
+            var sb = new System.Text.StringBuilder();
+            foreach (var asset in s_created) {
+                if (asset == null || asset.characterTable == null) {
+                    continue;
+                }
+                sb.Clear();
+                foreach (var character in asset.characterTable) {
+                    if (character.unicode > ' ' && character.unicode <= char.MaxValue && sb.Length < MaxWarmCharacters) {
+                        sb.Append((char)character.unicode);
+                    }
+                }
+                string characters = sb.ToString();
+                if (characters.Length > 0 && EditorPrefs.GetString(WarmKey(asset), "") != characters) {
+                    EditorPrefs.SetString(WarmKey(asset), characters);
+                }
+            }
+        }
 
         /// <summary>ウィンドウ・インスペクターの根に、普通の太さのフォントを付ける(子へ継がれる)。替えない環境では何もしない。</summary>
         public static void ApplyTo(VisualElement root) {
@@ -79,6 +119,8 @@ namespace Iroca {
             }
             AssemblyReloadEvents.beforeAssemblyReload -= Release;
             AssemblyReloadEvents.beforeAssemblyReload += Release;
+            EditorApplication.quitting -= RememberCharacters;
+            EditorApplication.quitting += RememberCharacters;
             // 文字の画は使う字が増えると後から足されるので、シーンの物が片付けられる前に、そのつど印を付け直す。
             EditorSceneManager.sceneClosing -= OnSceneClosing;
             EditorSceneManager.sceneClosing += OnSceneClosing;
@@ -93,6 +135,7 @@ namespace Iroca {
                 if (regular != null && bold != null) {
                     s_regular = regular;
                     s_bold = bold;
+                    Warm();
                 } else {
                     DestroyCreated();
                 }
@@ -193,8 +236,11 @@ namespace Iroca {
         /// <summary>作ったフォント(テストが見る。替えない環境では空)。</summary>
         internal static IReadOnlyList<FontAsset> Created => s_created;
 
-        private static void Release() {
+        /// <summary>作ったフォントを捨てる(使った字は覚えておく)。再読み込みの前に呼ばれる。</summary>
+        internal static void Release() {
+            RememberCharacters();
             AssemblyReloadEvents.beforeAssemblyReload -= Release;
+            EditorApplication.quitting -= RememberCharacters;
             EditorSceneManager.sceneClosing -= OnSceneClosing;
             EditorSceneManager.sceneOpening -= OnSceneOpening;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
