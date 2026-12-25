@@ -17,6 +17,10 @@ namespace Iroca {
                 if (!run.UseDecontamination) {
                     return;
                 }
+                // 新しい選択では、この段は内部の強さを 1 に固めるだけ。元の解像度の選択を縮めた強さ(操作中のコマ)は塗る画素の割合なので、固めない(AchromaSolidifyStage と同じ)。
+                if (z.Buffers.BandFromFull) {
+                    return;
+                }
                 // ProcessPixelsArrayCore と同じ名前のローカルへ展開する(切り出した本体をそのまま読めるように)。
                 int w = run.W, h = run.H, len = run.Len;
                 Color32* originalPixels = run.Original;

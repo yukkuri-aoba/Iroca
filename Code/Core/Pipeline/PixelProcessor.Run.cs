@@ -226,7 +226,7 @@ namespace Iroca {
             public MaterialMap.SoftEdge Band;
             public bool BandKnown;
             public SelectionCache.DecisionNote Kept;
-            // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。境の帯も元の解像度の地図から引き、縮小の画素への写し
+            // 強さが元の解像度の選択から来た(RunMaterialSelectionFromFull)。縮めた 1 画素の中で塗る画素が占める割合なので、1 に固める段は掛けない。境の帯も元の解像度の地図から引き、縮小の画素への写し
             // (SampledBand)を段の控えに持つ(MaterialBandOf)。Band・BandKnown は元の解像度の帯を指す。
             public bool BandFromFull;
             // 混色帯の被覆率(AnalyzeMixtureBand が書き、淡い地の段が読む。混色帯モードのゾーンだけ)。解析が終わったら返す。後の段は並びの方(StageMemo.Mix)を読む。

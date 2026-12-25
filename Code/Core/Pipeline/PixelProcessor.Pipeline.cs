@@ -31,8 +31,9 @@ namespace Iroca {
             }
             ulong* zoneMask = NativeBitMask.BitsOf(zoneMaskLayer);
             // 含めるマスク(ゾーン別のみ)。除外と重なった画素は除外が勝つ。
+            // 操作中の縮小の写し(Probe)が書く強さには足さない。写しを受け取る再着色が、確定と同じく統計の後で足す(除外と同じ。下の ApplyMaskContract)。
             NativeBitMask zoneIncludeLayer = null;
-            if (masks != null && masks.zoneIncludes != null && !string.IsNullOrEmpty(zone.id)) {
+            if (masks != null && masks.zoneIncludes != null && !string.IsNullOrEmpty(zone.id) && run.SelectionOnly?.Probe == null) {
                 masks.zoneIncludes.TryGetValue(zone.id, out zoneIncludeLayer);
             }
             ulong* zoneInclude = NativeBitMask.BitsOf(zoneIncludeLayer);

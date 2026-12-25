@@ -477,7 +477,7 @@ namespace Iroca
                     }
                 }
                 tryKept = () => {
-                    // 操作中の縮小の写しは、強さに足す物(含めるマスク。控えを持たない)が無ければ、元の解像度の配列へ広げずにそのまま縮める。
+                    // 操作中の縮小の写しは、元の解像度の配列へ広げずにそのまま縮める。
                     if (probe != null && probe.Cache != null && MaterialStrengthRows.CanShrink(w, probe.W, null)) {
                         if (!selectionCache.TryRead(zone.id, selKey, w, h, strength => BoxDownsampleStrength(strength, probe.Into, probe.W, probe.H, run.Po),
                                 run.CommonMask, zoneMaskLayer, exclusionUnchanged, out _, out long readEntryId)) {
@@ -560,8 +560,7 @@ namespace Iroca
             if (zone.HasSampleUV) {
                 PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, w, h, out keepX, out keepY);
             }
-            // 操作中の縮小の写しは、元の解像度の強さの配列を作らずに、行ごとに求めながら縮める。行をまたぐ段のうち除外の壁(下)が要るときと、
-            // 強さに足す物(含めるマスク)があるとき(控えを持たない)は、配列を作る。
+            // 操作中の縮小の写しは、元の解像度の強さの配列を作らずに、行ごとに求めながら縮める。行をまたぐ段のうち除外の壁(下)が要るときは、配列を作る。
             if (probe != null && probe.Cache != null && note != null && trace == null
                 && !(seeded && maskColOf != null && MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) != null)
                 && MaterialStrengthRows.CanShrink(w, probe.W, scene.Translucent)) {
@@ -915,8 +914,8 @@ namespace Iroca
         /// 縮小後の強さは、縮小用の選択キャッシュ(<see cref="RunContext.SelectionCache"/>)の項目に控える(<see cref="FullSelectionProbe"/>)。
         /// 同じ項目の間(色だけ変えたコマ・許容範囲を動かしても決めた領域が変わらないコマ)は、元の解像度の画素を読まず、返す項目の番号
         /// (<see cref="SelectionResult.CacheEntryId"/>)も同じなので、段の控え(<see cref="StageMemo"/>)も縮小の道と同じに効く。
-        /// 控えが使えない・使わない場合(縮小用の選択キャッシュが無い・ゾーンに含めるマスクがある)は控えず、番号は 0。
-        /// 含めるマスクは、元の解像度の選択の出力(強さ)に掛かる(<see cref="ApplyInclude"/>)のに、控えの鍵に入らない。
+        /// 縮小用の選択キャッシュが無いときは控えず、番号は 0。
+        /// 控える強さは、除外を掛ける前・含める前のもの。どちらのマスクも、縮小の画素の再着色が、確定と同じ順(統計の後)で掛ける。
         /// </summary>
         private static SelectionResult RunMaterialSelectionFromFull(RunContext run, ColorZone zone, ZoneBuffers zb,
             NativeBitMask zoneMaskLayer, bool zMixMode) {
@@ -927,8 +926,7 @@ namespace Iroca
             ulong* commonMask = run.CommonBits;
             ulong* zoneMask = NativeBitMask.BitsOf(zoneMaskLayer);
             var cache = run.SelectionCache;
-            bool keep = cache != null && cache.KeepsWholeSelection && !string.IsNullOrEmpty(zone.id)
-                && !(fs.Masks?.zoneIncludes != null && fs.Masks.zoneIncludes.ContainsKey(zone.id));
+            bool keep = cache != null && cache.KeepsWholeSelection && !string.IsNullOrEmpty(zone.id);
             var probe = new FullSelectionProbe {
                 Into = strength,
                 W = w,

@@ -396,6 +396,8 @@
   「縁を平らに塗らない」3 件が落ちた。
 - **定数**: `AchromaWeightActiveMin`（量子化）、`matchThr`（設計、段 SA）。
 - **前後**: R2 の前（R2 のデコンタミは固めた後の内部を背景色で再合成しない前提）。M2 の含めるはこの後。
+- **操作中のコマ**: 元の解像度の選択を縮めた強さ（`ZoneBuffers.BandFromFull`）には、R1 も R2 も掛けない。1 でない強さは、縮めた 1 画素の中で塗る画素が占める割合なので、
+  固めると細かい柄の塗らない色まで塗りつぶされ、離した後の確定と違う色になる（`--regionselftest` の `CheckDragMatchesConfirm`）。
 
 ### R2 デコンタミ（Decontaminate）
 - **名前**: `DecontamStage`（`PixelProcessor.DecontamStage.cs`）→ `DecontaminateAaBoundary`（`PixelProcessor.Decontam.cs:47`。密な経路 `DecontaminateAaDirect` :182・

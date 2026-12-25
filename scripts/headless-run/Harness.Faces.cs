@@ -193,6 +193,7 @@ namespace Iroca {
             CheckMarginOfZone(check);
             CheckExcludeKeepsColors(check);
             CheckMaskOnlySteps(check);
+            CheckDragMatchesConfirm(check);
             CheckDarkHue(check);
             CheckPressedMinority(check);
             CheckBandBesideWideFace(check);
@@ -1838,8 +1839,8 @@ namespace Iroca {
                     }
                     check(changed >= 2, $"マスクだけの手({name}): 場面では、除外を変えると出力が変わる({changed})");
                     check(wrong == 0, $"マスクだけの手({name}): 控えを引き継いでも、控えの無い状態から求めた出力と同じ(違う手 {wrong})");
-                    // 操作中のコマは、含めるマスクのあるゾーンの強さを控えない(RunMaterialSelectionFromFull)ので、含めるマスクの出入りでは引き継がない。
-                    check(wall ? full.StatsHits <= 2 && proxy.StatsHits == 0 : full.StatsHits >= steps.Length - 1 && proxy.StatsHits >= 6,
+                    // 壁のあるゾーンでも、含めるマスクだけが変わった手(1 つ)は引き継ぐ。
+                    check(wall ? full.StatsHits <= 1 && proxy.StatsHits <= 1 : full.StatsHits >= steps.Length - 1 && proxy.StatsHits >= steps.Length - 1,
                         $"マスクだけの手({name}): {(wall ? "壁のあるゾーンは、除外が変わったら引き継がない" : "選択と統計の控えを引き継ぐ")}(確定 {full.StatsHits}・操作中 {proxy.StatsHits})");
                 }
             } finally {
@@ -1847,6 +1848,71 @@ namespace Iroca {
             }
 
             static bool SamePixels(Color32[] a, Color32[] b) => System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(b.AsSpan()));
+        }
+
+        // 操作中のコマの色が、確定の絵を縮めた色と揃うこと。
+        // 「細かい柄」= 縮めた 1 画素の中に、塗る白い糸と塗らない色の糸が混ざる(強さは塗る割合なので、1 に固めると柄まで塗りつぶされる)。
+        // 色は縮めた後の混ざった色から塗るので、柄の所はぴったりにはならない。「ここも塗る」= 布から明るい所まで広く足しても、暗い布の色の基準は変わらない(足した画素は、統計の後で足す)。
+        private static unsafe void CheckDragMatchesConfirm(Action<bool, string> check) {
+            const int N = 2048;
+            bool saved = DebugCaptureHooks.UseMaterialSelection;
+            DebugCaptureHooks.UseMaterialSelection = true;
+            try {
+                foreach (string scene in new[] { "細かい柄", "ここも塗る" }) {
+                    bool woven = scene == "細かい柄";
+                    var image = new Color32[N * N];
+                    for (int i = 0; i < image.Length; i++) {
+                        int x = i % N, y = i / N;
+                        bool cloth = x >= 100 && x < 1300 && y >= 100 && y < 1900, other = x >= 1400 && x < 1950 && y >= 100 && y < 1900;
+                        byte level = (byte)(woven ? 238 + 12 * (y - 100) / 1800 : 38 + 30 * (y - 100) / 1800);
+                        image[i] = woven && cloth && y >= 1100 && x / 2 % 2 == 0 ? new Color32(214, 120, 62, 255)
+                            : cloth ? new Color32(level, level, level, 255)
+                            : other ? (woven ? new Color32(60, 90, 160, 255) : new Color32(232, 230, 226, 255)) : new Color32(20, 120, 40, 255);
+                    }
+                    ColorZone zone = PressAt(image, N, N, 700, 500);
+                    zone.EnsureId();
+                    zone.targetColor = new Color(0.9f, 0.2f, 0.4f, 1f);
+                    NativeBitMask added = null;
+                    if (!woven) {
+                        added = NativeBitMask.Allocate(N, N);
+                        for (int i = 0; i < image.Length; i++) {
+                            if (i % N >= 1200 && i % N < 1950 && i / N >= 100 && i / N < 1900) {
+                                added.Set(i, true);
+                            }
+                        }
+                    }
+                    var masks = new MaskSnapshot { width = N, height = N, zoneIncludes = added != null ? new Dictionary<string, NativeBitMask> { [zone.id] = added } : null };
+                    var zones = new List<ColorZone> { zone };
+                    var settings = new SettingsCfg().ToRecolorSettings();
+                    PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+                    Color32[] small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale), dragged = (Color32[])small.Clone(), confirmed = (Color32[])image.Clone();
+                    using var full = new SelectionCache();
+                    using var proxy = new SelectionCache();
+                    PixelProcessor.ProcessPixelsArray(confirmed, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
+                    fixed (Color32* source = image) {
+                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full);
+                        PixelProcessor.ProcessPixelsArray(dragged, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
+                    }
+                    Color32[] want = PixelProcessor.BoxDownsample(confirmed, N, N, pw, ph, scale);
+                    // 布の内側(縁から離れた所)だけを比べる。細かい柄の場面では、柄のある所。
+                    double off = 0, moved = 0;
+                    int count = 0;
+                    for (int y = (int)((woven ? 1150 : 150) * scale); y < (int)(1850 * scale); y++) {
+                        for (int x = (int)(150 * scale); x < (int)(1150 * scale); x++) {
+                            int i = y * pw + x;
+                            off += Differ(dragged[i], want[i]);
+                            moved += Differ(want[i], small[i]);
+                            count++;
+                        }
+                    }
+                    check(moved / count > 20, $"操作中と確定({scene}): 場面では、布が塗られる(元から {moved / count:0.0} 階調)");
+                    check(off / count < (woven ? 40 : 4), $"操作中と確定({scene}): 操作中のコマの色が、確定の絵を縮めた色と揃う(平均 {off / count:0.0} 階調)");
+                }
+            } finally {
+                DebugCaptureHooks.UseMaterialSelection = saved;
+            }
+
+            static int Differ(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));
         }
 
         // 余白の印は、押した所が余白のときだけ外す。クリックの場所の無いゾーン(色の欄で選んだ・プリセット)では、余白として扱う(白へ消える色を、余白の先の部品へ広げない)。
