@@ -699,6 +699,7 @@ namespace Iroca {
                 CheckSpreadMatchesDefinition(Check);
                 CheckComponentRefs(Check);
             }
+            CheckNearListLimit(Check);
             CheckPairsMatchDefinition(Check);
             CheckShrinkMatchesDefinition(Check);
             CheckCancelledDrag(Check);

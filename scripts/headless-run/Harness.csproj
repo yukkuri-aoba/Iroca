@@ -79,6 +79,7 @@
     <Compile Include="Harness.FlipTest.cs" />
     <!-- 面の地図(FaceMap)と、面の中でそろえる段の契約(regionselftest の一部)。 -->
     <Compile Include="Harness.Faces.cs" />
+    <Compile Include="Harness.NearLists.cs" />
   </ItemGroup>
 
   <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。バージョンは dev_safe の Python の onnxruntime と同じにそろえる

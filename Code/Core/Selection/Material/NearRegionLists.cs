@@ -12,7 +12,13 @@ namespace Iroca {
     /// 領域ごとに、初めて要ったときに 1 度だけ作る(<see cref="Ensure"/>)。全部のゾーンの境の帯が同じ一覧を読む。
     /// <para>
     /// 一覧の合計は領域の数のほぼ 2 乗で増えうるので、番号の差分を可変長(7 ビットずつ。差が 128 未満なら 1 バイト)で詰め、中身が同じ一覧は 1 つだけ持つ。
-    /// 詰めた並びは、作った回ごとに 1 本(ページ)。ページは作った後に書き換えないので、読む側は lock しない。
+    /// 詰めた並びは、作った回の、仕事の塊ごとに 1 本(ページ)。ページは作った後に書き換えないので、読む側は lock しない。
+    /// </para>
+    /// <para>
+    /// 一面がざらついた絵(法線マップ・粒の多い布)では、10 万を超える領域がひと続きになり、どの一覧も数万になる(2048 四方の 17 万の領域で、
+    /// 合わせて 90 億項目)。メモリも、一覧を足し合わせる時間も足りないので、1 本の長さを絵ごとの上限(<see cref="Most"/>)までにする:
+    /// 接触を 1 周ずつ伝い、上限を超える周の手前で止める。周の途中で切ると、残る領域が番号の順(絵の向き)で変わる。すぐ隣の領域は、多くても全部を載せる。
+    /// 上限は地図だけで決まるので、どの領域の一覧をどの順に作っても、中身は変わらない。
     /// </para>
     /// 寿命は素材の地図と同じ。管理ヒープに置くのは、地図を手放した後も、使っている途中の帯(<see cref="MaterialMap.SoftEdge"/>)が読むため。
     /// </summary>
@@ -21,6 +27,14 @@ namespace Iroca {
         public readonly double Reach;
         /// <summary>接触の判定を広げる診断の切り替え(<see cref="DebugCaptureHooks.SoftEdgeAny"/>)を立てて作ったか。</summary>
         public readonly bool ContactAny;
+
+        /// <summary>伝って広げる一覧の長さの上限。これより長くなる一覧は、手前の周までで止める。</summary>
+        public readonly int Most;
+
+        // 全部の一覧の項目の合計の上限。領域の数で割って Most にする(領域が極端に多くても、Most はすぐ周りが入る数より小さくしない)。
+        // 1 項目はほぼ 1 バイトなので、合わせて 300MB ほどで止まる。ふつうの絵の一覧は、いちばん長いものでも届かない。
+        private const long MostItems = 1L << 28;
+        private const int FewestMost = 64;
 
         private readonly int _regionCount;
         private readonly Graph _graph;
@@ -37,6 +51,7 @@ namespace Iroca {
             Reach = reach;
             ContactAny = contactAny;
             _regionCount = regionCount;
+            Most = (int)Math.Max(FewestMost, MostItems / Math.Max(1, regionCount));
             _graph = new Graph(regionCount, boxOf, neighborStart, neighbors, isSoft, reach);
             _at = new long[_regionCount + 1];
             _at.AsSpan().Fill(-1L);
@@ -58,7 +73,7 @@ namespace Iroca {
         /// <para>
         /// 「届く範囲」(色の箱を隙間の上限だけ広げたもの)が同じ領域どうしは、片方の一覧にもう片方が載っていれば、一覧の中身も同じになる
         /// (一覧 = 範囲に掛かる領域だけを伝って届く集まりで、範囲が同じなら、同じ集まりの中のどこから始めても同じ)。そこで範囲ごとにまとめ、
-        /// 探索は集まりごとに 1 回だけ回す。範囲が違っても中身が同じ一覧は多いので、同じ並びは 1 つだけ持つ
+        /// 探索は集まりごとに 1 回だけ回す(上限で止めた一覧は、始めた領域だけのもの)。範囲が違っても中身が同じ一覧は多いので、同じ並びは 1 つだけ持つ
         /// (4096 の黒い布で、3.5 万の領域の一覧が 555 種類・2,200 万項目が 150 万項目)。
         /// </para>
         /// </summary>
@@ -102,9 +117,14 @@ namespace Iroca {
                         if (listOf[todo[k]] != 0) {
                             continue;       // 同じ範囲の前の領域の探索で届いた
                         }
-                        _graph.Reach(todo[k], scratch);
+                        bool whole = _graph.Reach(todo[k], Most, scratch);
                         starts.Add(scratch.Length);
                         scratch.AppendFound();
+                        if (!whole) {
+                            listOf[todo[k]] = starts.Count;
+                            chunkOf[todo[k]] = c;
+                            continue;
+                        }
                         // 書くのは範囲が同じ領域だけなので、ほかの塊の仕事とは重ならない。
                         for (int f = 0; f < scratch.Count; f++) {
                             int found = scratch.Found[f];
@@ -115,45 +135,52 @@ namespace Iroca {
                         }
                     }
                     starts.Add(scratch.Length);
-                    made[c] = new Made { Packed = scratch.Packed.AsSpan(0, scratch.Length).ToArray(), Starts = starts };
+                    byte[] own = scratch.Packed.AsSpan(0, scratch.Length).ToArray();
+                    var hashes = new ulong[starts.Count - 1];
+                    for (int k = 0; k < hashes.Length; k++) {
+                        hashes[k] = HashOf(own.AsSpan(starts[k], starts[k + 1] - starts[k]));
+                    }
+                    made[c] = new Made { Packed = own, Starts = starts, Hashes = hashes };
                     return scratch;
                 }, scratch => { });
-                // 中身が同じ一覧をまとめ、新しいものだけを 1 本のページに並べる。
-                int page = _pages.Length, length = 0;
-                var fresh = new List<(int chunk, int from, int bytes)>();
+                // 中身が同じ一覧をまとめ、新しいものだけを、塊の並びの前へ詰めて残す(1 本につなぎ直すと、その間だけ 2 倍のメモリが要る)。
+                var pages = new List<byte[]>(_pages);
                 var place = new long[chunks][];
                 for (int c = 0; c < chunks; c++) {
-                    place[c] = new long[made[c].Starts.Count - 1];
-                    for (int k = 0; k < place[c].Length; k++) {
+                    byte[] packed = made[c].Packed;
+                    int page = pages.Count, lists = made[c].Starts.Count - 1, length = 0;
+                    place[c] = new long[lists];
+                    for (int k = 0; k < lists; k++) {
                         int from = made[c].Starts[k], bytes = made[c].Starts[k + 1] - from;
-                        ReadOnlySpan<byte> packed = made[c].Packed.AsSpan(from, bytes);
-                        ulong hash = HashOf(packed);
-                        if (_known.TryGetValue(hash, out Known known) && known.Bytes == bytes && BytesAt(known, page, fresh, made).SequenceEqual(packed)) {
-                            place[c][k] = known.At;
-                            continue;
+                        ulong hash = made[c].Hashes[k];
+                        if (_known.TryGetValue(hash, out Known known) && known.Bytes == bytes) {
+                            int knownPage = (int)(known.At >> 32);
+                            byte[] holder = knownPage == page ? packed : pages[knownPage];
+                            if (holder.AsSpan((int)known.At, bytes).SequenceEqual(packed.AsSpan(from, bytes))) {
+                                place[c][k] = known.At;
+                                continue;
+                            }
                         }
                         long at = ((long)page << 32) | (uint)length;
                         // ハッシュだけが同じ別の一覧(まず無い)は、まとめずに両方を持つ。覚えるのは先のもの。
                         if (known.Bytes == 0) {
-                            _known.Add(hash, new Known { At = at, Bytes = bytes, Fresh = fresh.Count });
+                            _known.Add(hash, new Known { At = at, Bytes = bytes });
                         }
-                        fresh.Add((c, from, bytes));
+                        if (from != length) {
+                            Buffer.BlockCopy(packed, from, packed, length, bytes);
+                        }
                         place[c][k] = at;
-                        length = checked(length + bytes);
+                        length += bytes;
+                    }
+                    made[c] = default;
+                    if (length > 0) {
+                        if (length < packed.Length) {
+                            Array.Resize(ref packed, length);
+                        }
+                        pages.Add(packed);
                     }
                 }
-                if (length > 0) {
-                    var joined = new byte[length];
-                    int to = 0;
-                    foreach ((int chunk, int from, int bytes) in fresh) {
-                        Buffer.BlockCopy(made[chunk].Packed, from, joined, to, bytes);
-                        to += bytes;
-                    }
-                    var pages = new byte[page + 1][];
-                    Array.Copy(_pages, pages, page);
-                    pages[page] = joined;
-                    Volatile.Write(ref _pages, pages);
-                }
+                Volatile.Write(ref _pages, pages.ToArray());
                 for (int r = 1; r <= _regionCount; r++) {
                     if (listOf[r] != 0 && _at[r] < 0L) {
                         _at[r] = place[chunkOf[r]][listOf[r] - 1];
@@ -162,27 +189,20 @@ namespace Iroca {
             }
         }
 
-        // 塊 1 つが作った一覧(詰めた並びと、一覧ごとの始まり。最後に終わりを足してある)。
+        // 塊 1 つが作った一覧(詰めた並びと、一覧ごとの始まり。最後に終わりを足してある)と、一覧ごとのハッシュ。
         private struct Made {
             public byte[] Packed;
             public List<int> Starts;
+            public ulong[] Hashes;
         }
 
-        // 持っている一覧の控え: 詰めた並びのハッシュ → 置き場・長さ・(作っている途中のページにあるときの)順番。
+        // 持っている一覧の控え: 詰めた並びのハッシュ → 置き場・長さ。
         private struct Known {
             public long At;
             public int Bytes;
-            public int Fresh;
         }
 
         private readonly Dictionary<ulong, Known> _known = new Dictionary<ulong, Known>();
-
-        private ReadOnlySpan<byte> BytesAt(Known known, int buildingPage, List<(int chunk, int from, int bytes)> fresh, Made[] made) {
-            int page = (int)(known.At >> 32);
-            return page == buildingPage
-                ? made[fresh[known.Fresh].chunk].Packed.AsSpan(fresh[known.Fresh].from, known.Bytes)
-                : _pages[page].AsSpan((int)known.At, known.Bytes);
-        }
 
         private static ulong HashOf(ReadOnlySpan<byte> bytes) {
             ulong hash = 14695981039346656037UL;
@@ -362,9 +382,10 @@ namespace Iroca {
 
             /// <summary>
             /// origin の一覧を求める(origin 自身を含む)。結果は scratch.Found の先頭 scratch.Count 個に、番号の昇順で入る
-            /// (印のビットを下から読むので、並べ替えは要らない)。
+            /// (印のビットを下から読むので、並べ替えは要らない)。伝うのは 1 周ずつで、合わせて most 個を超える周は載せずに止める(最初の 1 周は、いつも載せる)。
+            /// 戻り値は、届く集まりの全部が most 個以内に収まったか。真なら、同じ集まりの、範囲が同じ領域の一覧も同じ。
             /// </summary>
-            public void Reach(int origin, Scratch scratch) {
+            public bool Reach(int origin, int most, Scratch scratch) {
                 int[] start = _start, neighbors = _neighbors, found = scratch.Found;
                 ulong[] seen = scratch.Seen;
                 Range(origin, out ulong low, out ulong high);
@@ -372,7 +393,14 @@ namespace Iroca {
                 found[count++] = origin;
                 seen[origin >> 6] |= 1UL << (origin & 63);
                 int wordMin = origin >> 6, wordMax = wordMin;
-                for (int head = 0; head < count; head++) {
+                int kept = 1;               // 載せ終えた周までの数
+                int limit = int.MaxValue;   // いまの周で超えてはいけない数
+                bool over = false;
+                for (int head = 0; head < count && !over; head++) {
+                    if (head == kept) {
+                        kept = count;
+                        limit = most;
+                    }
                     int at = found[head];
                     int end = start[at + 1];
                     for (int k = start[at]; k < end; k++) {
@@ -384,7 +412,17 @@ namespace Iroca {
                             found[count++] = nb;
                             wordMin = Math.Min(wordMin, word);
                             wordMax = Math.Max(wordMax, word);
+                            if (count > limit) {
+                                over = true;
+                                break;
+                            }
                         }
+                    }
+                }
+                if (over) {
+                    while (count > kept) {
+                        int dropped = found[--count];
+                        seen[dropped >> 6] &= ~(1UL << (dropped & 63));
                     }
                 }
                 int n = 0;
@@ -401,6 +439,7 @@ namespace Iroca {
                     } while (bits != 0UL);
                 }
                 scratch.Count = count;
+                return !over && count <= most;
             }
 
             // 起点の届く範囲を、Within に渡す形(成分ごとに 16 ビットの枠)にしたもの。

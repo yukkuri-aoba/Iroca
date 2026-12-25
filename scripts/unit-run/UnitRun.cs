@@ -3143,27 +3143,42 @@ namespace Iroca.UnitRun {
             soft = links.Skip(1).SelectMany(l => l.Select(x => x.soft)).ToArray();
         }
 
-        private static int[] NearBySearch(int origin, int[] min, int[] max, int[] start, int[] neighbors, bool[] soft, double reach) {
+        // 接触を 1 周ずつ伝い、合わせて most 個を超える周の手前で止める(最初の 1 周は、いつも載せる)。
+        private static int[] NearBySearch(int origin, int[] min, int[] max, int[] start, int[] neighbors, bool[] soft, double reach, int most) {
             var seen = new HashSet<int> { origin };
-            var queue = new Queue<int>(seen);
-            while (queue.Count > 0) {
-                int at = queue.Dequeue();
-                for (int k = start[at]; k < start[at + 1]; k++) {
-                    int nb = neighbors[k], gap = 0;
-                    for (int shift = 0; shift < 24; shift += 8) {
-                        int loA = (min[origin] >> shift) & 255, hiA = (max[origin] >> shift) & 255, loB = (min[nb] >> shift) & 255, hiB = (max[nb] >> shift) & 255;
-                        gap = Math.Max(gap, Math.Max(loA - hiB, loB - hiA));
-                    }
-                    if (soft[k] && gap < reach && seen.Add(nb)) {
-                        queue.Enqueue(nb);
+            var ring = new List<int> { origin };
+            for (int step = 1; ring.Count > 0; step++) {
+                var next = new HashSet<int>();
+                foreach (int at in ring) {
+                    for (int k = start[at]; k < start[at + 1]; k++) {
+                        int nb = neighbors[k], gap = 0;
+                        for (int shift = 0; shift < 24; shift += 8) {
+                            int loA = (min[origin] >> shift) & 255, hiA = (max[origin] >> shift) & 255, loB = (min[nb] >> shift) & 255, hiB = (max[nb] >> shift) & 255;
+                            gap = Math.Max(gap, Math.Max(loA - hiB, loB - hiA));
+                        }
+                        if (soft[k] && gap < reach && !seen.Contains(nb)) {
+                            next.Add(nb);
+                        }
                     }
                 }
+                if (step > 1 && seen.Count + next.Count > most) {
+                    break;
+                }
+                seen.UnionWith(next);
+                ring = next.ToList();
             }
             return seen.OrderBy(r => r).ToArray();
         }
 
         public static void NearRegionLists_MatchPlainSearch() {
-            const int N = 40000;
+            // 少ない方は、どの一覧も上限に届かず、届く所の全部が載る。多い方は、上限で止まる。
+            NearListsMatch(20000, out int longest, out _, out int cut, out int repeated);
+            Check.True(cut == 0 && repeated > 0 && longest > 1000, $"テストの前提: 上限に届かない長い一覧({longest})と、同じ中身の一覧({repeated})を含む(上限で止まる一覧 {cut})");
+            NearListsMatch(40000, out longest, out int widest, out cut, out _);
+            Check.True(cut > 0 && longest > 1000 && widest >= 1 << 14, $"テストの前提: 上限で止まる一覧({cut})・長い一覧({longest})・3 バイトの差({widest})を含む");
+        }
+
+        private static void NearListsMatch(int N, out int longest, out int widest, out int cut, out int repeated) {
             const double Reach = 24.0;
             NearGraph(20261224, N, out var min, out var max, out var start, out var neighbors, out var soft);
             var rng = new Random(3);
@@ -3176,7 +3191,7 @@ namespace Iroca.UnitRun {
             for (int k = 0; k < 200; k++) {
                 more[1 + rng.Next(N)] = true;
             }
-            int longest = 0, widest = 0;
+            longest = widest = cut = repeated = 0;
             foreach (int degree in new[] { 0, 1, 7 }) {
                 int saved = CoreParallelism.Override;
                 CoreParallelism.Override = degree;
@@ -3197,9 +3212,10 @@ namespace Iroca.UnitRun {
                         if (!more[r]) {
                             continue;
                         }
-                        int[] want = NearBySearch(r, min, max, start, neighbors, soft, Reach), got = lists.ToArray(r);
+                        int[] want = NearBySearch(r, min, max, start, neighbors, soft, Reach, lists.Most), got = lists.ToArray(r);
                         Check.True(want.SequenceEqual(got), $"並列度 {degree}: 領域 {r} の一覧が素朴な探索と同じ({want.Length} / {got.Length})");
                         Check.Equal(want.Length, lists.CountOf(r), "一覧の長さ");
+                        cut += want.Length < NearBySearch(r, min, max, start, neighbors, soft, Reach, int.MaxValue).Length ? 1 : 0;
                         longest = Math.Max(longest, want.Length);
                         for (int k = 0; k < want.Length; k++) {
                             widest = Math.Max(widest, k == 0 ? want[0] : want[k] - want[k - 1]);
@@ -3221,12 +3237,11 @@ namespace Iroca.UnitRun {
                         }
                     }
                     Check.Equal(byContent.Count, byContent.Values.Distinct().Count(), "中身が違う一覧は、見分けも違う");
-                    Check.True(byContent.Count < made, $"テストの前提: 同じ中身の一覧がある({made} 領域で {byContent.Count} 種類)");
+                    repeated += made - byContent.Count;
                 } finally {
                     CoreParallelism.Override = saved;
                 }
             }
-            Check.True(longest > 1000 && widest >= 1 << 14, $"テストの前提: 長い一覧({longest})と、3 バイトの差({widest})を含む");
         }
 
         // ─────────────── 組の控え(SoftEdgePairMemo。(領域, 色) → (強さ, F)) ───────────────
