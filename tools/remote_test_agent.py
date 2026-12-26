@@ -1284,6 +1284,9 @@ def _execute(run_id: str, caller: _Caller) -> int:
         env.update(_place_live(run_dir, req))
         env.setdefault("PYTHONUTF8", "1")
         env.setdefault("PYTHONIOENCODING", "utf-8")
+        # numpy の OpenBLAS はスレッドの数だけ作業領域を予約し、python 1 本で 1GB を超える。並べて回すと
+        # 予約がコミットの上限に届き、どの実行も空きメモリ待ちで止まる（多いスレッドは --env で指定する）
+        env.setdefault("OPENBLAS_NUM_THREADS", "1")
         env["IROCA_REMOTE_TEST"] = "1"
         if "UnityManaged" not in req.get("env", {}) and (UNITY_DIR / "UnityEngine").is_dir():
             env["UnityManaged"] = str(UNITY_DIR)
