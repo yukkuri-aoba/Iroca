@@ -1280,13 +1280,13 @@ namespace Iroca {
         public static string FloodFillSeedHint => IsJapanese
             ? "Shift+クリックでシードを指定すると、その塊だけを残します（任意）"
             : "Shift+click to set a seed and keep only that region (optional)";
-        public static string FloodFillClear => IsJapanese ? "自動へ" : "Clear";
+        public static string FloodFillClear => IsJapanese ? "消す" : "Clear";
         public static string FloodFillClearTooltip => IsJapanese
-            ? "シードを外して自動に戻します"
-            : "Clear the seed and go back to automatic.";
+            ? "シードを消して、シードを置いていないときの範囲に戻します"
+            : "Clear the seed and return to the area painted without one.";
         // ゾーンのカードの、押せないときのツールチップ(押せない理由と、押せるようにする方法)。
         public static string FloodFillClearDisabledTooltip => IsJapanese
-            ? "シードを置いていないので、外すものがありません。「指定」を押してプレビューをクリックすると置けます。"
+            ? "シードを置いていないので、消すものがありません。「指定」を押してプレビューをクリックすると置けます。"
             : "No seed is set, so there is nothing to clear. Press \"Set\" and click the preview to place one.";
         public static string EyedropperDisabledNoSource => IsJapanese
             ? "テクスチャの画素を読めないので使えません。上の「元テクスチャ」でテクスチャを選び、Read/Write の案内が出ていればそれに従ってください。"
@@ -1455,6 +1455,10 @@ namespace Iroca {
         public static string NextStepAutoTuneFormat => IsJapanese
             ? "次の手順（任意）: 「{0}」の「自動調整」を押すと、そのパーツの暗い所から明るい所までに範囲を合わせます。"
             : "Next (optional): press \"Auto-tune\" on \"{0}\" to fit the range to the part from its shadows to its highlights.";
+        // 新しい選び方の自動調整は、色の幅でなく、クリックした所の布や部品から範囲を決める(言い方は AutoTuneMaterialTooltip と同じ)。
+        public static string NextStepAutoTuneMaterialFormat => IsJapanese
+            ? "次の手順（任意）: 「{0}」の「自動調整」を押すと、クリックした所の布や部品を調べて、塗る範囲を合わせます。"
+            : "Next (optional): press \"Auto-tune\" on \"{0}\" to examine the cloth or part you clicked and fit the painted area to it.";
 
         // ─────────────────────────────────────────────────────────────
         // AI 準備バナー（メインウィンドウ上部）
@@ -2049,7 +2053,7 @@ namespace Iroca {
         public static string UndoReorderZones => UndoLabel("ゾーンを並べ替え", "Reorder Zones");
         public static string UndoSampleColor => UndoLabel("サンプルカラーを取る", "Sample Color");
         public static string UndoSetSeed => UndoLabel("シードを指定", "Set Seed");
-        public static string UndoClearSeed => UndoLabel("シードを自動へ", "Clear Seed");
+        public static string UndoClearSeed => UndoLabel("シードを消す", "Clear Seed");
         public static string UndoLoadPreset => UndoLabel("プリセットを読み込む", "Load Preset");
         public static string UndoResetZoneTuning => UndoLabel("詳細を既定値に戻す", "Reset Details to Default");
         public static string UndoAutoTune => UndoLabel("自動調整", "Auto-tune Zone");

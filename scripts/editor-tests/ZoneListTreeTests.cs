@@ -197,7 +197,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.AutoTuneDisabledTooltip, autoTune.tooltip);
 
             var clear = Q<Button>(card, "iroca-zone-seed-clear");
-            Assert.IsFalse(clear.enabledSelf, "シードが無いのに「自動へ」が押せる");
+            Assert.IsFalse(clear.enabledSelf, "シードが無いのに「消す」が押せる");
             Assert.AreEqual(Localization.FloodFillClearDisabledTooltip, clear.tooltip);
 
             var band = Q<Toggle>(card, "iroca-zone-highlight-band-expand");

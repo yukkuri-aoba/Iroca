@@ -184,6 +184,21 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(char.IsHighSurrogate(cut[cut.Length - 2]), "絵文字の途中で切っている");
         }
 
+        // 自動調整を勧める文は、ゾーンの選び方に合わせる(新しい選び方は、色の幅でなく、クリックした所の布や部品から範囲を決める)。
+        [Test]
+        public void NextStepRow_AutoTuneTextFollowsTheSelectionMethod() {
+            var zone = AddZone("服", done: true);
+            zone.tolerance = EditingSession.NewZoneInitialTolerance;
+            foreach (var (method, format) in new[] {
+                (SelectionMethod.Material, Localization.NextStepAutoTuneMaterialFormat),
+                (SelectionMethod.Classic, Localization.NextStepAutoTuneFormat),
+            }) {
+                zone.selectionMethod = method;
+                _win.RefreshSections();
+                Assert.AreEqual(string.Format(format, zone.name), WrappedText.Plain(Q<Label>("iroca-next-step").text), method.ToString());
+            }
+        }
+
         // ソロの入切で書き出し欄の要素を出し入れしない(欄の高さが変わると、見比べているプレビューの倍率が変わる)。全部のゾーンを
         // 保存することは、ボタンの字とツールチップで伝える。
         [Test]

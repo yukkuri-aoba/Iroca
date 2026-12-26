@@ -396,8 +396,9 @@ namespace Iroca {
                 string name = string.IsNullOrEmpty(z.name) ? Localization.UnnamedZone : z.name;
                 string format = !z.HasSampleColor ? Localization.NextStepPickColorFormat
                     : !z.HasTargetColor ? Localization.NextStepPickTargetFormat
-                    : IsUntunedNewZone(z) ? Localization.NextStepAutoTuneFormat
-                    : null;
+                    : !IsUntunedNewZone(z) ? null
+                    : z.UsesMaterialSelection ? Localization.NextStepAutoTuneMaterialFormat
+                    : Localization.NextStepAutoTuneFormat;
                 if (format == null) {
                     continue;
                 }

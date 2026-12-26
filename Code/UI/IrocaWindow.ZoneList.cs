@@ -403,7 +403,7 @@ namespace Iroca {
             RequestRepaint();
         }
 
-        /// <summary>シードを外して自動へ戻す。</summary>
+        /// <summary>シードを消す(シードを置いていないときの範囲に戻る)。</summary>
         internal void ClearZoneSeedFromCard(ColorZone zone) {
             if (zone == null || IsJobBlockingUI) {
                 return;
