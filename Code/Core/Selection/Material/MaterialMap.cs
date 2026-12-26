@@ -70,6 +70,8 @@ namespace Iroca
         internal const double TintLengthMin = 16.0;
         // 色移りの領域が F⊥ の線の上にあると見る残差の上限。
         internal const double TintLineWidth = 16.0;
+        // 混色と言える幅(RegionMap.MixtureResidualMax)を超える残差は、線に沿った長さのこの割合まで(色みの向きのずれが約 20 度まで)。
+        internal const double TintHueSlope = 0.35;
         internal const double GlintArea = 1e-4;
         internal const double GlintTinyArea = 3e-5;
         internal const double GlintSoftContact = 0.3;
@@ -2303,6 +2305,8 @@ namespace Iroca
 
         /// <summary>
         /// 領域の代表色 C の色みの成分 C⊥(RGB の平均を引いた成分)が、F の色みの成分 F⊥ の線(0 ≤ t ≤ 1)の上にあるか。t = clamp01((C⊥·F⊥)/|F⊥|²)・残差 |C⊥ − t·F⊥| ≤ WidthMax。
+        /// 残差が混色と言える幅(<see cref="RegionMap.MixtureResidualMax"/>)を超えるなら、線に沿った長さ t·|F⊥| の <see cref="TintHueSlope"/> 倍までに限る(線に沿った長さがその幅以下の、ほぼ色の無い領域は、升に入れても染まらないので問わない)。淡い色は色みの長さが短く、
+        /// 残差の幅だけで見ると、どの色相でも線の上になる(茶色の布に囲まれた灰桃色の別の布まで、茶色の写った白とみて染める)。
         /// 白・無彩の陰(C⊥ = 0、t = 0)も通る。F⊥ が 0 なら偽。
         /// </summary>
         private static bool OnLine(RegionInfo* table, int r, double fr, double fg, double fb, double widthMax) {
@@ -2314,7 +2318,9 @@ namespace Iroca
             double cr = table[r].R - cm, cg = table[r].G - cm, cb = table[r].B - cm;
             double t = Math.Min(1.0, Math.Max(0.0, (cr * ar + cg * ag + cb * ab) / len2));
             double er = cr - t * ar, eg = cg - t * ag, eb = cb - t * ab;
-            return er * er + eg * eg + eb * eb <= widthMax * widthMax;
+            double residual = Math.Sqrt(er * er + eg * eg + eb * eb);
+            double along = t * Math.Sqrt(len2);
+            return residual <= widthMax && (Math.Min(residual, along) <= RegionMap.MixtureResidualMax || residual <= TintHueSlope * along);
         }
 
         private double Chroma(int r) => Math.Sqrt(_lab[r * 3 + 1] * _lab[r * 3 + 1] + _lab[r * 3 + 2] * _lab[r * 3 + 2]);

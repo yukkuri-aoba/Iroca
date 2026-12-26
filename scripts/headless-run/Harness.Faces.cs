@@ -209,6 +209,7 @@ namespace Iroca {
             CheckMaskOnlySteps(check);
             CheckDragMatchesConfirm(check);
             CheckDarkCast(check);
+            CheckTintHue(check);
             CheckPressedMinority(check);
             CheckPartBesideWideFace(check);
         }
@@ -237,6 +238,27 @@ namespace Iroca {
                 map.AddEvidenceInTube(sel, tube, new[] { k0, k1, k2 }, null);
                 check(sel[cast] && sel[plain], "黒い布のにじみ: 提案に見えた、にじみの無い黒も一緒に塗る");
             }
+        }
+
+        // 茶色の布に囲まれた 2 つの四角。茶色と白の混ざった色(布の色の写り込み)は塗り替わり、灰桃色の別の布は元の色のまま。
+        private static unsafe void CheckTintHue(Action<bool, string> check) {
+            const int Q = 512;
+            Color32 cloth = new Color32(153, 97, 53, 255), cast = new Color32(204, 176, 154, 255), other = new Color32(156, 135, 140, 255);
+            var px = new Color32[Q * Q];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % Q, y = i / Q;
+                bool inside = y >= 200 && y < 300;
+                px[i] = inside && x >= 80 && x < 180 ? cast : inside && x >= 320 && x < 420 ? other : cloth;
+            }
+            var zone = new ColorZone {
+                name = "tint", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)cloth, targetColor = new Color(0.15f, 0.4f, 0.5f),
+                tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(20.5f / Q, 20.5f / Q),
+            };
+            zone.EnsureId();
+            PixelProcessor.ProcessPixelsArray(px, Q, Q, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
+            Color32 c = px[250 * Q + 130], o = px[250 * Q + 370];
+            check(px[0].r < 100 && c.r < cast.r - 20, $"色移りの向き: 布の色の写り込みは、混ざった分だけ塗り替わる({c.r},{c.g},{c.b})");
+            check(Math.Abs(o.r - other.r) <= 2 && Math.Abs(o.g - other.g) <= 2 && Math.Abs(o.b - other.b) <= 2, $"色移りの向き: 囲まれた灰桃色の別の布は、元の色のまま({o.r},{o.g},{o.b})");
         }
 
         // 上は、生成りから灰色へゆるやかに移る 1 つの面。下は、硬い輪郭で離れた、上の生成りの側と同じ色の部品。灰色の素材は上の面の過半に届かず、上の生成りまで塗ると下の生成りと食い違うので、灰色を押しても生成りは塗らない。生成りを押せば、面の過半なので全部塗る。
