@@ -30,7 +30,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TUNER_CS = REPO_ROOT / "Code" / "Core" / "AutoTune" / "ZoneAutoTuner.cs"
 VERIFY_CS = REPO_ROOT / "Code" / "Core" / "AutoTune" / "ZoneAutoTuner.Verify.cs"
-COLORZONE_CS = REPO_ROOT / "Code" / "Core" / "ColorZone.cs"
+COLORZONE_CS = REPO_ROOT / "Code" / "Core" / "Settings" / "ColorZone.cs"
 SERVICE_CS = REPO_ROOT / "Code" / "Application" / "AutoTuneService.cs"
 UI_CS = REPO_ROOT / "Code" / "UI" / "IrocaWindow.AutoTune.cs"
 AUTOMATION_CS = REPO_ROOT / "Code" / "Automation" / "AutomationAutoTune.cs"

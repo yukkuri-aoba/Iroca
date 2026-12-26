@@ -23,7 +23,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER = REPO_ROOT / "docs" / "pipeline-stages.md"
-DEBUG_CAPTURE = REPO_ROOT / "Code" / "Core" / "IDebugCapture.cs"
+DEBUG_CAPTURE = REPO_ROOT / "Code" / "Core" / "Diagnostics" / "IDebugCapture.cs"
 CODE_ROOT = REPO_ROOT / "Code"
 
 _CONST = re.compile(r"public\s+const\s+string\s+([A-Za-z_]\w*)\s*=")
@@ -142,7 +142,7 @@ def test_code_debug_stages_are_in_ledger():
 def test_ledger_debug_stages_are_in_code():
     stale = sorted(set(ledger_debug_stage_names()) - set(debug_stage_names()))
     assert not stale, (
-        "台帳の 7 章の表にあるが、コードの DebugStages（Code/Core/IDebugCapture.cs）に無い名前があります:\n  "
+        "台帳の 7 章の表にあるが、コードの DebugStages（Code/Core/Diagnostics/IDebugCapture.cs）に無い名前があります:\n  "
         + "\n  ".join(stale) + "\n"
         "→ 段を消した・改名したなら、7 章の表と該当の節を直してください（コードが正）。")
 

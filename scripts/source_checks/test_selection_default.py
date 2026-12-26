@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CSHARP = ROOT / "Code" / "Core" / "SelectionDefaults.cs"
+CSHARP = ROOT / "Code" / "Core" / "Settings" / "SelectionDefaults.cs"
 FIXTURES = ROOT / "dev_safe" / "Tests" / "regression" / "fixtures.py"
 
 

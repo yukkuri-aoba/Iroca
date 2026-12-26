@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ZONE_CS = REPO_ROOT / "Code" / "Core" / "ColorZone.cs"
+ZONE_CS = REPO_ROOT / "Code" / "Core" / "Settings" / "ColorZone.cs"
 # 照合は選択の一部(Selection に置く)。
 MATCH_CS = REPO_ROOT / "Code" / "Core" / "Selection" / "ColorZone.Match.cs"
 

@@ -22,7 +22,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CODE_DIR = REPO_ROOT / "Code"
 CORE_DIR = CODE_DIR / "Core"
-COLORZONE_CS = CORE_DIR / "ColorZone.cs"
+COLORZONE_CS = CORE_DIR / "Settings" / "ColorZone.cs"
 ZONE_LIST_CS = CODE_DIR / "UI" / "IrocaWindow.ZoneList.cs"
 ZONE_CARD_CS = CODE_DIR / "UI" / "ZoneCard.cs"
 

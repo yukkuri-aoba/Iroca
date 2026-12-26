@@ -674,7 +674,7 @@
 
 ## 7. `DebugStages` の名前と段の対応
 
-`Code/Core/IDebugCapture.cs` の `DebugStages`。ハーネスの `--explain`（`scripts/headless-run/Harness.Explain.cs`）が、段ごとに「強さを最後に変えた段」
+`Code/Core/Diagnostics/IDebugCapture.cs` の `DebugStages`。ハーネスの `--explain`（`scripts/headless-run/Harness.Explain.cs`）が、段ごとに「強さを最後に変えた段」
 「最初に選んだ段」を集め、ゾーンごとの理由の画像を出す。記録するのは**その段が走ったときだけ**。
 
 | `DebugStages` | 段 | 記録の条件 |

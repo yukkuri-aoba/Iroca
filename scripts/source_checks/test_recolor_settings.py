@@ -2,9 +2,9 @@
 
 全体設定（edgeFeather / antiAliasCleanup / ... / decontaminationRadius）は次の場所に同じ名前で現れる:
 
-  Code/Core/RecolorSettings.cs          値スナップショット。ProcessPixelsArray の唯一の入口
-  Code/Core/IrocaSessionState.cs        UI の編集状態（Undo / セッション保存）
-  Code/Core/IrocaPresetData.cs          プリセット JSON
+  Code/Core/Settings/RecolorSettings.cs          値スナップショット。ProcessPixelsArray の唯一の入口
+  Code/Core/Settings/IrocaSessionState.cs        UI の編集状態（Undo / セッション保存）
+  Code/Core/Settings/IrocaPresetData.cs          プリセット JSON
   Code/Automation/IrocaAutomation.cs    zones JSON の SettingsDto（MCP・batchmode）
   Code/Debug/ReproDump.cs               現場の再現データ書き出し（SettingsDto へ写す）
 
@@ -27,10 +27,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE = REPO_ROOT / "Code" / "Core"
-SETTINGS_CS = CORE / "RecolorSettings.cs"
-SESSION_CS = CORE / "IrocaSessionState.cs"
-PRESET_CS = CORE / "IrocaPresetData.cs"
-JSON_DEFAULTS_CS = CORE / "ZonesJsonDefaults.cs"
+SETTINGS_CS = CORE / "Settings" / "RecolorSettings.cs"
+SESSION_CS = CORE / "Settings" / "IrocaSessionState.cs"
+PRESET_CS = CORE / "Settings" / "IrocaPresetData.cs"
+JSON_DEFAULTS_CS = CORE / "Settings" / "ZonesJsonDefaults.cs"
 AUTOMATION_CS = REPO_ROOT / "Code" / "Automation" / "IrocaAutomation.cs"
 REPRO_CS = REPO_ROOT / "Code" / "Debug" / "ReproDump.cs"
 

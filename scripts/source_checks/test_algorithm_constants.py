@@ -41,10 +41,10 @@ SCOPE_ROOTS = ["Code/Core", "Code/MaskSuggest/Ops"]
 SCOPE_EXCLUDE = {
     # 診断（計測・記録だけで出力を変えない）
     "Code/Core/AssemblyInfo.cs": "アセンブリの属性",
-    "Code/Core/DebugCaptureHooks.cs": "診断",
-    "Code/Core/IDebugCapture.cs": "診断",
+    "Code/Core/Diagnostics/DebugCaptureHooks.cs": "診断",
+    "Code/Core/Diagnostics/IDebugCapture.cs": "診断",
     "Code/Core/Selection/Material/MaterialTrace.cs": "診断(領域ごとの追跡。出力を変えない)",
-    "Code/Core/PerfReport.cs": "診断",
+    "Code/Core/Diagnostics/PerfReport.cs": "診断",
     # メモリ管理とキャッシュ（出力を変えない）
     "Code/Core/Memory/IrocaNativeMemory.cs": "メモリ管理",
     "Code/Core/Memory/NativeFloatBuffer.cs": "メモリ管理",
@@ -57,8 +57,8 @@ SCOPE_EXCLUDE = {
     "Code/Core/Foundation/ThreadArray.cs": "メモリ管理",
     "Code/Core/Selection/SelectionCache.cs": "キャッシュ",
     # 保存形式と、利用者が変える設定の既定値
-    "Code/Core/IrocaPresetData.cs": "保存形式",
-    "Code/Core/IrocaSessionState.cs": "保存形式",
+    "Code/Core/Settings/IrocaPresetData.cs": "保存形式",
+    "Code/Core/Settings/IrocaSessionState.cs": "保存形式",
     "Code/Core/Masks/MaskState.cs": "保存形式",
     "Code/Core/Masks/MaskStateCodec.cs": "保存形式",
     "Code/Core/Masks/MaskRle.cs": "保存形式",
@@ -69,16 +69,16 @@ SCOPE_EXCLUDE = {
     "Code/Core/Masks/MaskRegionEdit.cs": "マスクの編集",
     "Code/Core/Masks/MaskRegionEdit.ClearAt.cs": "マスクの編集",
     "Code/Core/Masks/MaskRegionEdit.Brush.cs": "マスクの編集",
-    "Code/Core/RecolorSettings.cs": "設定の既定値",
-    "Code/Core/RecolorValueRanges.cs": "設定の範囲（UI のスライダーと同じ。範囲の中の値は丸めで変わらない）",
-    "Code/Core/ZonesJsonDefaults.cs": "設定の既定値",
-    "Code/Core/SelectionDefaults.cs": "設定の既定値（新しく作るゾーンの選び方）",
+    "Code/Core/Settings/RecolorSettings.cs": "設定の既定値",
+    "Code/Core/Settings/RecolorValueRanges.cs": "設定の範囲（UI のスライダーと同じ。範囲の中の値は丸めで変わらない）",
+    "Code/Core/Settings/ZonesJsonDefaults.cs": "設定の既定値",
+    "Code/Core/Settings/SelectionDefaults.cs": "設定の既定値（新しく作るゾーンの選び方）",
     # UI・座標・入口
-    "Code/Core/IrocaConsts.cs": "プレビューの表示の上限",
-    "Code/Core/PreviewCoords.cs": "座標の変換（定義どおりの式）",
-    "Code/Core/SessionRecolor.cs": "非破壊の入口（設定を写すだけ）",
-    "Code/Core/RecolorInput.cs": "色替えの入力の組み立て（設定を写すだけ）",
-    "Code/Core/RecolorPreview.cs": "自動化の比較パネルと指標（出力そのものではない）",
+    "Code/Core/Preview/IrocaConsts.cs": "プレビューの表示の上限",
+    "Code/Core/Preview/PreviewCoords.cs": "座標の変換（定義どおりの式）",
+    "Code/Core/Pipeline/SessionRecolor.cs": "非破壊の入口（設定を写すだけ）",
+    "Code/Core/Pipeline/RecolorInput.cs": "色替えの入力の組み立て（設定を写すだけ）",
+    "Code/Core/Preview/RecolorPreview.cs": "自動化の比較パネルと指標（出力そのものではない）",
 }
 
 KINDS = {"定義", "量子化", "計算", "近似", "設計", "実測", "不明"}

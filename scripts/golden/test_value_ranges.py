@@ -3,7 +3,7 @@
 zones JSON（静的 API・CLI・MCP）や手で書いたプリセット・セッション・ハーネスは、UI のスライダーの範囲の外の値を
 そのまま渡せる。範囲の外では前提が崩れる所がある（デコンタミの半径 > 12・outputSaturation < 0 で補色に反転・
 holeFillPasses < 0 で後段の範囲が選択より狭くなる など）。全体設定は RecolorSettings のコンストラクタ、ゾーンは
-PixelProcessor の処理の入口で、Code/Core/RecolorValueRanges.cs の範囲へ丸める。
+PixelProcessor の処理の入口で、Code/Core/Settings/RecolorValueRanges.cs の範囲へ丸める。
 
 ここでは「範囲外の値を書いた JSON」と「同じ値を手で範囲へ丸めた JSON」を実 C# のハーネスに通し、出力がビット単位で
 同じことを確かめる（丸めがどこかで抜けると、範囲外の値が後段まで届いて出力が変わる）。丸める前のコードでは

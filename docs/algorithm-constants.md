@@ -118,7 +118,8 @@
 | `Code/Core/Color/OkLab.cs` | 43 |
 | `Code/Core/Color/PixelProcessor.Hsv.cs` | 0 |
 | `Code/Core/Color/PixelProcessor.Palette.cs` | 0 |
-| `Code/Core/ColorZone.cs` | 6 |
+| `Code/Core/Editing/PaintHereNarrowing.cs` | 0 |
+| `Code/Core/Editing/ZoneEdits.cs` | 0 |
 | `Code/Core/Filters/PixelProcessor.Blur.cs` | 0 |
 | `Code/Core/Foundation/Bits.cs` | 0 |
 | `Code/Core/Foundation/CoreLog.cs` | 0 |
@@ -129,7 +130,6 @@
 | `Code/Core/Foundation/RowLoop.cs` | 0 |
 | `Code/Core/Foundation/RunLabeler.cs` | 0 |
 | `Code/Core/Recolor/HighlightSampleCorrector.cs` | 0 |
-| `Code/Core/Masks/PaintHereNarrowing.cs` | 0 |
 | `Code/Core/Masks/PixelProcessor.Masks.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.Bounds.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.Pipeline.cs` | 0 |
@@ -168,8 +168,8 @@
 | `Code/Core/Selection/Material/TubeFitter.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
-| `Code/Core/UvChartMap.cs` | 0 |
-| `Code/Core/ZoneEdits.cs` | 0 |
+| `Code/Core/Settings/ColorZone.cs` | 6 |
+| `Code/Core/Uv/UvChartMap.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestGranularity.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestUse.cs` | 0 |
 | `Code/MaskSuggest/Ops/ProposalMaskTransfer.cs` | 0 |
@@ -217,7 +217,7 @@
 | `PaletteMaxColorsDivisor` | `4` | 計算 | — | 色数が画素数の 1/4 を超えたら表を作らない。表の有無で出力は同じ（test_palette_parity） |
 | `PaletteMaxColorsCap` | `1 << 20` | 計算 | — | 色の表の色数の上限。表の有無で出力は同じ |
 
-## `Code/Core/ColorZone.cs`
+## `Code/Core/Settings/ColorZone.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -522,7 +522,7 @@
 |---|---|---|---|---|
 | `fm` | `AchromaFringeExclusionMargin` | 設計 | — | 無彩フチ消しが読む範囲（照合半径＋背景窓）の局所別名 |
 
-## `Code/Core/Masks/PaintHereNarrowing.cs`
+## `Code/Core/Editing/PaintHereNarrowing.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -660,7 +660,7 @@ T5 の L2。新しい選択のゾーン（`ColorZone.UsesMaterialSelection`）�
 | `FineValleyRatio` | `0.85` | 実測 | — | そろえるとまだらになる面を、もっと細かく分けるときの、色の山の間の鞍と明度の谷の高さの上限（低い方の山との比）。これより浅いくぼみは、領域の色の刻みで出来るものとみて分けない。0.7・0.8・0.85・0.9・0.95 で、採点の IoU の平均は .9541・.9541・.9542・.9540・.9540、切れ目は 32.5・32.6・32.4・32.9・33.0 万辺、まだらは 2015・2014・2007・2014・2007 万画素（開発側）。正解の無い側は切れ目 20.7・24.8・24.7・24.8・25.0 万辺、まだら 444・352・339・342・336 万画素で、0.7 では質感の粗い絵 2 枚がまだらへ戻る（台地は 0.8〜0.95）。1 にする（どんなに浅いくぼみでも分ける）と、同じ調子で移る階調が途中で切れる（`--regionselftest` に場面がある） |
 | `CutWidthShare` | `1.0 / 144.0` | 実測 | — | 面をそろえると減る切れ目と、増えるまだら（同じ色の画素が、塗る所と塗らない所に分かれる量）の釣り合い。切れ目の 1 辺を、画像の長い方の辺のこの割合の幅のまだらと同じ重さに数え、まだらの方が重い面は、細かく分けてからそろえる（押した所のある面は除く）。同じ色の片を足す段（`SameColorLeftovers`）でも、消えるまだらと増える切れ目を同じ釣り合いで比べる。数字は、分け直さずにそろえないまま残したときの物: 1/192・1/144・1/128・1/96・1/64 で、採点の IoU の平均は .9536・.9540・.9543・.9543・.9538、切れ目は 37.7・35.6・33.6・31.7・29.3 万辺、まだらは 1917・1977・1984・2009・2075 万画素（条件なしは .9536・28.7・2133）。正解の無い側は切れ目 27.2・26.6・25.7・24.2・21.5 万辺、まだら 301・310・321・343・390 万画素（条件なしは 20.3・461）。採点はどの値でも台地の中で、値で変わるのは切れ目とまだらの配分だけ。1/192 では肌の 1 被写体が .02 下がり、1/128 では紙の質感のある絵 1 枚がまだらへ戻る |
 
-## `Code/Core/UvChartMap.cs`
+## `Code/Core/Uv/UvChartMap.cs`
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|

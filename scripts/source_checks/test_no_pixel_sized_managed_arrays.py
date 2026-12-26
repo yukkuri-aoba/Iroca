@@ -103,13 +103,13 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "長辺 AnalysisMaxSide(256) か InspectThumbnailMaxSide(512) 以下に縮めた画像の画素数",
     ("Code/Core/Recolor/PixelProcessor.Achroma.cs", "new float[Bins * Steps + 1]"):
         "成分の地図の番号の数の大きさ(約 7,400。2 つ)",
-    ("Code/Core/RecolorPreview.cs", "new Color32[panelW * panelH]"):
+    ("Code/Core/Preview/RecolorPreview.cs", "new Color32[panelW * panelH]"):
         "タイル 3 枚の横並び。比較パネルのタイル。長辺は maxTile 以下に縮めるので、原本の大きさに依らない",
-    ("Code/Core/RecolorPreview.cs", "new Color32[tw * th]"):
+    ("Code/Core/Preview/RecolorPreview.cs", "new Color32[tw * th]"):
         "比較パネルのタイル。長辺は maxTile 以下に縮めるので、原本の大きさに依らない",
     ("Code/Core/Masks/MaskRegionEdit.cs", "new int[(x1 - x0 + 1) * (y1 - y0 + 1)]"):
         "クリック位置の周りの小さな窓(半径 PaintedProbeRadius。5×5)",
-    ("Code/Core/Masks/PaintHereNarrowing.cs", "new float[probe.Length]"):
+    ("Code/Core/Editing/PaintHereNarrowing.cs", "new float[probe.Length]"):
         "右クリックの周りの小さな窓(MaskRegionEdit.PaintedProbeIndices。5×5)の強さ。範囲の強さは ReadChunk 個ずつ区切って読む",
     ("Code/Infra/PngFileDecoder.cs", "new byte[stride * _rowsPerBlock]"):
         "展開した行の束。行数は BlockBytes(64KB) ÷ 1 行のバイト数(1 行より大きくはしない)なので、高さに依らず 64KB か 1 行分",

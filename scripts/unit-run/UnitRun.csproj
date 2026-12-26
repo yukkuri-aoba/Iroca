@@ -40,7 +40,7 @@
     <!-- プレビューの体感時間(操作 → 画面)の区間計算。時刻を受け取るだけの純粋な部品。
          同じ操作のコア処理の計測(PerfReport)を載せるので、その型も取り込む。 -->
     <Compile Include="..\..\Code\Application\PreviewLatency.cs" />
-    <Compile Include="..\..\Code\Core\PerfReport.cs" />
+    <Compile Include="..\..\Code\Core\Diagnostics\PerfReport.cs" />
     <!-- Scene でモデルをクリックした場所を求める当たり判定(光線と三角形・UV の補間)。 -->
     <Compile Include="..\..\Code\Infra\MeshRaycast.cs" />
     <!-- 右クリックの「ここも塗る / ここは塗らない / この部分だけ塗る」をマスク配列へ当てる規則。 -->
@@ -68,7 +68,7 @@
     <!-- 選択キャッシュの強さを行ごとのランレングスで持つ入れ物(往復でビットまで同じに戻ること)。 -->
     <Compile Include="..\..\Code\Core\Memory\NativeRunLengthFloats.cs" />
     <!-- UV の地図(作る間も 2 バイトで持つ道と、4 バイトの道・焼き込まない道の突き合わせ)。 -->
-    <Compile Include="..\..\Code\Core\UvChartMap.cs" />
+    <Compile Include="..\..\Code\Core\Uv\UvChartMap.cs" />
     <Compile Include="..\..\Code\Core\Memory\NativeBools.cs" />
     <!-- 選択キャッシュの引き取り(自動調整の漏れの確かめで回した選択を、塗る側のキャッシュへ写さずに移す。SelectionCache.TryAdopt)。 -->
     <Compile Include="..\..\Code\Core\Selection\SelectionCache.cs" />

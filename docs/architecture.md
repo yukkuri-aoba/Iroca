@@ -67,15 +67,17 @@ headless ハーネス（`scripts/headless-run/Harness.csproj`、.NET 8）は Cor
 Code/Core/
   Foundation/  並列度・画素の決まり・使っていないメモリを返す窓口・ヒストグラム・ビット数・連結成分のラベル付け
   Color/       色空間（OkLab）・画素の HSV・色の表
-  Pipeline/    PixelProcessor（入口）・ゾーン 1 つ分の流れ・RunContext / RunBuffers / ZoneState / ZoneBuffers・
+  Settings/    ゾーンと全体設定の値・範囲・既定（ColorZone・RecolorSettings・RecolorValueRanges・SelectionDefaults・ZonesJsonDefaults）・
+               セッションとプリセットの形（IrocaSessionState・IrocaPresetData）
+  Pipeline/    色替えの入力の組み立て（RecolorInput）と保存済みの状態からの入口（SessionRecolor）・PixelProcessor（入口）・ゾーン 1 つ分の流れ・RunContext / RunBuffers / ZoneState / ZoneBuffers・
                SelectionResult（選択と再着色の境目）・強度の範囲
   Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
                どちらで選ぶかはゾーンが持つ（`ColorZone.selectionMethod`）。下の 3 つは素材の領域で選ぶ新しい選択
     Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap）・向きに依らない結果のための画像の正準の向き（ImageOrientation）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所もここ）・色移りの升・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から領域ごとの印・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
-  Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch・「ここも塗る」で
-               範囲を押した色に近い所へ絞るかの規則 PaintHereNarrowing。AI 提案の範囲をマスクの寸法へ写す規則は Ops の ProposalMaskTransfer。窓・自動化・ハーネスの
+  Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch。
+               AI 提案の範囲をマスクの寸法へ写す規則は Ops の ProposalMaskTransfer。窓・自動化・ハーネスの
                --script が同じ部品で編集する）と、除外・含めるの適用（製品の契約）。除外は照合・連結成分の直前・最後の 3 か所で効く
                （連結成分の直前の掛け直しで、除外の線が連結を切る壁になる。閉領域の復帰は除外を通れる。
                除外が変われば、選択キャッシュは使い回さず選択を計算し直す。中身が同じなら使い回す。新しい選択では、除外は壁と、再着色の
@@ -85,8 +87,12 @@ Code/Core/
   AutoTune/    自動調整（ZoneAutoTuner）とその段取り（AutoTuneFlow: 証拠の提案を頼む → 解析 → 漏れの確かめ。AI の提案は宿主が渡す）・
                判断の記録（AutoTuneTrace）
   Memory/      ヒープの外のメモリの部品（IrocaNativeMemory・NativeBuffer・NativeWorkPool・NativeBitMask など）
-  （直下）     ColorZone・セッションとプリセット・ゾーンの操作の規則（ZoneEdits: スポイト・塗り先・シード。窓・自動化・ハーネスの --script が共有）・UV の部位（UvChartMap）・
-               座標変換と RecolorPreview
+  Editing/     ゾーンの操作の規則のうち、自動調整や選択の結果まで使うもの。スポイト・塗り先・シード（ZoneEdits）と、「ここも塗る」で範囲を
+               押した色に近い所へ絞るか（PaintHereNarrowing）。窓・自動化・ハーネスの --script が共有する
+  Uv/          メッシュの UV を部位ごとに分けた地図（UvChartMap）
+  Preview/     プレビューの寸法（IrocaConsts）・画面と UV と画素の座標変換（PreviewCoords）・自動化の比較パネルと変化量（RecolorPreview）
+  Diagnostics/ 開発者向けの診断の差し込み口（IDebugCapture・DebugCaptureHooks）と段ごとの時間（PerfReport）
+  （直下）     アセンブリの属性（AssemblyInfo.cs）だけ。新しいファイルは上のどれかへ置く
 ```
 
 選択の再設計（T5。領域・素材の模型・尤度比の 3 層）は 0.4.0 から外した。枝 `dev-0.4.0-t5` に残っていて、再開するときの

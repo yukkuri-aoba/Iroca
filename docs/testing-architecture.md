@@ -309,7 +309,7 @@ precision で過検出に数えられ、設計どおりの挙動と本当の欠�
 Iroca 本体リポジトリ（公開）
 ├─ Code/                        製品 C#（唯一の正）
 │   ├─ Core/                    選択・再着色・自動調整（ZoneAutoTuner）。窓とハーネスが共有する段取り:
-│   │                           自動調整の段の機械 AutoTuneFlow.cs・ゾーンの操作の規則 ZoneEdits.cs・
+│   │                           自動調整の段の機械 AutoTuneFlow.cs・ゾーンの操作の規則 Editing/（ZoneEdits など）・
 │   │                           編集中のマスクと範囲の操作 Masks/（MaskWorkspace・MaskRegionEdit・MaskPatch）
 │   └─ MaskSuggest/Ops/         AI 提案の純計算と 1 クリック分の段取り SamProposalFlow（推論の差し替え口 ISamInference）
 ├─ scripts/headless-run/        実 C# を Unity なしで実行するハーネス
@@ -523,7 +523,7 @@ Linux のウィンドウも未確認（VM を用意したら、表示・右ク�
 （`scripts/source_checks/unnamed_float_literals.json`。2026-11-10〜）と違うときに落ちる。手元の被写体で選んだ値（実測）と由来の記録が無い値（不明）を
 区別しておき、減らす候補と、新しい被写体で外れたときに疑う先にするため。
 
-`test_pipeline_stages`（2026-12-10〜）は、段の台帳 `docs/pipeline-stages.md` を `DebugStages`（`Code/Core/IDebugCapture.cs`）と、
+`test_pipeline_stages`（2026-12-10〜）は、段の台帳 `docs/pipeline-stages.md` を `DebugStages`（`Code/Core/Diagnostics/IDebugCapture.cs`）と、
 各段の「名前」の行に書いた関数名・ファイル名と突き合わせる。段の記録名を足した・消した・改名したのに台帳が古いとき、台帳が名指す関数・ファイルを
 ソースで消した・改名したときに落ちる（行番号と、段の役目・きっかけの記述は見ない）。
 
@@ -1328,7 +1328,7 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
     `build_oneshot_review.py`・`build_oneshot_review_html.py` が別の HTML を組んでいたが、消した基準と固定のクリックを
     前提にしていたので消した。
 - **プレビュー座標変換（スポイト/シード/ペイント/AI クリックの v 反転）**（2026-08-23〜）:
-  変換は `Code/Core/PreviewCoords.cs` が単一の正（UI でインライン再実装しない）。
+  変換は `Code/Core/Preview/PreviewCoords.cs` が単一の正（UI でインライン再実装しない）。
   `test_preview_coords` が Harness `--previewcoords` で実 C# を駆動し、独立リファレンスと
   v 反転の向き（上端クリック→画素行 h-1）を固定する。UI 実行テストを持たない方針の中で、
   「クリックと違う画素を拾う」だけは機械検出できるようにするための切り出し。
@@ -1345,7 +1345,7 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
     書き、`test_repro_case_autotune` が `--autotune` + `evidenceMask` で導出し直して
     「再導出値 = 書き出し値」（製品 UI ⇔ ハーネスのワンショット同一性）と `expected_autotune.png`
     の byte 一致を検査する。見本は `make_sample_repro_case.py --oneshot`。
-- **UV チャート地図（メッシュのパーツ操作）**（2026-09-30〜）: `Code/Core/UvChartMap.cs` は
+- **UV チャート地図（メッシュのパーツ操作）**（2026-09-30〜）: `Code/Core/Uv/UvChartMap.cs` は
   テクスチャを使うメッシュの UV からチャート（UV の辺を共有する三角形のまとまり）を求め、
   島の外のにじみ代を L1 最近傍のチャートへ割り当てる。再着色の経路からは呼ばれず、右クリックの
   「パーツ」操作が除外・含めるマスクを作るのにだけ使う。`test_uv_chart_map` が Harness `--uvcharts`
@@ -1362,7 +1362,7 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
   再着色の経路には入らないので、ハーネス・視覚レビューの対象外。
 - **保存形式を経由した再着色（非破壊ビルドの入口）**（2026-10-01〜）: 非破壊ビルド（NDMF）は
   編集画面を通さず、保存済みの編集状態（`IrocaSessionState`。マスクは RLE の `MaskState`）から
-  `Code/Core/SessionRecolor.Apply` で再着色する。マスクは `MaskStateCodec.ToSnapshot` で作り直す
+  `Code/Core/Pipeline/SessionRecolor.Apply` で再着色する。マスクは `MaskStateCodec.ToSnapshot` で作り直す
   （編集画面の `MaskSnapshot.FromBuffers` と同じ組み立て規則）。`test_session_recolor_parity` が
   Harness `--viastate`（入力を保存形式へ詰め直して `SessionRecolor.Apply` に流す）と通常実行の
   byte 一致を、合成 4 種・低解像度マスク・実テクスチャで検査する。全 false マスクの省略や RLE の往復で
