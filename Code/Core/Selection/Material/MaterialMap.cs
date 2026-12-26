@@ -717,14 +717,26 @@ namespace Iroca
             return Math.Sqrt(dL * dL + da * da + db * db);
         }
 
-        // 色がいちばん近い領域(縁や点を基準にしないよう、大きい領域の中から。無ければ全部から)。
-        private int NearestRegion(double L, double a, double b)
+        // 領域の色が、指定された色の濃淡と言えるか: 色みの差が 2 色の鮮やかさの平均より小さく(灰色とのへだたりより互いに近い。どちらも淡い色なら、目で近いと見える幅まで)、
+        // 明度の差が素材の明度の余裕に収まる。
+        private bool IsVariantOf(int r, double L, double a, double b) {
+            double ra = _lab[r * 3 + 1], rb = _lab[r * 3 + 2];
+            double apart = Math.Sqrt((ra - a) * (ra - a) + (rb - b) * (rb - b)), vivid = (Math.Sqrt(ra * ra + rb * rb) + Math.Sqrt(a * a + b * b)) / 2.0;
+            return apart <= Math.Max(SampleOnMaterial, vivid) && Math.Abs(_lab[r * 3] - L) <= TubeLightMargin;
+        }
+
+        // 色がいちばん近い領域(縁や点を基準にしないよう、大きい領域の中から。無ければ全部から)。placed は、絵の中の位置を持つ色か。位置を持たない色(JSON・自動化から
+        // 色だけを渡したゾーン)は絵に無いことがあるので、その色の濃淡と言える領域(IsVariantOf)の中から選び、1 つも無ければ 0(何も選ばない)。
+        private int NearestRegion(double L, double a, double b, bool placed)
         {
             RegionInfo* table = _regions.Regions;
             int best = 0, bestAny = 0;
             double bestDist = double.MaxValue, bestAnyDist = double.MaxValue;
             for (int r = 1; r <= _regions.RegionCount; r++)
             {
+                if (!placed && !IsVariantOf(r, L, a, b)) {
+                    continue;
+                }
                 double d = DistanceTo(r, L, a, b);
                 if (d < bestAnyDist) { bestAnyDist = d; bestAny = r; }
                 if (table[r].Area >= AnchorArea && d < bestDist) { bestDist = d; best = r; }
@@ -805,7 +817,7 @@ namespace Iroca
                     return at;
                 }
             }
-            return NearestRegion(L, a, b);
+            return NearestRegion(L, a, b, hasUv);
         }
 
         // スポイトの位置 home が指す領域。縁や点なら、寄せた先(AnchorRegion)。寄せた先の素材にスポイト色が無ければ、押した領域そのもの(細い線・小さな点)。どちらの素材にも無ければ 0。
@@ -1229,20 +1241,20 @@ namespace Iroca
             int seed = zone.useFloodFill && zone.seedUV.x >= 0f ? HomeRegionOfUv(zone.seedUV, w, h) : 0;
             var clicked = new List<int> { home, home > 0 ? AnchorRegion(home) : 0, seed };
             if (home <= 0) {
-                AddNearest(clicked, zone.sampleColor);
+                AddNearest(clicked, zone.sampleColor, zone.HasSampleUV);
             }
             if (zone.extraSamples != null) {
                 foreach (UnityEngine.Color extra in zone.extraSamples) {
-                    AddNearest(clicked, extra);
+                    AddNearest(clicked, extra, false);
                 }
             }
             return clicked.ToArray();
         }
 
         // 色のいちばん近い領域と、同じ色の領域の全部(離れた平塗りの部品など。1 つに決めると、領域の番号の付き方で結果が変わる)。
-        private void AddNearest(List<int> clicked, UnityEngine.Color color) {
+        private void AddNearest(List<int> clicked, UnityEngine.Color color, bool placed) {
             OkLab.RgbToOklab(color.r, color.g, color.b, out float L, out float a, out float b);
-            int nearest = NearestRegion(L, a, b);
+            int nearest = NearestRegion(L, a, b, placed);
             if (nearest <= 0) {
                 return;
             }
@@ -2785,7 +2797,7 @@ namespace Iroca
             if (home <= 0)
             {
                 OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out float L, out float a, out float b);
-                home = NearestRegion(L, a, b);
+                home = NearestRegion(L, a, b, zone.HasSampleUV);
             }
             if (home <= 0) return;
             float[] perRegion = null;
