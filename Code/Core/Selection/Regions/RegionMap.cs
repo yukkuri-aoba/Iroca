@@ -62,6 +62,8 @@ namespace Iroca
         public int SoftContact;
         /// <summary>そのうち、色の差が <see cref="RegionMap.BackgroundStep"/> 以下の辺(元の絵では見えない境)。</summary>
         public int UnseenContact;
+        /// <summary>なだらかな接触(<see cref="SoftContact"/>)の辺の、色の差の合計。1 画素あたりの段の大きさ(境がどれだけ急か)を測る。</summary>
+        public int StepSum;
     }
 
     /// <summary>
@@ -1288,6 +1290,7 @@ namespace Iroca
             int step = ColorStep(px[i], px[j]);
             if (step <= stepMax) {
                 e->SoftContact++;
+                e->StepSum += step;
             }
             if (step <= BackgroundStep) {
                 e->UnseenContact++;
@@ -1401,6 +1404,7 @@ namespace Iroca
                     e->MixtureContact += src[k].MixtureContact;
                     e->SoftContact += src[k].SoftContact;
                     e->UnseenContact += src[k].UnseenContact;
+                    e->StepSum += src[k].StepSum;
                 }
             }
 

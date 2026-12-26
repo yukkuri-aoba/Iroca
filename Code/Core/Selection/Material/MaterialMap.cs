@@ -103,8 +103,12 @@ namespace Iroca
         internal const double SpreadMajority = 0.5;
         // ゼロ割りを避ける小さな値。
         private const double TubeGuard = 1e-3;
-        // ぼかしの途中とみる領域の厚みの上限(境のところのぼかしの幅との比)。これを超えて急に厚くなる領域は、もう面(AddBlends)。
+        // 階調の途中とみる領域の厚みの上限(境のところのぼけの幅との比)。これを超えて厚い領域は、もう面(AddRamps)。
         internal const double FadeGrowth = 3.0;
+        // 階調の途中とみる境の、薄い方の領域の厚みの上限(境のぼけの幅との比)。階調の途中なら 1 前後、色の近い 2 つの部品が隣り合うだけなら 10 以上(AddRamps)。
+        internal const double BlurThickness = 6.0;
+        // 階調の途中に来た境の、両側それぞれの、割合の升にする領域の層の数と、割合をならす回数(AddRamps)。領域 1 つの色の幅は RegionMap.DefaultWidthMax まで。
+        internal const int RampLayers = 6;
         // スポイト色がクリックの素材の色と言えるか(その素材のどこかの領域との OkLab の距離)。
         internal const double SampleOnMaterial = 0.03;
 
@@ -767,6 +771,15 @@ namespace Iroca
                 }
             }
             return 0;
+        }
+
+        /// <summary>ゾーンで押した領域: スポイトの位置の領域。位置が無ければ(色を数値で決めたゾーンなど)、スポイト色にいちばん近い領域。無ければ 0。</summary>
+        internal int PressedRegion(ColorZone zone, int w, int h) {
+            if (zone.HasSampleUV) {
+                return Math.Max(0, HomeRegionOfSample(zone.sampleColor, zone.sampleUV, w, h));
+            }
+            OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out float L, out float a, out float b);
+            return Math.Max(0, NearestRegion(L, a, b, false));
         }
 
         // スポイトの位置の領域。布の縁の、余白の色へほとんどにじんだ画素は、余白と同じ領域か、色が余白に近い細い領域に入る。余白はアバターに写らないので、余白の色そのものでない画素を押して、
@@ -1496,17 +1509,19 @@ namespace Iroca
 
         /// <summary>
         /// 色移りの升 1 つの、画素の色から塗る割合を決める式と、塗る色。3 種類ある: 選んだ領域に囲まれた島、選んだ領域から薄まって消える所(<see cref="Fading"/>。島は消える所の無い同じ形)、
-        /// 色のある面どうしのぼかし(<see cref="Blend"/>)。
+        /// 階調の途中に来た境(<see cref="Slope"/>)。
         /// </summary>
         internal readonly struct TintCell : IEquatable<TintCell> {
             // 消える所の無い升(選んだ領域に囲まれた島)の FadeEnd。
             internal const float NoFade = -1f;
+            // 割合が色の 1 次式の升(階調の途中)の FadeEnd。
+            private const float Sloped = -2f;
 
-            /// <summary>選んだ側の色 F(0〜255)。ぼかしの升では使わない。</summary>
+            /// <summary>選んだ側の色 F(0〜255)。階調の途中の升では使わない。</summary>
             public readonly float R, G, B;
             /// <summary>薄まって消える升の、地の色の位置(白 0〜F 1。ここで強さが 0 になる)。</summary>
             private readonly float _fadeEnd;
-            /// <summary>ぼかしの升の、割合の式 LineR·r + LineG·g + LineB·b + LineK。ほかの升は 0。</summary>
+            /// <summary>階調の途中の升の、割合の式 LineR·r + LineG·g + LineB·b + LineK。ほかの升は 0。</summary>
             private readonly float _lineR, _lineG, _lineB, _lineK;
 
             private TintCell(float r, float g, float b, float fadeEnd, float lineR, float lineG, float lineB, float lineK) {
@@ -1523,16 +1538,14 @@ namespace Iroca
             /// <summary>選んだ側の色 (r, g, b) と白の混ざりの升。fadeEnd = 強さが 0 になる位置(<see cref="NoFade"/> なら白)。</summary>
             public static TintCell Fading(float r, float g, float b, float fadeEnd) => new TintCell(r, g, b, fadeEnd, 0f, 0f, 0f, 0f);
 
-            /// <summary>色のある面どうしのぼかしの升。割合は、塗らない側の色 (r, g, b) で 0、そこから (dr, dg, db) だけ離れた塗る側の色で 1。</summary>
-            public static TintCell Blend(double r, double g, double b, double dr, double dg, double db) {
-                double length = dr * dr + dg * dg + db * db;
-                return new TintCell(0f, 0f, 0f, NoFade, (float)(dr / length), (float)(dg / length), (float)(db / length), (float)(-(r * dr + g * dg + b * db) / length));
-            }
+            /// <summary>階調の途中の升(<see cref="AddRamps"/>)。割合は red·r + green·g + blue·b + at。</summary>
+            public static TintCell Slope(double red, double green, double blue, double at) => new TintCell(0f, 0f, 0f, Sloped, (float)red, (float)green, (float)blue, (float)at);
 
-            public bool IsBlend => _lineR != 0f || _lineG != 0f || _lineB != 0f;
+            /// <summary>割合が色の 1 次式の升か(階調の途中)。</summary>
+            public bool IsBlend => _fadeEnd == Sloped;
 
             /// <summary>
-            /// 画素の色 c の、塗る割合。ぼかしの升は線の上の位置。ほかの升は、画素を「白 + 選んだ色 F の混ざり + 無彩の陰」とみなした、F の混ざりの割合:
+            /// 画素の色 c の、塗る割合。階調の途中の升は、色の 1 次式。ほかの升は、画素を「白 + 選んだ色 F の混ざり + 無彩の陰」とみなした、F の混ざりの割合:
             /// 無彩の軸を除いた成分で b = clamp01((p⊥·F⊥) / |F⊥|²)(p⊥ = p − mean(p)·(1,1,1))。画素の色だけで決まる。
             /// </summary>
             public float ShareOf(UnityEngine.Color32 c) {
@@ -1651,9 +1664,9 @@ namespace Iroca
         /// 画素 p の強さは b = clamp01((p⊥·F⊥) / |F⊥|²)(⊥ は RGB の平均を引いた成分。白の無彩の陰は動かさない)で、画素の色だけで決まる(同じ色は同じ扱い。領域の割れ方・面積に依らない)。
         /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
-        /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。
+        /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。pressed は押した領域(<see cref="PressedRegion"/>。0 = 無い)。
         /// </summary>
-        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null, bool[] margin = null) {
+        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0) {
             int n = selected.Length;
             // 仮の選択 E(ツヤの免除が決め手で足した淡い領域)は、島の材料として「選んでいない」ものに数える。升に採った島の E は最後に硬い選択から外す。
             bool[] hard = selected;
@@ -1701,7 +1714,7 @@ namespace Iroca
                 }
             }
             if (tail == 0) {
-                return AddBlends(hard, AddUnseenFade(hard, AddSoftTint(hard, null, trace, margin), trace), trace, margin);
+                return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, null, trace, margin), trace), trace, margin, pressed);
             }
             while (head < tail) {
                 int r = queue[head++];
@@ -1786,7 +1799,7 @@ namespace Iroca
                     }
                 }
             }
-            return AddBlends(hard, AddUnseenFade(hard, AddSoftTint(hard, result, trace, margin), trace), trace, margin);
+            return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, result, trace, margin), trace), trace, margin, pressed);
         }
 
         // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
@@ -1996,243 +2009,233 @@ namespace Iroca
             return result;
         }
 
-        // 塗る面と塗らない面が、境の過半でなだらかに接している所(輪郭の無い階調。毛先だけ色の付いた髪など)は、途中の領域を、画素ごとの割合で塗る升にする。どこで塗り終えても、
-        // 階調の途中に元に無い境ができるため。割合は、両側の面のいちばん広い領域の色(塗る側 F で 1・塗らない側 G で 0)を結ぶ線の上の位置。
-        // 途中の領域は、境から両側へ、なだらかな接触を伝い、色が線に乗っていて、位置が F(G)へ一方向に近づく間で、しかも厚み(面積 ÷ 手前との接触)が、手前までの
-        // ぼかしの幅の FadeGrowth 倍を超えない間だけ。急に厚くなったら、そこはもう面(髪との境が数画素ぼけた先の、広い肌の陰)なので、薄く染めない。
-        private Tint AddBlends(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
+        // 塗る面と塗らない面の境が、なだらかに続く色の途中に来た所(毛先だけ色の付いた髪・2 色の間で変わる布など)は、境の両側の領域を、画素ごとの割合で塗る升にする。
+        // 途中のどこで塗り終えても、元に無い境ができるため。割合は、塗る側 1・塗らない側 0 から始めて、なだらかに続く隣との平均を RampLayers 回取り、境の近くだけをなめらかにつなぐ
+        // (両側の面の色を結ぶ線は引かないので、広い面の無い、色が 2 方向以上に変わるグラデーションでも効く)。画素の割合は、領域ごとに、隣の値に合わせた色の 1 次式で決める。
+        private Tint AddRamps(bool[] selected, Tint result, MaterialTrace trace, bool[] margin, int pressed) {
             int n = selected.Length;
-            RegionInfo* table = _regions.Regions;
-            int[] face = Faces.FaceOfRegion;
-            bool Free(int r) => (result == null || !result.IsOn(r)) && (margin == null || !margin[r]) && (_background == null || !_background[r]);
-            bool Soft(int k) => _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k];
-            var borders = new Dictionary<(int own, int other), (double soft, double contact)>();
-            for (int r = 1; r < n; r++) {
-                if (!selected[r] || !Free(r)) {
-                    continue;
-                }
-                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    int nb = _neighbors[k];
-                    if (!selected[nb] && Free(nb)) {
-                        borders.TryGetValue((face[r], face[nb]), out var b);
-                        borders[(face[r], face[nb])] = (b.soft + _neighborSoft[k], b.contact + _neighborContact[k]);
-                    }
-                }
-            }
-            // 境の過半がなだらかな組だけを見る。先に扱った組が領域を取る。同点の順は、向きに依らない領域の番号(面の番号)で決める(List.Sort は同点の順を保証しない)。
-            var pairs = new List<(int own, int other, double soft, double contact)>();
-            foreach (var border in borders) {
-                if (border.Value.soft >= RegionMap.MajorityShare * border.Value.contact) {
-                    pairs.Add((border.Key.own, border.Key.other, border.Value.soft, border.Value.contact));
-                }
-            }
-            if (pairs.Count == 0) {
+            if (_neighbors.Length == 0) {
                 return result;
             }
-            pairs.Sort((a, b) => a.soft != b.soft ? b.soft.CompareTo(a.soft) : a.contact != b.contact ? b.contact.CompareTo(a.contact)
-                : a.own != b.own ? a.own.CompareTo(b.own) : a.other.CompareTo(b.other));
-            // 組 2 × 面(+ 1 = 塗らない側)ごとの、領域の並び(番号の昇順)と、いちばん広い領域。
             using var scratch = new WorkScratch();
-            int sides = 2 * (Faces.Count + 1);
-            int* sideStart = scratch.Int(sides + 1, clear: true), ofSide = scratch.Int(n, clear: false), largest = scratch.Int(sides, clear: true);
-            int SideOf(int r) => 2 * face[r] + (selected[r] ? 0 : 1);
-            for (int r = 1; r < n; r++) {
-                if (Free(r)) {
-                    int side = SideOf(r);
-                    sideStart[side]++;
-                    if (largest[side] == 0 || table[r].Area > table[largest[side]].Area) {
-                        largest[side] = r;
-                    }
-                }
+            // 割合が伝わる接触か(隣の一覧と同じ並び)・割合を動かさない領域・境のところの厚み(0 = 升にしない領域)。
+            bool* open = scratch.Bool(_neighbors.Length, clear: true), deep = scratch.Bool(n, clear: true);
+            double* width = scratch.Double(n, clear: true);
+            List<int> ramp = FindRamps(selected, result, margin, open, deep, width, scratch);
+            if (ramp.Count == 0) {
+                return result;
             }
-            for (int side = 0, sum = 0; side <= sides; side++) {
-                sum += sideStart[side];
-                sideStart[side] = sum;
+            // 押した所は、指定した色にする(境のすぐそばや、塗る領域が 1 つだけの所を押しても、薄くしない)。
+            deep[pressed] |= selected[pressed];
+            double* share = scratch.Double(n, clear: false), next = scratch.Double(ramp.Count, clear: false);
+            foreach (int r in ramp) {
+                share[r] = selected[r] ? 1.0 : 0.0;
             }
-            for (int r = n - 1; r > 0; r--) {
-                if (Free(r)) {
-                    ofSide[--sideStart[SideOf(r)]] = r;
-                }
-            }
-            // 組ごとの、元の絵では見えない境で直接つながっている領域の組(塗る領域・塗らない領域・同じ組の次の番号)。seamOf は組 → 最初の番号(-1 = 無い)。
-            var seams = new List<(int own, int other, int next)>();
-            var seamOf = new Dictionary<(int own, int other), int>(pairs.Count);
-            foreach (var pair in pairs) {
-                seamOf[(pair.own, pair.other)] = -1;
-            }
-            RegionAdjacency* adjacency = _regions.Adjacency;
-            for (int k = 0; k < _regions.AdjacencyCount; k++) {
-                int a = adjacency[k].A, b = adjacency[k].B;
-                if (selected[a] == selected[b] || adjacency[k].UnseenContact < SoftMergeContact * adjacency[k].Contact || !Free(a) || !Free(b)) {
-                    continue;
-                }
-                (int r, int nb) = selected[a] ? (a, b) : (b, a);
-                if (seamOf.TryGetValue((face[r], face[nb]), out int before)) {
-                    seamOf[(face[r], face[nb])] = seams.Count;
-                    seams.Add((r, nb, before));
-                }
-            }
-            double* width = scratch.Double(n, clear: false);    // 升にした領域までの、ぼかしの幅
-            int* seen = scratch.Int(n, clear: true);
-            var blends = new List<int>();   // ぼかしの升にした領域
-            var steps = new List<int>();
-            var line = new List<(double at, int region)>();
-            for (int p = 0; p < pairs.Count; p++) {
-                int ownSide = 2 * pairs[p].own, otherSide = 2 * pairs[p].other + 1, seam = seamOf[(pairs[p].own, pairs[p].other)];
-                int endOwn = largest[ownSide], endOther = largest[otherSide];
-                RegionInfo f = table[endOwn], g = table[endOther];
-                double dr = f.R - g.R, dg = f.G - g.G, db = f.B - g.B, length = dr * dr + dg * dg + db * db;
-                bool blurred = Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) >= RegionMap.MixtureEndsMin;
-                if (!(length > 0.0) || (!blurred && seam < 0)) {
-                    continue;
-                }
-                double PlaceOf(int r) => ((table[r].R - g.R) * dr + (table[r].G - g.G) * dg + (table[r].B - g.B) * db) / length;
-                bool Between(int r) {
-                    double t = PlaceOf(r), x = table[r].R - g.R - t * dr, y = table[r].G - g.G - t * dg, z = table[r].B - g.B - t * db;
-                    return t > 0.0 && t < 1.0 && x * x + y * y + z * z <= TintLineWidth * TintLineWidth;
-                }
-                steps.Clear();
-                for (int side = 0; blurred && side < 2; side++) {
-                    bool painted = side == 0;
-                    int here = painted ? ownSide : otherSide, there = painted ? pairs[p].other : pairs[p].own, mark = 2 * p + side + 1;
-                    line.Clear();
-                    for (int k = sideStart[here]; k < sideStart[here + 1]; k++) {
-                        int r = ofSide[k];
-                        if (Free(r) && Between(r)) {
-                            line.Add((painted ? PlaceOf(r) : -PlaceOf(r), r));
-                        }
-                    }
-                    line.Sort((a, b) => a.at != b.at ? a.at.CompareTo(b.at) : a.region.CompareTo(b.region));     // 境に近い方から
-                    foreach (var (at, r) in line) {
-                        double contact = 0.0, before = 0.0;
-                        for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                            int nb = _neighbors[k];
-                            if (!Soft(k)) {
-                                continue;
-                            }
-                            if (selected[nb] != painted && face[nb] == there && Free(nb) && Between(nb)) {
-                                // 境の向こう側の、途中の領域の、境から見た厚み(向こう側が面そのものなら、ぼかしの幅は分からないので数えない)。
-                                double across = 0.0;
-                                for (int m = _neighborStart[nb]; m < _neighborStart[nb + 1]; m++) {
-                                    across += selected[_neighbors[m]] == painted ? _neighborContact[m] : 0.0;
-                                }
-                                contact += _neighborContact[k];
-                                before += _neighborContact[k] * Math.Max(across, 1.0) / table[nb].Area;
-                            } else if (seen[nb] == mark) {
-                                contact += _neighborContact[k];
-                                before += _neighborContact[k] / width[nb];
-                            }
-                        }
-                        if (!(contact > 0.0)) {
-                            continue;
-                        }
-                        before = contact / before;      // 接触で重みを付けた調和平均(薄い所と厚い所の両方に接するときは、薄い所のぼかしの幅を採る)
-                        double thick = table[r].Area / contact;
-                        if (thick > FadeGrowth * before) {
-                            continue;
-                        }
-                        width[r] = before;      // 比べる相手は、いつも境のところの幅(足し込むと、少しずつ厚くなって面まで入る)
-                        seen[r] = mark;
-                        steps.Add(r);
-                    }
-                }
-                for (; seam >= 0; seam = seams[seam].next) {
-                    (int r, int nb, _) = seams[seam];
-                    if ((r == endOwn || Between(r)) && (nb == endOther || Between(nb))) {
-                        steps.Add(r);
-                        steps.Add(nb);
-                    }
-                }
-                // 両側を決めてから升にする(片側を先に升にすると、もう片側から見た境の向こう側が無くなる)。
-                foreach (int r in steps) {
-                    if (result != null && result.IsOn(r)) {
+            for (int step = 0; step < RampLayers; step++) {
+                for (int i = 0; i < ramp.Count; i++) {
+                    int r = ramp[i];
+                    next[i] = share[r];
+                    if (deep[r]) {
                         continue;
                     }
-                    result ??= new Tint(n);
-                    result.Set(r, TintCell.Blend(g.R, g.G, g.B, dr, dg, db));
-                    blends.Add(r);
-                    trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
+                    double contact = 0.0, moved = 0.0;
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        contact += _neighborContact[k];
+                        moved += open[k] ? _neighborContact[k] * (ShareBeside(r, _neighbors[k], selected, result, width, share, out _, out _, out _) - share[r]) : 0.0;
+                    }
+                    // 動く速さ: 境のところの厚みと同じ大きさの正方形の領域で半分。細い領域は隣にすぐ追い付き、広い領域はゆっくり動く。
+                    double pace = contact * width[r] / (4.0 * _regions.Regions[r].Area);
+                    next[i] += pace / (1.0 + pace) * moved / contact;
+                }
+                for (int i = 0; i < ramp.Count; i++) {
+                    share[ramp[i]] = next[i];
                 }
             }
-            if (blends.Count > 0) {
-                EndBlendsAtFaces(selected, result, blends, margin);
+            // 式が全部決まってから升にする(先に升にすると、隣の式から見た割合が変わる)。
+            var cells = new List<(int region, TintCell cell)>();
+            foreach (int r in ramp) {
+                if (TrySlope(r, selected, result, open, width, share, out TintCell cell)) {
+                    cells.Add((r, cell));
+                }
+            }
+            foreach (var (r, cell) in cells) {
+                result ??= new Tint(n);
+                result.Set(r, cell);
+                trace?.Enter(r, MaterialStage.Tint, MaterialReason.TintSoft);
             }
             return result;
         }
 
-        // ぼかしの升(AddBlends)の割合の両端を、升ごとに、その場の面の色へ替える: 塗る側・塗らない側それぞれ、升でない領域の色を、なだらかな接触で近い升から順に伝える
-        // (接触の長さで重みを付けた平均)。面のいちばん広い領域の色のままだと、道が途中で終わる所で割合が 1・0 に着かず、領域の形がそのまま境になる。
-        // どちらかの側の色が届かない升と、両端の色が近すぎる升は、元の線のまま。
-        private void EndBlendsAtFaces(bool[] selected, Tint tint, List<int> blends, bool[] margin) {
-            int n = selected.Length, count = blends.Count;
+        // 階調の途中の境と、その両側 RampLayers 層までの領域を探す。open・deep・width を書く。戻り値は升にする領域(境に近い層から)。
+        // 階調の途中の境 = 接触の過半がなだらかで、薄い方の領域の厚み(面積 ÷ 接触)が、境のぼけの幅(色の差 ÷ 1 画素あたりの段)の BlurThickness 倍まで。色の近い 2 つの部品が
+        // 隣り合うだけの所(淡い桃色の布と白い布など)は、数画素で変わり切って両側とも厚いので、入らない。
+        // 厚みが境のところの FadeGrowth 倍を超える領域は、もう面(髪との境が数画素ぼけた先の、広い肌など)なので、動かさない。
+        private List<int> FindRamps(bool[] selected, Tint result, bool[] margin, bool* open, bool* deep, double* width, WorkScratch scratch) {
+            int n = selected.Length;
             RegionInfo* table = _regions.Regions;
-            using var scratch = new WorkScratch();
-            int* placeOf = scratch.Int(n, clear: true);     // 領域 → blends の何番目か(1 から。0 = ぼかしの升ではない)
-            for (int i = 0; i < count; i++) {
-                placeOf[blends[i]] = i + 1;
+            RegionAdjacency* pairs = _regions.Adjacency;
+            int pairCount = _regions.AdjacencyCount;
+            bool Free(int r) => (result == null || !result.IsOn(r)) && (margin == null || !margin[r]) && (_background == null || !_background[r]);
+            bool Crosses(int k, out int own, out int other) {
+                (own, other) = selected[pairs[k].A] ? (pairs[k].A, pairs[k].B) : (pairs[k].B, pairs[k].A);
+                return selected[own] != selected[other] && Free(own) && Free(other);
             }
-            // 側ごとの、升の色(3 つずつ)と、面から何番目の升か(2 から。0 = 届いていない)。
-            double* end = scratch.Double(6 * count, clear: false);
-            int* level = scratch.Int(2 * count, clear: true), waiting = scratch.Int(count, clear: false);
-            for (int side = 0; side < 2; side++) {
-                double* color = end + 3 * count * side;
-                int* levels = level + count * side;
-                int left = count;
-                for (int i = 0; i < count; i++) {
-                    waiting[i] = i;
+            // 面の組ごとの境。過半がなだらかな組だけを見る(JPEG のにじみなどで、はっきりした輪郭のどこか 1 辺がなだらかになっただけの所を、階調の途中とみなさない)。
+            int[] face = Faces.FaceOfRegion;
+            var borders = new Dictionary<(int own, int other), (double soft, double contact)>();
+            double* across = scratch.Double(n, clear: true);    // 境の向こう側との、なだらかな接触の長さ
+            for (int k = 0; k < pairCount; k++) {
+                if (Crosses(k, out int own, out int other)) {
+                    across[own] += pairs[k].SoftContact;
+                    across[other] += pairs[k].SoftContact;
+                    borders.TryGetValue((face[own], face[other]), out var b);
+                    borders[(face[own], face[other])] = (b.soft + pairs[k].SoftContact, b.contact + pairs[k].Contact);
                 }
-                bool IsFace(int r) => !tint.IsOn(r) && table[r].HasCore && selected[r] == (side == 0) && (margin == null || !margin[r]) && (_background == null || !_background[r]);
-                for (int step = 1; left > 0; step++) {
-                    int still = 0;
-                    for (int w = 0; w < left; w++) {
-                        int i = waiting[w], r = blends[i];
-                        double weight = 0.0, red = 0.0, green = 0.0, blue = 0.0;
+            }
+            double* fits = scratch.Double(n, clear: true);      // そのうち、階調の途中で、厚みも向こう側と合う長さ
+            int* fill = scratch.Int(n, clear: false);
+            for (int r = 0; r < n; r++) {
+                fill[r] = _neighborStart[r];
+            }
+            for (int k = 0; k < pairCount; k++) {
+                int a = pairs[k].A, b = pairs[k].B, atA = fill[a]++, atB = fill[b]++;     // 隣の一覧(コンストラクター)と同じ並び
+                double soft = pairs[k].SoftContact;
+                if (soft < RegionMap.MajorityShare * pairs[k].Contact || !Inside(a) || !Inside(b)) {
+                    continue;
+                }
+                if (Crosses(k, out int inner, out int outer)) {
+                    var border = borders[(face[inner], face[outer])];
+                    if (border.soft < RegionMap.MajorityShare * border.contact) {
+                        continue;
+                    }
+                    double thin = Math.Min(table[a].Area, table[b].Area) / soft;
+                    double apart = Math.Max(Math.Abs(table[a].R - table[b].R), Math.Max(Math.Abs(table[a].G - table[b].G), Math.Abs(table[a].B - table[b].B)));
+                    if (thin * pairs[k].StepSum > BlurThickness * apart * soft) {
+                        // 元の絵では見えない境で直接つながる 2 つの広い面(差の小さい階調)は、割合は動かさず、境の色のところだけを移り変わりにする。
+                        if (pairs[k].UnseenContact >= SoftMergeContact * pairs[k].Contact) {
+                            open[atA] = open[atB] = deep[a] = deep[b] = true;
+                        }
+                        continue;
+                    }
+                    Meet(a, b);
+                    Meet(b, a);
+                    void Meet(int r, int beyond) {
+                        if (table[r].Area / across[r] <= FadeGrowth * table[beyond].Area / soft) {
+                            fits[r] += soft;
+                            width[r] += thin * soft;
+                        }
+                    }
+                }
+                open[atA] = open[atB] = true;
+            }
+            bool Inside(int r) => (margin == null || !margin[r]) && (_background == null || !_background[r]);
+            // 境に接する層。厚みは、接触の過半で合えばよい(1 画素の細い隣や、角だけで接する広い面 1 つで決めない)。
+            var ramp = new List<int>();
+            int* layer = scratch.Int(n, clear: true);
+            for (int r = 1; r < n; r++) {
+                if (fits[r] > 0.0 && fits[r] >= RegionMap.MajorityShare * across[r]) {
+                    width[r] /= fits[r];
+                    layer[r] = 1;
+                    ramp.Add(r);
+                } else {
+                    width[r] = 0.0;
+                }
+            }
+            for (int depth = 1, first = 0; depth < RampLayers; depth++) {
+                int end = ramp.Count;
+                for (int i = first; i < end; i++) {
+                    int near = ramp[i];
+                    for (int j = _neighborStart[near]; j < _neighborStart[near + 1]; j++) {
+                        int r = _neighbors[j];
+                        if (layer[r] != 0 || selected[r] != selected[near] || !open[j] || !Free(r)) {
+                            continue;
+                        }
+                        layer[r] = -1;      // 1 度だけ見る
+                        double contact = 0.0, sum = 0.0;
                         for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                            if (_neighborSoft[k] < RegionMap.MajorityShare * _neighborContact[k]) {
-                                continue;
-                            }
-                            int nb = _neighbors[k], place = placeOf[nb] - 1;
-                            double c = _neighborContact[k];
-                            if (place >= 0) {
-                                if (levels[place] > 0 && levels[place] <= step) {
-                                    weight += c;
-                                    red += c * color[3 * place];
-                                    green += c * color[3 * place + 1];
-                                    blue += c * color[3 * place + 2];
-                                }
-                            } else if (IsFace(nb)) {
-                                weight += c;
-                                red += c * table[nb].R;
-                                green += c * table[nb].G;
-                                blue += c * table[nb].B;
+                            int nb = _neighbors[k];
+                            if (layer[nb] == depth && selected[nb] == selected[r] && open[k]) {
+                                contact += _neighborContact[k];
+                                sum += _neighborContact[k] * width[nb];
                             }
                         }
-                        if (weight > 0.0) {
-                            color[3 * i] = red / weight;
-                            color[3 * i + 1] = green / weight;
-                            color[3 * i + 2] = blue / weight;
-                            levels[i] = step + 1;
-                        } else {
-                            waiting[still++] = i;
+                        if (table[r].Area <= FadeGrowth * sum) {
+                            layer[r] = depth + 1;
+                            width[r] = sum / contact;       // 比べる相手は、いつも境のところの厚み(足し込むと、少しずつ厚くなって面まで入る)
+                            ramp.Add(r);
                         }
                     }
-                    if (still == left) {
-                        break;
-                    }
-                    left = still;
+                }
+                first = end;
+            }
+            // 見えない境でつながる広い面。割合は動かさない(階調の途中として、もう入っている領域は別)。
+            foreach (int r in ramp) {
+                deep[r] = false;
+            }
+            for (int r = 1; r < n; r++) {
+                if (deep[r] && layer[r] <= 0) {
+                    width[r] = table[r].Area;
+                    ramp.Add(r);
                 }
             }
-            for (int i = 0; i < count; i++) {
-                if (level[i] == 0 || level[count + i] == 0) {
+            return ramp;
+        }
+
+        // 領域 r から見た、隣 nb の割合と、その割合になる色(r の色との差)。升にしない隣は、2 つの領域の色の真ん中に置く(境で割合が 1・0 に着く)。
+        private double ShareBeside(int r, int nb, bool[] selected, Tint result, double* width, double* share, out double red, out double green, out double blue) {
+            RegionInfo* table = _regions.Regions;
+            bool moves = width[nb] > 0.0;
+            double reach = moves ? 1.0 : 0.5;
+            red = reach * (table[nb].R - table[r].R);
+            green = reach * (table[nb].G - table[r].G);
+            blue = reach * (table[nb].B - table[r].B);
+            return moves ? share[nb]
+                : result != null && result.IsOn(nb) ? result.CellOf(nb).ShareOf(new UnityEngine.Color32((byte)(table[r].R + red), (byte)(table[r].G + green), (byte)(table[r].B + blue), 255))
+                : selected[nb] ? 1.0 : 0.0;
+        }
+
+        // 領域 r の割合の 1 次式。傾きは、隣の割合に、接触の長さで重みを付けた最小二乗で合わせる。領域の色の範囲のどこでも割合が元のまま(塗る側で 1・塗らない側で 0)なら偽。
+        private bool TrySlope(int r, bool[] selected, Tint result, bool* open, double* width, double* share, out TintCell cell) {
+            RegionInfo own = _regions.Regions[r];
+            double xx = 0.0, xy = 0.0, xz = 0.0, yy = 0.0, yz = 0.0, zz = 0.0, bx = 0.0, by = 0.0, bz = 0.0;
+            for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                if (!open[k]) {
                     continue;
                 }
-                double* f = end + 3 * i, g = end + 3 * (count + i);
-                double dr = f[0] - g[0], dg = f[1] - g[1], db = f[2] - g[2];
-                if (Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) < RegionMap.MixtureEndsMin) {
-                    continue;
-                }
-                tint.Set(blends[i], TintCell.Blend(g[0], g[1], g[2], dr, dg, db));
+                double w = _neighborContact[k], d = w * (ShareBeside(r, _neighbors[k], selected, result, width, share, out double x, out double y, out double z) - share[r]);
+                xx += w * x * x;
+                xy += w * x * y;
+                xz += w * x * z;
+                yy += w * y * y;
+                yz += w * y * z;
+                zz += w * z * z;
+                bx += d * x;
+                by += d * y;
+                bz += d * z;
             }
+            // 色が 1 方向・2 方向にしか変わらない所でも解けるように、対角に小さな値を足す(変わらない方向の傾きは 0 になる)。
+            double guard = TubeGuard * (xx + yy + zz);
+            xx += guard;
+            yy += guard;
+            zz += guard;
+            double cx = yy * zz - yz * yz, cy = xz * yz - xy * zz, cz = xy * yz - xz * yy, det = xx * cx + xy * cy + xz * cz;
+            double red = 0.0, green = 0.0, blue = 0.0;
+            if (det > 0.0) {
+                red = (bx * cx + by * cy + bz * cz) / det;
+                green = (bx * cy + by * (xx * zz - xz * xz) + bz * (xy * xz - xx * yz)) / det;
+                blue = (bx * cz + by * (xy * xz - xx * yz) + bz * (xx * yy - xy * xy)) / det;
+            }
+            double at = share[r] - (red * own.R + green * own.G + blue * own.B), low = at, high = at;
+            Cover(red, 0);
+            Cover(green, 8);
+            Cover(blue, 16);
+            void Cover(double slope, int shift) {
+                double min = slope * ((own.BoxMin >> shift) & 255), max = slope * ((own.BoxMax >> shift) & 255);
+                low += Math.Min(min, max);
+                high += Math.Max(min, max);
+            }
+            cell = TintCell.Slope(red, green, blue, at);
+            return selected[r] ? low < 1.0 : high > 0.0;
         }
 
         private bool[] _openRegion;

@@ -1370,10 +1370,10 @@ namespace Iroca {
                             }
                         }
                         MaterialMap.RegionPaint paint = null;
-                        // 島・薄まって消える所・ぼかしの 3 種類の升。同じ種類には同じ式も違う式も出す。
+                        // 島・薄まって消える所・階調の途中の 3 種類の升。同じ種類には同じ式も違う式も出す。
                         MaterialMap.TintCell CellOf(int kind) => kind < 2 ? MaterialMap.TintCell.Fading(40f + 80f * kind, 60f, 200f - 80f * kind, MaterialMap.TintCell.NoFade)
                             : kind < 4 ? MaterialMap.TintCell.Fading(40f, 60f, 200f, 0.1f * kind)
-                            : MaterialMap.TintCell.Blend(20.0, 30.0, 40.0, 60.0 + 10.0 * kind, 50.0, 10.0);
+                            : MaterialMap.TintCell.Slope(0.008 + 0.001 * kind, 0.006, 0.001, -0.4);
                         if (round >= 2 && round % 6 != 5) {
                             paint = new MaterialMap.RegionPaint { Selected = selected, Tint = new MaterialMap.Tint(count + 1) };
                             for (int r = 1; r <= count; r++) {

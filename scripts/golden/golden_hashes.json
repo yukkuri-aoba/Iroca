@@ -183,7 +183,7 @@
       ]
     },
     "real_cube_chromatic_tuned": {
-      "sha256": "8c6ec2457cf40d1e849a7541b74e23518ea51f6156169256671fb0ed1227a431",
+      "sha256": "c7bc61ece2cc0a416fe15ea9591e1eb40b8c031e2fa026e112dbfdb55403d2f4",
       "shape": [
         128,
         128,
@@ -191,7 +191,7 @@
       ]
     },
     "real_cube_pale_tuned": {
-      "sha256": "f4676438c608e1e1f212358af6c613cb7480ec782160a72d37b0c5cf93fa6a3e",
+      "sha256": "c74859f108e15c40675fd74384055eb7dca913b0a98ee390c70f61a1172fa6c3",
       "shape": [
         128,
         128,

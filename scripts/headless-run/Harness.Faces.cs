@@ -185,6 +185,8 @@ namespace Iroca {
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
             CheckUnseenFadeIntoWhite(check);
+            CheckTwoWayRamp(check);
+            CheckCloseColoredParts(check);
             CheckWeaveOfPaleCloth(check);
             CheckPaleClothOnMargin(check);
             CheckBroadBlend(check);
@@ -1262,6 +1264,43 @@ namespace Iroca {
             Color32 margin = painted[5 * N + 5];
             check(painted[row + Pad + 8].b != px[row + Pad + 8].b && worst <= 24, $"見えない差で白へ消える布: 途中で塗りが切れない(隣との最大の段 {worst} 階調)");
             check(margin.r == 255 && margin.g == 255 && margin.b == 255, $"見えない差で白へ消える布: 純白の余白は変えない({margin.r},{margin.g},{margin.b})");
+        }
+
+        // 色が横と縦の 2 方向に 1 階調ずつ変わる面(広い面が無く、どの色も 2 色を結ぶ線に乗らない)。塗り終えた所に、元に無い段(領域の形の階段)を作らない。
+        private static void CheckTwoWayRamp(Action<bool, string> check) {
+            const int N = 256;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                px[i] = new Color32((byte)(i % N), (byte)(i / N), 0, 255);
+            }
+            foreach ((int x, int y) in new[] { (42, 164), (204, 51), (128, 128) }) {
+                ColorZone zone = PressAt(px, N, N, x, y);
+                zone.targetColor = new Color(0.52f, 0.5f, 1f);
+                Color32[] painted = PaintByMaterial(px, N, N, zone);
+                int worst = 0, changed = 0;
+                for (int i = 0; i < px.Length; i++) {
+                    changed += painted[i].b != px[i].b ? 1 : 0;
+                    worst = Math.Max(worst, Math.Max(i % N < N - 1 ? StepBetween(painted[i], painted[i + 1]) : 0, i < px.Length - N ? StepBetween(painted[i], painted[i + N]) : 0));
+                }
+                check(changed > px.Length / 20 && worst <= 24, $"2 方向のグラデーション({x},{y}): 塗り終えた所に段ができない(隣との最大の段 {worst} 階調・塗った {100f * changed / px.Length:F0}%)");
+            }
+        }
+
+        private static int StepBetween(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));
+
+        // 色の近い 2 つの部品(紺の靴底と、焦げ茶の革)が、2 画素のぼけだけで隣り合う。色の差は小さくても階調の途中ではないので、押した部品だけを塗り、隣の部品を薄く染めない。
+        private static void CheckCloseColoredParts(Action<bool, string> check) {
+            const int N = 192, Edge = 96;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                px[i] = Color32.Lerp(new Color32(26, 23, 38, 255), new Color32(48, 30, 33, 255), Mathf.Clamp01((i % N - Edge + 1) / 3f));
+            }
+            ColorZone zone = PressAt(px, N, N, 30, N / 2);
+            zone.targetColor = new Color(0.15f, 0.4f, 0.5f);
+            Color32[] painted = PaintByMaterial(px, N, N, zone);
+            int far = N / 2 * N + 150, own = N / 2 * N + 30, near = N / 2 * N + Edge + 6;
+            check(StepBetween(painted[own], px[own]) > 20, $"色の近い別の部品: 押した部品は塗る({painted[own].r},{painted[own].g},{painted[own].b})");
+            check(StepBetween(painted[far], px[far]) <= 1 && StepBetween(painted[near], px[near]) <= 1, $"色の近い別の部品: 隣の部品は薄く染めない(中ほど {painted[far].r},{painted[far].g},{painted[far].b}・境のそば {painted[near].r},{painted[near].g},{painted[near].b})");
         }
 
         // 明るい髪の中の、2 画素幅の影の線が、茶色の部品に突き当たる。影の線の色は髪と茶色の混ざりに見えるが、線の先端だけ塗り方が変わらない(ぼけた境ではない)。

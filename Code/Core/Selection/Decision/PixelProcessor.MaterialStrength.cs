@@ -18,7 +18,7 @@ namespace Iroca {
         /// 指す先(地図・原本)の持ち主は呼び出し側で、使い終わるまで保つこと。
         /// </summary>
         internal sealed class MaterialStrengthRows {
-            /// <summary>領域ごとの扱い。Selected・Tint は強さの式で、どちらか 1 つ。Thin は細い領域(混色の画素なら被覆率にする)の印。None = いつも強さ 0(画素を読まない)。</summary>
+            /// <summary>領域ごとの扱い。Selected・Tint は強さの式で、どちらか 1 つ。Thin は細い領域(混色の画素なら被覆率にする)の印(階調の途中の升にも付く)。None = いつも強さ 0(画素を読まない)。</summary>
             [System.Flags]
             private enum Kind : byte { None = 0, Selected = 1, Tint = 2, Thin = 4 }
 
@@ -51,7 +51,7 @@ namespace Iroca {
                     Kind kind = backgroundSkip != null && backgroundSkip[r] ? selected[r] ? Kind.Selected : Kind.None
                         : tint ? Kind.Tint
                         : selected[r] ? Kind.Selected : Kind.None;
-                    _kindOf[r] = r > 0 && !table[r].HasCore && !tint ? kind | Kind.Thin : kind;
+                    _kindOf[r] = r > 0 && !table[r].HasCore && (!tint || paint.Tint.CellOf(r).IsBlend) ? kind | Kind.Thin : kind;
                 }
                 _tileShift = 4;
                 while ((w - 1) >> _tileShift >= 64) {
@@ -150,7 +150,7 @@ namespace Iroca {
                     }
                     Color32 c = px[x];
                     float s = (kind & Kind.Selected) != 0 ? 1f : (kind & Kind.Tint) != 0 ? TintShare(label, c) : rim;
-                    if ((kind & Kind.Thin) != 0 && kind != Kind.Thin && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, out float cover)) {
+                    if ((kind & Kind.Thin) != 0 && kind != Kind.Thin && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, (kind & Kind.Tint) != 0, out float cover)) {
                         s = cover;
                     }
                     row[x] = s;
@@ -217,9 +217,10 @@ namespace Iroca {
             /// 領域の地図は 4 画素未満の小さな塊の混色(<see cref="RegionMap.Mix"/>)しか見ないので、長い縁の列が 1 つの領域になると、混色が選択に出なかった。
             /// 組・端の決め方は向きに依らない(同じ残差なら領域の番号で決める)。
             /// 色移りの升の領域の画素には使わない: 升の画素は、選んだ色 F の混ざりの割合 b(升の式)で強さが決まっていて、線分 S-U の被覆率で上書きすると、
-            /// 白に近い画素(被覆率 0)が塗られず元の色のまま残る。
+            /// 白に近い画素(被覆率 0)が塗られず元の色のまま残る。階調の途中の升(<see cref="MaterialMap.TintCell.IsBlend"/>)だけは別で、急なぼけの途中(ramp が真)なら、両側の面から決める方が
+            /// 正確なので、この式を優先する。ただし、相手の面も升なら、割合が 1・0 ではないので使わない。
             /// </summary>
-            private bool TryThinCoverage(int x, int y, Color32 p, out float bestT) {
+            private bool TryThinCoverage(int x, int y, Color32 p, bool ramp, out float bestT) {
                 int* labels = _regions.Labels;
                 byte* mix = _regions.Mix;
                 RegionInfo* table = _regions.Regions;
@@ -241,6 +242,10 @@ namespace Iroca {
                         int j = yy * w + xx;
                         int lj = labels[j];
                         if (lj > 0 && table[lj].HasCore && mix[j] == RegionMap.MixInterior) {
+                            if (ramp && IsTint(lj)) {
+                                bestT = 0f;
+                                return false;
+                            }
                             candLabel[count] = lj;
                             candIndex[count] = j;
                             candSide[count] = k > RegionMap.MixtureWindowRadius ? d + 4 : d;
@@ -294,7 +299,7 @@ namespace Iroca {
                 if (thin ? mix >= RegionMap.MixCoverageMin : mix != RegionMap.MixThin) {
                     return false;
                 }
-                if (thin ? mix == RegionMap.MixInterior && TryThinCoverage(x, y, p, out share) : TryRimShare(x, y, p, _regions.Labels[y * _w + x], out share)) {
+                if (thin ? mix == RegionMap.MixInterior && TryThinCoverage(x, y, p, false, out share) : TryRimShare(x, y, p, _regions.Labels[y * _w + x], out share)) {
                     return true;
                 }
                 return TryEdgeShare(x, y, p, out share);

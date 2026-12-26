@@ -159,6 +159,8 @@ namespace Iroca
                 public bool[] Margin;
                 /// <summary>ゾーンにスポイトの位置があるか(余白を統計から外すかが変わる)。</summary>
                 internal bool HasSampleUv;
+                /// <summary>押した領域(<see cref="MaterialMap.PressedRegion"/>。升の割合が変わる)。</summary>
+                internal int Pressed;
                 /// <summary>領域ごとの印(色移りの升・統計に数えない領域。1 つも無ければ null)。</summary>
                 public MaterialMap.RegionPaint Paint;
             }
@@ -181,10 +183,11 @@ namespace Iroca
                 bool[] before = Materials.SelectedRegions(zone, Width, Height, ref unwidened);
                 bool[] glint = unwidened.GlintDecisive, glints = unwidened.Glints;
                 bool[] margin = Materials.BackgroundToSkip(zone, Width, Height);
+                int pressed = Materials.PressedRegion(zone, Width, Height);
                 RegionChoice same;
                 lock (_choices) {
                     // 許容範囲が違っても、選んだ領域が同じなら、升は探し直さない。
-                    bool Same(RegionChoice c) => c.Margin == margin && c.HasSampleUv == zone.HasSampleUV && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints);
+                    bool Same(RegionChoice c) => c.Margin == margin && c.HasSampleUv == zone.HasSampleUV && c.Pressed == pressed && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints);
                     same = _choices.Find(c => c.Key == key && Same(c));
                     if (same != null) {
                         same.Tolerances.Add(tolerance);
@@ -193,7 +196,7 @@ namespace Iroca
                     }
                     same = _choices.Find(Same);
                 }
-                var made = new RegionChoice { Key = key, Margin = margin, HasSampleUv = zone.HasSampleUV, Glints = glints, Unwidened = unwidened };
+                var made = new RegionChoice { Key = key, Margin = margin, HasSampleUv = zone.HasSampleUV, Pressed = pressed, Glints = glints, Unwidened = unwidened };
                 made.Tolerances.Add(tolerance);
                 if (same != null) {
                     made.BeforeTint = same.BeforeTint;
@@ -204,7 +207,7 @@ namespace Iroca
                     made.BeforeTint = before;
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
-                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, null, margin);
+                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, null, margin, pressed);
                     made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin, glints);
                 }
                 lock (_choices) {
@@ -321,7 +324,7 @@ namespace Iroca
             }
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin) : null;
+            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin, scene.Materials.PressedRegion(zone, w, h)) : null;
             return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin, glints) };
         }
 
