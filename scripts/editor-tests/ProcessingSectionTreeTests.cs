@@ -116,6 +116,40 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.DecontaminationRadiusTooltip, radius.tooltip);
         }
 
+        // 前の選び方だけが読む全体の設定は、全部のゾーンが新しい選び方のときだけ隠れる。有効のオン・オフは見ない。隠しても値は変えない。
+        [Test]
+        public void ClassicOnlySettings_AreHiddenOnlyWhenEveryZoneIsMaterial() {
+            using var flag = MaterialSelectionFlag.On();   // ゾーンが無いときは、これから作るゾーンの選び方で決まる
+            var s = _win.Session;
+            s.zones.Clear();
+            s.antiAliasCleanup = 2;
+            s.holeFillPasses = 7;
+            _win.ProcessingFoldout = true;
+            _win.ProcessingDetailFoldout = true;
+            void Check(bool shown, string what) {
+                _win.RefreshSections();
+                var section = Section;
+                CollectionAssert.AreEquivalent(SelectionDefaults.ClassicOnlySettingFields, section.ClassicOnlyElements.Keys,
+                    "一覧と隠す欄が食い違う");
+                foreach (var pair in section.ClassicOnlyElements) {
+                    Assert.AreEqual(shown, pair.Value.style.display.value != DisplayStyle.None, $"{what}: {pair.Key}");
+                }
+                Assert.AreNotEqual(DisplayStyle.None,
+                    Q<SliderInt>(section, "iroca-processing-decontamination-radius").style.display.value, what + ": 効く欄が隠れている");
+            }
+            Check(false, "ゾーンなし");
+            s.zones.Add(new ColorZone { selectionMethod = SelectionMethod.Material });
+            Check(false, "新しい選び方だけ");
+            s.zones.Add(new ColorZone { selectionMethod = SelectionMethod.Classic, enabled = false });
+            Check(true, "無効の前の選び方が混ざる");
+            s.zones[0].enabled = false;
+            Check(true, "全部無効");
+            s.zones.RemoveAt(1);
+            Check(false, "前の選び方を消した");
+            Assert.AreEqual(2, s.antiAliasCleanup, "隠した欄の値を変えた");
+            Assert.AreEqual(7, s.holeFillPasses, "隠した欄の値を変えた");
+        }
+
         // 書き込みの入口は、書く前に文書の Undo を記録する(続けた書き込みも 1 回の Undo で戻る)。
         [Test]
         public void WriteEntry_RecordsOneUndoStep() {

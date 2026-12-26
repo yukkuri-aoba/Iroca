@@ -38,6 +38,9 @@ namespace Iroca {
 
         // 状態から要素へ写す手順(要素ごとに 1 つ。作るときに足す)。
         private readonly List<System.Action<ColorZone>> _refreshers = new List<System.Action<ColorZone>>();
+        // 前の選び方だけが読む欄の名前と、その欄の要素(テストが SelectionDefaults の一覧と突き合わせる)。
+        internal IReadOnlyDictionary<string, VisualElement> ClassicOnlyElements => _classicOnly;
+        private readonly Dictionary<string, VisualElement> _classicOnly = new Dictionary<string, VisualElement>();
         // ラベルの幅を合わせる欄(ラベルの要素・字下げ・色の行か)。
         private readonly List<(VisualElement label, float indent, bool colorRow)> _labels =
             new List<(VisualElement label, float indent, bool colorRow)>();
@@ -160,14 +163,14 @@ namespace Iroca {
                 bool canTune = canSource && byColor && z.HasSampleColor;
                 SetText(autoTune, Localization.AutoTune);
                 // 矩形で選ぶゾーンの理由はスポイトと同じ順で出し分ける(使えない条件の一覧には当てはまる項目が無い)。
-                SetTooltip(autoTune, canTune ? Localization.AutoTuneTooltip
+                SetTooltip(autoTune, canTune ? AutoTuneTooltipFor(z)
                     : canSource && !byColor ? Localization.AutoTuneDisabledRectMode : Localization.AutoTuneDisabledTooltip);
                 SetEnabled(autoTune, canTune);
             });
 
             // 手で動かしたら、自動調整が入れた照合の上限距離を外す(IrocaWindow.SetZoneTolerance)。
             AddSlider(_body, "iroca-zone-tolerance", 0f, 1f, z => z.tolerance, (z, v) => Host.SetZoneTolerance(z, v),
-                () => Localization.Tolerance, _ => Localization.ToleranceTooltip);
+                () => Localization.Tolerance, z => z.UsesMaterialSelection ? Localization.ToleranceMaterialTooltip : Localization.ToleranceTooltip);
             // 変更先カラーは自動調整の入力なのでボタンの上(採色の直下)。ここには自動調整が書き換える出力系スライダーだけを残す。
             AddSlider(_body, "iroca-zone-pattern-preserve", 0f, 1f, z => z.valueBlend,
                 (z, v) => Host.WriteZone(z, zz => zz.valueBlend = v),
@@ -193,7 +196,8 @@ namespace Iroca {
                 if (_details.text != Localization.ZoneDetailFoldout) {
                     _details.text = Localization.ZoneDetailFoldout;
                 }
-                SetTooltip(_details.Q<Toggle>(), Localization.ZoneDetailFoldoutTooltip);
+                SetTooltip(_details.Q<Toggle>(), z.UsesMaterialSelection
+                    ? Localization.ZoneDetailFoldoutMaterialTooltip : Localization.ZoneDetailFoldoutTooltip);
             });
             BuildDetails(_details.contentContainer);
 
@@ -250,7 +254,7 @@ namespace Iroca {
 
             _refreshers.Add(z => {
                 SetLabel(sample, Localization.SampleColor);
-                SetTooltip(sample, Localization.SampleColorTooltip);
+                SetTooltip(sample, z.UsesMaterialSelection ? Localization.SampleColorMaterialTooltip : Localization.SampleColorTooltip);
                 if (sample.value != z.sampleColor) {
                     sample.SetValueWithoutNotify(z.sampleColor);
                 }
@@ -277,35 +281,47 @@ namespace Iroca {
             // ── 選択の範囲(どの画素を対象にするか) ──
             AddGroup(parent, "iroca-zone-group-selection", () => Localization.ZoneGroupSelection, null);
             BuildFloodFill(parent);
-            AddSlider(parent, "iroca-zone-edge-softness", 0f, 1f, z => z.edgeSoftness, (z, v) => Host.WriteZone(z, zz => zz.edgeSoftness = v),
+            var edgeSoftness = AddSlider(parent, "iroca-zone-edge-softness", 0f, 1f, z => z.edgeSoftness, (z, v) => Host.WriteZone(z, zz => zz.edgeSoftness = v),
                 () => Localization.EdgeSoftness, _ => Localization.EdgeSoftnessTooltip);
-            AddSlider(parent, "iroca-zone-saturation-strictness", 0f, 1f, z => z.saturationStrictness,
+            var saturationStrictness = AddSlider(parent, "iroca-zone-saturation-strictness", 0f, 1f, z => z.saturationStrictness,
                 (z, v) => Host.WriteZone(z, zz => zz.saturationStrictness = v),
                 () => Localization.SaturationStrictness, _ => Localization.SaturationStrictnessTooltip);
-            AddSlider(parent, "iroca-zone-saturation-guard", 0f, 1f, z => z.saturationGuard,
+            var saturationGuard = AddSlider(parent, "iroca-zone-saturation-guard", 0f, 1f, z => z.saturationGuard,
                 (z, v) => Host.WriteZone(z, zz => zz.saturationGuard = v),
                 () => Localization.SaturationGuard, _ => Localization.SaturationGuardTooltip);
             // 縁を混色の割合で塗るゾーン(既定の色のあるゾーン)は穴埋めをしないので、余白は使われない(点検 選-4)。押せなくして、
             // ツールチップで理由を出す。
-            AddSlider(parent, "iroca-zone-hole-fill-margin", 0f, 1f, z => z.holeFillMargin,
+            var holeFillMargin = AddSlider(parent, "iroca-zone-hole-fill-margin", 0f, 1f, z => z.holeFillMargin,
                 (z, v) => Host.WriteZone(z, zz => zz.holeFillMargin = v),
                 () => Localization.HoleFillMargin,
                 z => IrocaWindow.HoleFillMarginTooltip(IrocaWindow.HoleFillMarginApplies(z, Host.Session)),
                 enabled: z => IrocaWindow.HoleFillMarginApplies(z, Host.Session));
+            ClassicOnly(nameof(ColorZone.edgeSoftness), edgeSoftness);
+            ClassicOnly(nameof(ColorZone.saturationStrictness), saturationStrictness);
+            ClassicOnly(nameof(ColorZone.saturationGuard), saturationGuard);
+            ClassicOnly(nameof(ColorZone.holeFillMargin), holeFillMargin);
+            // 照合の上限距離(matchCutoff)は自動調整が書く値で、欄は無い。
 
             // ── ハイライト(光沢・明部の選び方と塗り方) ──
-            AddGroup(parent, "iroca-zone-group-highlight", () => Localization.ZoneGroupHighlight, null);
-            AddToggle(parent, "iroca-zone-highlight-recovery", z => z.highlightRecovery, (z, v) => z.highlightRecovery = v,
+            var highlightGroup = AddGroup(parent, "iroca-zone-group-highlight", () => Localization.ZoneGroupHighlight, null);
+            var highlightRecovery = AddToggle(parent, "iroca-zone-highlight-recovery", z => z.highlightRecovery, (z, v) => z.highlightRecovery = v,
                 () => Localization.HighlightRecovery, _ => Localization.HighlightRecoveryTooltip);
             // ハイライト帯の拡張は「ハイライト補助」が ON のときのみ有効なので、OFF のときはグレーアウトして関係を明示する。
-            AddToggle(parent, "iroca-zone-highlight-band-expand", z => z.highlightBandExpand, (z, v) => z.highlightBandExpand = v,
+            var highlightBandExpand = AddToggle(parent, "iroca-zone-highlight-band-expand", z => z.highlightBandExpand, (z, v) => z.highlightBandExpand = v,
                 () => Localization.HighlightBandExpand,
                 z => z.highlightRecovery ? Localization.HighlightBandExpandTooltip : Localization.HighlightBandExpandDisabledTooltip,
                 enabled: z => z.highlightRecovery, indent: true);
             // 白寄せ合成とその自動補正は開発者向け(IrocaWindow.ShowDeveloperSettings 参照)。
             var wash = new VisualElement { name = "iroca-zone-dev-wash" };
             parent.Add(wash);
-            _refreshers.Add(z => NoticeView.SetDisplay(wash, Host.ShowDevParams(z, "wash", IrocaWindow.HighlightWashIsDefault(z))));
+            ClassicOnly(nameof(ColorZone.highlightRecovery), highlightRecovery);
+            ClassicOnly(nameof(ColorZone.highlightBandExpand), highlightBandExpand);
+            _refreshers.Add(z => {
+                bool washShown = Host.ShowDevParams(z, "wash", IrocaWindow.HighlightWashIsDefault(z));
+                NoticeView.SetDisplay(wash, washShown);
+                // 白寄せ合成は新しい選択でも効く。出すものが 1 つも無いときだけ、小見出しも隠す。
+                NoticeView.SetDisplay(highlightGroup, washShown || !z.UsesMaterialSelection);
+            });
             AddToggle(wash, "iroca-zone-apply-highlight-wash", z => z.applyHighlightWash, (z, v) => z.applyHighlightWash = v,
                 () => Localization.ApplyHighlightWash, _ => Localization.ApplyHighlightWashTooltip);
             // 俯瞰スポイト補正(wash サンプル自動導出)は「ハイライト白寄せ合成」が ON のときのみ意味を持つ。
@@ -319,24 +335,29 @@ namespace Iroca {
             AddSlider(parent, "iroca-zone-shadow-desaturation", 0f, 1f, z => z.shadowDesaturation,
                 (z, v) => Host.WriteZone(z, zz => zz.shadowDesaturation = v),
                 () => Localization.ShadowDesaturation, _ => Localization.ShadowDesaturationTooltip);
-            AddSlider(parent, "iroca-zone-shadow-forgiveness", 0f, 1f, z => z.shadowForgivenessSatMin,
+            var shadowForgivenessSatMin = AddSlider(parent, "iroca-zone-shadow-forgiveness", 0f, 1f, z => z.shadowForgivenessSatMin,
                 (z, v) => Host.WriteZone(z, zz => zz.shadowForgivenessSatMin = v),
                 () => Localization.ShadowForgivenessSatMin, _ => Localization.ShadowForgivenessSatMinTooltip);
-            AddSlider(parent, "iroca-zone-shadow-value-floor", 0f, 1f, z => z.shadowValueFloor,
+            var shadowValueFloor = AddSlider(parent, "iroca-zone-shadow-value-floor", 0f, 1f, z => z.shadowValueFloor,
                 (z, v) => Host.WriteZone(z, zz => zz.shadowValueFloor = v),
                 () => Localization.ShadowValueFloor, _ => Localization.ShadowValueFloorTooltip);
-            AddSlider(parent, "iroca-zone-part-sat-ceiling", 0f, 1f, z => z.partSatCeiling,
+            var partSatCeiling = AddSlider(parent, "iroca-zone-part-sat-ceiling", 0f, 1f, z => z.partSatCeiling,
                 (z, v) => Host.WriteZone(z, zz => zz.partSatCeiling = v),
                 () => Localization.PartSatCeiling, _ => Localization.PartSatCeilingTooltip);
-            AddSlider(parent, "iroca-zone-part-hue-band", 0f, 0.5f, z => z.partHueBand,
+            var partHueBand = AddSlider(parent, "iroca-zone-part-hue-band", 0f, 0.5f, z => z.partHueBand,
                 (z, v) => Host.WriteZone(z, zz => zz.partHueBand = v),
                 () => Localization.PartHueBand, _ => Localization.PartHueBandTooltip);
             AddSlider(parent, "iroca-zone-chroma-threshold", 0f, 1f, z => z.chromaThreshold,
                 (z, v) => Host.WriteZone(z, zz => zz.chromaThreshold = v),
-                () => Localization.ChromaThreshold, _ => Localization.ChromaThresholdTooltip);
-            AddSlider(parent, "iroca-zone-chroma-ceiling", 0f, 1f, z => z.chromaCeiling,
+                () => Localization.ChromaThreshold, z => z.UsesMaterialSelection ? Localization.ChromaThresholdMaterialTooltip : Localization.ChromaThresholdTooltip);
+            var chromaCeiling = AddSlider(parent, "iroca-zone-chroma-ceiling", 0f, 1f, z => z.chromaCeiling,
                 (z, v) => Host.WriteZone(z, zz => zz.chromaCeiling = v),
                 () => Localization.ChromaCeiling, _ => Localization.ChromaCeilingTooltip);
+            ClassicOnly(nameof(ColorZone.shadowForgivenessSatMin), shadowForgivenessSatMin);
+            ClassicOnly(nameof(ColorZone.shadowValueFloor), shadowValueFloor);
+            ClassicOnly(nameof(ColorZone.partSatCeiling), partSatCeiling);
+            ClassicOnly(nameof(ColorZone.partHueBand), partHueBand);
+            ClassicOnly(nameof(ColorZone.chromaCeiling), chromaCeiling);
 
             // ── 色の写り方(選んだ画素をどう塗るか。選択範囲は変えない) ──
             AddGroup(parent, "iroca-zone-group-recolor", () => Localization.ZoneGroupRecolor, null);
@@ -346,7 +367,14 @@ namespace Iroca {
             // ── マッチング距離の重み(内部の距離式そのもの。開発者向け) ──
             var weights = new VisualElement { name = "iroca-zone-dev-weights" };
             parent.Add(weights);
-            _refreshers.Add(z => NoticeView.SetDisplay(weights, Host.ShowDevParams(z, "weights", IrocaWindow.MatchingWeightsAreDefault(z))));
+            // 距離の重みも照合(ColorZone.Matcher)だけが読むので、新しい選択のゾーンでは組ごと隠す。
+            _refreshers.Add(z => {
+                bool shown = Host.ShowDevParams(z, "weights", IrocaWindow.MatchingWeightsAreDefault(z));
+                NoticeView.SetDisplay(weights, shown && !z.UsesMaterialSelection);
+            });
+            foreach (var field in SelectionDefaults.ClassicOnlyDeveloperZoneFields) {
+                _classicOnly.Add(field, weights);
+            }
             AddGroup(weights, "iroca-zone-group-matching", () => Localization.ZoneGroupMatching, null);
             AddSlider(weights, "iroca-zone-value-weight", 0f, 1f, z => z.valueWeight, (z, v) => Host.WriteZone(z, zz => zz.valueWeight = v),
                 () => Localization.ValueWeight, _ => Localization.ValueWeightTooltip);
@@ -361,9 +389,9 @@ namespace Iroca {
             reset.AddToClassList(UssClass + "__wide-button");
             reset.AddToClassList(UssClass + "__reset");
             parent.Add(reset);
-            _refreshers.Add(_ => {
+            _refreshers.Add(z => {
                 SetText(reset, Localization.ResetZoneTuning);
-                SetTooltip(reset, Localization.ResetZoneTuningTooltip);
+                SetTooltip(reset, z.UsesMaterialSelection ? Localization.ResetZoneTuningMaterialTooltip : Localization.ResetZoneTuningTooltip);
             });
         }
 
@@ -371,7 +399,7 @@ namespace Iroca {
         // カードの常時表示から詳細設定の「選択の範囲」へ移した(2026-10-04)。シードはプレビューの Shift+クリックでも置ける。
         private void BuildFloodFill(VisualElement parent) {
             AddToggle(parent, "iroca-zone-use-flood-fill", z => z.useFloodFill, (z, v) => z.useFloodFill = v,
-                () => Localization.UseFloodFill, _ => Localization.UseFloodFillTooltip);
+                () => Localization.UseFloodFill, z => z.UsesMaterialSelection ? Localization.UseFloodFillMaterialTooltip : Localization.UseFloodFillTooltip);
             var seed = new VisualElement { name = "iroca-zone-seed" };
             seed.AddToClassList(UssClass + "__indent");
             parent.Add(seed);
@@ -404,7 +432,8 @@ namespace Iroca {
                 }
                 SetText(seedLabel, Localization.FloodFillSeedPoint);
                 SetTooltip(seedLabel, Localization.FloodFillSeedHint);
-                SetText(seedValue, z.seedUV.x >= 0f ? $"UV ({z.seedUV.x:F3}, {z.seedUV.y:F3})" : Localization.FloodFillSeedNotSet);
+                SetText(seedValue, z.seedUV.x >= 0f ? $"UV ({z.seedUV.x:F3}, {z.seedUV.y:F3})" 
+                    : z.UsesMaterialSelection ? Localization.FloodFillSeedNotSetMaterial : Localization.FloodFillSeedNotSet);
                 SetTooltip(seedValue, Localization.FloodFillSeedHint);
                 bool armed = !string.IsNullOrEmpty(z.id) && Host.SeedPickZoneId == z.id;
                 SetText(pick, armed ? Localization.FloodFillSeedPickActive : Localization.FloodFillSeedPick);
@@ -417,14 +446,23 @@ namespace Iroca {
             });
         }
 
-        private void AddGroup(VisualElement parent, string elementName, System.Func<string> text, string tooltip) {
+        internal static string AutoTuneTooltipFor(ColorZone z) => z.UsesMaterialSelection ? Localization.AutoTuneMaterialTooltip : Localization.AutoTuneTooltip;
+
+        // 前の選び方だけが読む欄。新しい選択のゾーンでは動かしても何も起きないので隠す(値は変えない。要素も作ったまま)。
+        private void ClassicOnly(string field, VisualElement element) {
+            _classicOnly.Add(field, element);
+            _refreshers.Add(z => NoticeView.SetDisplay(element, !z.UsesMaterialSelection));
+        }
+
+        private Label AddGroup(VisualElement parent, string elementName, System.Func<string> text, string tooltip) {
             var label = new Label { name = elementName };
             label.AddBoldClass(UssClass + "__group");
             parent.Add(label);
             _refreshers.Add(_ => SetText(label, text()));
+            return label;
         }
 
-        private void AddSlider(VisualElement parent, string elementName, float min, float max,
+        private Slider AddSlider(VisualElement parent, string elementName, float min, float max,
             System.Func<ColorZone, float> get, System.Action<ColorZone, float> set,
             System.Func<string> label, System.Func<ColorZone, string> tooltip, System.Func<ColorZone, bool> enabled = null) {
             var slider = new Slider("-", min, max) { name = elementName, showInputField = true };
@@ -447,9 +485,10 @@ namespace Iroca {
                 input.Show(get(z));
                 SetEnabled(slider, enabled == null || enabled(z));
             });
+            return slider;
         }
 
-        private void AddToggle(VisualElement parent, string elementName,
+        private Toggle AddToggle(VisualElement parent, string elementName,
             System.Func<ColorZone, bool> get, System.Action<ColorZone, bool> set,
             System.Func<string> label, System.Func<ColorZone, string> tooltip,
             System.Func<ColorZone, bool> enabled = null, bool indent = false) {
@@ -474,6 +513,7 @@ namespace Iroca {
                 }
                 SetEnabled(toggle, enabled == null || enabled(z));
             });
+            return toggle;
         }
 
         /// <summary>

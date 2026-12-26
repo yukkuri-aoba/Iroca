@@ -29,6 +29,10 @@ namespace Iroca {
         private readonly List<(VisualElement label, float indent)> _labels = new List<(VisualElement label, float indent)>();
         private float _appliedLabelWidth = -1f;
 
+        // 前の選び方だけが読む欄の名前と、その欄の要素(テストが SelectionDefaults の一覧と突き合わせる)。
+        internal IReadOnlyDictionary<string, VisualElement> ClassicOnlyElements => _classicOnly;
+        private readonly Dictionary<string, VisualElement> _classicOnly = new Dictionary<string, VisualElement>();
+
         public ProcessingSection(IrocaWindow host) {
             Host = host;
             name = "iroca-processing";
@@ -54,7 +58,7 @@ namespace Iroca {
             AddSlider(body, "iroca-processing-edge-feather", RecolorValueRanges.EdgeFeatherMin, RecolorValueRanges.EdgeFeatherMax,
                 s => s.edgeFeather, (s, v) => s.edgeFeather = v,
                 () => Localization.EdgeFeather, _ => Localization.EdgeFeatherTooltip);
-            AddIntSlider(body, "iroca-processing-aa-cleanup",
+            var antiAliasCleanup = AddIntSlider(body, "iroca-processing-aa-cleanup",
                 RecolorValueRanges.AntiAliasCleanupMin, RecolorValueRanges.AntiAliasCleanupMax,
                 s => s.antiAliasCleanup, (s, v) => s.antiAliasCleanup = v,
                 () => Localization.AntiAliasCleanup, _ => Localization.AntiAliasCleanupTooltip);
@@ -78,15 +82,15 @@ namespace Iroca {
             });
             body.Add(_details);
             var details = _details.contentContainer;
-            AddIntSlider(details, "iroca-processing-hole-fill-passes",
+            var holeFillPasses = AddIntSlider(details, "iroca-processing-hole-fill-passes",
                 RecolorValueRanges.HoleFillPassesMin, RecolorValueRanges.HoleFillPassesMax,
                 s => s.holeFillPasses, (s, v) => s.holeFillPasses = v,
                 () => Localization.HoleFillPasses, _ => Localization.HoleFillPassesTooltip, indent: true);
-            AddIntSlider(details, "iroca-processing-hole-fill-min-neighbors",
+            var holeFillMinNeighbors = AddIntSlider(details, "iroca-processing-hole-fill-min-neighbors",
                 RecolorValueRanges.HoleFillMinNeighborsMin, RecolorValueRanges.HoleFillMinNeighborsMax,
                 s => s.holeFillMinNeighbors, (s, v) => s.holeFillMinNeighbors = v,
                 () => Localization.HoleFillMinNeighbors, _ => Localization.HoleFillMinNeighborsTooltip, indent: true);
-            AddSlider(details, "iroca-processing-relaxed-sat-min", RelaxedSatMinMin, RelaxedSatMinMax,
+            var relaxedSatMin = AddSlider(details, "iroca-processing-relaxed-sat-min", RelaxedSatMinMin, RelaxedSatMinMax,
                 s => s.relaxedSatMin, (s, v) => s.relaxedSatMin = v,
                 () => Localization.RelaxedSatMin, _ => Localization.RelaxedSatMinTooltip, indent: true);
             // relaxedSatRamp は出さない。緩和マッチで使わなくなり、動かしても何も変わらないため。
@@ -98,6 +102,16 @@ namespace Iroca {
                 () => Localization.DecontaminationRadius,
                 s => s.useDecontamination ? Localization.DecontaminationRadiusTooltip : Localization.DecontaminationRadiusDisabledTooltip,
                 indent: true, enabled: s => s.useDecontamination);
+            ClassicOnly(nameof(RecolorSettings.antiAliasCleanup), antiAliasCleanup);
+            ClassicOnly(nameof(RecolorSettings.holeFillPasses), holeFillPasses);
+            ClassicOnly(nameof(RecolorSettings.holeFillMinNeighbors), holeFillMinNeighbors);
+            ClassicOnly(nameof(RecolorSettings.relaxedSatMin), relaxedSatMin);
+        }
+
+        // 全部のゾーンが新しい選択のとき、動かしても何も起きない欄を隠す(値は変えない。要素も作ったまま)。
+        private void ClassicOnly(string field, VisualElement element) {
+            _classicOnly.Add(field, element);
+            _refreshers.Add(s => NoticeView.SetDisplay(element, SelectionDefaults.ClassicSettingsApply(s.zones)));
         }
 
         // 境界復元の彩度の下限のスライダーの範囲(変更前の IMGUI と同じ。Core は丸めない値)。
@@ -123,8 +137,9 @@ namespace Iroca {
             if (_details.text != Localization.ProcessingDetailFoldout) {
                 _details.text = Localization.ProcessingDetailFoldout;
             }
-            ZoneCard.SetTooltip(_detailsToggle, Localization.ProcessingDetailFoldoutTooltip);
             var session = Host.Session;
+            ZoneCard.SetTooltip(_detailsToggle, SelectionDefaults.ClassicSettingsApply(session?.zones)
+                ? Localization.ProcessingDetailFoldoutTooltip : Localization.ProcessingDetailFoldoutMaterialTooltip);
             if (!open || session == null) {
                 return;
             }
@@ -147,7 +162,7 @@ namespace Iroca {
             }
         }
 
-        private void AddSlider(VisualElement parent, string elementName, float min, float max,
+        private Slider AddSlider(VisualElement parent, string elementName, float min, float max,
             System.Func<IrocaSessionState, float> get, System.Action<IrocaSessionState, float> set,
             System.Func<string> label, System.Func<IrocaSessionState, string> tooltip, bool indent = false) {
             var slider = new Slider("-", min, max) { name = elementName, showInputField = true };
@@ -159,9 +174,10 @@ namespace Iroca {
                 ZoneCard.SetTooltip(slider, tooltip(s));
                 input.Show(get(s));
             });
+            return slider;
         }
 
-        private void AddIntSlider(VisualElement parent, string elementName, int min, int max,
+        private SliderInt AddIntSlider(VisualElement parent, string elementName, int min, int max,
             System.Func<IrocaSessionState, int> get, System.Action<IrocaSessionState, int> set,
             System.Func<string> label, System.Func<IrocaSessionState, string> tooltip,
             bool indent = false, System.Func<IrocaSessionState, bool> enabled = null) {
@@ -181,6 +197,7 @@ namespace Iroca {
                 }
                 SetEnabled(slider, enabled == null || enabled(s));
             });
+            return slider;
         }
 
         private void AddToggle(VisualElement parent, string elementName,

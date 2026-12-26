@@ -275,10 +275,18 @@ namespace Iroca {
             ? "連続領域モード・彩度制限・ハイライト・暗部などの詳細パラメータを開閉します。通常は自動調整に任せて閉じたままで構いません。"
             : "Show/hide advanced parameters (connected regions, saturation limits, highlights, shadows). Usually you can leave this closed and rely on auto-tune.";
 
+        // 新しい選び方のゾーンは、彩度制限・ハイライトの欄が出ないので、挙げる中身を変える。
+        public static string ZoneDetailFoldoutMaterialTooltip => IsJapanese
+            ? "連続領域モード・暗部・色の写り方などの詳細パラメータを開閉します。通常は自動調整に任せて閉じたままで構いません。"
+            : "Show/hide advanced parameters (connected regions, shadows, color mapping). Usually you can leave this closed and rely on auto-tune.";
+
         public static string ResetZoneTuning => IsJapanese ? "詳細を既定値に戻す" : "Reset Details to Default";
         public static string ResetZoneTuningTooltip => IsJapanese
             ? "このゾーンの詳細パラメータ（エッジ・彩度・暗部・ハイライトなど）と、模様保持・出力彩度を既定値に戻します。\nサンプル/変更先カラー・許容範囲・名前・連続領域モード・シードは変わりません。試行錯誤で値を崩したときの復旧用です。"
             : "Resets this zone's detailed parameters (edge, saturation, shadow/highlight, etc.) and Pattern Preserve / Output Saturation to defaults.\nSample/target color, tolerance, name, Connected Region, and the seed are kept. Handy to recover after over-tweaking.";
+        public static string ResetZoneTuningMaterialTooltip => IsJapanese
+            ? "このゾーンの詳細パラメータ（暗部・色の写り方など）と、模様保持・出力彩度を既定値に戻します。\nサンプル/変更先カラー・許容範囲・名前・連続領域モード・シードは変わりません。試行錯誤で値を崩したときの復旧用です。"
+            : "Resets this zone's detailed parameters (shadows, color mapping, etc.) and Pattern Preserve / Output Saturation to defaults.\nSample/target color, tolerance, name, Connected Region, and the seed are kept. Handy to recover after over-tweaking.";
 
         public static string HoleFillPasses => IsJapanese ? "穴埋めパス数" : "Hole Fill Passes";
         public static string HoleFillPassesTooltip => IsJapanese
@@ -356,6 +364,9 @@ namespace Iroca {
         public static string ChromaThresholdTooltip => IsJapanese
             ? "スポイトで取った色の彩度がこの値以下なら、無彩色（白・灰色・黒）として扱い、色相を見ずに選びます。"
             : "If the sampled color's saturation is at or below this value, it is treated as neutral (white/gray/black) and hue is ignored.";
+        public static string ChromaThresholdMaterialTooltip => IsJapanese
+            ? "スポイトで取った色の彩度がこの値以下なら、無彩色（白・灰色・黒）として扱い、縁を無彩色向けに塗ります。塗る範囲は変わりません。"
+            : "If the sampled color's saturation is at or below this value, it is treated as neutral (white/gray/black) and edges are painted accordingly. The selected area does not change.";
 
         public static string HighlightRecovery => IsJapanese ? "ハイライト補助" : "Highlight Recovery";
         public static string HighlightRecoveryTooltip => IsJapanese
@@ -892,9 +903,16 @@ namespace Iroca {
         public static string SampleColorTooltip => IsJapanese
             ? "選択する基準色。右の「スポイト」を押してプレビューをクリックすると、テクスチャの色を正確に取れます"
             : "Reference color for selection. Press Eyedropper next to it and click the preview to sample the exact texture color.";
+        public static string SampleColorMaterialTooltip => IsJapanese
+            ? "塗る布や部品を決める色。右の「スポイト」を押してプレビューをクリックすると、その場所の布や部品を選びます"
+            : "The color that decides which cloth or part is painted. Press Eyedropper next to it and click the preview to select the cloth or part there.";
         public static string ToleranceTooltip => IsJapanese
             ? "色の許容範囲。値が大きいほど基準色から離れた色も選択されます（0〜1）"
             : "Color matching tolerance. Higher values select colors further from the sample (0-1).";
+        // 新しい選び方のゾーンのツールチップ(…MaterialTooltip)。画素の色の近さでなく、クリックした布や部品を選ぶので、説明が変わる。
+        public static string ToleranceMaterialTooltip => IsJapanese
+            ? "塗る範囲の広さ（0〜1）。下げると、選んだ部分のうち、クリックした色から遠い色の部分が外れます。上げると、同じ布や部品の、外れていた部分が加わります"
+            : "How much of the clicked cloth or part is painted (0-1). Lower it to drop the areas whose color is furthest from the clicked color; raise it to add areas of the same cloth or part that were left out.";
         public static string TargetColorTooltip => IsJapanese
             ? "色替え後の色。選んだ部分がこの色になります"
             : "The new color. The selected area is recolored to this color.";
@@ -1253,8 +1271,12 @@ namespace Iroca {
         public static string UseFloodFillTooltip => IsJapanese
             ? "色が合った所のうち、確実に合っている芯を含む、つながった塊だけを色替えします。\n離れた所にある同じ色のパーツや、背景へのにじみを自動で外します。\nふだんはシードは要りません。塊がいくつかあって 1 つだけ残したいときは、Shift+クリックでシードを置けます。"
             : "Restrict recoloring to connected regions that contain a high-confidence core.\nAutomatically removes bleed into physically separate same-color parts or the background.\nNo seed needed by default. To keep only one specific region, Shift+click the preview to set a seed.";
+        public static string UseFloodFillMaterialTooltip => IsJapanese
+            ? "シードを置いた所とつながっている部分だけを色替えし、離れた所にある同じ色の部品は塗りません。\nシードを置くまでは、範囲は変わりません。シードは Shift+クリックで置けます。"
+            : "Recolors only the area connected to the seed, and leaves separate parts of the same color alone.\nNothing changes until you set a seed. Shift+click the preview to set one.";
         public static string FloodFillSeedPoint => IsJapanese ? "シード（任意）" : "Seed (Optional)";
         public static string FloodFillSeedNotSet => IsJapanese ? "自動（シードなし）" : "Auto (No Seed)";
+        public static string FloodFillSeedNotSetMaterial => IsJapanese ? "未設定" : "Not Set";
         public static string FloodFillSeedHint => IsJapanese
             ? "Shift+クリックでシードを指定すると、その塊だけを残します（任意）"
             : "Shift+click to set a seed and keep only that region (optional)";
@@ -1368,6 +1390,9 @@ namespace Iroca {
         public static string AutoTuneTooltip => IsJapanese
             ? "サンプルカラーと変更先カラーから、テクスチャを解析して許容範囲・彩度制限などのパラメータを自動的に決定します。\nスポイトで色を選んだときにも自動でかかります（Preferences の「いろか」でオフにできます）。調整し直したいときに押してください。下の項目が結果で上書きされます。"
             : "Analyzes the texture using the sample and target colors and automatically sets tolerance, saturation strictness, and related parameters.\nIt also runs automatically when you pick a color with the eyedropper (can be turned off under Preferences > Iroca). Press it to tune again; the settings below are overwritten with the result.";
+        public static string AutoTuneMaterialTooltip => IsJapanese
+            ? "クリックした所の布や部品を調べて、塗る範囲を自動で決めます。許容範囲は既定に戻ります。\nスポイトで色を選んだときにも自動でかかります（Preferences の「いろか」でオフにできます）。調整し直したいときに押してください。"
+            : "Examines the cloth or part you clicked and decides the painted area automatically. Tolerance goes back to its default.\nIt also runs automatically when you pick a color with the eyedropper (can be turned off under Preferences > Iroca). Press it to tune again.";
         public static string AutoTuneDisabledTooltip => IsJapanese
             ? "次のときは使えません:\n・元テクスチャを選んでいない\n・テクスチャを読めない（Read/Write の警告が出ているとき）\n・サンプルカラーをまだ選んでいない"
             : "Disabled when:\n- No source texture is selected\n- The texture cannot be read (the Read/Write warning is shown)\n- No sample color has been picked yet";
@@ -1650,6 +1675,10 @@ namespace Iroca {
         public static string OpenIrocaPreferences => IsJapanese ? "いろかの設定を開く" : "Iroca Preferences";
 
         public static string ProcessingDetailFoldout => IsJapanese ? "詳細設定" : "Details";
+        // 全部のゾーンが新しい選び方のときは、穴埋め・境界復元の欄が出ない。
+        public static string ProcessingDetailFoldoutMaterialTooltip => IsJapanese
+            ? "境界クリーンアップの半径を開閉します。通常は既定のままで構いません。"
+            : "Show or hide the decontamination radius. The default is usually fine.";
         public static string ProcessingDetailFoldoutTooltip => IsJapanese
             ? "穴埋め・境界復元・境界クリーンアップの半径など、内部の細かいパラメータを開閉します。通常は既定のままで構いません。"
             : "Show or hide internal parameters such as hole filling, boundary recovery, and the decontamination radius. The defaults are usually fine.";

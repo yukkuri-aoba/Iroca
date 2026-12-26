@@ -216,7 +216,7 @@ namespace Iroca.EditorTests {
             zone.highlightRecovery = true;
             card = Card(0);
             Assert.IsTrue(autoTune.enabledSelf);
-            Assert.AreEqual(Localization.AutoTuneTooltip, autoTune.tooltip);
+            Assert.AreEqual(ZoneCard.AutoTuneTooltipFor(zone), autoTune.tooltip);
             Assert.IsTrue(clear.enabledSelf);
             Assert.AreEqual(Localization.FloodFillClearTooltip, clear.tooltip);
             Assert.IsTrue(band.enabledSelf);
@@ -461,6 +461,86 @@ namespace Iroca.EditorTests {
                 GUIUtility.hotControl = 0;
             }
             Assert.IsFalse(_win.ZoneFieldsInUse(), "離した後も使用中のまま");
+        }
+
+        // 前の選び方だけが読む欄は、新しい選び方のゾーンのカードでは隠れ、前の選び方のカードでは出る(同じ窓でカードごと)。
+        // 隠しても値は変えない。選び方が替わったら(Undo・プリセット)追従する。
+        [Test]
+        public void ClassicOnlyFields_AreHiddenPerCard() {
+            AddZones("新", "旧");
+            var zones = _win.Session.zones;
+            zones[0].selectionMethod = SelectionMethod.Material;
+            zones[1].selectionMethod = SelectionMethod.Classic;
+            foreach (var z in zones) {
+                z.edgeSoftness = 0.3f;
+                z.partHueBand = 0.2f;
+                z.highlightRecovery = false;
+                z.valueWeight = 0.7f;   // 開発者向けの重みの組は、既定と違う値があると出る
+            }
+            var expected = SelectionDefaults.ClassicOnlyZoneFields.Concat(SelectionDefaults.ClassicOnlyDeveloperZoneFields)
+                .Where(f => f != nameof(ColorZone.matchCutoff))     // 欄の無い値
+                .ToArray();
+            var material = Card(0);
+            var classic = Card(1);
+            foreach (var card in new[] { material, classic }) {
+                CollectionAssert.AreEquivalent(expected, card.ClassicOnlyElements.Keys, "一覧と隠す欄が食い違う");
+            }
+            foreach (var pair in material.ClassicOnlyElements) {
+                Assert.AreEqual(DisplayStyle.None, pair.Value.style.display.value, $"新しい選び方で隠れていない: {pair.Key}");
+            }
+            foreach (var pair in classic.ClassicOnlyElements) {
+                Assert.AreNotEqual(DisplayStyle.None, pair.Value.style.display.value, $"前の選び方で隠れている: {pair.Key}");
+            }
+            foreach (var name in new[] {
+                "iroca-zone-use-flood-fill", "iroca-zone-shadow-desaturation", "iroca-zone-chroma-threshold",
+                "iroca-zone-auto-recolor-anchor", "iroca-zone-group-selection", "iroca-zone-group-shadow",
+            }) {
+                Assert.AreNotEqual(DisplayStyle.None, Q<VisualElement>(material, name).style.display.value, $"効く欄が隠れている: {name}");
+            }
+            // ハイライトの小見出しは、下に出すもの(開発者向けの白寄せ合成)があるときだけ残る。
+            var wash = Q<VisualElement>(material, "iroca-zone-dev-wash").style.display.value;
+            Assert.AreEqual(wash, Q<Label>(material, "iroca-zone-group-highlight").style.display.value, "小見出しだけが残る");
+            Assert.AreNotEqual(DisplayStyle.None, Q<Label>(classic, "iroca-zone-group-highlight").style.display.value);
+
+            Assert.AreEqual(0.3f, zones[0].edgeSoftness, "隠した欄の値を変えた");
+            Assert.AreEqual(0.2f, zones[0].partHueBand, "隠した欄の値を変えた");
+            Assert.AreEqual(0.7f, zones[0].valueWeight, "隠した欄の値を変えた");
+            Assert.IsFalse(zones[0].highlightRecovery, "隠した欄の値を変えた");
+
+            Undo.IncrementCurrentGroup();
+            _win.WriteZone(zones[0], z => z.selectionMethod = SelectionMethod.Classic);
+            var softness = Q<Slider>(Card(0), "iroca-zone-edge-softness");
+            Assert.AreNotEqual(DisplayStyle.None, softness.style.display.value, "選び方が替わっても隠れたまま");
+            Undo.PerformUndo();
+            softness = Q<Slider>(Card(0), "iroca-zone-edge-softness");
+            Assert.AreEqual(DisplayStyle.None, softness.style.display.value, "Undo に追従しない");
+        }
+
+        // 範囲の選び方が違うので、範囲に関わる欄の説明も、カードのゾーンの選び方に合わせる(前の選び方の説明では、許容範囲を上げたときの動きなどが合わない)。
+        [Test]
+        public void Tooltips_FollowTheSelectionMethodOfTheZone() {
+            AddZones("新", "旧");
+            var zones = _win.Session.zones;
+            zones[0].selectionMethod = SelectionMethod.Material;
+            zones[1].selectionMethod = SelectionMethod.Classic;
+            foreach (var z in zones) {
+                z.sampleColor = Color.red;
+                z.sampleColorSet = true;
+                z.useFloodFill = true;
+            }
+            var pairs = new[] {
+                ("iroca-zone-tolerance", Localization.ToleranceMaterialTooltip, Localization.ToleranceTooltip),
+                ("iroca-zone-sample-color", Localization.SampleColorMaterialTooltip, Localization.SampleColorTooltip),
+                ("iroca-zone-use-flood-fill", Localization.UseFloodFillMaterialTooltip, Localization.UseFloodFillTooltip),
+                ("iroca-zone-chroma-threshold", Localization.ChromaThresholdMaterialTooltip, Localization.ChromaThresholdTooltip),
+                ("iroca-zone-reset-tuning", Localization.ResetZoneTuningMaterialTooltip, Localization.ResetZoneTuningTooltip),
+            };
+            foreach (var (name, material, classic) in pairs) {
+                Assert.AreEqual(material, Q<VisualElement>(Card(0), name).tooltip, name);
+                Assert.AreEqual(classic, Q<VisualElement>(Card(1), name).tooltip, name);
+            }
+            Assert.AreEqual(Localization.FloodFillSeedNotSetMaterial, Q<Label>(Card(0), "iroca-zone-seed-value").text);
+            Assert.AreEqual(Localization.FloodFillSeedNotSet, Q<Label>(Card(1), "iroca-zone-seed-value").text);
         }
 
         // 欄をたたむと、ウィンドウの状態(保存する)に写り、掴んでいるゾーンは離す。
