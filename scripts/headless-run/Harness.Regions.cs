@@ -1126,7 +1126,8 @@ namespace Iroca {
                             var tuned = new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = new Color(48f / 255f, 48f / 255f, 240f / 255f, 1f), sampleUV = new Vector2(0.25f, 0.01f) };
                             fixed (bool* vp = votes) { map.TuneZone(tuned, Big, Big, vp, Big, Big); }
                             string tag = $"{kind}の場面" + (withIsland ? "(島あり)" : "(島なし)");
-                            float[] tube = tuned.materialTube;
+                            // 芯の段だけを見るので、管は提案に見えた分だけから作る(ふつうの管は続く色へ伸びて、この場面のグラデーションを全部覆う。CheckTubeGrowth)
+                            float[] tube = tuned.materialTube = SeenOnlyTube(m, r => r.MaxX < Big / 2 && r.MinY + r.MaxY < 2 * VoteRows);
                             Check(tube != null, $"{tag}: 提案から管ができる");
                             if (tube == null) {
                                 break;

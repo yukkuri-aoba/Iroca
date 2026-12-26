@@ -153,6 +153,7 @@ namespace Iroca {
             CheckFaceMottle(check);
             CheckWidenAmongManyParts(check);
             CheckSameColorLeftovers(check);
+            CheckTubeGrowth(check);
             CheckSameColorCut(check);
             CheckEdgeBetweenFlatFaces(check);
             CheckPressedDetail(check);
@@ -388,6 +389,113 @@ namespace Iroca {
                     }
                 }
             }
+        }
+
+        // 選んだ領域(提案に見えた分)だけから作った管。続く色へは伸ばさない。
+        private static unsafe float[] SeenOnlyTube(RegionMap m, Func<RegionInfo, bool> seen) {
+            var lab = new double[3 * (m.RegionCount + 1)];
+            var regions = new List<int>();
+            var weight = new List<int>();
+            for (int r = 1; r <= m.RegionCount; r++) {
+                OkLab.RgbToOklab(m.Regions[r].R / 255f, m.Regions[r].G / 255f, m.Regions[r].B / 255f, out float L, out float a, out float b);
+                lab[r * 3] = L;
+                lab[r * 3 + 1] = a;
+                lab[r * 3 + 2] = b;
+                if (seen(m.Regions[r])) {
+                    regions.Add(r);
+                    weight.Add(m.Regions[r].Area);
+                }
+            }
+            return new TubeFitter(lab, regions, weight).Fit();
+        }
+
+        // 管が、提案に見えた分から、色のすき間なく続く所へ伸びること(MaterialMap.FitTube)。縦の帯 1 本が 1 つの色。左の 8 本だけを提案が覆う。
+        // 帯の色は、提案の外で少しずつ離れていく(糸ごとに色の違う布)。右端は、同じ素材と判定されていても、色の離れた別の部品。
+        private static unsafe void CheckTubeGrowth(Action<bool, string> check) {
+            const int Strip = 8, Strips = 32, Seen = 8, W = Strip * Strips, H = 64;
+            void Scene(Func<int, Color32> colorOf, int marginStrip, Action<MaterialMap, RegionMap, float[], bool[]> then) {
+                var px = new Color32[W * H];
+                for (int i = 0; i < px.Length; i++) {
+                    px[i] = colorOf(i % W / Strip);
+                }
+                RegionMap m;
+                fixed (Color32* p = px) {
+                    m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                }
+                using (m) {
+                    bool[] margin = null;
+                    if (marginStrip >= 0) {
+                        margin = new bool[m.RegionCount + 1];
+                        margin[m.Labels[marginStrip * Strip + Strip / 2]] = true;
+                    }
+                    var map = MaterialMap.Build(m, margin);
+                    var votes = new bool[W * H];
+                    for (int i = 0; i < votes.Length; i++) {
+                        votes[i] = i % W < Seen * Strip;
+                    }
+                    for (int r = 1; r <= m.RegionCount; r++) {
+                        map.MaterialOfRegion[r] = map.MaterialOfRegion[m.Labels[0]];     // 管だけを見るので、素材は 1 つにそろえる
+                    }
+                    var zone = new ColorZone { tolerance = ZonesJsonDefaults.Tolerance, sampleColor = px[2 * Strip], sampleUV = new Vector2((2 * Strip + 0.5f) / W, 0.5f) };
+                    fixed (bool* vp = votes) {
+                        map.TuneZone(zone, W, H, vp, W, H);
+                    }
+                    var inside = new bool[m.RegionCount + 1];
+                    for (int r = 1; r <= m.RegionCount; r++) {
+                        inside[r] = true;
+                    }
+                    map.ApplyTube(inside, zone.materialTube);
+                    then(map, m, zone.materialTube, inside);
+                }
+            }
+            Color32 Gold(int strip) {
+                double light = 150 + strip * 7 % 5 * 14, blue = 0.45 + (strip < Seen ? 0.004 * (strip % 4) : 0.015 * (strip - Seen + 1));
+                return strip >= 28 ? new Color32(230, 150, 10, 255) : new Color32((byte)light, (byte)(light * 0.78), (byte)(light * blue), 255);
+            }
+            Scene(Gold, -1, (map, m, tube, inside) => {
+                int At(int strip) => m.Labels[strip * Strip + Strip / 2];
+                var before = new bool[m.RegionCount + 1];
+                for (int r = 1; r <= m.RegionCount; r++) {
+                    before[r] = true;
+                }
+                map.ApplyTube(before, SeenOnlyTube(m, r => r.MaxX < Seen * Strip));
+                int cloth = 0, first = 0;
+                for (int k = 0; k < 28; k++) {
+                    cloth += inside[At(k)] ? 1 : 0;
+                    first += before[At(k)] ? 1 : 0;
+                }
+                check(first < 28 && first >= Seen, $"管が伸びる: 場面では、提案に見えた分だけの管は、布の帯の一部({first} / 28)にしか届かない");
+                check(cloth == 28, $"管が伸びる: 色がすき間なく続く帯は、提案の外でも全部入る({cloth} / 28)");
+                check(!inside[At(28)] && !inside[At(31)], "管が伸びる: 色の離れた部品は、同じ素材でも入らない");
+            });
+            // 同じ島の中で、すぐ隣に色相の近い別の素材がある。管の広い幅(彩度の割合)には入るが、色が離れているので、材料に加えず、芯は広がらない。
+            Color32 Red(int strip) => strip < 16 ? new Color32((byte)(160 + strip * 7 % 5 * 14), (byte)((160 + strip * 7 % 5 * 14) * 0.22), (byte)((160 + strip * 7 % 5 * 14) * 0.31), 255) : new Color32(206, 82, 42, 255);
+            Scene(Red, -1, (map, m, tube, inside) => {
+                double Off(int strip) {
+                    RegionInfo it = m.Regions[m.Labels[strip * Strip + Strip / 2]];
+                    OkLab.RgbToOklab(it.R / 255f, it.G / 255f, it.B / 255f, out float L, out float a, out float b);
+                    MaterialMap.TubeResidual(tube, L, a, b, out _, out double tangential);
+                    return tangential;
+                }
+                double core = Math.Max(tube[0], MaterialMap.TubeHueFloor);
+                check(inside[m.Labels[20 * Strip]], "管が伸びる: 場面では、隣の近い色は、管の広い幅には入る");
+                check(Off(12) <= core && Off(20) > core, $"管が伸びる: 同じ島の、色相の近い別の素材は、材料に加えない(芯の幅 {core:F3}・隣の外れ {Off(20):F3})");
+            });
+            // 同じ帯の並びを、提案に見えた所のすぐ外で余白が区切る。色の揺れは押した部品の中から学ぶので、離れた部品の、少しずつ離れていく色へは伸びない。
+            Scene(strip => strip == Seen ? new Color32(128, 128, 128, 255) : Gold(strip), Seen, (map, m, tube, inside) => {
+                int At(int strip) => m.Labels[strip * Strip + Strip / 2];
+                check(inside[At(Seen + 1)] && !inside[At(27)], "管が伸びる: 余白で離れた部品は、押した部品の色の幅に入る帯だけが入り、離れていく色へは伸びない");
+            });
+            Color32 Navy(int strip) => strip == 0 ? new Color32(40, 120, 235, 255) : new Color32((byte)(14 + strip % 5 * 3), (byte)(24 + strip % 5 * 5), (byte)(52 + strip % 5 * 10), 255);
+            Scene(Navy, -1, (map, m, tube, inside) => {
+                int At(int strip) => m.Labels[strip * Strip + Strip / 2];
+                bool all = true;
+                for (int k = 0; k < Strips; k++) {
+                    all &= inside[At(k)];
+                }
+                check(inside[At(0)], "管が伸びる: 広い布の色が加わっても、提案に見えた鮮やかな帯は、管からこぼれない");
+                check(all, "管が伸びる: 提案に見えた帯と、同じ色の続きの布は、どちらも入る");
+            });
         }
 
         // 塗った色と同じ色の片を足す段。白い布 2 枚(余白で離れている)。左の布には、太い赤い枠の中の白い地・赤い枠の中の淡い青・枠の線が左の辺まで届いて布の本体から切り離された白い帯がある。

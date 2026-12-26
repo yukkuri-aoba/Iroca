@@ -98,7 +98,7 @@ namespace Iroca
         // 提案の外へ色で広げる条件。ある色(8bit)の被覆(提案の中の画素 / 管に入るその色の全画素)が、提案が選んだ素材を見た割合のこの倍以上なら、その色を広げてよい。
         // その色の過半がクリックした物に属するときだけ広げる(提案がほとんど見ていない色は、同じ色でも提案の外へ広げない)。
         internal const double SpreadMajority = 0.5;
-        // ゼロ割りと重みの 0 を避ける小さな値。
+        // ゼロ割りを避ける小さな値。
         private const double TubeGuard = 1e-3;
         // ぼかしの途中とみる領域の厚みの上限(境のところのぼかしの幅との比)。これを超えて急に厚くなる領域は、もう面(AddBlends)。
         internal const double FadeGrowth = 3.0;
@@ -1293,23 +1293,19 @@ namespace Iroca
         }
 
         // 重みつきの分位(値の小さい順に重みを足し、q に届いた所の値)。
-        private static double WeightedQuantile(List<(double value, double weight)> sorted, double total, double q)
-        {
-            double target = q * total, sum = 0.0;
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                sum += sorted[i].weight;
-                if (sum >= target) return sorted[i].value;
-            }
-            return sorted[sorted.Count - 1].value;
-        }
-
-        private static double WeightedQuantile(List<(double value, double weight)> items, double q)
-        {
+        private static double WeightedQuantile(List<(double value, double weight)> items, double q) {
             items.Sort((a, b) => a.value.CompareTo(b.value));
-            double total = 0.0;
-            foreach (var it in items) total += it.weight;
-            return WeightedQuantile(items, total, q);
+            double total = 0.0, sum = 0.0;
+            foreach (var it in items) {
+                total += it.weight;
+            }
+            foreach (var it in items) {
+                sum += it.weight;
+                if (sum >= q * total) {
+                    return it.value;
+                }
+            }
+            return items[items.Count - 1].value;
         }
 
         // 折れ線からの (a, b) の距離。線の外は、暗い側は黒へ・明るい側は白へ向かう直線(黒・白との混色)で延ばす。
@@ -1354,67 +1350,63 @@ namespace Iroca
         }
 
         /// <summary>
-        /// 素材の内側を絞る管を、AI 提案の中にあるその素材の領域から作る(提案に無い色の別部品を落とす)。
+        /// 素材の内側を絞る管(同じ素材の中の、色の離れた別の部品を分ける)。AI 提案の中にあるその素材の領域から管を作り、管の芯に入る同じ島の同じ素材の領域を加えて作り直すことを、
+        /// 増えなくなるまで繰り返す。押した部品の中で色がすき間なく続く所(糸ごとに色の違う刺しゅう・縫い目・陰影の端)へは伸び、色のすき間で止まる。
+        /// 提案に見えた分だけで決めると、同じ部品でも、押す所(提案の覆い方)しだいで端の色が管を外れ、粒や線になって残る。
         /// 提案の中の領域が足りなければ null(素材を丸ごと選ぶ)。
         /// </summary>
-        private float[] FitTube(int material, float[] perRegion)
-        {
+        private float[] FitTube(int material, float[] perRegion) {
             RegionInfo* table = _regions.Regions;
-            var teach = new List<int>();
-            double evidence = 0.0;
-            for (int r = 1; r <= _regions.RegionCount; r++)
-            {
-                if (MaterialOfRegion[r] != material || perRegion[r] < RegionMap.MajorityShare * Math.Max(table[r].Area, 1)) continue;
-                teach.Add(r);
-                evidence += perRegion[r];
-            }
-            // 領域が折れ線の区間より少ないと線を引けない(広い素材の一部の、ツヤの数領域だけが提案に入ったときなど)。
-            if (teach.Count < TubeSegments || evidence < TubeMinEvidence) return null;
-
-            var byL = new List<(double value, double weight)>(teach.Count);
-            foreach (int r in teach) byL.Add((_lab[r * 3], Math.Max(perRegion[r], TubeGuard)));
-            byL.Sort((x, y) => x.value.CompareTo(y.value));
-            double total = 0.0;
-            foreach (var it in byL) total += it.weight;
-
-            // 明度の区間ごとの中央の色をつないで折れ線にする
-            var knots = new List<float>();
-            double previousL = double.NegativeInfinity;
-            for (int seg = 0; seg < TubeSegments; seg++)
-            {
-                double lo = WeightedQuantile(byL, total, seg / (double)TubeSegments);
-                double hi = WeightedQuantile(byL, total, (seg + 1) / (double)TubeSegments);
-                var ls = new List<(double value, double weight)>();
-                var es = new List<(double value, double weight)>();
-                var bs = new List<(double value, double weight)>();
-                foreach (int r in teach)
-                {
-                    double L = _lab[r * 3];
-                    if (L < lo || L > hi) continue;
-                    double w = Math.Max(perRegion[r], TubeGuard);
-                    ls.Add((L, w));
-                    es.Add((_lab[r * 3 + 1], w));
-                    bs.Add((_lab[r * 3 + 2], w));
+            var members = new List<int>();
+            var share = new List<int>();
+            bool Seen(int r) => MaterialOfRegion[r] == material && perRegion[r] >= RegionMap.MajorityShare * Math.Max(table[r].Area, 1);
+            // 色の揺れは、提案に見えた所のある島(余白で区切られたひとつながり)の中から学ぶ。離れた部品の、少しずれた色へは伸ばさない。
+            var island = new List<int>();
+            var reached = new bool[_regions.RegionCount + 1];
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (Seen(r)) {
+                    island.Add(r);
+                    reached[r] = true;
                 }
-                if (ls.Count == 0) continue;
-                double kL = WeightedQuantile(ls, 0.5);
-                if (kL - previousL <= 1e-5) continue;
-                knots.Add((float)kL);
-                knots.Add((float)WeightedQuantile(es, 0.5));
-                knots.Add((float)WeightedQuantile(bs, 0.5));
-                previousL = kL;
             }
-            var tube = new float[3 + knots.Count];
-            knots.CopyTo(tube, 3);
-
-            var residuals = new List<(double value, double weight)>(teach.Count);
-            foreach (int r in teach)
-                residuals.Add((TubeResidual(tube, _lab[r * 3], _lab[r * 3 + 1], _lab[r * 3 + 2], out _), Math.Max(perRegion[r], TubeGuard)));
-            // 幅は、提案から測った値のまま持つ(芯の判定に使う)。下限と彩度の割合は、判定のときに掛ける(WithinWidth)。
-            tube[0] = (float)(WeightedQuantile(residuals, TubeQuantile) * TubeWidthScale);
-            tube[1] = (float)(WeightedQuantile(byL, total, 1.0 - TubeQuantile) - TubeLightMargin);
-            tube[2] = (float)(WeightedQuantile(byL, total, TubeQuantile) + TubeLightMargin);
-            return tube;
+            for (int i = 0; i < island.Count; i++) {
+                int at = island[i];
+                for (int k = _neighborStart[at]; k < _neighborStart[at + 1]; k++) {
+                    int next = _neighbors[k];
+                    if (!reached[next] && (_background == null || !_background[next])) {
+                        reached[next] = true;
+                        island.Add(next);
+                    }
+                }
+            }
+            for (int r = 1; r <= _regions.RegionCount; r++) {
+                if (reached[r] && MaterialOfRegion[r] == material) {
+                    members.Add(r);
+                    share.Add(Seen(r) ? (int)perRegion[r] : 0);
+                }
+            }
+            var fitter = new TubeFitter(_lab, members, share);
+            float[] tube = fitter.Fit();
+            if (tube == null) {
+                return null;
+            }
+            // 加わる領域は増えるだけなので、必ず止まる。加わった後の重みは、提案の画素数でなく領域の広さ(押す所に依らない)。
+            for (bool first = true; ; first = false) {
+                bool grown = false;
+                for (int i = 0; i < fitter.Regions.Length; i++) {
+                    int r = fitter.Regions[i];
+                    if (fitter.Weight[i] == 0 && InTube(tube, r) && InCore(tube, r)) {
+                        fitter.Weight[i] = table[r].Area;
+                        grown = true;
+                    } else if (first && fitter.Weight[i] > 0) {
+                        fitter.Weight[i] = table[r].Area;
+                    }
+                }
+                if (!grown) {
+                    return tube;
+                }
+                tube = fitter.Fit() ?? tube;
+            }
         }
 
         /// <summary>
@@ -2591,6 +2583,23 @@ namespace Iroca
             return WithinWidth(tube, residual, chroma);
         }
 
+        // 管の芯(管を作った色が直接支える範囲): 明度は lo〜hi、色相の向き(線に直角)の外れは hueWidth まで。
+        private static void CoreOf(float[] tube, out double lo, out double hi, out double hueWidth) {
+            lo = tube[1] + TubeLightMargin - TubeSeenLightMargin;
+            hi = tube[2] - TubeLightMargin + TubeSeenLightMargin;
+            hueWidth = Math.Max(tube[0], TubeHueFloor);
+        }
+
+        private bool InCore(float[] tube, int r) {
+            CoreOf(tube, out double lo, out double hi, out double hueWidth);
+            double L = _lab[r * 3];
+            if (L < lo || L > hi) {
+                return false;
+            }
+            TubeResidual(tube, L, _lab[r * 3 + 1], _lab[r * 3 + 2], out _, out double tangential);
+            return tangential <= hueWidth;
+        }
+
         // 管の幅の判定。幅は、測った幅と下限の大きい方。彩度の高い素材では線の彩度の割合まで広げる。
         private static bool WithinWidth(float[] tube, double residual, double chroma) {
             return residual <= TubeWidthLimit(tube, chroma);
@@ -2607,9 +2616,7 @@ namespace Iroca
         // ただし、管の明度の下端より暗い領域は、つながった一続きの過半が下端より明るい所だけ戻す(DropDarkParts)。
         // つながりは到達できるかだけで決まるので、領域の番号(走査の順)に依らない。
         private void KeepCoreAndSoftlyJoined(bool[] selected, float[] tube, MaterialTrace trace = null, bool[] beforeTube = null) {
-            double lo = tube[1] + TubeLightMargin - TubeSeenLightMargin;
-            double hi = tube[2] - TubeLightMargin + TubeSeenLightMargin;
-            double hueWidth = Math.Max(tube[0], TubeHueFloor);
+            CoreOf(tube, out double lo, out double hi, out double hueWidth);
             var outside = new bool[selected.Length];
             // 幅の外で芯の上端より明るい、縁や点でない(AnchorArea 以上の)領域の、あとどれだけなだらかに接すれば戻すか(辺の数。ほかの領域は 0)。
             var needed = new double[selected.Length];

@@ -165,6 +165,7 @@
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/FaceMap.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
+| `Code/Core/Selection/Material/TubeFitter.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
 | `Code/Core/UvChartMap.cs` | 0 |
@@ -594,10 +595,10 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `GlintPasses` | `3` | 近似 | — | ツヤを足すくり返しの回数。ツヤの外側から白い芯へ届かせる。2 で明部 0.731、6 で 0.738 |
 | `TubeMinEvidence` | `64.0` | 設計 | — | 管を作るのに要る AI 提案の中の面積。`AnchorArea` と揃える |
 | `TubeSegments` | `4` | 近似 | — | 管の折れ線の区間の数（地色・影・明部を表せる数） |
-| `TubeQuantile` | `0.95` | 設計 | — | 管の幅と、提案が見た明度の範囲を測る分位。提案の縁に混じる少数の色を入れない |
+| `TubeQuantile` | `0.95` | 設計 | — | 管の幅と明度の範囲を測る分位（提案に見えた分と、管に加えた領域の全部の、どちらでも）。縁に混じる少数の色を入れない |
 | `TubeWidthScale` | `1.5` | 実測 | — | 管の幅の倍率。同じ掃引で 1〜5 で開発クリック ±0.002 の台地 |
 | `TubeWidthFloor` | `0.02` | 実測 | — | 管の幅の下限。0.04 にすると少し下がる。平塗りの素材で幅が 0 にならないように。管の配列には測った幅のまま持ち、下限は判定のときに掛ける。証拠で足す段の無彩の守り(`AddEvidenceInTube`。管に色があるかの下限)にも使う |
-| `TubeGuard` | `1e-3` | 量子化 | — | ゼロ割りと重みの 0 を避ける小さな値 |
+| `TubeGuard` | `1e-3` | 量子化 | — | ゼロ割りを避ける小さな値 |
 | `TubeLightMargin` | `0.15` | 実測 | — | 管の明度の範囲の余白。同じ掃引で 0.13〜0.2 が台地。選んだ素材を絞る段（`ApplyTube`）は明度の範囲を見ないので、効くのは、ほかの素材を提案の証拠で足すとき（`AddEvidenceInTube`）と、つまみで広げるとき |
 | `ToleranceStandard` | `ZonesJsonDefaults.Tolerance` | 設計 | — | つまみ（許容範囲）の既定。これ以下は狭め、これより上は広げる（広げる量の割合 s = (広さ − 既定) / (1 − 既定)）。利用者の設定の既定値（台帳の対象外の `ZonesJsonDefaults`）と同じ値で、これを動かすと「つまみを上げたとき」の動きが全部動く。以前は 0.2 の参照が名前なしで 2 か所にあった |
 | `SoftEdgesMin` | `1` | 設計 | — | なだらかな接触と見るのに要る、なだらかな辺（隣の差が `StepMax` 以下）の本数の下限。1 本でもあればある。芯の段（`KeepCoreAndSoftlyJoined`）・色移りの升のかたまりを分ける所（`SoftPieces`）・残った領域を片にまとめる所（`FaceMap.SameColorLeftovers`）で使う。ほかの段の「なだらかな接触」は割合で決める（`GlintSoftContact`・`SoftMergeContact`）ので定義が違う。掃引していない |
@@ -634,6 +635,13 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 | `RowsPerTask` | `64` | 設計 | — | 並列の 1 つの仕事の行の数（仕事の頭で 2 行を余分に求める）。出力は変わらない |
 | `HasLeft` | `1` | 定義 | — | 印の bit（左の隣も並びにある） |
 | `HasRight` | `2` | 定義 | — | 印の bit（右の隣も並びにある） |
+
+## `Code/Core/Selection/Material/TubeFitter.cs`
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `Bins` | `2048` | 近似 | — | 分位を求めるときに、値を振り分ける升の数。順位の入る升の中は並べるので、結果はどの値でも同じ。速さだけに効く |
+| `DigitBits` | `11` | 近似 | — | 領域を明度の順に並べるとき（基数整列）に、1 度に見るビットの数。32 ビットを 3 度で見終わる。結果はどの値でも同じ。速さだけに効く |
 
 ## `Code/Core/Selection/Material/FaceMap.cs`
 
