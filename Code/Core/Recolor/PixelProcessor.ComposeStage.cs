@@ -37,6 +37,7 @@ namespace Iroca {
                 var zone = z.Zone;
                 float* strength = z.Strength;
                 var strengthForRecolor = strength;
+                bool* includedPx = z.IncludedPx;
                 var aaMaskLocal = z.AaMask;
                 var decontaminatedLocal = z.Decontaminated;
                 // 占有率(ゾーンが 1 つなら null で、読む値はいつも 0。そのときは「占有が 0.001 を超えたか」だけを
@@ -216,6 +217,9 @@ namespace Iroca {
                                     lastTintKey = key; lastTintMid = regMid; lastTintUp = regUp; lastTint = td;
                                 }
                                 if (td.Valid) {
+                                    if (includedPx != null && includedPx[i]) {
+                                        td = WholeTintDelta(td, in paint.CellAt(i), op, in rcParams, regMid, regUp);
+                                    }
                                     Color32 baseColor = topMost ? op : pixels[i];
                                     pixels[i] = new Color32(
                                         (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.r + es * td.R), 0, 255),
@@ -291,6 +295,26 @@ namespace Iroca {
             d.B = rf.b - ib;
             d.A = rf.a - op.a;
             return d;
+        }
+
+        // 「ここも塗る」で足した升の画素 op(強さは 1 に上書きされている)の差。tint は F の差 D。画素は「F が share・残りの色 Q が 1 − share」の混ざりなので、
+        // F の分には D を、Q の分には Q 自身の塗り替えを足す: share·D + (1 − share)·(R(Q) − Q)。D だけを強さ 1 で足すと、F が混ざっていない
+        // 白い文字に差を丸ごと足して、元にも塗り先にも無い色になる(青い帯の白い文字を赤へ塗ると黄色)。
+        private static TintDelta WholeTintDelta(TintDelta tint, in MaterialMap.TintCell cell, Color32 op, in RecolorParams p, float regMid, float regUp) {
+            float share = cell.ShareOf(op), rest = 1f - share;
+            if (rest <= 0f) {
+                return tint;
+            }
+            int qr = Mathf.Clamp(Mathf.RoundToInt((op.r - share * cell.R) / rest), 0, 255);
+            int qg = Mathf.Clamp(Mathf.RoundToInt((op.g - share * cell.G) / rest), 0, 255);
+            int qb = Mathf.Clamp(Mathf.RoundToInt((op.b - share * cell.B) / rest), 0, 255);
+            float v = Mathf.Max(qr, Mathf.Max(qg, qb)) / 255f;
+            Color32 rq = RecolorPixel((byte)qr, (byte)qg, (byte)qb, v, op.a / 255f, in p, regMid, regUp);
+            tint.R = share * tint.R + rest * (rq.r - qr);
+            tint.G = share * tint.G + rest * (rq.g - qg);
+            tint.B = share * tint.B + rest * (rq.b - qb);
+            tint.A = share * tint.A + rest * (rq.a - op.a);
+            return tint;
         }
 
         // 升の差の控え(スレッドごとに 1 つ。成分別 L マップが無いゾーンだけ: 同じ升・同じ色なら差は同じ)。衝突したら計算し直して上書きするだけ。
