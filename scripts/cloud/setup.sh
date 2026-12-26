@@ -107,7 +107,15 @@ else
 fi
 
 # --- Python ---
-if [ ! -x "$ROOT/.venv/bin/python" ]; then
+# dev_safe のテストと計測は、Python 3.14 の標準ライブラリ compression.zstd を使う。クラウドの python3 は
+# それより古いので、dev_safe があるときは uv で 3.14 の .venv を作る（古い版の .venv は作り直す）。
+if [ -f "$ROOT/dev_safe/Tests/requirements.txt" ]; then
+    if ! "$ROOT/.venv/bin/python" -c 'import compression.zstd' 2>/dev/null; then
+        log "Python 3.14 の .venv を作る"
+        rm -rf "$ROOT/.venv"
+        uv venv -q --seed --python 3.14 "$ROOT/.venv"
+    fi
+elif [ ! -x "$ROOT/.venv/bin/python" ]; then
     log ".venv を作る"
     python3 -m venv "$ROOT/.venv"
 fi
