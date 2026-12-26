@@ -121,7 +121,7 @@ Windows on Arm (Snapdragon X、RTX Spark等)、Mac(Intel/Apple Silicon)では確
   (8Kテクスチャの場合はメモリ16GB以上を推奨します)
   いずれかの辺が8192を超える画像は、編集をインポート設定のMax Sizeの大きさで行います。
 ・AIを使う機能（自動調整と、右クリックでの範囲の見分け）には、
-  Unity 2022 では Unity Sentis 2.1.3、Unity 6 では Inference Engine（Sentis の後継）2.4.1を使用します。
+  Unity 2022 では Unity Sentis 2.1.3、Unity 6 では Inference Engine（Sentis の後継）2.6.1を使用します。
   また、AI モデル（約 44MB）が必要です。どちらもウィンドウ上部の案内から、お使いの Unity に合う版が入ります。
   Sentisを入れると、VRChat SDKも使うBurstとCollectionsも新しい版に上がります。
 ・アバターへの登録にはNDMF 1.8以上2.0未満を使います。インストーラで導入した場合は一緒に入ります。

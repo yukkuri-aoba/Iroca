@@ -30,7 +30,7 @@ Iroca/いろか は Unity Editor 上でテクスチャの色を直感的に変�
 - **Unity 2022.3.22f1**（Windows で検証しています。Mac・Linux と Windows on Arm（Snapdragon X など）では確認していません）
 - いろか本体は VCC や VRChat SDK が無くても動きます。ただし、インストーラは VRChat のプロジェクト向けです（→ インストール手順の「VRChat SDK の無いプロジェクトに入れる」）
 - 非破壊の色替えには NDMF 1.8 以上 2.0 未満を使います。インストーラで入れると一緒に入ります（VCC / ALCOM の場合は[インストール手順](#インストール手順)を参照）。NDMF が無くても、画像の書き出しは使えます（NDMF が無い、または対応していないバージョンのときは、「Iroca Recolor」の付いたアバターのアップロードを止めて直し方を表示します）
-- 自動調整と AI マスク提案には AI モデル（約 44 MB）と、Unity 2022 では Unity Sentis 2.1.3（2022.3.11f1 以降）、Unity 6 では Inference Engine（Sentis の後継）2.4.1 が必要です。どちらもウィンドウ上部の案内から、お使いの Unity に合うバージョンが入ります。Sentis（Inference Engine）を入れると、VRChat SDK も使う Burst と Collections、テスト用の Test Framework なども新しい版に上がります（いろかを外しても残ります）
+- 自動調整と AI マスク提案には AI モデル（約 44 MB）と、Unity 2022 では Unity Sentis 2.1.3（2022.3.11f1 以降）、Unity 6 では Inference Engine（Sentis の後継）2.6.1 が必要です。どちらもウィンドウ上部の案内から、お使いの Unity に合うバージョンが入ります。Sentis（Inference Engine）を入れると、VRChat SDK も使う Burst と Collections、テスト用の Test Framework なども新しい版に上がります（いろかを外しても残ります）
 - 8192×8192 までのテクスチャで検証しています。編集も書き出しも元の画像の解像度で行います（8K の画像では数 GB のメモリを使います）。辺が 8192 を超える画像は、編集をインポート設定の Max Size の大きさで行い、書き出し（「適用して保存」）だけ元の解像度で行います
 
 #### 目安のスペック
@@ -165,7 +165,7 @@ VRChat のプロジェクトには次のどちらかで導入します。どち�
 - **Unity 2022.3.22f1** (tested on Windows; not tested on Mac, Linux, or Windows on Arm, such as Snapdragon X)
 - Iroca itself works without VCC or the VRChat SDK. The installer, however, is for VRChat projects (see "Projects without the VRChat SDK" under Installation)
 - Non-destructive recoloring uses NDMF 1.8 or later (below 2.0). The installer installs it together with Iroca (for VCC / ALCOM, see [Installation](#installation)). Without NDMF, exporting images still works (if NDMF is missing or an unsupported version, uploading an avatar with "Iroca Recolor" is stopped with instructions)
-- Auto-tune and AI Mask Suggestion need the AI models (about 44 MB) and, on Unity 2022, Unity Sentis 2.1.3 (2022.3.11f1 or later), or on Unity 6, Inference Engine (the successor to Sentis) 2.4.1. You can install them from the notice at the top of the window, and the version that matches your Unity is installed. Installing Sentis (Inference Engine) also updates Burst and Collections, which the VRChat SDK uses too, and packages such as the Test Framework (they stay even after you remove Iroca)
+- Auto-tune and AI Mask Suggestion need the AI models (about 44 MB) and, on Unity 2022, Unity Sentis 2.1.3 (2022.3.11f1 or later), or on Unity 6, Inference Engine (the successor to Sentis) 2.6.1. You can install them from the notice at the top of the window, and the version that matches your Unity is installed. Installing Sentis (Inference Engine) also updates Burst and Collections, which the VRChat SDK uses too, and packages such as the Test Framework (they stay even after you remove Iroca)
 - Tested with textures up to 8192×8192. Editing and exporting use the original image resolution (8K images use several GB of memory). For images with a side over 8192, editing uses the import Max Size and only exporting ("Apply & Save") uses the original resolution
 
 #### Recommended specs

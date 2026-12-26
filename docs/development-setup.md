@@ -137,7 +137,7 @@ dotnet build scripts\build-check\IrocaSentisCheck.csproj
 ```
 
 Unity 6 の確認用に、VRChat SDK も NDMF も入れない検証ホストを `Avatar_Projects/` に 2 つ置いている
-（リポジトリは無く、手元で作る）: `Iroca_U6`（6000.0.67f1・`com.unity.ai.inference` 2.4.1・test-framework 1.4.6）と
+（リポジトリは無く、手元で作る）: `Iroca_U6`（6000.0.67f1・`com.unity.ai.inference` 2.6.1・test-framework 1.4.6）と
 `Iroca_U2022`（2022.3.22f1・`com.unity.sentis` 2.1.3・test-framework 1.1.33）。どちらも
 `Link-HostPackage.ps1 -WithEditorTests` で繋ぎ、`Run-EditorTests.ps1 -HostProject <ホスト>` で EditMode テストを回す
 （Unity は、ホストの `ProjectSettings/ProjectVersion.txt` のバージョンが Unity Hub の既定の場所に入っていればそれで開く。
@@ -163,7 +163,7 @@ Iroca_Dev と同時に開くと、MCP のサーバーに Unity が 2 台つな�
 勝手には切り替えない。まだ選んでいないセッションのツールだけがエラーになるので、`set_active_instance` で選ぶ。
 MCP が繋がらなくなったとき（`ECONNREFUSED`・Unity が見えない）は `python tools/unity_mcp_check.py`（落ちていれば `--start`）で点検する。手順は `docs/unity-mcp-recovery.md`。
 AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
-Unity 6 でウィンドウの見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.4.1・MCP for Unity）を使う
+Unity 6 でウィンドウの見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.6.1・MCP for Unity）を使う
 （2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
 NDMF が有るときの表示（「④ アバターに反映」）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
 `Iroca_LiteVRC_U2022` を使う（SDK 3.11.0-beta.1 の Unity 6 は、初めて開くと「Input Settings Updated」のダイアログで止まる）。

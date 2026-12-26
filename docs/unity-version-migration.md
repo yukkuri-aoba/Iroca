@@ -142,7 +142,7 @@ Unity を入れなくても、DLL だけで確かめられる。
 | Mono の廃止（CoreCLR） | 7.0 で Editor が CoreCLR になり、再読み込みで static がリセットされなくなる。書き換え可能な static は約 71 個（正規表現での概数）。`BinaryFormatter`・`AppDomain`・`Assembly.Location` は使っていない。`[AutoStaticsCleanup]` などの新しい属性で後始末を書く | 7.0 に対応するとき。上の修正より大きい |
 | Built-in Render Pipeline の削除 | 7.0 で削除予定。`Code/UI/PreviewDiff.shader` は `UnityCG.cginc` に依存している（7000.0.0a12 にファイルは残っている）。`AppearanceRenderer` は `Hidden/BlitCopy` と lilToon のベイカーを使う | VRChat の方針が出たら |
 | IMGUI | 廃止予定は見つからず、7.0 でも警告なし。UI Toolkit が推奨されているだけ | 移行しない |
-| Inference Engine | Unity 6 では 2.4.1 に固定（`MaskSuggestInstall`）。最新は 2.6.1 で、2.5 以降に CoreCLR 対応が入っている。2022.3 の Sentis 2.1.3 は最新のまま | Unity のバージョンを上げるとき。モデルの動作も確かめ直す |
+| Inference Engine | Unity 6 では 2.6.1 に固定（`MaskSuggestInstall`。2026-12-27 に 2.4.1 から上げた。2.5 以降に CoreCLR 対応が入っている）。2022.3 の Sentis 2.1.3 は最新のまま | Unity のバージョンを上げるとき。モデルの動作も確かめ直す |
 | NDMF の `WithData` | 1.13 で非推奨だが、下限の 1.8.0 にはこれしか無いので警告を抑止している（`IrocaPreviewFilter`） | 下限を 1.13 以上に上げるとき |
 | 作ったテクスチャの mipmap limit（2026-11-10 に対処済み） | 6000.0 では `new Texture2D(w, h, format, mipChain, linear)` が既定の `MipmapLimitDescriptor`（useMipmapLimit = false）を渡すので、作ったテクスチャが `ignoreMipmapLimit = true`（画質設定の上限を無視する）になる。2022.3 は false。いろかは非破壊ビルドとシーンのプレビューのテクスチャを `RecipeTextureBuilder.NewLike` で作り、元の取り込みの「Ignore Mipmap Limit」と Mipmap Limit Group を写す（6000 は Descriptor を受け取る多重定義、2022.3 は 8 引数の多重定義。8 引数の多重定義は 6000 で `[Obsolete]`）。2022.3 では形式を変える `Reinitialize` と `CompressTexture` が「Ignore Mipmap Limit」を既定へ戻す（グループは残る）ので写し直している。`NonDestructiveTests.Build_CopiesTheMipmapLimitSettingsFromTheSource` を両方のバージョンで回す | テクスチャを作るコードを足すとき（`NewLike` を使う） |
 | CI | `ci.yml` は 2022.3.22f1 だけを見ていて、新しいバージョンでの退行に気づけない | 新しいバージョンに対応した後 |

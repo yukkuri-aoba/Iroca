@@ -758,7 +758,8 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   ```
   - Unity の版は Run-EditorTests.ps1 がホストの `ProjectSettings\ProjectVersion.txt` から選ぶので、`-UnityExe` は要らない
     （その版が Unity Hub の既定の場所に入っているとき。別の版で開くと、パッケージの解決で止まって packages-lock.json だけが変わる）。
-  - 中身は `com.unity.ai.inference` 2.4.1 と test-framework 1.4.6 だけ。作り方は `Iroca_U2022` と同じ（開発機の `Iroca_U6` から
+  - 中身は `com.unity.ai.inference` と test-framework 1.4.6 だけ（開発機は 2026-12-27 に 2.6.1 へ上げた。相手の写しは 2.4.1 の
+    まま。エディタは開発機で回すので写し直していない）。作り方は `Iroca_U2022` と同じ（開発機の `Iroca_U6` から
     `ProjectSettings`・`Packages\manifest.json`・`packages-lock.json`・`Assets\IrocaEditorTests.meta` を写して、相手でリンク）。
     Unity は相手の `unity install 6000.0.67f1 -c 78a1c2bbeb6a`（Unity Hub 4 のコマンド。約 4GB）で入れた。
   - 実測（2026-11-27、G83）: `-UndoReload` はパッケージの取得と取り込み込みの初回で 79 秒・失敗 0。EditMode の全体は 845 件・成功 771・

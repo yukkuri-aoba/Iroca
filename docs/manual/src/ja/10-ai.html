@@ -14,7 +14,7 @@
 <h3 id="ai-install-notes">導入の注意</h3>
 
 <ul>
-  <li>Unity 6 では、Sentis の代わりに Inference Engine（<code>com.unity.ai.inference</code> 2.4.1）が入ります。このマニュアルの「Sentis」は Inference Engine と読み替えてください。導入の後などのコンパイルで、コンソールに「Generator 'AttributeBasedFieldGenerator' failed to generate source」という警告（CS8785）が出ることがありますが、コンパイルは成功していて、動作に影響はありません。</li>
+  <li>Unity 6 では、Sentis の代わりに Inference Engine（<code>com.unity.ai.inference</code> 2.6.1）が入ります。このマニュアルの「Sentis」は Inference Engine と読み替えてください。以前の版のいろかで 2.4.1 を入れたプロジェクトでは、コンパイルのときに、コンソールに「Generator 'AttributeBasedFieldGenerator' failed to generate source」という警告（CS8785）が出ることがありますが、コンパイルは成功していて、動作に影響はありません。Package Manager で 2.6.1 に更新すると出なくなります。</li>
   <li>Barracuda など、<code>.onnx</code> を取り込む別のパッケージが入っているプロジェクトでは、Sentis を一緒に使えません。取り込みがぶつかって、そのパッケージを使うツールも、いろかの AI も、AI モデルを読めなくなります。そのときは、導入の前にいろかが知らせます。入れてしまったときは、Package Manager で Sentis を Remove すると元に戻ります。</li>
 </ul>
 

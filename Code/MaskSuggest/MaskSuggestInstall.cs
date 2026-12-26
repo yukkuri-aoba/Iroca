@@ -38,7 +38,7 @@ namespace Iroca {
         // (配布モデルの ONNX もこのバージョンでエクスポート・検証している。バージョンを上げるときはここと
         //  Iroca.SentisIntegration.asmdef の versionDefines、マニュアルの記載を揃える)
 #if UNITY_6000_0_OR_NEWER
-        public const string SentisPackageVersion = "2.4.1";
+        public const string SentisPackageVersion = "2.6.1";
 #else
         public const string SentisPackageVersion = "2.1.3";
 #endif
