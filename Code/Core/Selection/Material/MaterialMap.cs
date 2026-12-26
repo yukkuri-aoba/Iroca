@@ -61,7 +61,7 @@ namespace Iroca
         internal const int AnchorHops = 3;
         // AI 提案の投票: クリックの素材が提案の中でこの割合より少なければ、提案の中でいちばん多い素材へ移る。
         internal const double VoteMinorityShare = 0.1;
-        // ツヤを足す条件: 選んだ領域との接触の割合、見える画素に対する領域の面積の割合、彩度の余裕、くり返しの回数。
+        // ツヤを足す条件: 選んだ領域との接触の割合、見える画素に対する領域の面積の割合、彩度と色みの向きの余裕、くり返しの回数。
         // 境目のはっきりした白は、ツヤとも別の部品とも言えるので、ごく小さいものだけ足す(GlintTinyArea)。
         // なだらかにつながるなら(選んだ領域との接触のうち GlintSoftContact 以上)ツヤなので GlintArea まで足す。
         internal const double GlintContact = 0.3;
@@ -74,6 +74,7 @@ namespace Iroca
         internal const double GlintTinyArea = 3e-5;
         internal const double GlintSoftContact = 0.3;
         internal const double GlintChromaMargin = 0.02;
+        internal const double GlintHueMargin = 0.04;
         internal const int GlintPasses = 3;
         // 素材の内側を AI 提案の色で絞る管: 提案の中の領域の面積がこれ以上のときだけ。
         internal const double TubeMinEvidence = 64.0;
@@ -1426,6 +1427,7 @@ namespace Iroca
         /// 色だけでは同じ素材にならない。囲まれていることを条件にするので、選択の外へは広がらない。小さいものに限るので、
         /// 囲まれた大きな部品(ロゴなど)は足さない。境目のはっきりした小さな白い部品を巻き込まないよう、なだらかにつながるものと
         /// ごく小さいものに限る。足した領域も次の回の「選んだ領域」に数える(ツヤの中の白い芯まで届くように)。
+        /// ツヤは布の色に白い光が混ざった色なので、色みの向きも見る(<see cref="OffHighlightLine"/>)。彩度の低さだけで見ると、青紫の布の淡い黄色の縫い目もツヤになる。
         /// </summary>
         internal void AddGlints(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null)
         {
@@ -1442,7 +1444,7 @@ namespace Iroca
                     // (離れている大きい部品に「大きすぎる」と書くと、本当の理由 = 離れていることを隠す)。
                     bool tooLarge = table[r].Area > maxArea;
                     if (selected[r] || (tooLarge && trace == null)) continue;
-                    double total = 0.0, touching = 0.0, soft = 0.0, sumL = 0.0, sumC = 0.0;
+                    double total = 0.0, touching = 0.0, soft = 0.0, sumL = 0.0, sumC = 0.0, sumA = 0.0, sumB = 0.0;
                     for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++)
                     {
                         int nb = _neighbors[k];
@@ -1453,6 +1455,8 @@ namespace Iroca
                         soft += _neighborSoft[k];
                         sumL += contact * _lab[nb * 3];
                         sumC += contact * Chroma(nb);
+                        sumA += contact * _lab[nb * 3 + 1];
+                        sumB += contact * _lab[nb * 3 + 2];
                     }
                     if (touching <= 0.0 || touching < GlintContact * total) {
                         trace?.Reject(r, MaterialStage.Glint, MaterialReason.GlintContactLow, total > 0.0 ? touching / total : 0.0, GlintContact);
@@ -1466,14 +1470,14 @@ namespace Iroca
                         trace?.Reject(r, MaterialStage.Glint, MaterialReason.GlintNotSoft, soft / touching, GlintSoftContact);
                         continue;
                     }
-                    if (trace != null && !(_lab[r * 3] >= sumL / touching && Chroma(r) <= sumC / touching + GlintChromaMargin)) {
-                        if (_lab[r * 3] < sumL / touching) {
-                            trace.Reject(r, MaterialStage.Glint, MaterialReason.GlintDarker, _lab[r * 3], sumL / touching);
-                        } else {
-                            trace.Reject(r, MaterialStage.Glint, MaterialReason.GlintChroma, Chroma(r), sumC / touching + GlintChromaMargin);
-                        }
-                    }
-                    if (_lab[r * 3] >= sumL / touching && Chroma(r) <= sumC / touching + GlintChromaMargin) {
+                    double off = OffHighlightLine(_lab[r * 3 + 1], _lab[r * 3 + 2], sumA / touching, sumB / touching);
+                    if (_lab[r * 3] < sumL / touching) {
+                        trace?.Reject(r, MaterialStage.Glint, MaterialReason.GlintDarker, _lab[r * 3], sumL / touching);
+                    } else if (Chroma(r) > sumC / touching + GlintChromaMargin) {
+                        trace?.Reject(r, MaterialStage.Glint, MaterialReason.GlintChroma, Chroma(r), sumC / touching + GlintChromaMargin);
+                    } else if (off > GlintHueMargin) {
+                        trace?.Reject(r, MaterialStage.Glint, MaterialReason.GlintHue, off, GlintHueMargin);
+                    } else {
                         added.Add(r);
                         trace?.Enter(r, MaterialStage.Glint, MaterialReason.GlintAdded, touching / total, GlintContact);
                         // 選んだ隣よりはっきり淡い(彩度が GlintChromaMargin を超えて低い)領域が、ごく小さいことの免除だけで足された: 仮の選択の印 E。
@@ -2443,6 +2447,14 @@ namespace Iroca
                     trace?.Enter(region, MaterialStage.Widen, MaterialReason.WidenAdded, ratio, ratioLimit);
                 }
             }
+        }
+
+        // 色み (a, b) の、布の色み (clothA, clothB) と無彩を結ぶ線分からの距離。布の色に白い光が混ざった色は、この線分の上にある。
+        private static double OffHighlightLine(double a, double b, double clothA, double clothB) {
+            double length = clothA * clothA + clothB * clothB;
+            double at = length > 0.0 ? Math.Min(1.0, Math.Max(0.0, (a * clothA + b * clothB) / length)) : 0.0;
+            double da = a - at * clothA, db = b - at * clothB;
+            return Math.Sqrt(da * da + db * db);
         }
 
         // 領域の過半が AI 提案の中にある(提案に見えた色の領域)。

@@ -65,6 +65,8 @@ namespace Iroca {
         GlintDarker = 16,
         /// <summary>ツヤの候補だが、選んだ隣より彩度が高い。Value = 領域の彩度・Limit = 隣の彩度の平均 + 余白。</summary>
         GlintChroma = 17,
+        /// <summary>ツヤの候補だが、色みが、選んだ隣の色みと無彩を結ぶ線から外れている(布の色に白い光が混ざった色でない)。Value = 線からの距離・Limit = 余裕。</summary>
+        GlintHue = 39,
         /// <summary>ツヤの候補だが、大きすぎて足さない(選んだ領域との接触は足りている。なだらかさ・明るさ・彩度は見ていない)。Value = 領域の面積の割合(見える面積に対して)・Limit = その上限(GlintArea)。</summary>
         GlintTooLarge = 32,
         /// <summary>広げて足した(管の外へ)。Value = 管の幅に対する残差の比・Limit = その上限。</summary>

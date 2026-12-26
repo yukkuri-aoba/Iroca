@@ -612,6 +612,7 @@ namespace Iroca {
                     if (x >= 100 && x < 110 && y >= 100 && y < 110) c = Rgb(70, 70, 240);            // 小さく明るい(彩度は同じ程度): ツヤ
                     if (x >= 150 && x < 160 && y >= 100 && y < 110) c = Rgb(255, 255, 255);          // 真っ白の点: 硬くは選ばない(色移りの升にもならず、白のまま)
                     if (x >= 200 && x < 210 && y >= 100 && y < 110) c = Rgb(5, 5, 20);               // 小さく暗い: 別の物
+                    if (x >= 250 && x < 260 && y >= 100 && y < 110) c = Rgb(235, 235, 140);          // 小さく明るい淡い黄色: 縫い目(青に白い光を足しても黄色にはならない)
                     if (x >= 300 && x < 700 && y >= 300 && y < 700) c = Rgb(250, 250, 250);          // 大きく明るい: ロゴ
                     if (x >= GlintSize - 110 && x < GlintSize - 100 && y >= 100 && y < 110) c = Rgb(254, 254, 254);   // 選択の外のツヤ
                     glintImage[y * GlintSize + x] = c;
@@ -626,6 +627,7 @@ namespace Iroca {
                 Check(picked[m.Labels[105 * GlintSize + 105]], "彩度が選んだ隣と同じ程度の、囲まれて小さく明るい領域はツヤとして足す");
                 Check(!picked[m.Labels[105 * GlintSize + 155]], "囲まれた真っ白の点は硬く選ばない");
                 Check(!picked[m.Labels[105 * GlintSize + 205]], "囲まれていても暗い領域は足さない");
+                Check(!picked[m.Labels[105 * GlintSize + 255]], "青に囲まれた小さく明るい淡い黄色は、ツヤとして足さない(青に白い光を足した色でない)");
                 Check(!picked[m.Labels[500 * GlintSize + 500]], "囲まれていても大きい部品は足さない");
                 Check(!picked[m.Labels[105 * GlintSize + GlintSize - 105]], "選択の外のツヤは足さない");
 
@@ -639,6 +641,8 @@ namespace Iroca {
                 Check(tr.EnterStage[rWhiteDot] == (byte)MaterialStage.Glint && tr.Reason[rWhiteDot] == (byte)MaterialReason.GlintAdded
                     && (tr.Flags[rWhiteDot] & MaterialTrace.FlagDecisive) != 0 && (tr.Flags[rWhiteDot] & MaterialTrace.FlagFinal) != 0,
                     "追跡: ツヤで足した領域は、入った段 Glint・理由 GlintAdded・仮の選択 E の旗・最終に選ばれた");
+                int rYellow = m.Labels[105 * GlintSize + 255];
+                Check(tr.Reason[rYellow] == (byte)MaterialReason.GlintHue && tr.Value[rYellow] > tr.Limit[rYellow], "追跡: 淡い黄色を足さなかった理由は GlintHue(線からの距離 > 余裕)");
                 Check(tr.Reason[rDark] == (byte)MaterialReason.GlintDarker && tr.EnterStage[rDark] == 0 && tr.Value[rDark] < tr.Limit[rDark],
                     "追跡: 暗くて足さなかった領域は、理由 GlintDarker(明度 < 隣の平均)");
                 Check(tr.Reason[rLogo] == (byte)MaterialReason.GlintTooLarge && tr.Value[rLogo] > tr.Limit[rLogo] && tr.EnterStage[rLogo] == 0,
