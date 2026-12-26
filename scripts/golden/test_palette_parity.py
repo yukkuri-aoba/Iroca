@@ -11,6 +11,8 @@ PixelProcessor は元画素の「色の種類」の表（PixelProcessor.Palette.
 表が作られる条件（色の種類 ≤ max(256, 画素数/4)。PixelProcessor.TryBuildPalette）を満たすケースが
 十分にあることも確かめる。
 
+塗る範囲の選び方は、新しい選択（material）と旧い選択（classic）の両方で回す。
+
 実行: pytest scripts/golden/test_palette_parity.py -q
 """
 from __future__ import annotations
@@ -97,11 +99,12 @@ def test_cases_exercise_palette_path():
         f"色の表が作られるケースが {len(with_palette)} 件しかありません（golden のケースが変わった?）: {with_palette}")
 
 
+@pytest.mark.parametrize("selection", G.SELECTIONS)
 @pytest.mark.parametrize("label,rgba,zone,settings",
                          [pytest.param(*c, id=c[0]) for c in _CASES])
-def test_palette_and_per_pixel_paths_match(label, rgba, zone, settings, harness, tmp_path):
-    with_palette = G.run_csharp(rgba, zone, settings, tmp_path / "palette")
-    per_pixel = G.run_csharp(rgba, zone, settings, tmp_path / "nopalette", env=_NO_PALETTE)
+def test_palette_and_per_pixel_paths_match(selection, label, rgba, zone, settings, harness, tmp_path):
+    with_palette = G.run_csharp(rgba, zone, settings, tmp_path / "palette", selection=selection)
+    per_pixel = G.run_csharp(rgba, zone, settings, tmp_path / "nopalette", env=_NO_PALETTE, selection=selection)
     diff = np.any(with_palette != per_pixel, axis=-1)
     n = int(diff.sum())
     if n:

@@ -54,14 +54,26 @@ namespace Iroca {
         private sealed class SamProposalSource : IProposalSource {
             private readonly OrtSamInference.Models _models;
             private readonly NativePixels _sam;
-            // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)の複製。向きが 0 なら複製せず _sam と同じ。
-            // 提案は向きに依らない(反転した画像でも、反転し直して重ねると同じ)。_samOriented が複製のときだけ持ち主はここ。
-            private readonly int _orientation;
-            private readonly NativePixels _samOriented;
+            /// <summary>
+            /// 提案を使うゾーンの選び方(問う前に決める)。新しい選択なら、AI 提案が見る画像は正準の向き(ImageOrientation)にそろえる
+            /// (製品の AiSuggestBroker と同じ)。
+            /// </summary>
+            public SelectionMethod Method = SelectionDefaults.ForNewZones;
+
+            // AI 提案が見る画像 1 つ分。正準の向きが 0 なら複製せず _sam と同じ(どちらの選び方でも同じ物を使う)。
+            // 提案は向きに依らない(反転した画像でも、反転し直して重ねると同じ)。複製のときだけ、その持ち主はここ。
+            private sealed class View {
+                public int Orientation;
+                public NativePixels Oriented;
+                public OrtSamInference Ai;
+                public string MemoScope;
+            }
+
+            private readonly View _asIs = new View();
+            private View _canonical;
             private readonly bool _mirror;
             private readonly string _cache;
             private readonly float[] _givenFull;
-            private OrtSamInference _ai;
             // count(範囲の画素数)は出力へ出る問いでだけ数え、ほかは -1(4K で 1 件約 10ms かかるため)。出るのは
             // asks.json(CountAll)と、自動調整 1 回の最初の問い(EditSession.AutoTune の evidence.count。CountIndex)だけ。
             public readonly List<(AutoTuneAsk ask, SamProposalDiag diag, int count)> Asked = new List<(AutoTuneAsk, SamProposalDiag, int)>();
@@ -77,22 +89,29 @@ namespace Iroca {
                 _cache = cache;
                 _givenFull = givenFull;
                 _sam = mirror ? FlipRows(source) : source.AddRef();
-                if (DebugCaptureHooks.UseMaterialSelection) {
-                    _orientation = ImageOrientation.Canonical(_sam);
-                    if (_orientation != 0) {
-                        _samOriented = ImageOrientation.Oriented(_sam, _orientation);
-                    }
+            }
+
+            private View CurrentView() {
+                if (Method != SelectionMethod.Material) {
+                    return _asIs;
                 }
+                if (_canonical == null) {
+                    int orientation = ImageOrientation.Canonical(_sam);
+                    _canonical = orientation == 0 ? _asIs
+                        : new View { Orientation = orientation, Oriented = ImageOrientation.Oriented(_sam, orientation) };
+                }
+                return _canonical;
             }
 
             /// <summary>1 件(範囲の参照ごと渡す。受け取った側が Release)。u, v は下原点(mirror なら鏡写しの世界の UV)。</summary>
             public MaskSuggestProposal Propose(float u, float v, MaskSuggestGranularity g, MaskSuggestUse use,
                                                CancellationToken ct, out SamProposalDiag diag) {
                 // 同じ問いの答えをプロセスの中で使い回す(SamProposalMemo)。鍵は呼ばれたままの u, v(mirror の変換の前)。
+                var view = CurrentView();
                 bool memo = SamProposalMemo.Enabled;
                 string scope = null;
                 if (memo) {
-                    scope = MemoScope();
+                    scope = MemoScope(view);
                     var hit = SamProposalMemo.TryGet(scope, u, v, g, use, out diag);
                     if (hit != null) {
                         // 埋め込みも推論も使わなかった(来歴は診断だけ。出力には関わらない)
@@ -107,16 +126,16 @@ namespace Iroca {
                 }
                 // 推論のオブジェクトはこのソース(画像 1 枚)で 1 つを使い回す(製品もテクスチャごとに 1 つ)。問いごとに作ると、全体の
                 // 埋め込みをキャッシュから引くたびに 4K → 1024 の縮小と入力の SHA-256 をやり直していた(2026-11-25)。
-                // 埋め込みを作る画像と段取りが読む画素は同じ(_samOriented ?? _sam)。クリックも同じ向きへ写す。
-                var samIn = _samOriented ?? _sam;
-                var ai = _ai ??= new OrtSamInference(_models, samIn, _cache, _givenFull);
-                if (_orientation != 0) {
-                    ImageOrientation.MapUv(_orientation, ref qu, ref qv);
+                // 埋め込みを作る画像と段取りが読む画素は同じ(view.Oriented ?? _sam)。クリックも同じ向きへ写す。
+                var samIn = view.Oriented ?? _sam;
+                var ai = view.Ai ??= new OrtSamInference(_models, samIn, _cache, _givenFull);
+                if (view.Orientation != 0) {
+                    ImageOrientation.MapUv(view.Orientation, ref qu, ref qv);
                 }
                 var p = SamProposalFlow.RunSynchronously(ai, samIn, "harness", qu, qv, g, use, ct, out diag);
                 FullEmbeddingOrigin ??= ai.FullEmbeddingOrigin;
-                if (_orientation != 0) {
-                    var back = ImageOrientation.Oriented(p.mask, _orientation);
+                if (view.Orientation != 0) {
+                    var back = ImageOrientation.Oriented(p.mask, view.Orientation);
                     p.mask.Release();
                     p.mask = back;
                 }
@@ -133,12 +152,10 @@ namespace Iroca {
                 return p;
             }
 
-            private string _memoScope;
-
             // 画像 1 枚ぶんの鍵(SamProposalMemo の説明)。画素のハッシュは 4K で数十ミリ秒なので、このソースで 1 回だけ作る。
-            private unsafe string MemoScope() {
-                if (_memoScope != null) {
-                    return _memoScope;
+            private unsafe string MemoScope(View view) {
+                if (view.MemoScope != null) {
+                    return view.MemoScope;
                 }
                 var inv = CultureInfo.InvariantCulture;
                 var sb = new System.Text.StringBuilder("sammemo-v1");
@@ -150,7 +167,7 @@ namespace Iroca {
                 sb.Append("|threads=").Append(_models.IntraOpThreads.ToString(inv));
                 sb.Append("|ort=").Append(OrtSamInference.OrtVersion);
                 sb.Append("|mirror=").Append(_mirror ? '1' : '0');
-                sb.Append("|orient=").Append(_orientation.ToString(inv));
+                sb.Append("|orient=").Append(view.Orientation.ToString(inv));
                 sb.Append("|cache=").Append(_cache ?? "");
                 sb.Append("|par=").Append(DebugCaptureHooks.ParallelismOverride.ToString(inv));
                 if (_givenFull != null) {
@@ -161,8 +178,8 @@ namespace Iroca {
                 } else {
                     sb.Append("|given=-");
                 }
-                _memoScope = sb.ToString();
-                return _memoScope;
+                view.MemoScope = sb.ToString();
+                return view.MemoScope;
             }
 
             public AutoTuneProposal Propose(AutoTuneAsk ask, CancellationToken ct) {
@@ -179,7 +196,7 @@ namespace Iroca {
             }
 
             public void Release() {
-                _samOriented?.Release();
+                _canonical?.Oriented?.Release();
                 _sam.Release();
             }
 
@@ -432,6 +449,7 @@ namespace Iroca {
                 var leak = new Dictionary<string, object>();
                 var evidence = new Dictionary<string, object>();
                 int asked0 = Sam.Asked.Count;
+                Sam.Method = z.selectionMethod;
                 Sam.CountIndex = asked0;   // evidence.count に出す最初の問いだけ数える
                 var excluded = Masks.CombinedExclusion(z.id);
                 // 引き渡す先の世代は、選択を作り始める前に読む(ウィンドウの PlanSelectionHandoff と同じ)。
@@ -592,6 +610,7 @@ namespace Iroca {
             /// zoneId = null は全ゾーン共通(「塗らない」「消す」だけ)。
             /// </summary>
             public Dictionary<string, object> Region(string zoneId, float u, float v, MaskSuggestGranularity g, MaskRegionOp op) {
+                Sam.Method = SelectionDefaults.Of(Zones.Find(z => z.id == zoneId));
                 var p = Sam.Propose(u, v, g, MaskSuggestUse.Region, CancellationToken.None, out var diag);
                 NativeBools proposal = null;
                 bool ownProposal = false;
@@ -760,10 +779,15 @@ namespace Iroca {
             ["useFloodFill"] = z.useFloodFill,
             ["seedUV"] = z.seedUV.x >= 0f ? new[] { z.seedUV.x, z.seedUV.y } : null,
             ["sampleUV"] = z.HasSampleUV ? new[] { z.sampleUV.x, z.sampleUV.y } : null,
+            ["selectionMethod"] = SelectionDefaults.NameOf(z.selectionMethod),
+            ["materialTube"] = z.materialTube,
+            ["materialSeenColors"] = z.materialSeenColors,
+            ["materialSpreadColors"] = z.materialSpreadColors,
         };
 
         // ゾーンを zones JSON の項目へ(BuildZone の逆。マスクのパスは呼ぶ側が足す)。
         private static ZoneCfg ZoneToCfg(ColorZone z) => new ZoneCfg {
+            selectionMethod = SelectionDefaults.NameOf(z.selectionMethod),
             name = z.name,
             sample = new[] { z.sampleColor.r, z.sampleColor.g, z.sampleColor.b },
             samples = z.extraSamples.Count > 0 ? z.extraSamples.ConvertAll(s => new[] { s.r, s.g, s.b }).ToArray() : null,
@@ -792,6 +816,9 @@ namespace Iroca {
             useFloodFill = z.useFloodFill,
             seedUV = z.seedUV.x >= 0f ? new[] { z.seedUV.x, z.seedUV.y } : null,
             sampleUV = z.HasSampleUV ? new[] { z.sampleUV.x, z.sampleUV.y } : null,
+            materialTube = z.materialTube,
+            materialSeenColors = z.materialSeenColors,
+            materialSpreadColors = z.materialSpreadColors,
         };
 
         private static OrtSamInference.Models LoadModels(SamOptions o) => OrtSamInference.Models.Load(o.Models, o.Threads);
@@ -1248,6 +1275,7 @@ namespace Iroca {
                 case "seedUV":
                     throw new ArgumentException($"step {step}: set: seedUV は手 seed で置く・外す");
                 case "samples":
+                case "selectionMethod":
                 case "matchCutoff":
                 case "layerIndex":
                 case "sampleUV":

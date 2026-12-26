@@ -11,9 +11,9 @@ using UnityEngine;
 
 namespace Iroca.EditorTests {
     /// <summary>
-    /// 新しい選択(<see cref="DebugCaptureHooks.UseMaterialSelection"/>。0.5.0 の作り直し)を立てた、プレビューの経路。
-    /// batchmode は EditorPrefs を読まないので、ほかの EditMode は旧い選択でしか回らない。ここでテストの中だけ立てて戻す
-    /// (<see cref="MaterialSelectionFlag"/>)。
+    /// 新しい選択(<see cref="ColorZone.UsesMaterialSelection"/>)のゾーンの、プレビューの経路。
+    /// ウィンドウと zones JSON で作るゾーンは、選び方の既定(新しい選択)になる。new ColorZone で作るゾーンは旧い選択になるので、
+    /// ここではゾーンの selectionMethod に Material を書く。
     /// <list type="bullet">
     /// <item>操作中と確定の一致(ProxyFromFull): 元の解像度の地図が無い最初の 1 回は作らず、地図ができたら作る。地図があっても、そのゾーンを
     /// 元の解像度で一度も選んでいない最初の 1 回は縮小の経路と同じ出力(粗くても先に出す)。一度選んだ後の操作中の変化画素は、
@@ -67,7 +67,7 @@ namespace Iroca.EditorTests {
             using (MaterialSelectionFlag.On()) {
                 var image = Scene(W, H);
                 var zone = new ColorZone {
-                    name = "pf", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
+                    name = "pf", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, tolerance = ZonesJsonDefaults.Tolerance,
                     sampleColor = new Color(30f / 255f, 60f / 255f, 200f / 255f, 1f), sampleColorSet = true,
                     targetColor = new Color(0.9f, 0.6f, 0.1f, 1f), targetColorSet = true,
                     sampleUV = new Vector2(0.05f, 0.5f),
@@ -87,7 +87,7 @@ namespace Iroca.EditorTests {
                 try {
                     fixed (Color32* fp = image) {
                         var st = settings;
-                        Assert.IsNull(PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache),
+                        Assert.IsNull(PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache, zones),
                             "元の解像度の地図が無い最初の 1 回は作らない(縮小の道)");
                         var plain = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
                         PixelProcessor.ProcessPixelsArray(plain, pw, ph, null, zones, in settings, default, sourcePixels: rawSmall);
@@ -95,7 +95,7 @@ namespace Iroca.EditorTests {
 
                         Color32* scenePx = fp;
                         cache.AcquireScene(W, H, () => new PixelProcessor.MaterialScene(scenePx, W, H)).Dispose();
-                        var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache);
+                        var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in st, null, cache, zones);
                         Assert.IsNotNull(from, "元の解像度の地図があれば元の解像度で選ぶ");
                         // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の経路で先に出す(同じ出力)。
                         var firstTime = PixelProcessor.BoxDownsample(image, W, H, pw, ph, pscale);
@@ -131,7 +131,7 @@ namespace Iroca.EditorTests {
                     }
                 }
                 var zone = new ColorZone {
-                    name = "se", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
+                    name = "se", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, tolerance = ZonesJsonDefaults.Tolerance,
                     sampleColor = new Color(200f / 255f, 60f / 255f, 60f / 255f, 1f), sampleColorSet = true,
                     targetColor = new Color(0.9f, 0.6f, 0.1f, 1f), targetColorSet = true,
                     sampleUV = new Vector2(0.1f, 0.5f),
@@ -147,7 +147,7 @@ namespace Iroca.EditorTests {
                     fixed (Color32* fp = image) {
                         // 確定の処理が、元の解像度の地図とゾーンの選択を記録する。
                         PixelProcessor.ProcessPixelsArray(fullOut, W, H, null, zones, in settings, default, selectionCache: cache, sourcePixels: image);
-                        var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in settings, null, cache);
+                        var from = PixelProcessor.TryCreateProxyFromFull(fp, W, H, in settings, null, cache, zones);
                         Assert.IsNotNull(from, "テストの前提: 元の解像度の選択で操作中を回す");
                         var stats = new Color32[pw * ph];
                         fixed (Color32* sp = stats) {
@@ -240,6 +240,7 @@ namespace Iroca.EditorTests {
             Assert.AreSame(tex, _win.SourceTexture, "窓がテスト用のテクスチャを開いていない");
             var zone = new ColorZone {
                 name = "blue",
+                selectionMethod = SelectionMethod.Material,
                 sampleColor = new Color(30f / 255f, 60f / 255f, 200f / 255f),
                 sampleColorSet = true,
                 targetColor = new Color(0.9f, 0.6f, 0.1f),

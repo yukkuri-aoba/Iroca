@@ -15,6 +15,7 @@ Harness の --autotune-script（製品の AutoTuneFlow を、AI の代わりに�
   - 関門で落ちる（含めない・外す範囲はそのまま）: 提案の過半が候補でない／縁がぼけている（ぼかしの面）／提案が部品そのもの。
   - 線の段の途中の AI のエラーは線の段だけを飛ばす（外す範囲は残る・由来に lines=skipped）。空の提案はその候補だけを落とす。
   - 外す部品が無い・線の候補が無い → 線の段に入らない（線の問い合わせが無い）。
+漏れの確かめを回すのは旧い選択（classic）の自動調整だけなので、選び方は classic を名指しする。
 環境不備は skip、ビルド失敗は fail（golden と同じ規則）。
 
 実行: pytest scripts/golden/test_leak_lines.py -q
@@ -114,7 +115,8 @@ def _run(harness: Path, tmp: Path, img: np.ndarray, *, leak=None, line=None) -> 
     (tmp / "zones.json").write_text(json.dumps({"zones": [z], "settings": G.settings()}), encoding="utf-8")
     out = tmp / "out"
     r = subprocess.run(["dotnet", str(harness), "--autotune-script", tmp / "in.raw", tmp / "zones.json", tmp / "answers.json", out],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=G.RUN_TIMEOUT_S)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=G.RUN_TIMEOUT_S,
+                       env=G.harness_env(G.CLASSIC))
     assert r.returncode == 0, f"--autotune-script 失敗 (exit={r.returncode}):\n{r.stderr}\n{r.stdout}"
     line_ = next((ln for ln in r.stdout.splitlines() if ln.startswith("AUTOTUNE_SCRIPT ")), None)
     assert line_ is not None, r.stdout

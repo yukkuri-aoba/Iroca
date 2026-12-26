@@ -609,7 +609,9 @@ namespace Iroca {
             // 自動調整の前は、明るい所で取った色だと許容 0.20 では部分の中を取りこぼすことがある
             // (2026-10-06 の計測で範囲内 IoU 0.14、自動調整後は 1.00)。自動調整は除外を見るので、
             // 押すと部分の中だけを見て合わせ直す。
-            else if (d.op == MaskRegionOp.OnlyThisPart && zone != null && _host.IsUntunedNewZone(zone)) {
+            // 新しい選択の自動調整は除外を読まないので、この案内は出さない。
+            else if (d.op == MaskRegionOp.OnlyThisPart && zone != null && !zone.UsesMaterialSelection
+                && _host.IsUntunedNewZone(zone)) {
                 msg += "\n" + Localization.NotifyOnlyThisAutoTuneHint;
             }
             // 「この部分だけ塗る」は 2 回目で置き換わる(仕様)。2 か所目は「ここも塗る」で足す。

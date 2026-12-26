@@ -394,6 +394,8 @@ namespace Iroca.EditorTests {
         // 報告しない(以前は証拠を渡しただけで "evidence" と言っていた。点検 自-7)。
         [Test]
         public void AutoTune_WithAnUnusableRegion_IsNotReportedAsEvidence() {
+            // 範囲を「使えない」と判定して戻るのは旧い選択の自動調整だけ。依頼の changes が作るゾーンも旧い選択にする。
+            using var classic = MaterialSelectionFlag.Off();
             const int s = 64;   // 解析する最小の寸法(32)より大きく
             var gray = new Color32(200, 200, 200, 255);
             var px = new Color32[s * s];
@@ -407,6 +409,7 @@ namespace Iroca.EditorTests {
 
             // 前提: 画像全体の範囲は、灰色(無彩)の素材が半分しか無いので、Core の解析も証拠に使わない。
             var zone = EditingSession.NewZone(new System.Collections.Generic.List<ColorZone>());
+            zone.selectionMethod = SelectionMethod.Classic;
             zone.sampleColor = gray;
             zone.sampleUV = new Vector2(0.25f, 0.5f);
             zone.EnsureId();

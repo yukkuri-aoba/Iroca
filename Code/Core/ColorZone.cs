@@ -10,6 +10,14 @@ namespace Iroca {
         Rect
     }
 
+    /// <summary>色で選ぶゾーンの、塗る範囲の選び方。値は保存形式に数で入るので変えない。</summary>
+    public enum SelectionMethod {
+        /// <summary>スポイト色との近さで画素ごとに選ぶ(PixelProcessor.RunSelection)。</summary>
+        Classic = 0,
+        /// <summary>絵を領域に分け、押した所の素材の領域を選ぶ(PixelProcessor.RunMaterialSelection)。</summary>
+        Material = 1,
+    }
+
     [Serializable]
     public partial class ColorZone {
         // 選択済み判定の strength 床。PixelProcessor 側の後段ゲート
@@ -24,6 +32,16 @@ namespace Iroca {
         public string name = "Zone";
         public bool enabled = true;
         public SelectionMode mode = SelectionMode.ColorPick;
+
+        // 塗る範囲の選び方。ゾーンと一緒に保存し、Undo・複製・プリセット・レシピでも一緒に動く。別のテクスチャへ読むときも、
+        // 詳細設定を既定へ戻すときも変えない(値の意味が選び方で違うので、知らせずに替えると塗る範囲が変わる)。
+        // ★初期化子を書かない★(= Classic)。JsonUtility は JSON に無い欄を初期値のまま残すので、この欄の無い古い
+        // レシピ・プリセット・編集中のデータは Classic と読める。新しく作るゾーンの選び方は SelectionDefaults.ForNewZones で決める。
+        public SelectionMethod selectionMethod;
+
+        /// <summary>素材の領域で選ぶゾーンか(<see cref="SelectionMethod.Material"/> で、色で選ぶゾーン)。</summary>
+        internal bool UsesMaterialSelection =>
+            selectionMethod == SelectionMethod.Material && mode == SelectionMode.ColorPick;
 
         public Color sampleColor = Color.white;
         // ユーザーがサンプルカラーを実際に指定したか。既定の白を「未指定センチネル」として
@@ -67,7 +85,7 @@ namespace Iroca {
         // （どのテクスチャのものか分からない古いプリセットを含む）なら外す（PresetApplier。連続領域の起点と同じ条件）。
         // カラーフィールドで色を変えたら UI 側が無効化する。
         public Vector2 sampleUV = new Vector2(-1f, -1f);
-        // 新しい選択(T5。DebugCaptureHooks.UseMaterialSelection のときだけ読む)の、素材の内側を絞る管
+        // 新しい選択(UsesMaterialSelection のときだけ読む)の、素材の内側を絞る管
         // (MaterialMap.TuneZone が作る)。無ければ素材を丸ごと選ぶ。旧の選択は読まない。
         public float[] materialTube;
         // AI 提案に見えた色の一覧(1 色 = R・G・B の 3 つの int。重複なし・昇順。MaterialMap.TuneZone が作る)。選んだ素材の外にあって
@@ -292,7 +310,7 @@ namespace Iroca {
         /// <summary>
         /// 再着色とマッチングの詳細チューニングだけを既定値へ戻します。
         /// ユーザーの明示的な選択（名前・id・有効状態・モード・サンプル/変更先カラー・
-        /// 許容範囲）は保持し、上級モードで触る細かいパラメータのみリセットします。
+        /// 許容範囲・塗る範囲の選び方）は保持し、上級モードで触る細かいパラメータのみリセットします。
         /// 試行錯誤で詳細値を壊したときに、ゾーンを作り直さずに復旧できるようにするためのもの。
         /// </summary>
         public void ResetTuningToDefault() {

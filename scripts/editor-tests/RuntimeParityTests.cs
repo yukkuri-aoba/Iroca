@@ -13,7 +13,9 @@ namespace Iroca.EditorTests {
     /// 再着色の出力が一致するかを測る。回帰テスト・golden・視覚レビューはすべてハーネスの出力を
     /// 見ているので、ここがずれていると「テストが測っているものと出荷物が違う」ことになる。
     ///
-    /// 入力と期待出力は scripts/golden の cases/ と expected/（ハーネスが書いたもの）を使う。
+    /// 入力は scripts/golden の cases/、期待出力はハーネスが書いたもの（塗る範囲の選び方が新しい側は expected/、旧い側は
+    /// expected_old/）。2 つの選び方は領域の地図・色の距離・連結成分の計算が別で、Mono と net8 の丸めの違いが別の所に
+    /// 出うるので、両方を回す。
     /// 製品側の経路は <see cref="IrocaAutomation.RecolorWithZones"/>（ディスクの PNG を読み、
     /// ProcessPixelsArray を通して PNG を書く。ExportView と同じ手順）。
     ///
@@ -45,13 +47,39 @@ namespace Iroca.EditorTests {
 
         [TestCaseSource(nameof(Labels))]
         public void GoldenCase_MatchesHarness(string label) {
+            using (MaterialSelectionFlag.On()) {
+                AssertMatchesHarness(label, "expected", label);
+            }
+        }
+
+        [TestCaseSource(nameof(Labels))]
+        public void GoldenCase_MatchesHarness_ClassicSelection(string label) {
+            using (MaterialSelectionFlag.Off()) {
+                AssertMatchesHarness(label, "expected_old", "classic:" + label);
+            }
+        }
+
+        [Test]
+        public void MaterialSelectionFlag_IsRestored() {
+            var before = SelectionDefaults.ForNewZones;
+            using (MaterialSelectionFlag.On()) {
+                Assert.AreEqual(SelectionMethod.Material, SelectionDefaults.ForNewZones);
+            }
+            using (MaterialSelectionFlag.Off()) {
+                Assert.AreEqual(SelectionMethod.Classic, SelectionDefaults.ForNewZones);
+            }
+            Assert.AreEqual(before, SelectionDefaults.ForNewZones, "選び方の既定の切り替えがテストの外へ漏れた");
+        }
+
+        // cases/ の zones JSON は選び方を書いていないので、呼ぶ側が立てた既定で回る。
+        private void AssertMatchesHarness(string label, string expectedFolder, string reportName) {
             if (string.IsNullOrEmpty(Repo)) {
                 Assert.Ignore("IROCA_REPO が未設定です。scripts/Run-EditorTests.ps1 から実行してください");
             }
 
             string input = Path.Combine(GoldenDir, "cases", label + ".png");
             string zones = File.ReadAllText(Path.Combine(GoldenDir, "cases", label + ".zones.json"));
-            string expectedPng = Path.Combine(GoldenDir, "expected", label + ".png");
+            string expectedPng = Path.Combine(GoldenDir, expectedFolder, label + ".png");
 
             string src = _assets.WriteBytes(label + ".png", File.ReadAllBytes(input));
             string outPath = _assets.Folder + "/" + label + "_out.png";
@@ -75,9 +103,9 @@ namespace Iroca.EditorTests {
                 }
             }
             double frac = diffPx / (double)actual.Length;
-            Report(label, maxDiff, diffPx, actual.Length);
+            Report(reportName, maxDiff, diffPx, actual.Length);
             Assert.IsTrue(maxDiff <= MaxAbsDiff && frac <= MaxDiffFrac,
-                $"{label}: Unity(Mono) とハーネス(net8) の出力が食い違います: 最大差 {maxDiff}、差のある画素 {diffPx}/{actual.Length} ({frac:P2})");
+                $"{reportName}: Unity(Mono) とハーネス(net8) の出力が食い違います: 最大差 {maxDiff}、差のある画素 {diffPx}/{actual.Length} ({frac:P2})");
         }
 
         private static Color32[] Decode(byte[] png, out int w, out int h) {

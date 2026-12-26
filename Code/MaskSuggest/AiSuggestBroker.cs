@@ -19,7 +19,8 @@ namespace Iroca {
     /// 探して借りていた)。
     ///
     /// 元(ソース画像)は 1 つだけ: サービスは元を切り替えると待ち行列を何も知らせずに捨てるので、切り替えるときは並んでいる
-    /// 受け取り先にも「来ない」(null)を返してそろえる。メインスレッド専用。
+    /// 受け取り先にも「来ない」(null)を返してそろえる。同じ画像で向きのそろえ方(<see cref="CanonicalOrientation"/>)だけが
+    /// 違う要求は、捨てずに、並んでいる要求が終わってから元を切り替えて渡す。メインスレッド専用。
     /// 計画では Application の層だったが、右クリックのコントローラ(この段)からも使うので、サービスの窓口
     /// (<see cref="MaskSuggestBridge"/>)と同じ段に置いた。
     /// </summary>
@@ -28,13 +29,28 @@ namespace Iroca {
             public object owner;
             // null = 取り消した(届いたら捨てる。サービスの待ち行列からは選んで抜けないので、順番は残す)。
             public Action<MaskSuggestProposal> onResult;
+
+            // まだサービスへ渡していない要求(前の要求と、元の向きのそろえ方が違う)。渡すときに要る物を持って待つ。
+            public bool waiting;
+            public NativePixels pixels;   // 参照を 1 つ持つ(渡したとき・来ないと決まったときに返す)
+            public bool canonical;
+            public float u, v;
+            public MaskSuggestGranularity granularity;
+            public MaskSuggestUse use;
+
+            public void ReleasePixels() {
+                pixels?.Release();
+                pixels = null;
+            }
         }
 
-        // サービスの待ち行列(処理中の 1 件を含む)と同じ順。
+        // サービスの待ち行列(処理中の 1 件を含む)と同じ順。その後ろに、まだ渡していない要求(waiting)が求めた順に並ぶ。
         private static readonly List<Ticket> s_queue = new List<Ticket>();
         private static IMaskSuggestService s_subscribed;
         // ここが最後にサービスへ渡した元のキー(null = 渡していない・手放させた)。
         private static string s_sourceKey;
+        // その元を、決まった向きにそろえて渡したか(CanonicalOrientation)。同じキーでも、違えば別の元として扱う。
+        private static bool s_sourceCanonical;
 
         /// <summary>サービスの状態が変わった(描き直しに使う)。</summary>
         internal static event Action StateChanged;
@@ -53,6 +69,17 @@ namespace Iroca {
             }
             return $"{path}|{ticks}|{width}x{height}";
         }
+
+        /// <summary>
+        /// 元の画像を決まった向きにそろえて AI に見せるか。頼む側のゾーンの選び方で決まる: 新しい選択のゾーンはそろえ(上下左右を
+        /// 反転した同じ絵でも同じ提案になる)、旧い選択のゾーンはそのままの向きで見せる。method が null(ゾーンの決まっていない提案)なら、
+        /// 新しく作るゾーンの既定。
+        /// </summary>
+        private static bool CanonicalOrientation(SelectionMethod? method) =>
+            (method ?? SelectionDefaults.ForNewZones) == SelectionMethod.Material;
+
+        private static bool IsCurrentSource(string sourceKey, bool canonical) =>
+            sourceKey == s_sourceKey && canonical == s_sourceCanonical;
 
         /// <summary><see cref="RequestWhenIdle"/> の結果。</summary>
         internal enum Request {
@@ -88,12 +115,13 @@ namespace Iroca {
 
         /// <summary>
         /// 提案を 1 件求める(右クリックの提案)。処理中の要求の後ろに並ぶ。元が今の元と違えば、並んでいる要求を
-        /// 取り消して切り替える(ユーザーが今押したものを先にする)。結果は onResult で 1 回だけ返る
+        /// 取り消して切り替える(ユーザーが今押したものを先にする)。同じ画像で向きのそろえ方だけが違うときは取り消さず、
+        /// 並んでいる要求が終わるまで待たせる。結果は onResult で 1 回だけ返る
         /// (取り消し・破棄・エラーのときは null)。戻り値 false = 受理できなかった(モデルを読めないなど)。
-        /// pixels は下原点。サービスは自分の参照を足して持つ。
+        /// pixels は下原点。サービスは自分の参照を足して持つ。method = 提案を使うゾーンの選び方(<see cref="CanonicalOrientation"/>)。
         /// </summary>
         internal static bool Enqueue(object owner, string sourceKey, NativePixels pixels, float u, float v,
-            MaskSuggestGranularity granularity, Action<MaskSuggestProposal> onResult) {
+            MaskSuggestGranularity granularity, Action<MaskSuggestProposal> onResult, SelectionMethod? method = null) {
             var svc = Service;
             if (svc == null) {
                 return false;
@@ -106,7 +134,15 @@ namespace Iroca {
             if (!svc.TryEnsureModels()) {
                 return false;
             }
-            UseSource(svc, sourceKey, pixels);
+            bool canonical = CanonicalOrientation(method);
+            if (sourceKey == s_sourceKey && HasLive && (canonical != s_sourceCanonical || HasWaiting)) {
+                s_queue.Add(new Ticket {
+                    owner = owner, onResult = onResult, waiting = true, pixels = pixels?.AddRef(), canonical = canonical,
+                    u = u, v = v, granularity = granularity, use = MaskSuggestUse.Region,
+                });
+                return true;
+            }
+            UseSource(svc, sourceKey, pixels, canonical);
             return Submit(svc, owner, u, v, granularity, MaskSuggestUse.Region, onResult);
         }
 
@@ -115,10 +151,11 @@ namespace Iroca {
         /// <see cref="Request.Busy"/> で、呼ぶ側が後で求め直す(埋め込みの計算は、ここで元を渡したときに始まる)。
         /// 結果は onResult で 1 回だけ返る(取り消し・破棄のときは null)。
         /// 自動化のマスク操作(右クリックの代わり)も使うので、そのときは use に <see cref="MaskSuggestUse.Region"/> を渡す。
+        /// method = 提案を使うゾーンの選び方(<see cref="CanonicalOrientation"/>)。
         /// </summary>
         internal static Request RequestWhenIdle(object owner, string sourceKey, NativePixels pixels, float u, float v,
             Action<MaskSuggestProposal> onResult, MaskSuggestGranularity granularity = MaskSuggestGranularity.Auto,
-            MaskSuggestUse use = MaskSuggestUse.Evidence) {
+            MaskSuggestUse use = MaskSuggestUse.Evidence, SelectionMethod? method = null) {
             var svc = Service;
             if (svc == null || onResult == null) {
                 return Request.Unavailable;
@@ -130,10 +167,16 @@ namespace Iroca {
                 return Request.Unavailable;
             }
             // ほかの元の要求を、元を切り替えて捨てない。空くまで待つ。
-            if (sourceKey != s_sourceKey && HasLive) {
+            bool canonical = CanonicalOrientation(method);
+            if (HasWaiting || (!IsCurrentSource(sourceKey, canonical) && HasLive)) {
                 return Request.Busy;
             }
-            UseSource(svc, sourceKey, pixels);
+            // 同じ画像の、別の向きの埋め込みを計算している間は待つ。待っている 2 人の向きが違うと、互いに計算を取り消し合って
+            // どちらも終わらない。
+            if (sourceKey == s_sourceKey && canonical != s_sourceCanonical && svc.Phase == MaskSuggestPhase.Encoding) {
+                return Request.Busy;
+            }
+            UseSource(svc, sourceKey, pixels, canonical);
             if (svc.Phase != MaskSuggestPhase.Idle) {
                 return Request.Busy;
             }
@@ -143,16 +186,18 @@ namespace Iroca {
         /// <summary>
         /// 求める前に元の埋め込みの計算を始めておく(右クリックのメニューを開いたとき)。待機中だけ
         /// (モデルの読み込みは重いのでここでは始めない。エラー中も再試行しない)。
+        /// method = 提案を使うゾーンの選び方(<see cref="CanonicalOrientation"/>)。
         /// </summary>
-        internal static void Prepare(string sourceKey, NativePixels pixels) {
+        internal static void Prepare(string sourceKey, NativePixels pixels, SelectionMethod? method = null) {
             var svc = Service;
             if (svc == null || svc.Phase != MaskSuggestPhase.Idle) {
                 return;
             }
-            if (sourceKey != s_sourceKey && HasLive) {
+            bool canonical = CanonicalOrientation(method);
+            if (!IsCurrentSource(sourceKey, canonical) && HasLive) {
                 return;
             }
-            UseSource(svc, sourceKey, pixels);
+            UseSource(svc, sourceKey, pixels, canonical);
         }
 
         /// <summary>
@@ -195,6 +240,8 @@ namespace Iroca {
             if (mine == null) {
                 return false;
             }
+            // サービスへ渡していない要求は届かないので、列からも抜く。
+            s_queue.RemoveAll(t => t.waiting && ReferenceEquals(t.owner, owner));
             foreach (var t in mine) {
                 Deliver(t, null);
             }
@@ -245,13 +292,55 @@ namespace Iroca {
             }
         }
 
-        private static void UseSource(IMaskSuggestService svc, string sourceKey, NativePixels pixels) {
-            if (sourceKey != s_sourceKey) {
+        /// <summary>サービスへまだ渡していない要求があるか(列の末尾に並ぶ)。</summary>
+        private static bool HasWaiting => s_queue.Count > 0 && s_queue[s_queue.Count - 1].waiting;
+
+        // 渡した要求が全部終わり、渡していない要求だけが残ったら、次の tick で渡す。サービスの知らせの中では元を切り替えない
+        // (サービスが次のクリックを次の tick へ回すのと同じ理由。delayCall は Unity が前面に無い間は回らないので使わない)。
+        private static void ScheduleWaiting() {
+            if (s_queue.Count > 0 && s_queue[0].waiting) {
+                EditorApplication.update -= SendWaiting;
+                EditorApplication.update += SendWaiting;
+            }
+        }
+
+        /// <summary>
+        /// 待っている要求のうち、先頭と同じ向きで続く分を、元を切り替えてサービスへ渡す。渡した要求が残っていれば何もしない。
+        /// internal はテストが tick を待たずに呼ぶため。
+        /// </summary>
+        internal static void SendWaiting() {
+            EditorApplication.update -= SendWaiting;
+            var svc = Service;
+            if (svc == null || s_queue.Count == 0 || !s_queue[0].waiting) {
+                return;
+            }
+            var first = s_queue[0];
+            bool canonical = first.canonical;
+            s_sourceCanonical = canonical;
+            svc.SetSource(s_sourceKey, first.pixels, canonical);
+            // 渡している途中で列が変わることがある(その場で提案が届く・エラーで全部が「来ない」になる)ので、毎回探し直す。
+            for (;;) {
+                var t = s_queue.Find(q => q.waiting);
+                if (t == null || t.canonical != canonical) {
+                    break;
+                }
+                t.waiting = false;
+                t.ReleasePixels();   // サービスが自分の参照を持っている
+                if (!svc.RequestProposal(t.u, t.v, t.granularity, t.use) && s_queue.Remove(t)) {
+                    Deliver(t, null);
+                }
+            }
+            ScheduleWaiting();
+        }
+
+        private static void UseSource(IMaskSuggestService svc, string sourceKey, NativePixels pixels, bool canonical) {
+            if (!IsCurrentSource(sourceKey, canonical)) {
                 // サービスは元を切り替えると待ち行列を何も知らせずに捨てる。受け取り先にも「来ない」を返してそろえる。
                 FailAll();
                 s_sourceKey = sourceKey;
+                s_sourceCanonical = canonical;
             }
-            svc.SetSource(sourceKey, pixels);   // 同じ元なら何もしない(埋め込みのキャッシュ)
+            svc.SetSource(sourceKey, pixels, canonical);   // 同じ元なら何もしない(埋め込みのキャッシュ)
         }
 
         private static bool Submit(IMaskSuggestService svc, object owner, float u, float v,
@@ -301,6 +390,7 @@ namespace Iroca {
                 // エラーでは、処理待ちがサービス側で捨てられる(復帰は右クリックからの選び直し)。
                 FailAll();
             }
+            ScheduleWaiting();
             StateChanged?.Invoke();
         }
 
@@ -310,6 +400,7 @@ namespace Iroca {
         private static void Deliver(Ticket t, MaskSuggestProposal proposal) {
             var cb = t.onResult;
             t.onResult = null;
+            t.ReleasePixels();
             try {
                 if (cb == null) {
                     return;

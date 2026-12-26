@@ -144,7 +144,8 @@ namespace Iroca {
                     _requested = false;
                     _deadline = 0d;
                 }
-            }, edit.size, MaskSuggestUse.Region);
+            }, edit.size, MaskSuggestUse.Region,
+                SelectionDefaults.Of(_state.zones.Find(z => z != null && z.id == edit.zoneId)));
             switch (r) {
                 case AiSuggestBroker.Request.Started:
                     // 提案がその場で届いたら、次の件は受け取り先が進めてある。

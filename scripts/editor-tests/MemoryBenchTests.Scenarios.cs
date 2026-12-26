@@ -52,7 +52,7 @@ namespace Iroca.EditorTests {
             IrocaWindow win = null;
             try {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(zones))).Append('\n');
                 win = ScriptableObject.CreateInstance<IrocaWindow>();
                 win.SourceTexture = tex;
                 win.Session.zones.Clear();
@@ -134,7 +134,7 @@ namespace Iroca.EditorTests {
                 var baseTol = zones.Select(z => z.tolerance).ToArray();
 
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(zones))).Append('\n');
                 for (int k = 0; k < cfg.steps; k++) {
                     for (int i = 0; i < zones.Count; i++) {
                         zones[i].tolerance = baseTol[i] + 0.002f * (k + 1);
@@ -210,7 +210,7 @@ namespace Iroca.EditorTests {
                     baseTol.Add(zones.Select(z => z.tolerance).ToArray());
                 }
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(states[0].zones))).Append('\n');
                 for (int k = 0; k <= cfg.steps; k++) {
                     bool cachedRun = k == cfg.steps;
                     if (!cachedRun) {
@@ -305,7 +305,7 @@ namespace Iroca.EditorTests {
             IrocaWindow win = null;
             try {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(RecipeStore.LoadZones(recipe)))).Append('\n');
                 var open = Stopwatch.StartNew();
                 EditorPrefs.SetString(prefKey, AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(tex)));
                 win = ScriptableObject.CreateInstance<IrocaWindow>();
@@ -491,7 +491,7 @@ namespace Iroca.EditorTests {
             string phase = autoTune ? "autoTune" : "mcpRecolor";
             try {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(new[] { EditingSession.NewZone(new List<ColorZone>()) }))).Append('\n');
                 for (int k = 0; k < cfg.steps; k++) {
                     string changes = "[" + string.Join(",", zones.Select(z =>
                         "{\"name\":\"" + z.name.Replace("\"", "'").Replace("\\", "/") + "\","

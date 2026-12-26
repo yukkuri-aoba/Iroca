@@ -29,7 +29,7 @@ namespace Iroca {
             void B(bool v) { sb.Append(v ? '1' : '0'); sb.Append(','); }
             void C(Color c) { F(c.r); F(c.g); F(c.b); F(c.a); }
 
-            I((int)z.mode); B(z.enabled);
+            I((int)z.mode); I((int)z.selectionMethod); B(z.enabled);
             C(z.sampleColor);
             int extraN = z.extraSamples?.Count ?? 0;
             I(extraN);
@@ -96,7 +96,7 @@ namespace Iroca {
                 I((int)match);
             }
             // 新しい選択(T5。RunMaterialSelection)の保存は、旧の選択と同じゾーンの値でも中身が違うので、鍵を分ける
-            // (窓のデバッグの切り替えを途中で替えても、旧の選択を新しい選択として使わない)。
+            // (同じゾーンの選び方を替えても、旧の選択を新しい選択として使わない)。
             if (material) {
                 sb.Append("material=1,");
             }

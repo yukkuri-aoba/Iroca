@@ -42,6 +42,7 @@ namespace Iroca {
         /// <summary>
         /// 読み込んだゾーンからスポイト位置と、そのテクスチャで作った素材の管・提案に見えた色の一覧を外す。位置はそのテクスチャ上の位置なので、別のテクスチャ（どのテクスチャのものか
         /// 分からない古いプリセットを含む）へ読むときに外す（<see cref="PresetApplier"/>。連続領域の起点と同じ条件）。
+        /// 塗る範囲の選び方（<see cref="ColorZone.selectionMethod"/>）は絵に依らないので残す。
         /// </summary>
         internal void DropSamplePositions() {
             if (zones == null) {

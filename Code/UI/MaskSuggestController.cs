@@ -120,13 +120,18 @@ namespace Iroca {
         /// コンパイルで時間がかかる。クリック後にそれを始めると「押しても無反応」に見えるため、
         /// 右クリックメニューを開いた時点(PreviewView.ShowPreviewContextMenu)で走らせて進捗を出す。
         /// メニューを開くたびに呼ばれるが、同一ソースならサービス側で no-op になる。
+        /// zoneId = メニューの操作を当てる先のゾーン(null = 全ゾーン共通)。
         /// </summary>
-        public void PrepareSource(NativePixels pixelsBottomUp, string sourceKey) {
+        public void PrepareSource(NativePixels pixelsBottomUp, string sourceKey, string zoneId) {
             // 待機中だけ先行させる。モデルのロードは同期で重いのでここでは開始せず(それはメニュー
             // 項目を選んだときの RequestProposal の仕事)、エラー中も再試行しない(原因が直らないまま
             // メニューを開くたびに走る。復帰はメニューから選び直す = RequestProposal が止めてやり直す)。
-            AiSuggestBroker.Prepare(sourceKey, pixelsBottomUp);
+            AiSuggestBroker.Prepare(sourceKey, pixelsBottomUp, MethodOf(zoneId));
         }
+
+        // 当てる先のゾーンの選び方(全ゾーン共通・ゾーンが無いときは、新しく作るゾーンの既定)。
+        SelectionMethod MethodOf(string zoneId) =>
+            SelectionDefaults.Of(_host != null ? _host.FindZoneById(zoneId) : null);
 
         /// <summary>
         /// 右クリックメニューからの提案要求。pixels は実フル解像度ソース(下原点)。
@@ -146,7 +151,7 @@ namespace Iroca {
             _pending.Add(click);
             _pendingClicks.Add(click.uv);
             if (!AiSuggestBroker.Enqueue(this, sourceKey, pixelsBottomUp, u, v, click.granularity,
-                    proposal => OnProposal(click, proposal))) {
+                    proposal => OnProposal(click, proposal), MethodOf(dest.zoneId))) {
                 RemovePending(click);
                 return false;
             }

@@ -70,7 +70,7 @@ Code/Core/
   Pipeline/    PixelProcessor（入口）・ゾーン 1 つ分の流れ・RunContext / RunBuffers / ZoneState / ZoneBuffers・
                SelectionResult（選択と再着色の境目）・強度の範囲
   Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
-               下の 3 つは新しい選択（既定オフ）
+               どちらで選ぶかはゾーンが持つ（`ColorZone.selectionMethod`）。下の 3 つは素材の領域で選ぶ新しい選択
     Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap）・向きに依らない結果のための画像の正準の向き（ImageOrientation）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所もここ）・色移りの升・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から領域ごとの印・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
@@ -92,6 +92,17 @@ Code/Core/
 選択の再設計（T5。領域・素材の模型・尤度比の 3 層）は 0.4.0 から外した。枝 `dev-0.4.0-t5` に残っていて、再開するときの
 手がかりは dev_safe の `docs/t5_lessons.md`。`Selection/` の選択は、再設計で置き換える前提だったころ `Selection/Legacy/`
 （入口は `RunLegacySelection`）と呼んでいたもので、今の選択そのもの（2026-11-14 に今の名前へ改めた）。
+
+**選び方はゾーンの値。** `ColorZone.selectionMethod`（`SelectionMethod`。`Classic` = 色の近さで画素ごとに選ぶ旧い選択、`Material` = 素材の
+領域で選ぶ新しい選択）を、ほかの設定と一緒に保存する。決まりは次のとおり。
+- フィールドに初期化子を書かない（= `Classic`）。`JsonUtility` は JSON に無い欄を初期値のまま残すので、欄の無い保存データ（レシピ・プリセット・
+  編集中のデータ）は、保存したときと同じ旧い選択で塗る。
+- 新しく作るゾーンの選び方は `SelectionDefaults.ForNewZones`（製品の既定は `Material`）。読むのは `ZoneEdits.NewZone`（窓の新しいゾーン）と、
+  選び方を書いていない zones JSON のゾーン（自動化とハーネスの `BuildZone`）。替えてよいのは開発者向けの設定（`Iroca.Debug.NewZonesClassic`。
+  テスト（batchmode）では読まない）・テスト・ハーネスだけ。
+- 複製・Undo・プリセット・別のテクスチャへの読み込み・詳細設定のリセットでは変えない。
+- 画素を扱う段は `ColorZone.UsesMaterialSelection` で分ける。ゾーンの決まっていない所（スポイトを構えたときの先読み・全ゾーン共通に当てる AI の提案）は
+  `SelectionDefaults.Of` で決める。AI の提案は、頼む側のゾーンが新しい選択のときだけ画像の向きをそろえる（`AiSuggestBroker`）。
 
 各フォルダの中身: `Selection/`（選択の段 `RunSelection`（照合 → 彩度の天井・閉領域の中性 → ハイライト → 連結成分 → 穴埋め →
 境界回復 → ぼかし → 選択キャッシュへの保存）・`ColorZone` の照合・選択キャッシュの鍵。照合は `ColorZone.Matcher` = 作ったときのゾーンの設定の写しと導いた値を持つ、書き換えないスナップショットで、使う所（選択の段・自動調整の検証）が作る。ゾーンは設定だけを持ち、導いた値のキャッシュは持たない。`test_zone_matcher_snapshot` が見張る）、
@@ -115,7 +126,7 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。足し忘れは回帰の契約テスト
   `test_stagememo_key_audit.py` が捕まえる。
 - **選択と再着色の境目は `SelectionResult`。** 再着色が選択から読むもの（強度。内部は 1、縁は被覆率。混色帯の判定に
-  要るもの）だけを持つ。新しい選択（既定オフ）では、ほかに領域ごとの印（色移りの升・統計に数えない領域。`PaintPixelsOf` が返す `PaintPixels`）・素材の色
+  要るもの）だけを持つ。新しい選択（`ColorZone.UsesMaterialSelection` のゾーン）では、ほかに領域ごとの印（色移りの升・統計に数えない領域。`PaintPixelsOf` が返す `PaintPixels`）・素材の色
   （`ZoneState.MaterialColor`）・領域の地図が説明しなかった細い画素（`ThinLeftoverOf`）を読む。地図（`MaterialScene`）を開くのは
   `MixtureBandStage.cs` だけにする。
   - 領域の選択から領域ごとの印（`MaterialMap.RegionPaint`）までは `DecideMaterialRegions` だけが決め、選択も、選択キャッシュから戻したゾーンの再着色もここを通る。

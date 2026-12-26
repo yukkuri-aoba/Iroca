@@ -47,14 +47,14 @@ namespace Iroca {
         // ColorZone の項目の一覧(変えたときに段の控えが正しく外れるかを (2) で見る)。項目を足したらここへ足し、
         // 検査で食い違わないことを確かめる。id はゾーンの同一性なので変えない(変えれば別のゾーン)。
         private static readonly HashSet<string> s_stageMemoZoneFields = new HashSet<string> {
-            "name", "enabled", "mode", "sampleColor", "sampleColorSet", "tolerance", "extraSamples", "uvRect",
+            "name", "enabled", "mode", "selectionMethod", "sampleColor", "sampleColorSet", "tolerance", "extraSamples", "uvRect",
             "useFloodFill", "seedUV", "sampleUV", "targetColor", "targetColorSet", "valueBlend", "derivedValueBlend",
             "autoTunedStamp", "outputSaturation", "edgeSoftness", "saturationStrictness", "valueWeight", "satDistWeight",
             "satRampScale", "shadowDesaturation", "shadowForgivenessSatMin", "shadowValueFloor", "partSatCeiling",
             "partHueBand", "chromaCeiling", "holeFillMargin", "matchCutoff", "chromaThreshold", "saturationGuard",
             "highlightRecovery", "highlightBandExpand", "applyHighlightWash", "autoHighlightSample", "autoRecolorAnchor",
             "layerIndex", "id", "detailFoldout",
-            // 新しい選択(切り替えを立てたときだけ読む)。選択の鍵に入る入力なので、変えると選択キャッシュの項目ごと替わり、控えも外れる。
+            // 新しい選択のゾーンだけが読む。選択の鍵に入る入力なので、変えると選択キャッシュの項目ごと替わり、控えも外れる。
             "materialTube", "materialSeenColors", "materialSpreadColors",
         };
 
@@ -122,9 +122,10 @@ namespace Iroca {
                                 selectionCache: fullCache, sourcePixels: basePixels);
                             confirms += ReferenceEquals(fullCache, onFull) ? 1 : 0;
                         }
-                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in st, masks, fullCache);
-                        if (from == null) {
-                            throw new InvalidOperationException("--stagememo-audit: 新しい選択が無効(IROCA_MATERIAL_SELECTION=1 で回す)");
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in st, masks, fullCache, zones);
+                        // 選び方・モードを変えて新しい選択のゾーンが無くなった手は、製品と同じく縮小の道で回す(from = null)。
+                        if (from == null && PixelProcessor.AnyUsesMaterialSelection(zones)) {
+                            throw new InvalidOperationException("--stagememo-audit: 元の解像度の地図があるのに、元の解像度で選べない");
                         }
                         try {
                             PixelProcessor.ProcessPixelsArray(px, proxyW, proxyH, masks, zones, st,
@@ -500,7 +501,7 @@ namespace Iroca {
             Console.WriteLine($"STAGEMEMO_TOTAL steps={steps} mismatched={mismatched} hits={totalHits} target_hits={targetHits} fresh_hits={freshHits} rekeyed={rekeyed} confirms={confirms} "
                 + $"unknown_fields={unknown} unperturbable={unperturbable}");
             return mismatched == 0 && unknown == 0 && unperturbable == 0 && targetHits > 0 && (spec.proxy || freshHits > 0)
-                && (rekeyed > 0 || !DebugCaptureHooks.UseMaterialSelection) ? 0 : 1;
+                && (rekeyed > 0 || !baseZones[zi].UsesMaterialSelection) ? 0 : 1;
         }
     }
 }

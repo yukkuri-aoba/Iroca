@@ -8,6 +8,8 @@
 入力は左右に分けた 2 つの灰色（左が暗い灰色 = サンプル、右がそれより明るい灰色。RGB 距離は約 0.16）。許容範囲 0.30 は
 両方を覆うので、上限が無ければ両方が塗られる。
 
+照合の上限距離を読むのは旧い選択（classic）だけなので、選び方は classic を名指しする。
+
 実行: pytest scripts/golden/test_match_cutoff.py -q
 """
 from __future__ import annotations
@@ -37,6 +39,10 @@ def _two_grays() -> np.ndarray:
     return img
 
 
+def _run_classic(img: np.ndarray, zone: dict, settings: dict, work: Path) -> np.ndarray:
+    return G.run_csharp(img, zone, settings, work, selection=G.CLASSIC)
+
+
 def _changed(img: np.ndarray, out: np.ndarray) -> np.ndarray:
     return (out != img).any(axis=-1)
 
@@ -52,11 +58,11 @@ def _toolchain():
 def test_cutoff_drops_the_farther_gray_and_keeps_the_sampled_one(tmp_path, decontam):
     img = _two_grays()
     s = G.settings(useDecontamination=decontam)
-    plain = _changed(img, G.run_csharp(img, G.zone(sample=_SAMPLE, target=_TARGET, tolerance=_TOL,
+    plain = _changed(img, _run_classic(img, G.zone(sample=_SAMPLE, target=_TARGET, tolerance=_TOL,
                                                    highlightRecovery=True), s, tmp_path / "plain"))
     assert plain.all(), "テストの前提: 上限が無ければ、許容範囲が両方の灰色を覆う"
 
-    cut = _changed(img, G.run_csharp(img, G.zone(sample=_SAMPLE, target=_TARGET, tolerance=_TOL,
+    cut = _changed(img, _run_classic(img, G.zone(sample=_SAMPLE, target=_TARGET, tolerance=_TOL,
                                                  highlightRecovery=True, matchCutoff=0.10), s, tmp_path / "cut"))
     assert cut[:, :_W // 2].all(), "上限より内側(サンプルの灰色)が塗られていない"
     n = int(cut[:, _W // 2:].sum())
@@ -71,8 +77,8 @@ def test_cutoff_not_below_tolerance_changes_nothing(tmp_path):
     img = _two_grays()
     s = G.settings()
     base = G.zone(sample=_SAMPLE, target=_TARGET, tolerance=0.12, highlightRecovery=False)
-    a = G.run_csharp(img, base, s, tmp_path / "off")
-    b = G.run_csharp(img, dict(base, matchCutoff=0.12), s, tmp_path / "equal")
-    c = G.run_csharp(img, dict(base, matchCutoff=0.5), s, tmp_path / "above")
+    a = _run_classic(img, base, s, tmp_path / "off")
+    b = _run_classic(img, dict(base, matchCutoff=0.12), s, tmp_path / "equal")
+    c = _run_classic(img, dict(base, matchCutoff=0.5), s, tmp_path / "above")
     assert np.array_equal(a, b), "上限 = 許容範囲で出力が変わった"
     assert np.array_equal(a, c), "上限 > 許容範囲で出力が変わった"

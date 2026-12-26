@@ -4,10 +4,10 @@
     "unity": "2022.3.22f1",
     "assembly": "IrocaHeadless"
   },
-  "outputVersion": 1,
+  "outputVersion": 2,
   "cases": {
     "aa_red_green_to_blue": {
-      "sha256": "627baf3efb93fe435ef3ff356b5c6679d7ac3d6f3f4c84eaaffbcb61ee0c7f06",
+      "sha256": "fd3fed28bb2937fe97939b78cb929db8ea9ae9394c042f717e0ecceea002d42b",
       "shape": [
         48,
         48,
@@ -39,7 +39,7 @@
       ]
     },
     "edge_alpha_all_transparent": {
-      "sha256": "9c94f0b0534df1b88efc57c965d7ecce9de8144426459477feec76e7746b954d",
+      "sha256": "5b778d04b5a71f8e7b363f822bccc8f26ffefe0ee12427d4835b43b438d7c3bc",
       "shape": [
         40,
         40,
@@ -47,7 +47,7 @@
       ]
     },
     "edge_alpha_columns": {
-      "sha256": "b0ebf30c134326e30940da53c1ae93447a2b8aa6e301daac7fe16af8b9a0e872",
+      "sha256": "57c29356fb6c8a8d17108be5818dd4ba59bea2e1f51d774f27de6da0cb82c78c",
       "shape": [
         40,
         40,
@@ -87,7 +87,7 @@
       ]
     },
     "edge_odd_23x37_highlight": {
-      "sha256": "62318257e218d70c25ca3a707a3bf8922ec42f13551bc5d9c611031f8435ad11",
+      "sha256": "9e56f79a75b74dde118627f831d24d21da9bce617b18c70ba4784bb13a9c3614",
       "shape": [
         23,
         37,
@@ -95,7 +95,7 @@
       ]
     },
     "edge_row_1x64": {
-      "sha256": "9df49292bcbeb868ca9803a525ff5ce9a67c42e1970fa2ca49814d888fbeb21a",
+      "sha256": "fd1e1c08ce1432466503f60bfbf8e69341fceff4cbfba7dbe109b21cf4e8d029",
       "shape": [
         1,
         64,
@@ -103,7 +103,7 @@
       ]
     },
     "feather_aa_red_green_no_decontam": {
-      "sha256": "7629c483da3fc92c3e72951c7140e03de5bb4cd4811b28cd8e1503a299dddecd",
+      "sha256": "c591c65ab648f0b6aa4f8032d20b742f545b0b95953f00f2fb869f9db4356aa1",
       "shape": [
         48,
         48,
@@ -111,7 +111,7 @@
       ]
     },
     "feather_chroma_on_white_to_blue": {
-      "sha256": "e13530b59d6616ca1847ee05746f4b848d2851d62dc05055425faa1aaebe50cb",
+      "sha256": "b8975f748b8fc5a748b4007c1174d252566bc02dce0d0f0a0f651b160aa4cb8a",
       "shape": [
         48,
         48,
@@ -119,7 +119,7 @@
       ]
     },
     "grad_blue_to_white": {
-      "sha256": "062a0cfbdd9ef3425b948d7b96f59a1149fe2f8272eb0bbae9b5060d6e4bdda5",
+      "sha256": "9cd14c65fe1fc249854ba38386a119f664727796d7c95b53b804cfd34e2738a1",
       "shape": [
         48,
         48,
@@ -143,7 +143,7 @@
       ]
     },
     "hl_red_to_blue_wash": {
-      "sha256": "395e14b03d0a5dd8fedee5b47b4d7c5135f34518be6d807a3ab6e22369008618",
+      "sha256": "4dd6250937115aa17c05254f9a99b184e2ca11d2e52da02f0b58e9c16ec5ea16",
       "shape": [
         48,
         48,
@@ -151,7 +151,7 @@
       ]
     },
     "hl_red_to_bright_yellow": {
-      "sha256": "95c84bb52c939fdf59e60e636b7582e917eb2092dcbe6ff76866f251461d123f",
+      "sha256": "f158389106d7f0dcf2d4f5ef42a020d6cb491e25bd9b9c62d08457f292379bb1",
       "shape": [
         48,
         48,
@@ -159,7 +159,7 @@
       ]
     },
     "hl_red_to_dark_navy": {
-      "sha256": "7b0be44dfcc14b625a6733f8fd5cec01d42ab2f445d20abff2cb9f88d595b327",
+      "sha256": "cbe85a73760963ce3c3993f07674e9b80717ef85674dc7067f658bc8a6232395",
       "shape": [
         48,
         48,
@@ -167,7 +167,7 @@
       ]
     },
     "mixband_tie_lightness": {
-      "sha256": "e3c12b1f719bb3374c8dab72b77e8a6ec39d7faa03ba034268b844a5cdc05fb0",
+      "sha256": "b20d71db500875071b32e984f6548faececf346753caa0890407813b884887a5",
       "shape": [
         24,
         20,
@@ -175,7 +175,7 @@
       ]
     },
     "nondefault_chromathreshold_graymode": {
-      "sha256": "9bf7465b70090663408495493480df0edca376910bf9fffaf40f141a7b93e216",
+      "sha256": "6811d9a9251a15a20ce003a7e12ca1ef6b6aff824e782f920b3387b8c5a955cb",
       "shape": [
         48,
         48,
@@ -183,7 +183,7 @@
       ]
     },
     "real_cube_chromatic_tuned": {
-      "sha256": "c62006cc8ac39fa663000294f288bddeb9a42450c4d655d6282ce35aa64e7382",
+      "sha256": "8c6ec2457cf40d1e849a7541b74e23518ea51f6156169256671fb0ed1227a431",
       "shape": [
         128,
         128,
@@ -191,7 +191,7 @@
       ]
     },
     "real_cube_pale_tuned": {
-      "sha256": "92b111de6d9a229c248a89dffa4bb231d64053fec68f58e30db923c27d512082",
+      "sha256": "f4676438c608e1e1f212358af6c613cb7480ec782160a72d37b0c5cf93fa6a3e",
       "shape": [
         128,
         128,
@@ -207,7 +207,7 @@
       ]
     },
     "solid_gray_to_red": {
-      "sha256": "fdd4943bede65da416155d4f52e558e2952e3dbca60f45146fa7c15de1e4d46d",
+      "sha256": "5d205d82ce2ca66b67ca7fefa3d7760500480b59d7f7ec2c443ef2e4da50e1eb",
       "shape": [
         40,
         40,

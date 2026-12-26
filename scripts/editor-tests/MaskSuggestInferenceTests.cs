@@ -69,7 +69,7 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);
 
             var src = NativePixels.CopyOf(DiscImage(), Size, Size);
-            svc.SetSource(sourceKey, src);
+            svc.SetSource(sourceKey, src, canonicalOrientation: false);
             src.Release();   // サービスが自分の参照を持つ
             // エンコード完了の直後にデコーダーの暖機（捨て推論）が Decoding 表示で 1 回走るので、
             // Encoding が終わっただけでなく Idle に戻るまで待つ。
@@ -136,7 +136,7 @@ namespace Iroca.EditorTests {
 
                 svc.ReleaseGpuResources();
                 var src = NativePixels.CopyOf(DiscImage(), Size, Size);
-                svc.SetSource("iroca-test-disc-prepare-" + System.Guid.NewGuid().ToString("N"), src);
+                svc.SetSource("iroca-test-disc-prepare-" + System.Guid.NewGuid().ToString("N"), src, canonicalOrientation: false);
                 src.Release();
                 yield return WaitFor(
                     () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error,
@@ -146,7 +146,7 @@ namespace Iroca.EditorTests {
             } finally { LogAssert.ignoreFailingMessages = false; }
         }
 
-        // 新しい選択では、向きをそろえた画像(ImageOrientation)で解析する。並べ替えた複製(画像と同じ大きさ)は計算がしばらく無ければ
+        // 新しい選択のゾーンの提案は、向きをそろえた画像(ImageOrientation)で解析する。並べ替えた複製(画像と同じ大きさ)は計算がしばらく無ければ
         // 手放し、次のクリックで作り直す。どちらでも提案は同じ。
         [UnityTest, Timeout(1200000)]
         public IEnumerator OrientedCopy_IsReleasedWhileIdle_AndTheProposalStaysTheSame() {
@@ -163,39 +163,37 @@ namespace Iroca.EditorTests {
             int savedIdle = NativeMemoryLifecycle.IdleTrimMilliseconds;
             LogAssert.ignoreFailingMessages = true;   // -nographics のときの GPU の失敗は上のテストと同じ
             try {
-                using (MaterialSelectionFlag.On()) {
-                    Assert.AreNotEqual(0, ImageOrientation.Canonical(src), "テストの前提: 並べ替えの要る画像");
-                    Assert.IsTrue(svc.TryEnsureModels(), $"モデルのロード失敗: {svc.ErrorMessage}");
-                    svc.CancelAll();   // 前のテストの画像を持っていれば手放させる(下で量を比べる)
-                    long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);
-                    svc.SetSource("iroca-test-orient-" + System.Guid.NewGuid().ToString("N"), src);
-                    yield return WaitFor(
-                        () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error, "解析と暖機");
-                    Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);
+                Assert.AreNotEqual(0, ImageOrientation.Canonical(src), "テストの前提: 並べ替えの要る画像");
+                Assert.IsTrue(svc.TryEnsureModels(), $"モデルのロード失敗: {svc.ErrorMessage}");
+                svc.CancelAll();   // 前のテストの画像を持っていれば手放させる(下で量を比べる)
+                long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);
+                svc.SetSource("iroca-test-orient-" + System.Guid.NewGuid().ToString("N"), src, canonicalOrientation: true);
+                yield return WaitFor(
+                    () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error, "解析と暖機");
+                Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);
 
-                    bool[] Take() {
-                        Assert.AreEqual(MaskSuggestPhase.ProposalReady, svc.Phase, svc.ErrorMessage);
-                        Assert.IsTrue(svc.TryTakeProposal(out var proposal));
-                        var got = proposal.mask.ToArray();
-                        proposal.Release();
-                        return got;
-                    }
-                    bool Settled() => svc.Phase == MaskSuggestPhase.ProposalReady || svc.Phase == MaskSuggestPhase.Error;
-                    Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
-                    yield return WaitFor(Settled, "クリックの推論");
-                    var first = Take();
-                    Assert.AreEqual(before + src.Length * 4L, IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels), "使っている間は複製を 1 枚持つ");
-
-                    NativeMemoryLifecycle.IdleTrimMilliseconds = 50;
-                    NativeMemoryLifecycle.RearmIdleTrim();
-                    yield return WaitFor(() => IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels) == before, "複製を手放すの");
-                    NativeMemoryLifecycle.IdleTrimMilliseconds = savedIdle;
-
-                    Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
-                    yield return WaitFor(Settled, "手放した後のクリックの推論");
-                    CollectionAssert.AreEqual(first, Take(), "手放した後の提案が違う");
-                    svc.CancelAll();
+                bool[] Take() {
+                    Assert.AreEqual(MaskSuggestPhase.ProposalReady, svc.Phase, svc.ErrorMessage);
+                    Assert.IsTrue(svc.TryTakeProposal(out var proposal));
+                    var got = proposal.mask.ToArray();
+                    proposal.Release();
+                    return got;
                 }
+                bool Settled() => svc.Phase == MaskSuggestPhase.ProposalReady || svc.Phase == MaskSuggestPhase.Error;
+                Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
+                yield return WaitFor(Settled, "クリックの推論");
+                var first = Take();
+                Assert.AreEqual(before + src.Length * 4L, IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels), "使っている間は複製を 1 枚持つ");
+
+                NativeMemoryLifecycle.IdleTrimMilliseconds = 50;
+                NativeMemoryLifecycle.RearmIdleTrim();
+                yield return WaitFor(() => IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels) == before, "複製を手放すの");
+                NativeMemoryLifecycle.IdleTrimMilliseconds = savedIdle;
+
+                Assert.IsTrue(svc.RequestProposal(0.5f, 0.5f, MaskSuggestGranularity.Auto, MaskSuggestUse.Region));
+                yield return WaitFor(Settled, "手放した後のクリックの推論");
+                CollectionAssert.AreEqual(first, Take(), "手放した後の提案が違う");
+                svc.CancelAll();
             } finally {
                 NativeMemoryLifecycle.IdleTrimMilliseconds = savedIdle;
                 LogAssert.ignoreFailingMessages = false;

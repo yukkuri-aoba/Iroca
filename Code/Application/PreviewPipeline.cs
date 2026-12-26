@@ -269,10 +269,10 @@ namespace Iroca {
         internal SelectionCache Selection => _selectionCache;
 
         /// <summary>
-        /// スポイトを構えた時点で、新しい選択(<see cref="DebugCaptureHooks.UseMaterialSelection"/>)の領域と素材の地図を背景で
+        /// スポイトを構えた時点で、新しい選択(<see cref="ColorZone.UsesMaterialSelection"/>)の領域と素材の地図を背景で
         /// 作り始める(<see cref="PixelProcessor.PrefetchMaterialScene"/>)。原本(<see cref="TrueSource"/>)を読んだ後に呼ぶ。
         /// 出来た地図は塗る側の選択キャッシュが持つ。原本が替われば <see cref="InvalidateSourceCache"/> の Clear が世代を進めるので、
-        /// 古い画素の地図は置かれない。旧い選択・原本なし・既に持つか作っている途中なら何もしない。作ったら true。
+        /// 古い画素の地図は置かれない。塗る相手が新しい選択のゾーンのときだけ呼ぶ。原本なし・既に持つか作っている途中なら何もしない。作ったら true。
         /// </summary>
         internal bool PrefetchMaterialScene() {
             var source = TrueSource;
@@ -1156,7 +1156,7 @@ namespace Iroca {
             // _selectionCache を使う(地図と選択を確定が使い回せる。キャッシュは lock で守られ、地図は参照を数える)。
             // 原本の参照はジョブが返るまで持つ(元の解像度の画素を読むので、縮小したコピーがあっても要る)。
             var fullSrc = PixelProcessor.TryCreateProxyFromFull(req.srcPixels.Ptr, req.srcW, req.srcH, in req.settings,
-                jobMasks, _selectionCache);
+                jobMasks, _selectionCache, req.zonesSnapshot);
             // 縮小したコピーが無いか元の解像度で選ぶときだけ、ジョブが原本を読む。読む間の参照を足し、後始末で返す。
             var src = cached == null || fullSrc != null ? req.srcPixels.AddRef() : null;
             // 確定段へ続くときは、計算が終わったらマスクの参照を続き(メインスレッドの apply か discard)へ引き渡す。

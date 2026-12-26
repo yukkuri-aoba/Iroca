@@ -32,12 +32,13 @@ namespace Iroca.EditorTests {
         // 持ち越す)で、色だけを変えた 1 手を repeats 回測る。1 回目は選択キャッシュが空(外れ)、2 回目以降は当たり。
         // 名前に "+session" を付けて書く。
         // steps = true: プレビューの確定段と同じ呼び方で、ウィンドウの操作の手の並び(最初 → 同じ設定 → 色だけ × colorSteps → 許容範囲を
-        // tolStep ずつ上げる × tolSteps)を、選択キャッシュを作り直して repeats 回測る。material = true なら新しい選択で測る
-        // (DebugCaptureHooks.UseMaterialSelection。終わったら元へ戻す)。名前に "+steps" を付け、手の名前を "step" に書く。
+        // tolStep ずつ上げる × tolSteps)を、選択キャッシュを作り直して repeats 回測る。名前に "+steps" を付け、手の名前を "step" に書く。
+        // material は、ゾーンの JSON に選び方が無いときの既定(true = 新しい選択 = 製品の既定、false = 旧い選択)。どの呼び方にも効き、
+        // 終わったら元へ戻す。JSON に selectionMethod を書いたゾーンはそちらが勝つので、実際に測った選び方は行の "selection" に書く。
         [Serializable]
         private class CasesDto {
             public int repeats = 5; public int[] threads = { 0 }; public bool session = false;
-            public bool steps = false; public bool material = false; public int colorSteps = 3; public int tolSteps = 3; public float tolStep = 0.02f;
+            public bool steps = false; public bool material = true; public int colorSteps = 3; public int tolSteps = 3; public float tolStep = 0.02f;
             public List<CaseDto> cases = new List<CaseDto>();
         }
 
@@ -67,16 +68,11 @@ namespace Iroca.EditorTests {
             void OnReport(PerfReport r) => last = r;
             DebugCaptureHooks.OnPerfReport += OnReport;
             var sb = new StringBuilder();
+            var newZones = cfg.material ? MaterialSelectionFlag.On() : MaterialSelectionFlag.Off();
             try {
                 if (cfg.steps) {
-                    bool before = DebugCaptureHooks.UseMaterialSelection;
-                    DebugCaptureHooks.UseMaterialSelection = cfg.material;
-                    try {
-                        foreach (var c in cfg.cases) {
-                            RunStepsCase(c, cfg, () => last, () => last = null, sb);
-                        }
-                    } finally {
-                        DebugCaptureHooks.UseMaterialSelection = before;
+                    foreach (var c in cfg.cases) {
+                        RunStepsCase(c, cfg, () => last, () => last = null, sb);
                     }
                     return;
                 }
@@ -89,6 +85,9 @@ namespace Iroca.EditorTests {
                 foreach (var c in cfg.cases) {
                     string src = _assets.WriteBytes(c.name + ".png", File.ReadAllBytes(c.png));
                     string zones = File.ReadAllText(c.zones);
+                    var parsed = IrocaAutomation.StateFromZonesJson(zones, new List<string>(), out string zonesError);
+                    Assert.IsNotNull(parsed, $"{c.name}: {zonesError}");
+                    string selectionName = BenchSeams.SelectionName(parsed.zones);
                     foreach (int threads in cfg.threads) {
                         DebugCaptureHooks.ParallelismOverride = threads;
                         for (int k = 0; k < Math.Max(2, cfg.repeats); k++) {
@@ -100,11 +99,12 @@ namespace Iroca.EditorTests {
                             var result = JsonUtility.FromJson<IrocaAutomation.RecolorResult>(json);
                             Assert.IsTrue(result.ok, $"{c.name}: 製品経路が失敗しました: {result.error}");
                             Assert.IsNotNull(last, $"{c.name}: PerfReport が届きませんでした");
-                            sb.Append(ToJsonLine(c.name, threads, k, last)).Append('\n');
+                            sb.Append(ToJsonLine(c.name, selectionName, threads, k, last)).Append('\n');
                         }
                     }
                 }
             } finally {
+                newZones.Dispose();
                 DebugCaptureHooks.OnPerfReport -= OnReport;
                 File.WriteAllText(reportPath, sb.ToString());
             }
@@ -140,7 +140,7 @@ namespace Iroca.EditorTests {
                             PixelProcessor.ProcessPixelsNative(work.Ptr, src.Width, src.Height, input.Masks, input.Zones,
                                 input.Settings, default, debug: null, selectionCache: selection, sourcePixels: src.Ptr);
                             Assert.IsNotNull(last(), $"{c.name}: PerfReport が届きませんでした");
-                            sb.Append(ToJsonLine(c.name + "+session", threads, k, last())).Append('\n');
+                            sb.Append(ToJsonLine(c.name + "+session", BenchSeams.SelectionName(input.Zones), threads, k, last())).Append('\n');
                         }
                     }
                 }
@@ -194,12 +194,12 @@ namespace Iroca.EditorTests {
                                     input.Settings, default, debug: null, selectionCache: selection, sourcePixels: src.Ptr);
                                 sw.Stop();
                                 Assert.IsNotNull(last(), $"{c.name}: PerfReport が届きませんでした");
-                                string line = ToJsonLine(c.name + "+steps", threads, rep, last());
+                                string line = ToJsonLine(c.name + "+steps", BenchSeams.SelectionName(input.Zones), threads, rep, last());
                                 line = line.Substring(0, line.Length - 1)
                                     + $",\"step\":\"{st.name}\",\"wall\":{sw.Elapsed.TotalMilliseconds.ToString("F2", inv)}"
                                     + $",\"monoUsedMB\":{(UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() / 1048576.0).ToString("F1", inv)}"
                                     + $",\"monoHeapMB\":{(UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong() / 1048576.0).ToString("F1", inv)}"
-                                    + $",\"gc0\":{GC.CollectionCount(0) - gc0},\"material\":{(cfg.material ? "true" : "false")}}}";
+                                    + $",\"gc0\":{GC.CollectionCount(0) - gc0}}}";
                                 sb.Append(line).Append('\n');
                             }
                         }
@@ -212,11 +212,11 @@ namespace Iroca.EditorTests {
             }
         }
 
-        private static string ToJsonLine(string name, int threads, int iter, PerfReport r) {
+        private static string ToJsonLine(string name, string selection, int threads, int iter, PerfReport r) {
             string Entries(PhasePerfEntry[] es) => es == null ? "{}" :
                 "{" + string.Join(",", es.Select(e => $"\"{e.Name}\":{e.TotalMs.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}")) + "}";
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            return $"{{\"name\":\"{name}\",\"threads\":{threads},\"iter\":{iter},\"w\":{r.Width},\"h\":{r.Height}," +
+            return $"{{\"name\":\"{name}\",\"selection\":\"{selection}\",\"threads\":{threads},\"iter\":{iter},\"w\":{r.Width},\"h\":{r.Height}," +
                    $"\"total\":{r.TotalMs.ToString("F2", inv)},\"processors\":{Environment.ProcessorCount}," +
                    $"\"phases\":{Entries(r.Phases)},\"sub\":{Entries(r.SubPhases)}}}";
         }

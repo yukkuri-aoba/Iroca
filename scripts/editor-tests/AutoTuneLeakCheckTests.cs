@@ -66,7 +66,9 @@ namespace Iroca.EditorTests {
         public static Vector2 ClickUv => new Vector2((ClickX + 0.5f) / W, (ClickY + 0.5f) / H);
 
         // クリックした部品 A の色をスポイトしたゾーン(スポイト位置つき)。
+        // 漏れの確かめは旧い選択の自動調整だけが回すので、選び方を名指しする。
         public static void SetUpZone(ColorZone z) {
+            z.selectionMethod = SelectionMethod.Classic;
             z.sampleColor = Image()[ClickY * W + ClickX];
             z.sampleUV = ClickUv;
             z.targetColor = new Color(0.1f, 0.8f, 0.2f);
@@ -485,8 +487,12 @@ namespace Iroca.EditorTests {
         private IMaskSuggestService _saved;
         private FakeMaskSuggestService _svc;
 
+        // 依頼の changes が作るゾーンを旧い選択にする(漏れの確かめ・線の段は旧い選択の自動調整だけが回す)。
+        private MaterialSelectionFlag _classic;
+
         [SetUp]
         public void SetUp() {
+            _classic = MaterialSelectionFlag.Off();
             _assets = TestAssets.Create();
             IrocaAutomation.AssumeNdmfForTests = true;
             _saved = MaskSuggestBridge.Service;
@@ -497,6 +503,7 @@ namespace Iroca.EditorTests {
 
         [TearDown]
         public void TearDown() {
+            _classic?.Dispose();
             IrocaAutomation.CancelRecolorJob();
             IrocaAutomation.AssumeNdmfForTests = false;
             MaskSuggestBridge.Service = _saved;

@@ -8,7 +8,9 @@ PixelProcessor の処理の入口で、Code/Core/RecolorValueRanges.cs の範囲
 ここでは「範囲外の値を書いた JSON」と「同じ値を手で範囲へ丸めた JSON」を実 C# のハーネスに通し、出力がビット単位で
 同じことを確かめる（丸めがどこかで抜けると、範囲外の値が後段まで届いて出力が変わる）。丸める前のコードでは
 settings_above・settings_below・zone_fractions が食い違うことを確かめてある（ほかのケースはこの入力では範囲外でも
-出力が変わらないが、丸めた後も同じであることを固定する）。範囲内の値の出力が変わらないことは golden の全ケース
+出力が変わらないが、丸めた後も同じであることを固定する）。上の確かめは旧い選択（classic）でのもの。全体設定の
+穴埋め・緩和の彩度、ゾーンの partHueBand・partSatCeiling・matchCutoff などは旧い選択だけが読み、新しい選択（material）
+は読まない。再着色が読む項目もあるので、両方の選び方で回す。範囲内の値の出力が変わらないことは golden の全ケース
 （test_golden_csharp.py）が見る。NaN は JSON に書けないので自動化の EditMode テストが見る。
 
 実行: pytest scripts/golden/test_value_ranges.py -q
@@ -100,10 +102,11 @@ def _toolchain():
     G.build_harness_or_fail()
 
 
+@pytest.mark.parametrize("selection", G.SELECTIONS)
 @pytest.mark.parametrize("label,rgba,z_out,s_out,z_in,s_in", _CASES, ids=[c[0] for c in _CASES])
-def test_out_of_range_equals_clamped(tmp_path, label, rgba, z_out, s_out, z_in, s_in):
-    out_raw = G.run_csharp(rgba, z_out, s_out, tmp_path / "raw")
-    out_clamped = G.run_csharp(rgba, z_in, s_in, tmp_path / "clamped")
+def test_out_of_range_equals_clamped(tmp_path, selection, label, rgba, z_out, s_out, z_in, s_in):
+    out_raw = G.run_csharp(rgba, z_out, s_out, tmp_path / "raw", selection=selection)
+    out_clamped = G.run_csharp(rgba, z_in, s_in, tmp_path / "clamped", selection=selection)
     assert out_raw.shape == out_clamped.shape
     diff = int((out_raw != out_clamped).any(axis=-1).sum())
     assert diff == 0, (

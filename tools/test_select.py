@@ -16,6 +16,7 @@
   範囲外の Code/（UI・Infra・Automation など）→ build-check の型チェック、source_checks・golden・unit-run、
                                               EditMode（型名の参照から、関係するテストのクラスへ絞る）
   EditMode のテスト自身                       → テストのコンパイル、EditMode（そのクラスだけ）
+  古い選び方だけが通る製品ソース              → 上に加えて、abcheck を IROCA_MATERIAL_SELECTION=0 で
   docs だけ                                   → source_checks（定数の台帳などの検査）。マニュアルは組み立ても
   dev_safe の測定器・基準・回帰テスト         → 回帰（テストだけの変更なら、そのファイルだけ）。測定器なら視覚レビューも
 出力は `python tools/remote_test.py -- …` の形（テスト用 PC があればそちらで回る）。
@@ -48,6 +49,7 @@ class Step:
     cmd: list[str]
     reasons: list[str] = field(default_factory=list)
     note: str = ""
+    env: dict[str, str] = field(default_factory=dict)     # この手順だけに足す環境変数
 
 
 def norm(p: str) -> str:
@@ -84,6 +86,28 @@ def classify(path: str) -> str:
     if p.startswith(("tools/", "scripts/hooks/", "pytest.ini", ".github/", "scripts/ci-requirements")):
         return "tools"
     return "none"
+
+
+# 古い選び方(IROCA_MATERIAL_SELECTION=0)だけが通るソース。回帰と視覚レビューは製品の既定の選び方で回るので、ここを
+# 変えても出力が変わらないように見える。古い方の出力は abcheck を "0" で回して確かめる。
+CLASSIC_ONLY_SOURCES = tuple(
+    "Code/Core/" + p for p in (
+        "Selection/ColorZone.Match.cs",
+        "Selection/PixelProcessor.RunSelection.cs",
+        "Selection/PixelProcessor.Selection.cs",
+        "Selection/PixelProcessor.FloodFill.cs",
+        "Selection/PixelProcessor.Highlight.cs",
+        "Selection/PixelProcessor.MatchReasonRecorder.cs",
+        "AutoTune/ZoneAutoTuner.cs",
+        "AutoTune/ZoneAutoTuner.Cut.cs",
+        "AutoTune/ZoneAutoTuner.Evidence.cs",
+        "AutoTune/ZoneAutoTuner.Leak.cs",
+        "AutoTune/ZoneAutoTuner.LeakLines.cs",
+        "AutoTune/ZoneAutoTuner.LeakLinesGrow.cs",
+        "AutoTune/ZoneAutoTuner.Normalize.cs",
+        "AutoTune/ZoneAutoTuner.Tolerance.cs",
+        "AutoTune/ZoneAutoTuner.Verify.cs",
+    ))
 
 
 # ───────────────────────── EditMode の絞り込み ─────────────────────────
@@ -156,6 +180,12 @@ def plan(paths: list[str], root: Path = ROOT) -> tuple[list[Step], dict[str, lis
         add("4-visual", ["python", "tools/visual_review.py", "compare"],
             f"ハーネス範囲 ({files('harness')}): pre-commit が視覚レビューの承認を要求する",
             "変更前の snapshot が要る（コードを変える前、または --rev HEAD）。compare のあと approve")
+    classic = [p for p in by.get("harness", []) if p in CLASSIC_ONLY_SOURCES]
+    if classic:
+        add("3-classic-abcheck", RT + ["dev_safe/scripts/refactor_abcheck/abcheck.py"],
+            f"古い選び方だけが通るコード ({', '.join(classic[:4])}): 回帰と視覚レビューは製品の既定の選び方で回る",
+            "基準(--base-rev、既定 HEAD)との一致を見る。出力を変えるつもりの変更なら、差の中身を確かめる")
+        steps["3-classic-abcheck"].env = {"IROCA_MATERIAL_SELECTION": "0"}
     if "dev_measure" in by:
         add("3-regression", RT + ["-m", "pytest", "dev_safe/Tests/regression/", "-q"],
             f"dev_safe の測定器・基準 ({files('dev_measure')}): 採点・基準が変わる")
@@ -249,7 +279,7 @@ def render(steps: list[Step], by: dict[str, list[str]], n_files: int) -> str:
     lines = [f"変更 {n_files} 件から選んだテスト（{len(steps)} 手順）:"]
     for s in steps:
         lines.append("")
-        lines.append(fmt(s.cmd))
+        lines.append("".join(f"{k}={v} " for k, v in s.env.items()) + fmt(s.cmd))
         for r in s.reasons:
             lines.append(f"    理由: {r}")
         if s.note:
@@ -264,7 +294,7 @@ def run(steps: list[Step]) -> int:
             continue
         cmd = [sys.executable if a == "python" else a for a in s.cmd]
         print(f"\n[test_select] 実行: {fmt(s.cmd)}", flush=True)
-        rc = subprocess.run(cmd, cwd=ROOT, env=os.environ).returncode
+        rc = subprocess.run(cmd, cwd=ROOT, env={**os.environ, **s.env}).returncode
         if rc != 0:
             print(f"[test_select] 失敗（終了コード {rc}）。ここで止める。", file=sys.stderr)
             return rc

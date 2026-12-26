@@ -201,6 +201,75 @@ namespace Iroca.EditorTests {
             Assert.AreSame(pb, gotB, "切り替えた後の 1 件目は切り替えた側のもの");
         }
 
+        // 同じ画像で、選び方の違うゾーン(向きのそろえ方が違う)へ続けて頼んでも、先の要求を捨てずに求めた順に返す。
+        [Test]
+        public void OtherSelectionMethodOnTheSameSource_WaitsInsteadOfDroppingTheOthers() {
+            var got = new List<MaskSuggestProposal>();
+            int nulls = 0;
+            void Take(MaskSuggestProposal p) {
+                if (p == null) {
+                    nulls++;
+                } else {
+                    got.Add(p);
+                }
+            }
+            var pixels = NativePixels.Allocate(1, 1);
+            try {
+                int refs = pixels.RefCount;
+                foreach (var m in new[] { SelectionMethod.Classic, SelectionMethod.Material, SelectionMethod.Material, SelectionMethod.Classic }) {
+                    Assert.IsTrue(AiSuggestBroker.Enqueue(_a, "k", pixels, 0f, 0f, MaskSuggestGranularity.Auto, Take, m));
+                }
+                Assert.AreEqual(1, _svc.requests, "向きの違う要求と、その後ろの要求は待つ");
+                Assert.IsFalse(_svc.canonicalOrientation);
+                Assert.AreEqual(AiSuggestBroker.Request.Busy, AiSuggestBroker.RequestWhenIdle(_b, "k", pixels, 0f, 0f, Take,
+                    method: SelectionMethod.Classic), "待っている要求を追い越した");
+
+                var ps = new[] { P(1), P(2), P(3), P(4) };
+                _svc.Finish(ps[0]);
+                AiSuggestBroker.SendWaiting();
+                Assert.IsTrue(_svc.canonicalOrientation, "元を切り替えていない");
+                Assert.AreEqual(3, _svc.requests, "同じ向きで続く 2 件を渡す");
+                _svc.Finish(ps[1]);
+                AiSuggestBroker.SendWaiting();
+                Assert.IsTrue(_svc.canonicalOrientation, "渡した要求が残っているのに元を切り替えた");
+                _svc.Finish(ps[2]);
+                AiSuggestBroker.SendWaiting();
+                Assert.IsFalse(_svc.canonicalOrientation);
+                _svc.Finish(ps[3]);
+                CollectionAssert.AreEqual(ps, got, "求めた順に届かない");
+                Assert.AreEqual(0, nulls, "捨てた要求がある");
+                Assert.IsFalse(AiSuggestBroker.HasLive);
+                Assert.AreEqual(refs, pixels.RefCount, "画素の参照を返していない");
+
+                // 待っている要求も取り消せる(ほかの持ち主の処理中の要求は残る)。
+                AiSuggestBroker.Enqueue(_a, "k", pixels, 0f, 0f, MaskSuggestGranularity.Auto, Take, SelectionMethod.Classic);
+                AiSuggestBroker.Enqueue(_b, "k", pixels, 0f, 0f, MaskSuggestGranularity.Auto, Take, SelectionMethod.Material);
+                Assert.IsTrue(AiSuggestBroker.Cancel(_b));
+                Assert.AreEqual(1, nulls);
+                Assert.AreEqual(refs, pixels.RefCount, "取り消した要求が画素を持ったまま");
+                _svc.Finish(P(5));
+                Assert.AreEqual(5, got.Count);
+                AiSuggestBroker.SendWaiting();
+                Assert.IsFalse(_svc.canonicalOrientation, "取り消した要求のために元を切り替えた");
+            } finally {
+                pixels.Release();
+            }
+        }
+
+        // 向きの違う 2 人が待つ間、互いの埋め込みの計算を取り消し合わない。
+        [Test]
+        public void RequestWhenIdle_DoesNotRestartTheOtherOrientationsEncoding() {
+            _svc.encodeOnNewSource = true;
+            Assert.AreEqual(AiSuggestBroker.Request.Busy,
+                AiSuggestBroker.RequestWhenIdle(_a, "k", null, 0f, 0f, _ => { }, method: SelectionMethod.Classic));
+            Assert.AreEqual(AiSuggestBroker.Request.Busy,
+                AiSuggestBroker.RequestWhenIdle(_b, "k", null, 0f, 0f, _ => { }, method: SelectionMethod.Material));
+            Assert.IsFalse(_svc.canonicalOrientation, "計算の途中で元を切り替えた");
+            _svc.Set(MaskSuggestPhase.Idle);
+            Assert.AreEqual(AiSuggestBroker.Request.Started,
+                AiSuggestBroker.RequestWhenIdle(_a, "k", null, 0f, 0f, _ => { }, method: SelectionMethod.Classic));
+        }
+
         [Test]
         public void RequestWhenIdle_WaitsForOthersAndForTheEmbedding() {
             AiSuggestBroker.Enqueue(_a, "k1", null, 0f, 0f, MaskSuggestGranularity.Auto, _ => { });

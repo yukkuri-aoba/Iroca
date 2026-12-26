@@ -40,7 +40,8 @@ PREFS_KEYS = {
     "Iroca.UpdateCheck.CheckedAtUtc:",   # + Unity のバージョン（+ ":pre"）
     "Iroca.Debug.EnableCapture",
     "Iroca.Debug.MasterEnabled",
-    "Iroca.Debug.MaterialSelection",
+    # 2026-12-25 追加: 新しく作るゾーンを前の選び方にする。開発者向けの "Iroca.Debug.MaterialSelection"(意味が逆)は、移行せずに外した
+    "Iroca.Debug.NewZonesClassic",
     "Iroca.Debug.Mode",
     "Iroca.Debug.SelectedStage",
     "Iroca.Debug.SelectedZone",

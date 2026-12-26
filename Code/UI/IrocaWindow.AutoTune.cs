@@ -312,9 +312,12 @@ namespace Iroca {
             } finally { pixels.Release(); }
         }
 
+        /// <summary>構えているスポイトが塗る相手のゾーンの選び方(新しいゾーンを作るスポイトなら、新しく作るゾーンの既定)。</summary>
+        internal SelectionMethod PickSelectionMethod => SelectionDefaults.Of(FindZoneById(EyedropperZoneId));
+
         /// <summary>
         /// スポイトのボタンを押したとき(設定がオンなら)、クリックの後の待ちを短くするため、AI のモデルの読み込みと元の画像の
-        /// 埋め込みの計算を先に始める。AI が無い・エラー中なら AI の準備はしない(知らせも出さない)。新しい選択なら、AI の有無・
+        /// 埋め込みの計算を先に始める。AI が無い・エラー中なら AI の準備はしない(知らせも出さない)。塗る相手が新しい選択のゾーンなら、AI の有無・
         /// 自動調整の設定に関わらず、領域と素材の地図も背景で作り始める(出来た地図はプレビューと自動調整が使い回す)。
         /// </summary>
         internal void WarmAiForPick() {
@@ -323,8 +326,8 @@ namespace Iroca {
             }
             var svc = MaskSuggestBridge.Service;
             bool aiWanted = AutoTuneOnPick && svc != null && svc.Phase != MaskSuggestPhase.NoModel && svc.Phase != MaskSuggestPhase.Error;
-            // 新しい選択なら、AI が無くても領域と素材の地図の先読みは始める(WarmAiSource の中。旧い選択では何もしない)。
-            if (!aiWanted && !DebugCaptureHooks.UseMaterialSelection) {
+            // 塗る相手が新しい選択のゾーンなら、AI が無くても領域と素材の地図の先読みは始める(WarmAiSource の中)。
+            if (!aiWanted && PickSelectionMethod != SelectionMethod.Material) {
                 return;
             }
             _previewView.WarmAiSource(SourceTexture, aiWanted);

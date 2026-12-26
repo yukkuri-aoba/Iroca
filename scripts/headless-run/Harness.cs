@@ -28,6 +28,9 @@ namespace Iroca {
         // 現在どのテストからも使われていない。test_zones_schema_parity.py の除外リスト参照。
         public float[][] samples { get; set; } = null;
         public float[] target { get; set; } = ZonesJsonDefaults.NewTarget();
+        // 塗る範囲の選び方。"classic" / "material"。空・省略 = 新しく作るゾーンの既定(SelectionDefaults.ForNewZones。
+        // 環境変数 IROCA_MATERIAL_SELECTION で替わる。Main の説明)。
+        public string selectionMethod { get; set; } = ZonesJsonDefaults.SelectionMethod;
         public float tolerance { get; set; } = ZonesJsonDefaults.Tolerance;
         public float valueBlend { get; set; } = ZonesJsonDefaults.ValueBlend;
         public float edgeSoftness { get; set; } = ZonesJsonDefaults.EdgeSoftness;
@@ -56,6 +59,11 @@ namespace Iroca {
         // スポイト位置 [u,v](未指定=null=位置なし)。自動調整の証拠はハーネスでは evidenceMask で
         // 渡すので、ここでは「この位置を含む連結成分は包絡ゲートで落とさない」ためにだけ効く。
         public float[] sampleUV { get; set; } = null;
+        // 新しい選択(selectionMethod = material)だけが読む、素材を絞る値(ColorZone の同じ名前の項目。自動調整が作る)。
+        // 省略・空 = 無し。
+        public float[] materialTube { get; set; } = null;
+        public int[] materialSeenColors { get; set; } = null;
+        public int[] materialSpreadColors { get; set; } = null;
         // ゾーン別の含めるマスク(raw ファイルパス, [int32 w][int32 h][w*h bytes], 1=含める)。
         // 寸法は mask.raw と一致必須。未指定=null=含めるマスクなし。
         // ★ハーネス専用フィールド★ — 製品の含めるマスクは MaskFileStore / プリセット経由で、
@@ -344,6 +352,7 @@ namespace Iroca {
                 name = z.name,
                 enabled = true,
                 mode = SelectionMode.ColorPick,
+                selectionMethod = SelectionDefaults.Parse(z.selectionMethod),
                 sampleColor = Col(z.sample),
                 extraSamples = BuildExtraSamples(z.samples),
                 targetColor = Col(z.target),
@@ -373,6 +382,9 @@ namespace Iroca {
                     ? new Vector2(z.seedUV[0], z.seedUV[1]) : new Vector2(-1f, -1f),
                 sampleUV = (z.sampleUV != null && z.sampleUV.Length >= 2)
                     ? new Vector2(z.sampleUV[0], z.sampleUV[1]) : new Vector2(-1f, -1f),
+                materialTube = z.materialTube?.Length > 0 ? z.materialTube : null,
+                materialSeenColors = z.materialSeenColors?.Length > 0 ? z.materialSeenColors : null,
+                materialSpreadColors = z.materialSpreadColors?.Length > 0 ? z.materialSpreadColors : null,
             };
             zone.EnsureId();
             return zone;
@@ -471,10 +483,18 @@ namespace Iroca {
         public static int Main(string[] args) {
             // --explain <dir>(理由の画像。Harness.Explain.cs)は、どの入口とも一緒に使えるようにここで抜く。
             args = TakeExplainArgs(args);
-            // IROCA_MATERIAL_SELECTION=1: 新しい選択(T5。0.5.0 の作り直し)で動かす。旧と並べて測る切り替え。常駐(--serve)でも
-            // プロセスの間ずっと効くよう、入口を分ける前に読む(常駐の鍵は環境変数ごとなので、旧と新の常駐は別のプロセス)。
-            if (Environment.GetEnvironmentVariable("IROCA_MATERIAL_SELECTION") == "1") {
-                DebugCaptureHooks.UseMaterialSelection = true;
+            // IROCA_MATERIAL_SELECTION: 選び方を書いていないゾーン(zones JSON・--oneshot・--script が作るゾーン)の選び方。
+            // "1" = material(新しい選択)・"0" = classic(旧い選択)。未設定なら製品の既定(SelectionDefaults.ForNewZones)のまま。
+            // 常駐(--serve)でもプロセスの間ずっと効くよう、入口を分ける前に読む(常駐の鍵は環境変数ごとなので、旧と新の常駐は別のプロセス)。
+            string selection = Environment.GetEnvironmentVariable("IROCA_MATERIAL_SELECTION");
+            if (selection == "1") {
+                SelectionDefaults.ForNewZones = SelectionMethod.Material;
+            } else if (selection == "0") {
+                SelectionDefaults.ForNewZones = SelectionMethod.Classic;
+            } else if (!string.IsNullOrEmpty(selection)) {
+                // 書き間違いを既定として測らない。
+                Console.Error.WriteLine($"IROCA_MATERIAL_SELECTION は \"0\" か \"1\"(渡された値: \"{selection}\")");
+                return 2;
             }
             if (Environment.GetEnvironmentVariable("IROCA_TINT") == "0") {
                 DebugCaptureHooks.Tint = false;
@@ -828,7 +848,7 @@ namespace Iroca {
                         pixels, w, h, proxyW, proxyH, proxyScale);
                     // ScheduleProxyPreview と同じく、処理前のプロキシの控えを Core の入力として渡す。
                     var proxyRaw = (Color32[])proxyPixels.Clone();
-                    if (DebugCaptureHooks.UseMaterialSelection && System.Array.IndexOf(args, "--proxy-no-full") < 0) {
+                    if (PixelProcessor.AnyUsesMaterialSelection(zoneList) && System.Array.IndexOf(args, "--proxy-no-full") < 0) {
                         proxyPixels = ProcessProxyLikeProduct(pixels, w, h, proxyPixels, proxyRaw, proxyW, proxyH, masks, zoneList, st,
                             warmMap: System.Array.IndexOf(args, "--proxy-first-call") < 0);
                     } else {
@@ -1374,7 +1394,7 @@ namespace Iroca {
             }
             try {
                 fixed (Color32* fullPx = fullPixels) {
-                    if (warmMap && DebugCaptureHooks.UseMaterialSelection) {
+                    if (warmMap && PixelProcessor.AnyUsesMaterialSelection(zoneList)) {
                         Color32* scenePx = fullPx;
                         fullCache.AcquireScene(w, h, () => new PixelProcessor.MaterialScene(scenePx, w, h)).Dispose();
                         // 製品の確定の処理が控える、ゾーンごとの元の解像度の選択も先に作る(操作中は、元の解像度で一度選んだゾーンだけを
@@ -1383,7 +1403,7 @@ namespace Iroca {
                         var warmStrength = new float[w * h];
                         fixed (float* warmPtr = warmStrength) {
                             foreach (var z in zoneList) {
-                                if (z.enabled && z.mode == SelectionMode.ColorPick) {
+                                if (z.enabled && z.UsesMaterialSelection) {
                                     PixelProcessor.SimulateSelection(fullPx, w, h, z, in warmSettings, masks, null, warmPtr, default, fullCache);
                                 }
                             }
@@ -1391,7 +1411,7 @@ namespace Iroca {
                     }
                     for (int it = 0; it < repeat; it++) {
                         var settings = st.ToRecolorSettings();
-                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, fullCache);
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, fullCache, zoneList);
                         var zones = zoneList;
                         if (it > 0 && varyMode != null) {
                             // 動かす量: tolK = 許容範囲を足す刻み(0.01 の倍数)、colK = 塗り先の色の番号(0 = 元のまま)。
@@ -1656,7 +1676,7 @@ namespace Iroca {
                     var frame = (Color32[])proxyRaw.Clone();
                     fixed (Color32* fullPx = basePixels) {
                         var settings = st.ToRecolorSettings();
-                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, selCache);
+                        var from = PixelProcessor.TryCreateProxyFromFull(fullPx, w, h, in settings, masks, selCache, zoneList);
                         ProcessZones(frame, proxyW, proxyH, masks, zoneList, st, proxySelCache, source: proxyRaw, proxyFrom: from, stats: proxyStats);
                     }
                     masks.Release();
@@ -1677,20 +1697,20 @@ namespace Iroca {
 
         // ─── 選択キャッシュキー(BuildSelectionKey)の網羅性監査 ───
         // ColorZone の各 public フィールドを 1 つずつ摂動し、キーが変化するかを
-        // "SELKEY <field> <0|1>" 行で stdout に出す(摂動不能な型は "?" )。
+        // "SELKEY <field> <0|1>" 行で stdout に出す(摂動不能な型は "?" )。新しい選択の鍵(material: true)は "SELKEY-MATERIAL <field> <0|1>"。
         // どのフィールドが選択に影響すべきかの判定は Python 側テスト
         // (scripts/golden/test_selection_key_audit.py) の分類台帳が行う。
         // フィールド追加時にキーへの反映を忘れると誤ヒット(古い選択のままのプレビュー)に
         // なるため、その取りこぼしを機械検出するのが目的。
         private static int RunSelectionKeyAudit() {
             // 直接呼ぶ(2026-10-27 まで名前の文字列で反射して呼んでいた。改名・引数の変更はコンパイルで分かる)。
-            string KeyOf(ColorZone z) => PixelProcessor.BuildSelectionKey(
+            string KeyOf(ColorZone z, bool material = false) => PixelProcessor.BuildSelectionKey(
                 z, edgeFeather: 0f, aaCleanup: 3, holeFillPasses: 5, holeFillMinNeighbors: 4,
-                relaxedSatMin: 0.02f, maskW: 0, maskH: 0, mixtureBand: false);
+                relaxedSatMin: 0.02f, maskW: 0, maskH: 0, mixtureBand: false, material: material);
 
             var baseline = new ColorZone();
             baseline.extraSamples = new List<Color> { new Color(0.3f, 0.4f, 0.5f, 1f) };
-            string baseKey = KeyOf(baseline);
+            string baseKey = KeyOf(baseline), baseMaterialKey = KeyOf(baseline, material: true);
 
             foreach (var f in typeof(ColorZone).GetFields(
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)) {
@@ -1701,6 +1721,7 @@ namespace Iroca {
                 }
                 bool changed = KeyOf(z) != baseKey;
                 Console.WriteLine($"SELKEY {f.Name} {(changed ? 1 : 0)}");
+                Console.WriteLine($"SELKEY-MATERIAL {f.Name} {(KeyOf(z, material: true) != baseMaterialKey ? 1 : 0)}");
             }
 
             // 派生で選択に効く入力: 塗り先の色と模様保持(valueBlend)はそのものは鍵に入らないが、
@@ -1935,6 +1956,7 @@ namespace Iroca {
                 name = "nativemem",
                 enabled = true,
                 mode = SelectionMode.ColorPick,
+                selectionMethod = SelectionDefaults.ForNewZones,
                 sampleColor = new Color(170 / 255f, 40 / 255f, 40 / 255f),
                 targetColor = new Color(0.2f, 0.4f, 0.9f),
                 tolerance = 0.3f,
@@ -2280,6 +2302,7 @@ namespace Iroca {
                     name = "nativemem2",
                     enabled = true,
                     mode = SelectionMode.ColorPick,
+                    selectionMethod = SelectionDefaults.ForNewZones,
                     sampleColor = new Color(40 / 255f, 170 / 255f, 60 / 255f),
                     targetColor = new Color(0.9f, 0.6f, 0.1f),
                     tolerance = 0.3f,

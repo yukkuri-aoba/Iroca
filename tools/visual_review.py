@@ -86,8 +86,11 @@ for _p in [str(_DEV_SAFE), str(_TESTS)]:
 from regression.fixtures import (
     SUBJECT_REGISTRY,
     array_digest,
+    ensure_harness,
+    env_mark,
     load_cases,
     load_subject_inputs,
+    selection_method,
 )
 
 # --- 出力ディレクトリ ---
@@ -897,6 +900,7 @@ def cmd_snapshot(engine: str = "csharp", source: str = "rev:HEAD", allow_externa
     測っていないか」を確かめる。
     """
     info = _prepare_harness(source, allow_external, "snapshot")
+    selection = _measured_selection()
     st0 = _measured_state(source, info) if info is not None else None
     SNAPSHOT_BEFORE_DIR.mkdir(parents=True, exist_ok=True)
     # 途中で止まった snapshot を、来歴つきの完全なものと取り違えないように、先に古い meta を消す
@@ -955,6 +959,7 @@ def cmd_snapshot(engine: str = "csharp", source: str = "rev:HEAD", allow_externa
         "head": _git_head(),
         "dirty": (rs.code_state("worktree") != rs.code_state(source)) if st0 is not None else None,
         "dll_sha256": info.dll_sha256 if info is not None else None,
+        **selection,
     }
     text = json.dumps(meta, indent=2, ensure_ascii=False)
     SNAPSHOT_META.write_text(text, encoding="utf-8")
@@ -969,7 +974,9 @@ def snapshot_provenance(st: dict) -> dict:
         return {"present": False}
     meta = json.loads(SNAPSHOT_META.read_text(encoding="utf-8"))
     out = {"present": True, "timestamp": meta.get("timestamp"), "source": meta.get("source"),
-           "head": meta.get("head"), "state_digest": meta.get("state_digest")}
+           "head": meta.get("head"), "state_digest": meta.get("state_digest"),
+           # 変更前を撮ったときの選び方と、出力を変える IROCA_* の印(印があれば snapshot_rule が断る)
+           "selection": meta.get("selection"), "env_mark": meta.get("env_mark")}
     snap_state = meta.get("state")
     out["legacy"] = snap_state is None
     out["same_as_compare"] = snap_state == st if snap_state is not None else None
@@ -982,6 +989,7 @@ def snapshot_rule(doc: dict, committed: dict) -> str | None:
 
     - 比較で測った中身がコミット済みの中身(本体と dev_safe の HEAD)と同じなら、HEAD を確かめただけなので通す。
     - snapshot が無いなら、全パネルが「変更前なし」として目視に回っているので通す。
+    - 出荷の既定でない指定(env_mark)で撮った snapshot は、変更前が出荷の出力ではないので断る。
     - 来歴の無い(古い形の)snapshot は、コードが HEAD と同じ比較だけ通す(コードを変えたのに変更前の中身が分からない)。
     - 変更前と同じ中身を測った比較は、変化 0 が何も示さないので断る。
     """
@@ -991,6 +999,9 @@ def snapshot_rule(doc: dict, committed: dict) -> str | None:
     snap = doc.get("snapshot") or {}
     if not snap.get("present"):
         return None
+    if snap.get("env_mark"):
+        return (f"変更前(snapshot)を出荷の既定でない指定で撮っています(選び方 {snap.get('selection')}、印 {snap['env_mark']})。"
+                "IROCA_MATERIAL_SELECTION などの IROCA_* を外して撮り直してください(python tools/visual_review.py snapshot)")
     if snap.get("legacy"):
         if rs.code_part(st) == rs.code_part(committed):
             return None
@@ -1018,9 +1029,17 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     これを見る(時刻は見ない)。
     """
     info = _prepare_harness(source, allow_external, "compare")
+    selection = _measured_selection()
+    if selection["env_mark"]:
+        print(f"[compare] 注意: 出荷の既定でない指定で測っています(選び方 {selection['selection']}、印 {selection['env_mark']})。"
+              "この比較は承認できません(IROCA_MATERIAL_SELECTION などの IROCA_* を外して測り直す)。")
     st0 = _measured_state(source, info) if info is not None else rs.state(source)
     run_id = uuid.uuid4().hex
     snap = snapshot_provenance(st0)
+    if snap.get("present"):
+        print(f"[compare] 変更前の選び方: {snap.get('selection') or '記録なし'}")
+        if snap.get("env_mark"):
+            print(f"[compare] 注意: 変更前を出荷の既定でない指定で撮っています(印 {snap['env_mark']})。この比較は承認できません。")
     if snap.get("legacy"):
         print("[compare] 注意: 変更前(snapshot)の来歴がありません(古い形か外の DLL)。何のコードから撮ったか分からないので、"
               "コードを変えた比較は承認できません(python tools/visual_review.py snapshot で HEAD から撮り直す)。")
@@ -1258,6 +1277,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
 
     CHANGE_SUMMARY_JSON.write_text(
         json.dumps({"generated_at": datetime.now().isoformat(), "run_id": run_id, "cases": change_summary,
+                    **selection,
                     # 選択を使い回さずに測った出力と、回帰が使い回して測った出力(キャッシュにあるもの)の突き合わせ
                     "selection_share_check": {"checked": len(share_checked), "leaks": share_leaks},
                     # 出力の α が入力と違う画素(全ケースを数える。載っているのは違反のあったケースだけ)
@@ -1343,6 +1363,12 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     workflow_review.generate(measured={"source": source, "state": st0, "run_id": run_id, "snapshot": snap})
 
 
+def _measured_selection() -> dict:
+    """測る DLL が使う塗る範囲の選び方と、出力を変える IROCA_* の印(空なら出荷の既定のまま)。結果の控えに残す。"""
+    dll = ensure_harness()
+    return {"selection": selection_method(dll), "env_mark": env_mark(dll)}
+
+
 def _json_default(v):
     if isinstance(v, np.generic):
         return v.item()
@@ -1389,6 +1415,9 @@ def summary_blockers(summary: dict, expected_ids: list[str]) -> list[str]:
     空なら止めない。マスク契約・α・選択の使い回しは cmd_approve が別に見る。
     """
     problems = []
+    if summary.get("env_mark"):
+        problems.append(f"出荷の既定でない指定で測った比較です(選び方 {summary.get('selection')}、印 {summary['env_mark']})。"
+                        "IROCA_MATERIAL_SELECTION などの IROCA_* を外して compare をやり直してください")
     conds = summary.get("conditions")
     if conds is None:
         return ["どの状態で塗ったか(conditions)の記録がありません。compare をやり直してください"]

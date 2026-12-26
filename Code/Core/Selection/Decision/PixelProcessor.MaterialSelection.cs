@@ -787,20 +787,24 @@ namespace Iroca
 
         /// <summary>
         /// 操作中の処理を、元の解像度の選択で行えるなら <see cref="ProxyFromFull"/> を作る(行えなければ null = 縮小した画像で選ぶ今の道)。
-        /// 行える条件: 新しい選択が有効で、元の解像度の領域・素材の地図を <paramref name="cache"/> が既に持っている
+        /// 行える条件: <paramref name="zones"/> に新しい選択のゾーンがあり、元の解像度の領域・素材の地図を <paramref name="cache"/> が既に持っている
         /// (確定の処理か自動調整の受け渡しが作ったもの)。地図が無い最初の 1 回は縮小の道で出し、操作を止めない(元の解像度の地図を
         /// 作ると 4K で 0.4〜1.1 秒かかる)。地図ができた次の回から切り替わる。地図があっても、元の解像度で一度も選んでいないゾーンは
         /// そのゾーンだけ縮小の道で選ぶ(<see cref="RunMaterialSelection"/>。元の解像度の選択を終えるまで、操作を止めない)。作った物が指す画素・マスクの持ち主は呼び出し側で、
         /// 操作中の処理が返るまで保つこと(ここでは参照を足さない)。
         /// </summary>
         internal static ProxyFromFull TryCreateProxyFromFull(Color32* pixels, int w, int h, in RecolorSettings settings,
-            MaskSnapshot masks, SelectionCache cache)
+            MaskSnapshot masks, SelectionCache cache, List<ColorZone> zones)
         {
-            if (!DebugCaptureHooks.UseMaterialSelection || pixels == null || cache == null || !cache.HasScene(w, h)) {
+            if (pixels == null || cache == null || !AnyUsesMaterialSelection(zones) || !cache.HasScene(w, h)) {
                 return null;
             }
             return new ProxyFromFull { Pixels = pixels, W = w, H = h, Settings = settings, Masks = masks, Cache = cache };
         }
+
+        /// <summary>新しい選択のゾーンが 1 つでもあるか(切ってあるゾーンは数えない)。</summary>
+        internal static bool AnyUsesMaterialSelection(List<ColorZone> zones) =>
+            zones != null && zones.Exists(z => z != null && z.enabled && z.UsesMaterialSelection);
 
         /// <summary>
         /// 元の解像度で選択を決め(<see cref="SimulateSelection"/>。確定の処理と同じ道・同じ強度)、縮小した画素の強さにする

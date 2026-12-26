@@ -201,20 +201,37 @@ namespace Iroca {
                 return false;
             }
             var expectedSample = r.hasNormalizedSample ? r.normalizedSample : input.sample;
+            if (r.material != null) {
+                // 新しい選択の自動調整は、素材の管と提案に見えた色も書く。どれも同じでないと、書き出しの値は再導出した値と言えない。
+                expectedSample = r.material.sampleColor;
+                if (!SameValues(zone.materialTube, r.material.tube)
+                    || !SameValues(zone.materialSeenColors, r.material.seenColors)
+                    || !SameValues(zone.materialSpreadColors, r.material.spreadColors)) {
+                    return false;
+                }
+            }
             int autoCount = r.autoSamples != null ? r.autoSamples.Count : 0;
             return ParamEq(zone.sampleColor.r, expectedSample.r) && ParamEq(zone.sampleColor.g, expectedSample.g)
                 && ParamEq(zone.sampleColor.b, expectedSample.b)
                 && (zone.extraSamples != null ? zone.extraSamples.Count : 0) == autoCount;
         }
 
+        // 配列の値が同じか。null と空は同じ「無し」(JsonUtility と Unity の Undo は、null の配列を空にして戻す)。
+        private static bool SameValues<T>(T[] a, T[] b) where T : System.IEquatable<T> =>
+            System.MemoryExtensions.SequenceEqual(new System.ReadOnlySpan<T>(a), new System.ReadOnlySpan<T>(b));
+
         /// <summary>
         /// 導出パラメータだけが自動調整の適用値のままか（サンプル色・内部サンプルは見ない）。
+        /// 新しい選択の結果(<see cref="ZoneAutoTuner.TuneResult.material"/>)は、手で動かせる許容範囲と模様保持を比べる。
         /// 上書き確認は「パラメータを手で変えたか」だけを問うので、色を取り直しただけの
         /// ゾーンまで手調整扱いにしないよう、サンプル側の一致とは分けて判定する。
         /// </summary>
         internal static bool ValuesIntact(ColorZone zone, ZoneAutoTuner.TuneResult r) {
             if (zone == null) {
                 return false;
+            }
+            if (r.material != null) {
+                return ParamEq(zone.tolerance, r.material.tolerance) && ParamEq(zone.valueBlend, r.material.valueBlend);
             }
             return ParamEq(zone.tolerance, r.tolerance)
                 && ParamEq(zone.saturationStrictness, r.saturationStrictness)
@@ -261,6 +278,7 @@ namespace Iroca {
                 // 塗り先を変えて模様保持を導き直した(ZoneEdits.SetTarget)ゾーンも、手で触っていない。
                 if (zone.ValueBlendIsDerived) {
                     applied.valueBlend = zone.valueBlend;
+                    applied.material = applied.material?.WithValueBlend(zone.valueBlend);
                 }
                 if (ValuesIntact(zone, applied) || ValuesIntact(zone, IslandCleared(applied))) {
                     return true;
@@ -586,7 +604,7 @@ namespace Iroca {
             private void RequestEvidence() {
                 var ask = _flow.Ask;
                 var r = AiSuggestBroker.RequestWhenIdle(this, _sourceKey, _flow.Pixels,
-                    ask.U, ask.V, OnEvidence, GranularityOf(ask), MaskSuggestUse.Evidence);
+                    ask.U, ask.V, OnEvidence, GranularityOf(ask), MaskSuggestUse.Evidence, _flow.Zone.selectionMethod);
                 switch (r) {
                     case AiSuggestBroker.Request.Started:
                         _requested = true;
@@ -759,7 +777,7 @@ namespace Iroca {
                 _requestingLeak = true;
                 try {
                     r = AiSuggestBroker.RequestWhenIdle(this, _sourceKey, _flow.Pixels, ask.U, ask.V,
-                        p => OnLeakProposal(ticket, p), GranularityOf(ask), MaskSuggestUse.Evidence);
+                        p => OnLeakProposal(ticket, p), GranularityOf(ask), MaskSuggestUse.Evidence, _flow.Zone.selectionMethod);
                 } finally {
                     _requestingLeak = false;
                 }

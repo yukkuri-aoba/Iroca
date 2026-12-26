@@ -702,74 +702,69 @@ namespace Iroca {
             CheckShrinkMatchesDefinition(Check);
             CheckCancelledDrag(Check);
             CheckMixtureOrder(Check);
+            CheckSelectionMethodOfZones(Check);
             CheckDecisionBelongsToItsMap(Check);
 
             // 操作中(縮小)と確定が一致する: 元の解像度の地図があるときは、操作中の選択を元の解像度で決めて縮小の画素へ写す
             // (ProxyFromFull)。地図が無いときは作らない(null = 縮小の道。最初の 1 回)。同じ画像・同じゾーンで、操作中の変化画素が
             // 確定の出力を同じ縮小の鎖で縮めたものの変化画素と、縮小の道より近く、IoU 0.95 以上で重なる。
             {
-                bool prevFlag = DebugCaptureHooks.UseMaterialSelection;
-                DebugCaptureHooks.UseMaterialSelection = true;
-                try {
-                    var zone = new ColorZone { name = "pf", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
-                        sampleColor = new Color(30f / 255f, 30f / 255f, 200f / 255f, 1f), targetColor = new Color(0.9f, 0.6f, 0.1f, 1f),
-                        sampleUV = new Vector2(0.05f, 0.01f) };
-                    zone.EnsureId();
-                    var zones = new List<ColorZone> { zone };
-                    var settings = new SettingsCfg().ToRecolorSettings();
-                    PixelProcessor.ComputeFitSize(GlintSize, GlintSize, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float pscale);
-                    var fullOut = (Color32[])glintImage.Clone();
-                    PixelProcessor.ProcessPixelsArray(fullOut, GlintSize, GlintSize, null, zones, settings, default);
-                    var fullSmall = PixelProcessor.BoxDownsample(fullOut, GlintSize, GlintSize, pw, ph, pscale);
-                    var rawSmall = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
-                    static bool Differs(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b))) > 2;
-                    double IouOf(Color32[] proxyOut) {
-                        long inter = 0, uni = 0;
-                        for (int i = 0; i < rawSmall.Length; i++) {
-                            bool pc = Differs(proxyOut[i], rawSmall[i]), fc = Differs(fullSmall[i], rawSmall[i]);
-                            if (pc && fc) { inter++; }
-                            if (pc || fc) { uni++; }
-                        }
-                        return uni == 0 ? 1.0 : inter / (double)uni;
+                var zone = new ColorZone { name = "pf", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, tolerance = ZonesJsonDefaults.Tolerance,
+                    sampleColor = new Color(30f / 255f, 30f / 255f, 200f / 255f, 1f), targetColor = new Color(0.9f, 0.6f, 0.1f, 1f),
+                    sampleUV = new Vector2(0.05f, 0.01f) };
+                zone.EnsureId();
+                var zones = new List<ColorZone> { zone };
+                var settings = new SettingsCfg().ToRecolorSettings();
+                PixelProcessor.ComputeFitSize(GlintSize, GlintSize, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float pscale);
+                var fullOut = (Color32[])glintImage.Clone();
+                PixelProcessor.ProcessPixelsArray(fullOut, GlintSize, GlintSize, null, zones, settings, default);
+                var fullSmall = PixelProcessor.BoxDownsample(fullOut, GlintSize, GlintSize, pw, ph, pscale);
+                var rawSmall = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
+                static bool Differs(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b))) > 2;
+                double IouOf(Color32[] proxyOut) {
+                    long inter = 0, uni = 0;
+                    for (int i = 0; i < rawSmall.Length; i++) {
+                        bool pc = Differs(proxyOut[i], rawSmall[i]), fc = Differs(fullSmall[i], rawSmall[i]);
+                        if (pc && fc) { inter++; }
+                        if (pc || fc) { uni++; }
                     }
-                    var cache = new SelectionCache();
-                    var cold = new List<double>();
-                    fixed (Color32* fp = glintImage) {
-                        var st = settings;
-                        Check(PixelProcessor.TryCreateProxyFromFull(fp, GlintSize, GlintSize, in st, null, cache) == null,
-                            "操作中: 元の解像度の地図が無い最初の 1 回は作らない(縮小の道)");
-                        var plain = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
-                        PixelProcessor.ProcessPixelsArray(plain, pw, ph, null, zones, settings, default, sourcePixels: rawSmall);
-                        double iouPlain = IouOf(plain);
-                        Color32* scenePx = fp;
-                        cache.AcquireScene(GlintSize, GlintSize, () => new PixelProcessor.MaterialScene(scenePx, GlintSize, GlintSize)).Dispose();
-                        var from = PixelProcessor.TryCreateProxyFromFull(fp, GlintSize, GlintSize, in st, null, cache);
-                        Check(from != null, "操作中: 元の解像度の地図があれば元の解像度で選ぶ");
-                        // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の道で先に出す(同じ出力)。
-                        var firstTime = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
-                        PixelProcessor.ProcessPixelsArray(firstTime, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
-                        int unequal = 0;
-                        for (int i = 0; i < plain.Length; i++) {
-                            if (plain[i].r != firstTime[i].r || plain[i].g != firstTime[i].g || plain[i].b != firstTime[i].b || plain[i].a != firstTime[i].a) {
-                                unequal++;
-                            }
-                        }
-                        Check(unequal == 0, $"操作中: 元の解像度で一度も選んでいないゾーンは、縮小の道と同じ出力(違う画素 {unequal})");
-                        // 元の解像度で一度選ぶと(確定の処理が控える)、次からは元の解像度で選んで縮める。
-                        var fullSel = new float[GlintSize * GlintSize];
-                        fixed (float* fullSelPtr = fullSel) {
-                            PixelProcessor.SimulateSelection(fp, GlintSize, GlintSize, zone, in st, null, null, fullSelPtr, default, cache);
-                        }
-                        var viaFull = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
-                        PixelProcessor.ProcessPixelsArray(viaFull, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
-                        double iouFull = IouOf(viaFull);
-                        Check(iouFull >= 0.95, $"操作中(元の解像度の選択)と確定の変化画素が IoU 0.95 以上で重なる({iouFull:F3})");
-                        Check(iouFull >= iouPlain - 1e-9, $"元の解像度の選択は、縮小の道より確定から遠くならない({iouFull:F3} / {iouPlain:F3})");
-                    }
-                    cache.Dispose();
-                } finally {
-                    DebugCaptureHooks.UseMaterialSelection = prevFlag;
+                    return uni == 0 ? 1.0 : inter / (double)uni;
                 }
+                var cache = new SelectionCache();
+                var cold = new List<double>();
+                fixed (Color32* fp = glintImage) {
+                    var st = settings;
+                    Check(PixelProcessor.TryCreateProxyFromFull(fp, GlintSize, GlintSize, in st, null, cache, zones) == null,
+                        "操作中: 元の解像度の地図が無い最初の 1 回は作らない(縮小の道)");
+                    var plain = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
+                    PixelProcessor.ProcessPixelsArray(plain, pw, ph, null, zones, settings, default, sourcePixels: rawSmall);
+                    double iouPlain = IouOf(plain);
+                    Color32* scenePx = fp;
+                    cache.AcquireScene(GlintSize, GlintSize, () => new PixelProcessor.MaterialScene(scenePx, GlintSize, GlintSize)).Dispose();
+                    var from = PixelProcessor.TryCreateProxyFromFull(fp, GlintSize, GlintSize, in st, null, cache, zones);
+                    Check(from != null, "操作中: 元の解像度の地図があれば元の解像度で選ぶ");
+                    // 地図があっても、このゾーンを元の解像度で一度も選んでいない最初の 1 回は、縮小の道で先に出す(同じ出力)。
+                    var firstTime = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
+                    PixelProcessor.ProcessPixelsArray(firstTime, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
+                    int unequal = 0;
+                    for (int i = 0; i < plain.Length; i++) {
+                        if (plain[i].r != firstTime[i].r || plain[i].g != firstTime[i].g || plain[i].b != firstTime[i].b || plain[i].a != firstTime[i].a) {
+                            unequal++;
+                        }
+                    }
+                    Check(unequal == 0, $"操作中: 元の解像度で一度も選んでいないゾーンは、縮小の道と同じ出力(違う画素 {unequal})");
+                    // 元の解像度で一度選ぶと(確定の処理が控える)、次からは元の解像度で選んで縮める。
+                    var fullSel = new float[GlintSize * GlintSize];
+                    fixed (float* fullSelPtr = fullSel) {
+                        PixelProcessor.SimulateSelection(fp, GlintSize, GlintSize, zone, in st, null, null, fullSelPtr, default, cache);
+                    }
+                    var viaFull = PixelProcessor.BoxDownsample(glintImage, GlintSize, GlintSize, pw, ph, pscale);
+                    PixelProcessor.ProcessPixelsArray(viaFull, pw, ph, null, zones, settings, default, sourcePixels: rawSmall, proxyFrom: from);
+                    double iouFull = IouOf(viaFull);
+                    Check(iouFull >= 0.95, $"操作中(元の解像度の選択)と確定の変化画素が IoU 0.95 以上で重なる({iouFull:F3})");
+                    Check(iouFull >= iouPlain - 1e-9, $"元の解像度の選択は、縮小の道より確定から遠くならない({iouFull:F3} / {iouPlain:F3})");
+                }
+                cache.Dispose();
             }
 
             // 追跡: 管の段(明度の端・無彩の守り・広げる)。記録ありでも選択は同じ
@@ -886,14 +881,13 @@ namespace Iroca {
                     }
                 }
                 var tz = new ColorZone {
-                    name = "tint", enabled = true, mode = SelectionMode.ColorPick,
+                    name = "tint", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material,
                     sampleColor = new Color(30f / 255f, 30f / 255f, 200f / 255f, 1f), targetColor = new Color(0.9f, 0.5f, 0.1f),
                     tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(0.05f, 0.5f),
                 };
                 tz.EnsureId();
-                bool savedMaterial = DebugCaptureHooks.UseMaterialSelection, savedTint = DebugCaptureHooks.Tint;
+                bool savedTint = DebugCaptureHooks.Tint;
                 try {
-                    DebugCaptureHooks.UseMaterialSelection = true;
                     DebugCaptureHooks.Tint = true;
                     var tpx = (Color32[])tintImage.Clone();
                     PixelProcessor.ProcessPixelsArray(tpx, T, T, null, new List<ColorZone> { tz }, new SettingsCfg().ToRecolorSettings(), default);
@@ -909,7 +903,6 @@ namespace Iroca {
                     bool near = Math.Abs(midOut.r - eR) <= 2.0 && Math.Abs(midOut.g - eG) <= 2.0 && Math.Abs(midOut.b - eB) <= 2.0;
                     Check(near, $"囲まれた中間の点は、混ざっている割合 s={sExp:F3} だけ動く(期待 ({eR:F1}, {eG:F1}, {eB:F1})・出力 ({midOut.r}, {midOut.g}, {midOut.b}))");
                 } finally {
-                    DebugCaptureHooks.UseMaterialSelection = savedMaterial;
                     DebugCaptureHooks.Tint = savedTint;
                 }
             }
@@ -1587,105 +1580,99 @@ namespace Iroca {
                     image[y * N + x] = new Color32(255, 0, 0, 255);
                 }
             }
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
-            DebugCaptureHooks.UseMaterialSelection = true;
-            try {
-                var zone = new ColorZone { name = "map", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
-                    sampleColor = new Color(1f, 0f, 0f, 1f), targetColor = new Color(0.1f, 0.7f, 0.3f, 1f), sampleUV = new Vector2(511.5f / N, 511.5f / N) };
-                zone.EnsureId();
-                var zones = new List<ColorZone> { zone };
-                var settings = new SettingsCfg().ToRecolorSettings();
-                PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
-                var small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale);
-                // 絵は、素材の中に濃淡・ツヤ・淡い柄のあるもの(glintImage と同じ色の並び)と、いまの平塗りの 2 つ。
-                int picked = 0;
-                // つまみで広げる前までの選び方を使い回しても、最初から求めたのと同じこと(MaterialMap.Unwidened。広げる段より前で許容範囲を読む段が増えると、ここで食い違う)。
-                bool reusedSame = true, choiceShared = true;
-                int reused = 0, sharedChoices = 0;
-                foreach (var (picture, size) in new[] { (image, N), (ShadedCloth(), 256) }) {
-                    fixed (Color32* pp = picture) {
-                        using var scene = new PixelProcessor.MaterialScene(pp, size, size);
-                        for (int k = 0; k < 12; k++) {
-                            var at = zone.Clone();
-                            at.sampleUV = new Vector2((k % 4 + 0.5f) / 4f, (k / 4 + 0.5f) / 3f);
-                            PreviewCoords.UvToPixel(at.sampleUV.x, at.sampleUV.y, size, size, out int px0, out int py0);
-                            Color32 c = picture[py0 * size + px0];
-                            at.sampleColor = new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
-                            at.useFloodFill = k % 3 == 0;
-                            at.seedUV = at.sampleUV;
-                            picked += Array.FindAll(scene.Materials.SelectedRegions(at, size, size), v => v).Length;
-                            // つまみを上げて戻す手。管のあるゾーン(自動調整の後)と、無いゾーン。
-                            foreach (bool tube in new[] { false, true }) {
-                                if (tube) {
-                                    PixelProcessor.TuneZoneByMaterial(pp, size, size, at, null, 0, 0);
-                                }
-                                MaterialMap.Unwidened held = null;
-                                PixelProcessor.MaterialScene.RegionChoice last = null;
-                                foreach (float t in new[] { 0.2f, 0.21f, 0.3f, 0.45f, 0.7f, 1f, 0.55f, 0.24f, 0.3f, 0.1f, 0.02f, 0.15f, 0.05f, 0.1f, 0.25f, 0.1f }) {
-                                    at.tolerance = t;
-                                    MaterialMap.Unwidened before = held, fresh = null;
-                                    bool[] got = scene.Materials.SelectedRegions(at, size, size, ref held), all = scene.Materials.SelectedRegions(at, size, size, ref fresh);
-                                    reused += before == held ? 1 : 0;
-                                    reusedSame &= got.AsSpan().SequenceEqual(all) && held.GlintDecisive.AsSpan().SequenceEqual(fresh.GlintDecisive) && held.Glints.AsSpan().SequenceEqual(fresh.Glints);
-                                    var choice = scene.ChooseRegions($"{k}{tube}", at);
-                                    choiceShared &= choice.BeforeTint.AsSpan().SequenceEqual(all) && choice.Glints.AsSpan().SequenceEqual(fresh.Glints);
-                                    sharedChoices += choice == last ? 1 : 0;
-                                    last = choice;
-                                }
+            var zone = new ColorZone { name = "map", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, tolerance = ZonesJsonDefaults.Tolerance,
+                sampleColor = new Color(1f, 0f, 0f, 1f), targetColor = new Color(0.1f, 0.7f, 0.3f, 1f), sampleUV = new Vector2(511.5f / N, 511.5f / N) };
+            zone.EnsureId();
+            var zones = new List<ColorZone> { zone };
+            var settings = new SettingsCfg().ToRecolorSettings();
+            PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+            var small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale);
+            // 絵は、素材の中に濃淡・ツヤ・淡い柄のあるもの(glintImage と同じ色の並び)と、いまの平塗りの 2 つ。
+            int picked = 0;
+            // つまみで広げる前までの選び方を使い回しても、最初から求めたのと同じこと(MaterialMap.Unwidened。広げる段より前で許容範囲を読む段が増えると、ここで食い違う)。
+            bool reusedSame = true, choiceShared = true;
+            int reused = 0, sharedChoices = 0;
+            foreach (var (picture, size) in new[] { (image, N), (ShadedCloth(), 256) }) {
+                fixed (Color32* pp = picture) {
+                    using var scene = new PixelProcessor.MaterialScene(pp, size, size);
+                    for (int k = 0; k < 12; k++) {
+                        var at = zone.Clone();
+                        at.sampleUV = new Vector2((k % 4 + 0.5f) / 4f, (k / 4 + 0.5f) / 3f);
+                        PreviewCoords.UvToPixel(at.sampleUV.x, at.sampleUV.y, size, size, out int px0, out int py0);
+                        Color32 c = picture[py0 * size + px0];
+                        at.sampleColor = new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
+                        at.useFloodFill = k % 3 == 0;
+                        at.seedUV = at.sampleUV;
+                        picked += Array.FindAll(scene.Materials.SelectedRegions(at, size, size), v => v).Length;
+                        // つまみを上げて戻す手。管のあるゾーン(自動調整の後)と、無いゾーン。
+                        foreach (bool tube in new[] { false, true }) {
+                            if (tube) {
+                                PixelProcessor.TuneZoneByMaterial(pp, size, size, at, null, 0, 0);
+                            }
+                            MaterialMap.Unwidened held = null;
+                            PixelProcessor.MaterialScene.RegionChoice last = null;
+                            foreach (float t in new[] { 0.2f, 0.21f, 0.3f, 0.45f, 0.7f, 1f, 0.55f, 0.24f, 0.3f, 0.1f, 0.02f, 0.15f, 0.05f, 0.1f, 0.25f, 0.1f }) {
+                                at.tolerance = t;
+                                MaterialMap.Unwidened before = held, fresh = null;
+                                bool[] got = scene.Materials.SelectedRegions(at, size, size, ref held), all = scene.Materials.SelectedRegions(at, size, size, ref fresh);
+                                reused += before == held ? 1 : 0;
+                                reusedSame &= got.AsSpan().SequenceEqual(all) && held.GlintDecisive.AsSpan().SequenceEqual(fresh.GlintDecisive) && held.Glints.AsSpan().SequenceEqual(fresh.Glints);
+                                var choice = scene.ChooseRegions($"{k}{tube}", at);
+                                choiceShared &= choice.BeforeTint.AsSpan().SequenceEqual(all) && choice.Glints.AsSpan().SequenceEqual(fresh.Glints);
+                                sharedChoices += choice == last ? 1 : 0;
+                                last = choice;
                             }
                         }
                     }
                 }
-                check(picked > 100 && reusedSame && choiceShared && reused > 100 && sharedChoices > 20,
-                    $"材料と地図: つまみで広げる前までの選び方を使い回しても同じ(使い回し {reused}・選び方の共有 {sharedChoices})");
-                using var full = new SelectionCache();
-                using var proxy = new SelectionCache();
-                fixed (Color32* px = image) {
-                    Color32* source = px;
-                    PixelProcessor.ProcessPixelsArray((Color32[])small.Clone(), pw, ph, null, zones, settings, default, selectionCache: proxy, sourcePixels: small);
-                    PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
-                    int[] hits = new int[2];
-                    bool same = true;
-                    Color32[] Drag(SelectionCache cache) {
-                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, full);
-                        var o = (Color32[])small.Clone();
-                        PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, default, selectionCache: cache, sourcePixels: small, proxyFrom: from);
-                        return o;
-                    }
-                    for (int step = 0; step < 2; step++) {
-                        zone.tolerance += 0.01f;
-                        int before = proxy.DecisionHits;
-                        var kept = Drag(proxy);
-                        hits[step] = proxy.DecisionHits - before;
-                        var fresh = Drag(null);
-                        for (int i = 0; i < kept.Length; i++) {
-                            same &= kept[i].r == fresh[i].r && kept[i].g == fresh[i].g && kept[i].b == fresh[i].b && kept[i].a == fresh[i].a;
-                        }
-                    }
-                    check(hits[1] == 1, $"材料と地図: 前提: 元の解像度で決めた項目は、次の手で使い回す({hits[1]})");
-                    check(hits[0] == 0, $"材料と地図: 縮小した画像の地図で決めた項目を、元の解像度の選択として使い回さない({hits[0]})");
-                    check(same, "材料と地図: 使い回しても、最初から求めた出力と同じ");
-                    // 確定した選択を縮めて控えた項目も、選択を決めた材料を持つ(次の手で、決めた領域が同じだと分かる)。
-                    using var after = new SelectionCache();
-                    float confirmed = zone.tolerance;
-                    PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
-                    int[] hit = new int[2];
-                    bool sameAfter = true;
-                    for (int step = 0; step < 2; step++) {
-                        zone.tolerance = confirmed + 0.01f * step;
-                        int before = after.DecisionHits;
-                        var kept = Drag(after);
-                        hit[step] = after.DecisionHits - before;
-                        var fresh = Drag(null);
-                        for (int i = 0; i < kept.Length; i++) {
-                            sameAfter &= kept[i].r == fresh[i].r && kept[i].g == fresh[i].g && kept[i].b == fresh[i].b && kept[i].a == fresh[i].a;
-                        }
-                    }
-                    check(hit[0] == 0 && hit[1] == 1, $"材料と地図: 確定した選択を縮めた項目は、決めた材料を持ち、次の手で使い回す({hit[0]}・{hit[1]})");
-                    check(sameAfter, "材料と地図: 確定した選択の材料を使い回しても、最初から求めた出力と同じ");
+            }
+            check(picked > 100 && reusedSame && choiceShared && reused > 100 && sharedChoices > 20,
+                $"材料と地図: つまみで広げる前までの選び方を使い回しても同じ(使い回し {reused}・選び方の共有 {sharedChoices})");
+            using var full = new SelectionCache();
+            using var proxy = new SelectionCache();
+            fixed (Color32* px = image) {
+                Color32* source = px;
+                PixelProcessor.ProcessPixelsArray((Color32[])small.Clone(), pw, ph, null, zones, settings, default, selectionCache: proxy, sourcePixels: small);
+                PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
+                int[] hits = new int[2];
+                bool same = true;
+                Color32[] Drag(SelectionCache cache) {
+                    var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, full, zones);
+                    var o = (Color32[])small.Clone();
+                    PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, default, selectionCache: cache, sourcePixels: small, proxyFrom: from);
+                    return o;
                 }
-            } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
+                for (int step = 0; step < 2; step++) {
+                    zone.tolerance += 0.01f;
+                    int before = proxy.DecisionHits;
+                    var kept = Drag(proxy);
+                    hits[step] = proxy.DecisionHits - before;
+                    var fresh = Drag(null);
+                    for (int i = 0; i < kept.Length; i++) {
+                        same &= kept[i].r == fresh[i].r && kept[i].g == fresh[i].g && kept[i].b == fresh[i].b && kept[i].a == fresh[i].a;
+                    }
+                }
+                check(hits[1] == 1, $"材料と地図: 前提: 元の解像度で決めた項目は、次の手で使い回す({hits[1]})");
+                check(hits[0] == 0, $"材料と地図: 縮小した画像の地図で決めた項目を、元の解像度の選択として使い回さない({hits[0]})");
+                check(same, "材料と地図: 使い回しても、最初から求めた出力と同じ");
+                // 確定した選択を縮めて控えた項目も、選択を決めた材料を持つ(次の手で、決めた領域が同じだと分かる)。
+                using var after = new SelectionCache();
+                float confirmed = zone.tolerance;
+                PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
+                int[] hit = new int[2];
+                bool sameAfter = true;
+                for (int step = 0; step < 2; step++) {
+                    zone.tolerance = confirmed + 0.01f * step;
+                    int before = after.DecisionHits;
+                    var kept = Drag(after);
+                    hit[step] = after.DecisionHits - before;
+                    var fresh = Drag(null);
+                    for (int i = 0; i < kept.Length; i++) {
+                        sameAfter &= kept[i].r == fresh[i].r && kept[i].g == fresh[i].g && kept[i].b == fresh[i].b && kept[i].a == fresh[i].a;
+                    }
+                }
+                check(hit[0] == 0 && hit[1] == 1, $"材料と地図: 確定した選択を縮めた項目は、決めた材料を持ち、次の手で使い回す({hit[0]}・{hit[1]})");
+                check(sameAfter, "材料と地図: 確定した選択の材料を使い回しても、最初から求めた出力と同じ");
             }
         }
 
@@ -1712,13 +1699,12 @@ namespace Iroca {
             GC.WaitForPendingFinalizers();
             long live = IrocaNativeMemory.LiveBytesOf(NativeUsage.Selection);
             int finalized = IrocaNativeMemory.FinalizedCount(NativeUsage.Selection);
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
-            DebugCaptureHooks.UseMaterialSelection = true;
             int cancelled = 0;
             bool same = true;
             var seen = new HashSet<int>();
-            try {
-                var zone = new ColorZone { name = "drag", enabled = true, mode = SelectionMode.ColorPick, tolerance = ZonesJsonDefaults.Tolerance,
+            // 選択キャッシュは、このブロックを抜けるときに手放す(手放した後の量を下で見る)。
+            {
+                var zone = new ColorZone { name = "drag", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, tolerance = ZonesJsonDefaults.Tolerance,
                     targetColor = new Color(0.1f, 0.7f, 0.3f, 1f), sampleUV = new Vector2(0.4f, 0.4f) };
                 PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, N, N, out int clickX, out int clickY);
                 Color32 clicked = image[clickY * N + clickX];
@@ -1736,7 +1722,7 @@ namespace Iroca {
                     Color32* source = px;
                     PixelProcessor.ProcessPixelsArray((Color32[])image.Clone(), N, N, null, zones, settings, default, selectionCache: full, sourcePixels: image);
                     Color32[] Drag(SelectionCache fullCache, SelectionCache cache, System.Threading.CancellationToken ct) {
-                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, fullCache);
+                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, null, fullCache, zones);
                         var o = (Color32[])small.Clone();
                         PixelProcessor.ProcessPixelsArray(o, pw, ph, null, zones, settings, ct, selectionCache: cache, sourcePixels: small, proxyFrom: from);
                         return o;
@@ -1799,8 +1785,6 @@ namespace Iroca {
                         seen.Add(painted);
                     }
                 }
-            } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
             }
             check(cancelled >= 19 && seen.Count > 6, $"取り消したコマ: 前提: 途中で取り消したコマ({cancelled})と、塗る範囲の違う手({seen.Count} 通り)が出る");
             check(same, "取り消したコマ: 次のコマが、控えの無い状態から求めた出力と 1 ビットも違わない");

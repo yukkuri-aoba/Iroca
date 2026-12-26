@@ -42,6 +42,8 @@ namespace Iroca.EditorTests {
             var z = EditingSession.NewZone(new System.Collections.Generic.List<ColorZone>());
             z.sampleColor = new Color32(185, 30, 30, 255);
             z.sampleColorSet = true;
+            // ここは旧い選択の解析(ZoneAutoTuner.Analyze)の模様保持を見る。新しい選択の分は下の 1 件。
+            z.selectionMethod = SelectionMethod.Classic;
             z.EnsureId();
             return z;
         }
@@ -70,6 +72,29 @@ namespace Iroca.EditorTests {
             // 色の欄から選んでも同じ(ウィンドウ・--script の set)。
             ZoneEdits.SetTargetFromField(later, Color.white);
             Assert.AreEqual(ZoneAutoTuner.ValueBlendFor(later.sampleColor, Color.white), later.valueBlend);
+        }
+
+        // 新しい選択の自動調整でも、塗り先を後から選んで同じ模様保持になる。
+        [Test]
+        public unsafe void TargetAfterAMaterialAutoTune_GivesTheSameValueBlendAsTargetFirst() {
+            ColorZone MaterialZone() {
+                var z = RedZone();
+                z.selectionMethod = SelectionMethod.Material;
+                return z;
+            }
+            void TuneByMaterial(ColorZone z) => ZoneAutoTuner.AnalyzeByMaterial(_pixels.Ptr, W, H, z.Clone(), null, 0, 0,
+                CancellationToken.None).ApplyTo(z);
+
+            var first = MaterialZone();
+            ZoneEdits.SetTarget(first, Dark);
+            TuneByMaterial(first);
+
+            var later = MaterialZone();
+            TuneByMaterial(later);
+            Assume.That(later.valueBlend, Is.Not.EqualTo(first.valueBlend), "テストの前提: 白で調整すると模様保持が違う");
+            ZoneEdits.SetTarget(later, Dark);
+            Assert.AreEqual(first.valueBlend, later.valueBlend, "塗り先を選んだ後に模様保持を導き直していない");
+            Assert.IsTrue(later.ValueBlendIsDerived);
         }
 
         [Test]
@@ -234,6 +259,24 @@ namespace Iroca.EditorTests {
 
         private static Vector2 UvAt(int x, int y) => new Vector2((x + 0.5f) / W, (y + 0.5f) / H);
 
+        // 自動調整の結果がゾーンに入っているか。新しい選択はスポイト位置を素材の領域へ移すことがあるので、位置は結果の値と比べる。
+        private static void AssertTuned(ColorZone zone, AutoTuneService.Run run, Vector2 clickedUv, string message) {
+            var material = run.Result.material;
+            if (material == null) {
+                Assert.AreEqual(clickedUv, zone.sampleUV, message + ": スポイトの位置");
+                Assert.IsTrue(AutoTuneService.ValuesIntact(zone, run.Result), message);
+                return;
+            }
+            Assert.AreEqual(material.sampleUV, zone.sampleUV, message + ": スポイトの位置");
+            Assert.AreEqual(material.sampleColor, zone.sampleColor, message + ": スポイト色");
+            Assert.AreEqual(material.tolerance, zone.tolerance, message + ": 許容範囲");
+            Assert.AreEqual(material.valueBlend, zone.valueBlend, message + ": 模様保持");
+            Assert.AreEqual(material.tube, zone.materialTube, message + ": 素材の管");
+        }
+
+        private static MaterialSelectionFlag NewZonesUse(SelectionMethod method)
+            => method == SelectionMethod.Material ? MaterialSelectionFlag.On() : MaterialSelectionFlag.Off();
+
         private System.Collections.Generic.List<ColorZone> Zones => _win.Session.zones;
 
         private int Excluded(string zoneId) {
@@ -275,8 +318,11 @@ namespace Iroca.EditorTests {
             return run;
         }
 
-        [Test]
-        public void PickOn_PaintsNothingWhileWaiting_ThenAddsTheTunedZoneAsOneUndo() {
+        // 漏れの確かめで外す範囲ができるのは旧い選択だけなので、両方の選び方で回す。
+        [TestCase(SelectionMethod.Material)]
+        [TestCase(SelectionMethod.Classic)]
+        public void PickOn_PaintsNothingWhileWaiting_ThenAddsTheTunedZoneAsOneUndo(SelectionMethod method) {
+            using var newZones = NewZonesUse(method);
             var picked = ColorAt(LeakScene.ClickX, LeakScene.ClickY);
             var uv = LeakScene.ClickUv;
             Undo.IncrementCurrentGroup();
@@ -289,10 +335,14 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(1, Zones.Count, "ゾーンができない");
             var zone = Zones[0];
             string id = zone.id;
-            Assert.AreEqual(uv, zone.sampleUV, "スポイトの位置");
-            Assert.IsTrue(AutoTuneService.ValuesIntact(zone, run.Result), "調整の値が入っていない");
+            Assert.AreEqual(method, zone.selectionMethod, "作ったゾーンの選び方");
+            AssertTuned(zone, run, uv, "調整の値が入っていない");
             Assert.IsTrue(_win.TryGetAutoTuneInput(id, out _), "自動調整の入力を覚えていない(上書きの確認・取り直しの判定に使う)");
             Assert.IsFalse(_win.IsUntunedNewZone(zone), "「自動調整を押す」の案内が残る");
+            // 由来はウィンドウが持つので、開き直すと消える。別の id の写し(由来が無い)を保存の形で読み直して見分ける。
+            var reopened = JsonUtility.FromJson<ColorZone>(JsonUtility.ToJson(zone));
+            reopened.id = "reopened";
+            Assert.IsFalse(_win.IsUntunedNewZone(reopened), "開き直すと「自動調整を押す」の案内がまた出る");
             Assert.AreEqual(0, _win._maskView.activeMaskTarget, "作ったゾーンを直す対象にしていない");
             int excluded = run.LeakExcludedPixels > 0 ? LeakScene.Count(LeakScene.Mask(LeakScene.InB)) : 0;
             Assert.AreEqual(excluded, Excluded(id), "外す範囲がゾーンの「塗らない」に入っていない");
@@ -303,7 +353,7 @@ namespace Iroca.EditorTests {
 
             Undo.PerformRedo();
             Assert.AreEqual(1, Zones.Count, "やり直しでゾーンが戻らない");
-            Assert.IsTrue(AutoTuneService.ValuesIntact(Zones[0], run.Result), "やり直しで値が戻らない");
+            AssertTuned(Zones[0], run, uv, "やり直しで値が戻らない");
             Assert.AreEqual(excluded, Excluded(id), "やり直しでマスクが戻らない");
         }
 
@@ -491,8 +541,7 @@ namespace Iroca.EditorTests {
 
             var run = DriveAndApply();
             Assert.AreEqual(1, Zones.Count);
-            Assert.AreEqual(uv, zone.sampleUV, "取り直した位置");
-            Assert.IsTrue(AutoTuneService.ValuesIntact(zone, run.Result), "調整し直した値が入っていない");
+            AssertTuned(zone, run, uv, "調整し直した値が入っていない");
 
             Undo.PerformUndo();
             zone = Zones[0];
@@ -503,12 +552,17 @@ namespace Iroca.EditorTests {
 
         // ウィンドウが覚える自動調整の入力は、再読み込み・ウィンドウの開き直しで消える。その後も、自動調整の値のままのゾーンは取り直しで
         // 調整し直す(ゾーンと一緒に保存したフラグで見る。以前は既定と違う値を手調整と見て、何も知らせずに色だけ替えていた)。
-        [Test]
-        public void Repick_AfterTheWindowForgotTheAutoTune_TunesAgain() {
+        [TestCase(SelectionMethod.Material)]
+        [TestCase(SelectionMethod.Classic)]
+        public void Repick_AfterTheWindowForgotTheAutoTune_TunesAgain(SelectionMethod method) {
+            using var newZones = NewZonesUse(method);
             _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
             DriveAndApply();
             var zone = Zones[0];
-            Assume.That(AutoTuneService.UserOverwrittenSettings(zone), Is.Not.Empty, "テストの前提: 自動調整で既定と違う値が入る");
+            // 新しい選択が書くのは許容範囲の初期値と模様保持だけなので、この前提は旧い選択でだけ立つ。
+            if (method == SelectionMethod.Classic) {
+                Assume.That(AutoTuneService.UserOverwrittenSettings(zone), Is.Not.Empty, "テストの前提: 自動調整で既定と違う値が入る");
+            }
             _win.ForgetAutoTuneRecords();
             Assert.IsFalse(_win.TryGetAutoTuneInput(zone.id, out _), "テストの前提: 入力を忘れた");
 
@@ -519,8 +573,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(_win.IsJobBlockingUI, "自動調整の値のままなのに調整し直さない: " + _win.RunningAutoTune?.Failure);
 
             var run = DriveAndApply();
-            Assert.AreEqual(uv, zone.sampleUV, "取り直した位置");
-            Assert.IsTrue(AutoTuneService.ValuesIntact(zone, run.Result), "調整し直した値が入っていない");
+            AssertTuned(zone, run, uv, "調整し直した値が入っていない");
         }
 
         // 手で調整したゾーンは、今までどおり色と位置だけを取り直す(調整し直さない)。
@@ -565,6 +618,7 @@ namespace Iroca.EditorTests {
             }
             Assert.IsNotNull(_svc.sourceKey, "元の画像を渡していない");
             Assert.AreEqual(_win.Preview.TrueSourceCacheKey(), _svc.sourceKey, "自動調整と同じ鍵で渡していない");
+            Assert.IsTrue(_svc.canonicalOrientation, "新しい選択のゾーンを塗る前なのに、向きをそろえずに渡した");
             Assert.AreEqual(0, _svc.requests, "温めるだけで提案を求めた");
         }
 
@@ -575,9 +629,11 @@ namespace Iroca.EditorTests {
             var pipeline = _win.Preview.Pipeline;
             IrocaWindow.AutoTuneOnPick = false;
             _win.ArmEyedropper(IrocaWindow.NewZoneEyedropperId);
-            _win.WarmAiForPick();
-            for (int i = 0; i < 5; i++) {
-                yield return null;
+            using (MaterialSelectionFlag.Off()) {
+                _win.WarmAiForPick();
+                for (int i = 0; i < 5; i++) {
+                    yield return null;
+                }
             }
             Assert.IsFalse(pipeline.Selection.HasScene(pipeline.TrueSourceW, pipeline.TrueSourceH), "旧い選択なのに地図を作った");
 

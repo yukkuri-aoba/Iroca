@@ -12,7 +12,7 @@ namespace Iroca {
         internal const string MaterialDiagNoEvidence = "material no-evidence";
 
         /// <summary>
-        /// 新しい選択(T5。<see cref="DebugCaptureHooks.UseMaterialSelection"/>)の自動調整の結果。素材を決めて、スポイト色を
+        /// 新しい選択(<see cref="ColorZone.UsesMaterialSelection"/>)の自動調整の結果。素材を決めて、スポイト色を
         /// (クリックの色がその素材の色でないときだけ)素材の地色へ、スポイト位置をその領域へ移し、AI 提案から素材の内側を絞る管を作る
         /// (<see cref="MaterialMap.TuneZone"/>)。模様保持は旧の自動調整と同じ式で導く。旧の導出のほかの項目(許容範囲の切り詰め・彩度の天井など)は
         /// 導かず、ゾーンの今の値のまま。
@@ -26,6 +26,13 @@ namespace Iroca {
             public float tolerance;
             /// <summary>模様保持。旧の自動調整と同じ式(<see cref="ValueBlendFor(Color, Color)"/>。スポイト色と塗り先の明るさの差だけを見る)。</summary>
             public float valueBlend;
+
+            /// <summary>模様保持だけを差し替えた写し(塗り先を変えて導き直した値と比べるとき)。</summary>
+            public MaterialTune WithValueBlend(float value) {
+                var copy = (MaterialTune)MemberwiseClone();
+                copy.valueBlend = value;
+                return copy;
+            }
 
             /// <summary>T5 の <see cref="MaterialMap.TuneZone"/> がゾーンへ書く項目と同じものを書く(内部サンプルは空にする)。</summary>
             public void ApplyTo(ColorZone zone) {
@@ -53,11 +60,6 @@ namespace Iroca {
             var tuned = zone.Clone();
             PixelProcessor.TuneZoneByMaterial(pixels, width, height, tuned, evidence, evW, evH, selections);
             ct.ThrowIfCancellationRequested();
-            // 上書きの確認に並べるのは模様保持だけ(新しい自動調整が導く項目のうち、手で動かせるもの)。
-            var overwritten = new List<TunedSetting>();
-            if (!Mathf.Approximately(zone.valueBlend, DefaultValueBlend)) {
-                overwritten.Add(TunedSetting.PatternPreserve);
-            }
             return new TuneResult {
                 material = new MaterialTune {
                     sampleColor = tuned.sampleColor,
@@ -68,7 +70,7 @@ namespace Iroca {
                     tolerance = tuned.tolerance,
                     valueBlend = ValueBlendFor(tuned.sampleColor, tuned.targetColor),
                 },
-                overwrittenSettings = overwritten,
+                overwrittenSettings = PreviewOverwrittenSettings(zone),
                 autoSamples = new List<Color>(),
                 evidenceDiag = evidence != null ? MaterialDiag : MaterialDiagNoEvidence,
             };

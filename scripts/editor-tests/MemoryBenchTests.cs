@@ -26,7 +26,9 @@ namespace Iroca.EditorTests {
     /// プレビューと同じ読み方で縮めてから処理する(0 は元ファイルの解像度。辺が 8192 以下なら Max Size に関係なくこれと同じ)。
     /// 1 手ごとに、フル段のプレビュー(PreviewView.ScheduleFullPreview)と同じく原本を複製して
     /// <see cref="PixelProcessor.ProcessPixelsArray"/> を選択キャッシュ付きで呼び、出力を 1 枚だけ保持する。
-    /// 偶数手は許容度を変える(選択キャッシュのミス)、奇数手はターゲット色だけ変える(ヒット)。
+    /// 偶数手は許容度を変える(選択キャッシュのミス)、奇数手はターゲット色だけ変える(ヒット)。新しい選択は、許容度を変えても
+    /// 決めた領域が同じなら保存した選択を使い回すので、ミスの手では色で選ぶゾーンが読まない uvRect も動かして必ず外す
+    /// (当たった回数は手の行の sub の decisionHits。ウィンドウの場面も同じ)。測った選び方は "start" の行の sub の selection に書く。
     /// reuseOutput なら出力バッファを 0.3.0 より前のフル段と同じく 1 本だけ使い回す(false は毎回複製)。
     /// gcEachStep なら各手の後に GC.Collect をかけ、その所要時間を gcMs に記録する(ヒープの膨らみを抑えられるかの比較)。
     /// exportAfterStep が 0 以上なら、その手の後に「書き出し」と同じ処理(元ファイルの解像度・入力の複製なし)を 1 回はさむ
@@ -133,6 +135,18 @@ namespace Iroca.EditorTests {
             } finally { UnityEngine.Object.DestroyImmediate(tex); }
         }
 
+        // 新しい選択のゾーンの鍵を、許容範囲のほかでも変える(色で選ぶゾーンは uvRect を読まないので、出力は変わらない)。
+        private static void ForceSelectionMiss(ColorZone zone, int step) {
+            if (BenchSeams.SelectionName(zone) != "material") {
+                return;
+            }
+            var rect = zone.uvRect;
+            rect.x = 0.001f * (step + 1);
+            zone.uvRect = rect;
+        }
+
+        private static string SelectionNote(IEnumerable<ColorZone> zones) => "selection=" + BenchSeams.SelectionName(zones);
+
         // zones JSON の読み込みは製品(IrocaAutomation.RecolorWithZones)と同じ変換を通す。
         private static (List<ColorZone> zones, RecolorSettings settings) LoadZones(string json) {
             var req = JsonUtility.FromJson<IrocaAutomation.ZonesRequest>(json);
@@ -196,7 +210,7 @@ namespace Iroca.EditorTests {
             IrocaWindow win = null;
             try {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(zones))).Append('\n');
                 win = ScriptableObject.CreateInstance<IrocaWindow>();
                 win.SourceTexture = tex;
                 win.Session.zones.Clear();
@@ -214,6 +228,7 @@ namespace Iroca.EditorTests {
                 for (int k = 0; k < cfg.steps; k++) {
                     for (int i = 0; i < zones.Count; i++) {
                         zones[i].tolerance = baseTol[i] + 0.002f * (k + 1);
+                        ForceSelectionMiss(zones[i], k);
                     }
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     gen.Invoke(pv, new object[] { false });
@@ -343,7 +358,7 @@ namespace Iroca.EditorTests {
                     for (int i = 0; i < zones.Count; i++) { baseTol[i] = zones[i].tolerance; baseTarget[i] = zones[i].targetColor; }
 
                     GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-                    sb.Append(Sample(c.name, "start", 0, 0)).Append('\n');
+                    sb.Append(Sample(c.name, "start", 0, 0, sub: SelectionNote(zones))).Append('\n');
 
                     var selectionCache = new SelectionCache();
                     // 出力の使い回し(0.3.0 より前の PreviewOutputBuffers と同じく、置き換えた前の出力を 1 本だけ置く)。
@@ -354,6 +369,7 @@ namespace Iroca.EditorTests {
                         for (int i = 0; i < zones.Count; i++) {
                             if (k % 2 == 0) {
                                 zones[i].tolerance = baseTol[i] + 0.002f * (k / 2 + 1);
+                                ForceSelectionMiss(zones[i], k);
                             } else {
                                 var t = baseTarget[i];
                                 zones[i].targetColor = new Color(Mathf.Repeat(t.r + 0.05f * k, 1f), t.g, t.b, t.a);
@@ -371,7 +387,7 @@ namespace Iroca.EditorTests {
                         }
                         PixelProcessor.ProcessPixelsArray(pixels, w, h, null, zones, settings,
                             CancellationToken.None, selectionCache: selectionCache);
-                        string sub = TakeSubPhases();
+                        string sub = TakeSubPhases() + ",decisionHits=" + BenchSeams.DecisionHits?.GetValue(selectionCache);
                         if (cfg.reuseOutput && heldOutput != null) {
                             retiredOutput = heldOutput;
                         }

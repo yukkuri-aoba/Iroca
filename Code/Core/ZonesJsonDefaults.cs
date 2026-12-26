@@ -31,6 +31,9 @@ namespace Iroca {
         public const float SampleR = 1f, SampleG = 1f, SampleB = 1f;
         public const float TargetR = 0f, TargetG = 0f, TargetB = 0f;
 
+        // 塗る範囲の選び方("classic" / "material")。空 = 書いていない = 新しく作るゾーンの既定(SelectionDefaults.ForNewZones)。
+        public const string SelectionMethod = "";
+
         public const float Tolerance = 0.2f;
         public const float ValueBlend = 1.0f;
         public const float EdgeSoftness = 0.0f;

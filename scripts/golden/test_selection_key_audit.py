@@ -69,7 +69,7 @@ def audit_output() -> list[str]:
     res = subprocess.run(
         ["dotnet", str(G.HARNESS_DLL), "--selkey-audit"],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=G.RUN_TIMEOUT_S)
+        timeout=G.RUN_TIMEOUT_S, env=G.harness_env())
     if res.returncode != 0:
         pytest.fail(f"--selkey-audit 実行失敗 (exit={res.returncode}):\n{res.stderr}")
     return res.stdout.splitlines()
@@ -78,6 +78,12 @@ def audit_output() -> list[str]:
 @pytest.fixture(scope="module")
 def audit_lines(audit_output) -> list[str]:
     return [ln for ln in audit_output if ln.startswith("SELKEY ")]
+
+
+@pytest.fixture(scope="module")
+def material_audit_lines(audit_output) -> list[str]:
+    """新しい選択（ColorZone.selectionMethod が Material のゾーン）の鍵。"""
+    return [ln for ln in audit_output if ln.startswith("SELKEY-MATERIAL ")]
 
 
 def _parse(lines: list[str]) -> dict[str, str]:
@@ -109,6 +115,15 @@ def test_all_fields_covered_or_classified(audit_lines):
         "   影響しないなら本テストの SELECTION_IRRELEVANT へ理由コメント付きで追加。\n"
         "   派生の値(bool など)を通して効くなら、その値を鍵に入れて SELECTION_VIA_DERIVED に載せ、\n"
         "   ハーネスの --selkey-audit に SELKEY-DERIVED の行を足す。")
+
+
+def test_material_key_covers_every_field(audit_lines, material_audit_lines):
+    """新しい選択の鍵も、選択に無関係と分類したもの以外の全フィールドで変わること。"""
+    fields = _parse(material_audit_lines)
+    assert set(fields) == set(_parse(audit_lines)), "SELKEY-MATERIAL の行が、旧い選択の鍵の行とそろっていません"
+    missing = [f for f, flag in fields.items()
+               if flag == "0" and f not in SELECTION_IRRELEVANT and f not in SELECTION_VIA_DERIVED]
+    assert not missing, f"新しい選択の鍵に入っておらず、選択無関係の分類も無いフィールド: {missing}"
 
 
 def test_classification_ledger_is_fresh(audit_lines):

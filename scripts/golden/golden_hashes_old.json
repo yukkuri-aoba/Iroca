@@ -1,0 +1,257 @@
+{
+  "_meta": {
+    "note": "旧い選択（classic）の C# 自己ゴールデン。意図的変更・toolchain 更新時は `python scripts/golden/golden_lib.py --selection classic --force` で再生成。仕上がりの版（outputVersion）は golden_hashes.json が持つ。",
+    "unity": "2022.3.22f1",
+    "assembly": "IrocaHeadless"
+  },
+  "cases": {
+    "aa_red_green_to_blue": {
+      "sha256": "627baf3efb93fe435ef3ff356b5c6679d7ac3d6f3f4c84eaaffbcb61ee0c7f06",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "chroma_on_white_satguard": {
+      "sha256": "b8975f748b8fc5a748b4007c1174d252566bc02dce0d0f0a0f651b160aa4cb8a",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "chroma_on_white_to_blue": {
+      "sha256": "b8975f748b8fc5a748b4007c1174d252566bc02dce0d0f0a0f651b160aa4cb8a",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "edge_1x1": {
+      "sha256": "1ae4a64baaf5f7ca66c20a0c45bdc297f2b8932001bc447bca5489b2da31b4a3",
+      "shape": [
+        1,
+        1,
+        4
+      ]
+    },
+    "edge_alpha_all_transparent": {
+      "sha256": "9c94f0b0534df1b88efc57c965d7ecce9de8144426459477feec76e7746b954d",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "edge_alpha_columns": {
+      "sha256": "b0ebf30c134326e30940da53c1ae93447a2b8aa6e301daac7fe16af8b9a0e872",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "edge_alpha_disc_on_clear_black": {
+      "sha256": "5fa98c39592a26fd48972da871e017e622826284a8b750dded6004fc124d288b",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "edge_col_64x1": {
+      "sha256": "d63f2d684b5e75deb380cceaad84f9545827d857b7bfbb87847b372d44f194a0",
+      "shape": [
+        64,
+        1,
+        4
+      ]
+    },
+    "edge_gray_texture_red_sample": {
+      "sha256": "3217db4c5a88f5c3ab195be78ad77679ddc5d405b44b0871da677f709cdb0dd1",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "edge_gray_texture_red_sample_anchor": {
+      "sha256": "3217db4c5a88f5c3ab195be78ad77679ddc5d405b44b0871da677f709cdb0dd1",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "edge_odd_23x37_highlight": {
+      "sha256": "62318257e218d70c25ca3a707a3bf8922ec42f13551bc5d9c611031f8435ad11",
+      "shape": [
+        23,
+        37,
+        4
+      ]
+    },
+    "edge_row_1x64": {
+      "sha256": "9df49292bcbeb868ca9803a525ff5ce9a67c42e1970fa2ca49814d888fbeb21a",
+      "shape": [
+        1,
+        64,
+        4
+      ]
+    },
+    "feather_aa_red_green_no_decontam": {
+      "sha256": "7629c483da3fc92c3e72951c7140e03de5bb4cd4811b28cd8e1503a299dddecd",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "feather_chroma_on_white_to_blue": {
+      "sha256": "e13530b59d6616ca1847ee05746f4b848d2851d62dc05055425faa1aaebe50cb",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "grad_blue_to_white": {
+      "sha256": "062a0cfbdd9ef3425b948d7b96f59a1149fe2f8272eb0bbae9b5060d6e4bdda5",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "grad_red_to_blue_anchor": {
+      "sha256": "273f16ac5e2698828e4602e6cbc635793f55d3e82719179f1553bb7e8cfca49f",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "grad_red_to_green": {
+      "sha256": "bc631c4c647721afedfaa66eddc22166f78d7c297b3866fcae312983205f2281",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "hl_red_to_blue_wash": {
+      "sha256": "395e14b03d0a5dd8fedee5b47b4d7c5135f34518be6d807a3ab6e22369008618",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "hl_red_to_bright_yellow": {
+      "sha256": "95c84bb52c939fdf59e60e636b7582e917eb2092dcbe6ff76866f251461d123f",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "hl_red_to_dark_navy": {
+      "sha256": "7b0be44dfcc14b625a6733f8fd5cec01d42ab2f445d20abff2cb9f88d595b327",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "mixband_tie_lightness": {
+      "sha256": "e3c12b1f719bb3374c8dab72b77e8a6ec39d7faa03ba034268b844a5cdc05fb0",
+      "shape": [
+        24,
+        20,
+        4
+      ]
+    },
+    "nondefault_chromathreshold_graymode": {
+      "sha256": "9bf7465b70090663408495493480df0edca376910bf9fffaf40f141a7b93e216",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "real_cube_chromatic_tuned": {
+      "sha256": "c62006cc8ac39fa663000294f288bddeb9a42450c4d655d6282ce35aa64e7382",
+      "shape": [
+        128,
+        128,
+        4
+      ]
+    },
+    "real_cube_pale_tuned": {
+      "sha256": "92b111de6d9a229c248a89dffa4bb231d64053fec68f58e30db923c27d512082",
+      "shape": [
+        128,
+        128,
+        4
+      ]
+    },
+    "solid_blue_to_orange": {
+      "sha256": "5e605d646d461667558fec757088569a26e3c3600ae6f1b0dae73e56250b6c04",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "solid_gray_to_red": {
+      "sha256": "fdd4943bede65da416155d4f52e558e2952e3dbca60f45146fa7c15de1e4d46d",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "solid_red_to_black": {
+      "sha256": "118bb65701ac0a6eaec90e6350995fa03e7034134b3f3f61aba9243f33b4c099",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "solid_red_to_blue": {
+      "sha256": "bc7b4d7e5836049f9a331ce1aa3f4d5cdbcdcacf671f9de2bb36b40df8b8cfdc",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "solid_red_to_blue_outsat": {
+      "sha256": "698cf1a9dd8f32eccdf16f780eb51af59a81fb79b1c4013266133e3e3f3908d6",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    },
+    "solid_red_to_blue_shadowdesat": {
+      "sha256": "3a17e96fa121f060ae46f9290b5aab4a73e1371c6937a10ed69539e33f068081",
+      "shape": [
+        48,
+        48,
+        4
+      ]
+    },
+    "solid_red_to_white": {
+      "sha256": "c0eb3d188a833f740e29299fe7244c767da79a01dfd3c4500b0014df284884bf",
+      "shape": [
+        40,
+        40,
+        4
+      ]
+    }
+  }
+}

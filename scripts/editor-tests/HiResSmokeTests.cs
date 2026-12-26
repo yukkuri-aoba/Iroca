@@ -113,6 +113,7 @@ namespace Iroca.EditorTests {
 
                 // マスクはマスク編集と同じく取り込み後の寸法で持つ。中央の縦帯を除外にする。
                 var zones = LoadZones(File.ReadAllText(c.zones), out var state);
+                Step(c.name, "zones", 0, "selection=" + BenchSeams.SelectionName(zones));
                 int mw = tex.width, mh = tex.height;
                 var common = new bool[mw * mh];
                 for (int y = 0; y < mh; y++) {

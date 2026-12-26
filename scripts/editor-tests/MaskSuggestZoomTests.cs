@@ -62,7 +62,7 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(svc.TryEnsureModels(), $"モデルのロード失敗: {svc.ErrorMessage}");
             var src = NativePixels.CopyOf(SmallDiscImage(), Size, Size);
             // 鍵は毎回変える(切り出しの埋め込みのキャッシュに当てず、切り出しのエンコードを通す)。
-            svc.SetSource("iroca-test-zoom-" + label + "-" + System.Guid.NewGuid().ToString("N"), src);
+            svc.SetSource("iroca-test-zoom-" + label + "-" + System.Guid.NewGuid().ToString("N"), src, canonicalOrientation: false);
             src.Release();
             yield return WaitFor(svc, () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error, "画像のエンコードと暖機");
             Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);

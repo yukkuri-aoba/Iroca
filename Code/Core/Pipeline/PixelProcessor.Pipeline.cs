@@ -43,7 +43,7 @@ namespace Iroca {
             // AnalyzeMixtureBand)。緩和マッチは選択を縁から一定の幅だけ広げるので、素材でない地まで拾うと
             // パーツの周りに輪が出る。
             // 新しい選択のゾーンは、素材の色(素材の地図の地色)で決める(クリックした濃淡に依らない。IsMixtureBandMaterial)。
-            bool zMaterialSelected = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick;
+            bool zMaterialSelected = zone.UsesMaterialSelection;
             bool zFromFull = zMaterialSelected && SelectsFromFull(run, zone);
             Color zMaterialColor = zMaterialSelected ? MaterialColorOf(run, zone, zFromFull) : zone.sampleColor;
             bool zMixMode = zMaterialSelected
@@ -137,8 +137,8 @@ namespace Iroca {
 
                 // 選択。マスクを掛ける前の強度と後段の範囲を返す。強度の配列はゾーンの作業配列(zb)の
                 // 持ち物で、ゾーンの終わりに返す。
-                // 新しい選択(T5。切り替えを立てたときの色で選ぶゾーンだけ)は同じ形(SelectionResult)で返す。
-                var sel = DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick
+                // 新しい選択(ColorZone.UsesMaterialSelection のゾーンだけ)は同じ形(SelectionResult)で返す。
+                var sel = zMaterialSelected
                     ? RunMaterialSelection(run, zone, zb, zoneMaskLayer, zMixMode, zFromFull)
                     : RunSelection(run, zone, zb, zoneMaskLayer, zMixMode, sampH, sampS, sampV);
                 if (sel.Served) {

@@ -19,7 +19,7 @@ zip + SHA256 + listing更新 + インストーラ・配布zip生成  →  整合
 ## 手順
 
 1. **CHANGELOG**: `CHANGELOG.md` に `## [<VERSION>]` 節を書く（空だと CI が fail する）。
-   仕上がりのバージョンも確かめる: 前のタグから仕上がりが変わる（`scripts/golden/golden_hashes.json` のハッシュが変わった・Services 側だけで出力が変わった）のに `Code/Infra/RecipeOutputVersion.cs` の `Current` が前のタグと同じなら、リリースを止めて 1 つ上げ、`FirstRelease` にこのバージョンを足し、`golden_hashes.json` の `outputVersion` も同じ数にする（上げないと、前のバージョンで確かめたレシピに「仕上がりが変わることがある」と知らせられない）。golden の作り直し（`golden_lib.py --force`）は `outputVersion` を保つので、`git diff v<前の版> -- scripts/golden/golden_hashes.json` で `cases` が変わったのに `outputVersion` が同じなら上げ忘れ。`Current` と `outputVersion` の一致と `FirstRelease` の長さは `scripts/source_checks/test_recipe_output_version.py` が見る。
+   仕上がりのバージョンも確かめる: 前のタグから仕上がりが変わる（`scripts/golden/golden_hashes.json`（新しい選択）か `golden_hashes_old.json`（旧い選択）のハッシュが変わった・Services 側だけで出力が変わった）のに `Code/Infra/RecipeOutputVersion.cs` の `Current` が前のタグと同じなら、リリースを止めて 1 つ上げ、`FirstRelease` にこのバージョンを足し、`golden_hashes.json` の `outputVersion` も同じ数にする（上げないと、前のバージョンで確かめたレシピに「仕上がりが変わることがある」と知らせられない）。golden の作り直し（`golden_lib.py --force`。旧い選択は `--selection classic --force`）は `outputVersion` を保つので、`git diff v<前の版> -- scripts/golden/golden_hashes.json scripts/golden/golden_hashes_old.json` でどちらかの `cases` が変わったのに `outputVersion` が同じなら上げ忘れ（`outputVersion` を持つのは `golden_hashes.json` だけ）。前の版が 0.4.x 以前なら `golden_hashes_old.json` が無く、前の版の `golden_hashes.json` が旧い選択の期待値なので、`git show v<前の版>:scripts/golden/golden_hashes.json` の `cases` を今の `golden_hashes_old.json` と比べる。`Current` と `outputVersion` の一致と `FirstRelease` の長さは `scripts/source_checks/test_recipe_output_version.py` が見る。
 2. **zip + インストーラ生成**:
    ```powershell
    .\scripts\Build-VpmPackage.ps1 -Version <VERSION>

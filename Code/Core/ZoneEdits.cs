@@ -11,11 +11,13 @@ namespace Iroca {
     internal static class ZoneEdits {
         /// <summary>
         /// 新しいゾーン(リストには足さない)。許容範囲は zones JSON の既定(<see cref="ZonesJsonDefaults.Tolerance"/>。
-        /// 「色を選べば何か変わる」状態から始める。EditingSession.NewZoneInitialTolerance の説明)、ほかは <see cref="ColorZone"/> の既定。
+        /// 「色を選べば何か変わる」状態から始める。EditingSession.NewZoneInitialTolerance の説明)、塗る範囲の選び方は
+        /// 新しいゾーンの既定(<see cref="SelectionDefaults.ForNewZones"/>)、ほかは <see cref="ColorZone"/> の既定。
         /// </summary>
         public static ColorZone NewZone(string name) {
             var zone = new ColorZone {
                 name = name,
+                selectionMethod = SelectionDefaults.ForNewZones,
                 tolerance = ZonesJsonDefaults.Tolerance,
             };
             zone.EnsureId();

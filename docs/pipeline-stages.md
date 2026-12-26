@@ -70,7 +70,7 @@
 - **なぜ**: `c85bf2b3`（2026-06-28）「再着色のみ変更時の選択フェーズ再計算を省略」。4K で再着色だけ変えたプレビューが 27〜67% 短縮。
   性能だけが目的で、出力は変えない。除外の扱いは `06fee4e1`（2026-11-11）で「照合が 0 なら使い回す」近道を外して現在の形
   （除外の壁を足したため）。
-- **テスト**: golden `test_selection_key_audit.py`（鍵の網羅。ColorZone の全フィールドを 1 つずつ摂動して鍵が変わるか。`--selkey-audit`）、
+- **テスト**: golden `test_selection_key_audit.py`（鍵の網羅。ColorZone の全フィールドを 1 つずつ摂動して、旧い選択と新しい選択の鍵が変わるか。`--selkey-audit`）、
   golden `test_harness_selfchecks.py`（`--selcache`・`--selcache-mask`: ヒットが計算し直しと同じ出力）、`scripts/unit-run`、
   EditMode `SelectionCacheSamplesTests`・`PreviewSelectionCacheTests`、回帰 `test_harness_mask_cache.py` [基盤]、`test_session_recolor_parity.py` [契約]。
 - **定数**: 計算だけ（キャッシュの数・圧縮の規模。出力に効かない）。
@@ -246,10 +246,11 @@
 - **定数**: `EdgeFeatherBlurMin`（量子化）・`GaussianRadiusPerSigma`。
 - **前後**: 最後の選択の段。この後に M1。
 
-### S-T5 新しい選択（作り直し中。切り替えを立てたときだけ）
+### S-T5 新しい選択（`ColorZone.UsesMaterialSelection` のゾーン）
 - **名前**: `RunMaterialSelection`（`PixelProcessor.MaterialSelection.cs`。下回りは `RegionMap.cs`・`MaterialMap.cs`・`FaceMap.cs`・`ColorClusters.cs`）。
-  切り替えは `DebugCaptureHooks.UseMaterialSelection`（ハーネスの `IROCA_MATERIAL_SELECTION=1`・デバッグの窓のトグル）。
-- **何を**: 色で選ぶゾーン（`SelectionMode.ColorPick`）で、S0〜S12 の代わりに走る。テクスチャを色の境目と色の幅で領域に区切り（L1）、
+  どちらで選ぶかはゾーンの `selectionMethod`（`Material` / `Classic`）で決まる。新しく作るゾーンの既定は `SelectionDefaults.ForNewZones`
+  （`Material`）で、欄の無い古い保存データは `Classic`（`docs/architecture.md` の 2.1）。
+- **何を**: 色で選ぶゾーン（`SelectionMode.ColorPick`）のうち `selectionMethod` が `Material` のもので、S0〜S12 の代わりに走る。テクスチャを色の境目と色の幅で領域に区切り（L1）、
   領域を色の分布の山で素材にまとめ（L2）、ゾーンの素材の領域（管 `materialTube` で絞ったもの・ツヤ・シード）を 1、2 つの領域の混色の画素は
   選んだ側の被覆率にする。同じ形（`SelectionResult`）で返し、M1 以降は旧と同じ。領域と素材の地図は原本が替わるまで
   `SelectionCache.AcquireScene` で使い回し（自動調整の流れも `AutoTuneFlow.ShareSceneFrom` で借りて、終わった後に塗る側へ返す）、
@@ -257,7 +258,7 @@
   写して使い、段の控えも使える）。
 - **なぜ**: 0.5.0 の作り直し（2026-12-11 ユーザー決定。1 つの中心の色と対称の幅で選ぶ作りから、素材に属するかで選ぶ作りへ）。
   土台は 10 月に止めた試作 T5（枝 `dev-0.4.0-t5`・b5ed3711。知見は dev_safe の `docs/t5_lessons.md`）。
-- **テスト**: golden `test_harness_selfchecks.py`（`--regionselftest`）。品質は dev_safe の `generalization_report.py` を切り替えつきで回す。
+- **テスト**: golden `test_harness_selfchecks.py`（`--regionselftest`）。品質は dev_safe の `generalization_report.py`。
 - **画像の向き**: 領域の地図の辺をつなぐ順・小さな塊の割り当ての同点は画素の走査順で決まるので、上下・左右を反転した画像では結果が変わる。
   `RegionMap.Build` は、そのまま・上下反転・左右反転・180 度回転の 4 通りのうち画素の列が辞書順で最小の向きで作り、元の向きへ戻す
   （どの向きの画像からでも同じ地図になる。90 度回転は画像の形が変わるので含めない。反転が要るときは画素の複製 4 バイト/画素の作業メモリが一時的に増える）。

@@ -12,6 +12,10 @@ L キャップ欠落のようなリグレッション）を検出するのが本
 ゴールデンは toolchain（Unity 2022.3.22f1 / dotnet ランタイム）に紐づく。意図的にアルゴリズムを
 変更したとき、または toolchain を更新したときは `python scripts/golden/golden_lib.py` で再生成する
 （既存 golden と差分があるときは内容を列挙して止まる。確認のうえ --force を付ける）。
+
+塗る範囲の選び方は 2 つ（新しい material と旧い classic。ColorZone.selectionMethod）あり、期待値は別々に持つ。
+material が golden_hashes.json と expected/、classic が golden_hashes_old.json と expected_old/（作り直しは
+`--selection classic`）。ハーネスを呼ぶときは選び方をいつも名指しし、シェルの環境変数を引き継がない（harness_env）。
 """
 from __future__ import annotations
 
@@ -53,6 +57,35 @@ EXPECTED_DIR = HERE / "expected"
 # 各ケースの入力（PNG, RGBA）と zones JSON。Unity 実機（scripts/editor-tests の RuntimeParityTests）が
 # 同じ入力を製品経路へ通し、expected/ と突き合わせるために使う。
 CASES_DIR = HERE / "cases"
+
+# 塗る範囲の選び方。ハーネスは、選び方を書いていないゾーンの既定を環境変数 IROCA_MATERIAL_SELECTION で替える。
+MATERIAL = "material"   # 新しい選択（製品の既定）
+CLASSIC = "classic"     # 旧い選択
+SELECTIONS = (MATERIAL, CLASSIC)
+SELECTION_ENV = "IROCA_MATERIAL_SELECTION"
+_SELECTION_VALUE = {MATERIAL: "1", CLASSIC: "0"}
+# 選び方ごとの (ハッシュのファイル, 期待出力の置き場)。入力と zones JSON（cases/）は共通。
+_BASELINES = {
+    MATERIAL: (GOLDEN_FILE, EXPECTED_DIR),
+    CLASSIC: (HERE / "golden_hashes_old.json", HERE / "expected_old"),
+}
+
+
+def golden_file(selection: str = MATERIAL) -> Path:
+    return _BASELINES[selection][0]
+
+
+def harness_env(selection: str | None = MATERIAL, extra: dict | None = None) -> dict:
+    """ハーネスへ渡す環境変数。シェルの IROCA_MATERIAL_SELECTION は引き継がず、selection で決める。
+
+    None は変数を渡さない（製品の既定になる。それを確かめるテストだけが使う）。extra はほかの変数の追加分。
+    """
+    env = dict(os.environ)
+    env.pop(SELECTION_ENV, None)
+    if selection is not None:
+        env[SELECTION_ENV] = _SELECTION_VALUE[selection]
+    env.update(extra or {})
+    return env
 
 # 仕上がりのバージョン（Code/Infra/RecipeOutputVersion.cs の Current）。golden のハッシュがどのバージョンの仕上がりかを
 # golden_hashes.json の outputVersion に持たせ、scripts/source_checks/test_recipe_output_version.py が Current と
@@ -241,8 +274,9 @@ def _zone_json(z: dict) -> dict:
     return out
 
 
-def run_csharp(rgba: np.ndarray, z: dict, s: dict, work: Path, env: dict | None = None) -> np.ndarray:
-    """C# Harness を 1 ゾーン・除外なしで走らせ、出力 RGBA を返す。env は環境変数の追加分（None なら今のまま）。"""
+def run_csharp(rgba: np.ndarray, z: dict, s: dict, work: Path, env: dict | None = None,
+               selection: str | None = MATERIAL) -> np.ndarray:
+    """C# Harness を 1 ゾーン・除外なしで走らせ、出力 RGBA を返す。env は環境変数の追加分。selection は harness_env。"""
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     in_raw, mask_raw, out_raw, zj = work / "in.raw", work / "mask.raw", work / "out.raw", work / "z.json"
@@ -253,7 +287,7 @@ def run_csharp(rgba: np.ndarray, z: dict, s: dict, work: Path, env: dict | None 
     r = subprocess.run(
         ["dotnet", str(HARNESS_DLL), str(in_raw), str(mask_raw), str(out_raw), "--zones", str(zj)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=RUN_TIMEOUT_S, env=None if env is None else {**os.environ, **env})
+        timeout=RUN_TIMEOUT_S, env=harness_env(selection, env))
     if r.returncode != 0:
         raise RuntimeError(f"Harness 実行失敗: {r.stderr}\n{r.stdout}")
     return read_raw_rgba(out_raw)
@@ -263,12 +297,12 @@ def output_hash(arr: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(arr).tobytes()).hexdigest()
 
 
-def expected_path(label: str) -> Path:
-    return EXPECTED_DIR / f"{label}.png"
+def expected_path(label: str, selection: str = MATERIAL) -> Path:
+    return _BASELINES[selection][1] / f"{label}.png"
 
 
-def load_expected(label: str) -> np.ndarray | None:
-    p = expected_path(label)
+def load_expected(label: str, selection: str = MATERIAL) -> np.ndarray | None:
+    p = expected_path(label, selection)
     if not p.exists():
         return None
     from PIL import Image
@@ -284,10 +318,11 @@ def save_case_input(label: str, rgba: np.ndarray, z: dict, s: dict) -> None:
         encoding="utf-8")
 
 
-def save_expected(label: str, arr: np.ndarray) -> None:
+def save_expected(label: str, arr: np.ndarray, selection: str = MATERIAL) -> None:
     from PIL import Image
-    EXPECTED_DIR.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(np.ascontiguousarray(arr), "RGBA").save(expected_path(label), optimize=True)
+    path = expected_path(label, selection)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.ascontiguousarray(arr), "RGBA").save(path, optimize=True)
 
 
 def compare_tolerant(out: np.ndarray, expected: np.ndarray) -> tuple[int, float]:
@@ -467,10 +502,11 @@ def build_cases() -> list[tuple[str, np.ndarray, dict, dict]]:
 
 
 # ─────────────────────────── ゴールデン I/O ───────────────────────────
-def load_golden() -> dict:
-    if not GOLDEN_FILE.exists():
+def load_golden(selection: str = MATERIAL) -> dict:
+    path = golden_file(selection)
+    if not path.exists():
         return {}
-    return json.loads(GOLDEN_FILE.read_text(encoding="utf-8")).get("cases", {})
+    return json.loads(path.read_text(encoding="utf-8")).get("cases", {})
 
 
 def csharp_output_version() -> int:
@@ -489,8 +525,20 @@ def load_output_version(path: Path | None = None) -> int | None:
     return json.loads(path.read_text(encoding="utf-8")).get(OUTPUT_VERSION_KEY)
 
 
-def golden_doc(out_cases: dict, path: Path | None = None) -> dict:
-    """golden_hashes.json に書く中身。outputVersion は今のファイルの値を保つ（無ければ C# の Current）。"""
+def golden_doc(out_cases: dict, path: Path | None = None, selection: str = MATERIAL) -> dict:
+    """ハッシュのファイルに書く中身。outputVersion は golden_hashes.json（新しい選択）だけが持ち、
+    今のファイルの値を保つ（無ければ C# の Current）。"""
+    if selection == CLASSIC:
+        return {
+            "_meta": {
+                "note": "旧い選択（classic）の C# 自己ゴールデン。意図的変更・toolchain 更新時は "
+                        "`python scripts/golden/golden_lib.py --selection classic --force` で再生成。"
+                        "仕上がりの版（outputVersion）は golden_hashes.json が持つ。",
+                "unity": "2022.3.22f1",
+                "assembly": "IrocaHeadless",
+            },
+            "cases": dict(sorted(out_cases.items())),
+        }
     kept = load_output_version(path)
     return {
         "_meta": {
@@ -506,8 +554,8 @@ def golden_doc(out_cases: dict, path: Path | None = None) -> dict:
     }
 
 
-def regenerate(force: bool = False) -> int:
-    """全ケースを C# で走らせ golden_hashes.json を書き出す。toolchain 変更/意図的変更時に実行。
+def regenerate(force: bool = False, selection: str = MATERIAL) -> int:
+    """全ケースを selection の選び方で C# に走らせ、その選び方のハッシュと期待出力を書き出す。toolchain 変更/意図的変更時に実行。
 
     既存 golden と差分があるときは、何が変わるのかを列挙したうえで --force を要求する。
     golden は「C# の出力が気づかないうちに変わっていないか」を見る唯一の基準なので、無警告の一括上書きを
@@ -530,12 +578,12 @@ def regenerate(force: bool = False) -> int:
         work = Path(td)
         for label, rgba, z, s in build_cases():
             inputs.append((label, rgba, z, s))
-            arr = run_csharp(rgba, z, s, work)
+            arr = run_csharp(rgba, z, s, work, selection=selection)
             out_arrays[label] = arr
             out_cases[label] = {"sha256": output_hash(arr), "shape": list(arr.shape)}
             print(f"  {label:32s} {out_cases[label]['sha256'][:16]} shape={out_cases[label]['shape']}")
 
-    prev = load_golden()
+    prev = load_golden(selection)
     changed = sorted(l for l in out_cases if l in prev
                      and prev[l].get("sha256") != out_cases[l]["sha256"])
     added = sorted(l for l in out_cases if l not in prev)
@@ -556,24 +604,32 @@ def regenerate(force: bool = False) -> int:
     if added:
         print(f"\n新規ケース {len(added)} 件: {', '.join(added)}")
 
-    doc = golden_doc(out_cases)
+    target = golden_file(selection)
+    doc = golden_doc(out_cases, selection=selection)
     if changed:
-        print(f"\n仕上がりの版 {OUTPUT_VERSION_KEY} は {doc[OUTPUT_VERSION_KEY]} のまま保ちます。前のリリースのタグから"
-              "この版を上げていなければ、リリースの前に Code/Infra/RecipeOutputVersion.cs の Current と、ここの "
+        # 仕上がりの版は選び方で分けない(どちらの選び方のゾーンも利用者のレシピにある)。数は material 側の JSON だけが持つ。
+        print(f"\n仕上がりの版 {OUTPUT_VERSION_KEY} は {load_output_version()} のまま保ちます。前のリリースのタグから"
+              f"この版を上げていなければ、リリースの前に Code/Infra/RecipeOutputVersion.cs の Current と、{GOLDEN_FILE.name} の "
               f"{OUTPUT_VERSION_KEY} を一緒に 1 つ上げること（docs/RELEASING.md の手順 1）。")
-    GOLDEN_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    for d in (EXPECTED_DIR, CASES_DIR):
+    target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    expected_dir = _BASELINES[selection][1]
+    for d in (expected_dir, CASES_DIR):
         for old in d.glob("*") if d.exists() else []:
             if old.name.split(".")[0] not in out_arrays:
                 old.unlink()
     for label, arr in out_arrays.items():
-        save_expected(label, arr)
+        save_expected(label, arr, selection)
     for label, rgba, z, s in inputs:
         save_case_input(label, rgba, z, s)
-    print(f"\n{len(out_cases)} 件を {GOLDEN_FILE}・{EXPECTED_DIR}・{CASES_DIR} に書き出しました。")
+    print(f"\n{len(out_cases)} 件を {target}・{expected_dir}・{CASES_DIR} に書き出しました。")
     return 0
 
 
 if __name__ == "__main__":
-    import sys
-    sys.exit(regenerate(force="--force" in sys.argv[1:]))
+    import argparse
+    ap = argparse.ArgumentParser(description="golden の作り直し")
+    ap.add_argument("--force", action="store_true", help="既存の golden と違っていても上書きする")
+    ap.add_argument("--selection", choices=SELECTIONS, default=MATERIAL,
+                    help="どちらの選び方の期待値を作り直すか（既定は material）")
+    args = ap.parse_args()
+    sys.exit(regenerate(force=args.force, selection=args.selection))

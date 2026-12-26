@@ -49,6 +49,9 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
   実行の終わりに `[iroca] 回帰テストの役目ごとの結果` として役目ごとの件数を出し、落ちたものがあれば台帳の「落ちた意味」を添える。
 - 消したテストは台帳の `retired` に、守っていたこと・最後の結果・行き先を残す（`test_roles_registry.py` が、消した関数が
   残っていないことと記録の形を見る）。
+- 台帳には、そのテストが守る段がどちらの選び方で通るかも `selection` に書く（`classic` / `material` / `both` / `none`。空欄は
+  収集エラー）。`classic` のテストは、`conftest.py` が実行中だけ `IROCA_MATERIAL_SELECTION=0` に固定する。固定しないと、新しい
+  選び方ではその段を通らず、壊れていても通る。
 - 前の出力との完全一致（画素数・出力ハッシュ・実測に合わせた上限）は、変化の検知として pytest の合否から外し、
   視覚レビューに一本化した（2026-11-21）。役目ごとの件数は変わりやすいので、台帳と実行の終わりの集計を正とする。
 - テストを足すときの決まりは `improvement-cycle.md` の「テストを足す・変えるとき」。
@@ -64,6 +67,13 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
 | (c) その後の手直し | (b) の後に許容範囲を動かす・塗り先を変える・項目を書く・シードを置く | `script(rgba, [*click_steps(xy, 塗り先), …])` | `--script` |
 | (d) 右クリックの後 | (b) の後に右クリックの範囲の操作（ここも塗る・ここは塗らない・この部分だけ塗る・ここのマスクを消す） | 同上（「ここも塗る」は `measure_evidence_autotune.run_assisted`。右クリックは塗り残しの所 = 正解の中でまだ塗れていない所のいちばん内側。深さ 2 画素未満なら右クリックしない。2026-11-22〜） | `--script` |
 
+- **選び方（新しい選択・旧い選択）の指定。** zones JSON のゾーンに `selectionMethod`（`"material"` / `"classic"`）を書けばそのとおりに選ぶ。
+  書いていないゾーンと、`--oneshot`・`--script` が作るゾーンは、環境変数 `IROCA_MATERIAL_SELECTION` で決まる（`1` = material、`0` = classic、
+  ほかの値は終了コード 2 で断る）。未設定なら製品の既定（`SelectionDefaults.ForNewZones` = material）。ハーネスが書く zones JSON
+  （`--script` の `step<k>_zones.json` など）には、決まった選び方が必ず入る。
+- **測定器の側の扱い（dev_safe）。** いまの選び方は `fixtures.selection_method()` が答える。キャッシュの鍵の印
+  （`+classic` など）は、測る DLL の既定と違うときだけ付く。計測の JSON は `selection` を持ち、製品の既定でない選び方の結果は
+  基準にできない。視覚レビューは、出荷の既定でない指定（IROCA_* の印がある）で測った比較を承認しない。
 - **Python 側の入口は `oneshot.py` の 1 つ。** 画像とクリックと塗り先を受け取ってハーネスを呼ぶだけで、段取りは持たない。
   新しいゾーンの既定値は手で写さず、製品のソース（`ColorZone.cs`・`EditingSession.cs`・`ZonesJsonDefaults.cs`）から読み、
   zones JSON に全項目を書く（JSON の既定と窓の既定は違う項目があるため）。被写体のケースを (a)(b) で塗る口は
@@ -316,7 +326,8 @@ Iroca 本体リポジトリ（公開）
 │   │                           ※ UnityEngine.dll + UnityEditor.dll が必要（下記「前提」参照）
 │   │                           ※ IrocaNdmfCheck は NDMF 入りのホスト、IrocaVrcsdkCheck は VRChat SDK 入りのホスト
 │   │                             （NDMF は参照しない）、IrocaSentisCheck は ML ホストが前提
-├─ scripts/golden/              golden（出力ハッシュ固定）テスト。expected/ に期待出力 PNG
+├─ scripts/golden/              golden（出力ハッシュ固定）テスト。expected/（新しい選択）と expected_old/（旧い選択）に
+│                               期待出力 PNG
 ├─ scripts/source_checks/       C# ソースを読むだけの構造検査（ハーネス・資産不要）
 ├─ scripts/unit-run/            Unity 不要の部品（Infra のパス・書き込み、Scene クリックの当たり判定等）のユニットテスト
 │                               （ハーネスと分けてあるので視覚レビューゲートの対象外）
@@ -494,7 +505,7 @@ $env:IROCA_QUALITY_GATE_FULL = "1"
 
 **CI（`ci.yml` の build-check）が回すのはこの 3 つだけ**（2026-09-24〜）。テクスチャ資産は
 プライベートの dev_safe にあるので、IoU などの回帰は CI では走らない。CI は Linux なので、
-golden は `IROCA_GOLDEN_TOLERANT=1` でハッシュ不一致を `scripts/golden/expected/*.png` との
+golden は `IROCA_GOLDEN_TOLERANT=1` でハッシュ不一致を `scripts/golden/expected/*.png`（旧い選択は `expected_old/*.png`）との
 画素比較（最大差 2・差のある画素 1% まで）で判定し、`IROCA_REQUIRE_HARNESS=1` で
 「ハーネスが無いので skip」を fail にしている。ソース構造検査（`test_autotune_apply_single_source` /
 `test_event_subscription_symmetry` / `test_zone_matcher_snapshot` など）は資産を使わないので
@@ -1225,7 +1236,9 @@ memory_guard.py は出力に関与しないので、実行キャッシュ・行�
   自己完結しており実行は数十秒なので、`Code/Core` を触ったときは回帰テストと併せて回すこと。
   golden が落ちる＝C# の出力が変わった、の意味。意図した変更なら
   `python scripts/golden/golden_lib.py --force` で再生成する（`--force` 無しだと、
-  どのケースがどう変わるかを列挙して止まる）。
+  どのケースがどう変わるかを列挙して止まる）。塗る範囲の選び方ごとに期待値があり、旧い選択の側
+  （`golden_hashes_old.json`・`expected_old/`）は `--selection classic` を足して作り直す。golden はハーネスを呼ぶときに
+  選び方をいつも名指しするので、シェルの `IROCA_MATERIAL_SELECTION` は効かない。
 - **色の表あり・なしのパリティ**（2026-10-24〜）: `PixelProcessor` は元画素の色の種類の表があると、色だけで決まる
   計算（照合・帯成長の候補判定・無彩の領域 L・再着色アンカー・再着色）を色ごとに 1 回だけ行い、表が作れない画像
   （色の種類が画素数の 1/4 を超える写真調など）では画素ごとに計算する。同じ式の 2 通りの実装なので、片方だけ
@@ -1556,7 +1569,8 @@ python tools/visual_review.py check --index         # （任意）今ステー�
 - ハーネスは net8.0 + JIT で、製品の Unity 2022.3（Mono）と実行環境が異なる。
   golden ハッシュは toolchain 固定であり環境間比較には使えない。
   その差は `scripts/editor-tests/RuntimeParityTests` が測る: golden の入力（`scripts/golden/cases/`）を
-  Unity 実機の製品経路（`IrocaAutomation.RecolorWithZones`）に通してハーネスの出力と比べる。
+  Unity 実機の製品経路（`IrocaAutomation.RecolorWithZones`）に通してハーネスの出力と比べる（塗る範囲の選び方は
+  新しい方と旧い方の両方）。
   2026-09-24 時点で 25 件すべてバイト一致。`Code/Core` を大きく変えたら `Run-EditorTests.ps1` で再確認する。
   2026-11-23 に、実物のテクスチャでは Mono（float の式を倍精度のまま次へ渡す）と .NET で値 1 の段差が出て、しきい値ちょうどの
   判定が割れることも分かった（dev_safe の `docs/runtime-parity-2026-11-23.md`）。それを見張る golden のケースを 3 つ足した

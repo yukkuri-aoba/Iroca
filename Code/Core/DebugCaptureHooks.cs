@@ -77,13 +77,6 @@ namespace Iroca {
         internal static bool DisablePalette;
 
         /// <summary>
-        /// true のとき新しい選択(T5 の領域と素材の地図。0.5.0 の作り直し)を使う。旧と並べて測るための切り替えで、
-        /// ハーネスの IROCA_MATERIAL_SELECTION=1 と開発者向けの設定(EditorPrefs。batchmode では読まない)からだけ立てる。
-        /// ゾーンには保存しない。
-        /// </summary>
-        internal static bool UseMaterialSelection;
-
-        /// <summary>
         /// 選んだ素材より「はっきり淡い」領域(彩度が選んだ隣より GlintChromaMargin を超えて低い)を、選んだ色と白の混色とみなして、画素ごとに混ざっている割合だけ塗り先へ動かす
         /// (<see cref="MaterialMap.TintRegions"/>)。既定 true。計測用の上書き: ハーネスの IROCA_TINT=0 で従来(ツヤの免除で足す・足さないの二択)。
         /// </summary>

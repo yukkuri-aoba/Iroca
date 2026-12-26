@@ -1,6 +1,8 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 
@@ -18,6 +20,18 @@ namespace Iroca.EditorTests {
         // zones JSON を製品（IrocaAutomation.RecolorWithZones）と同じ変換でゾーンと設定にする。
         internal static MethodInfo BuildZone => typeof(IrocaAutomation).GetMethod("BuildZone", Static);
         internal static MethodInfo SettingsFromDto => typeof(IrocaAutomation).GetMethod("SettingsFromDto", Static);
+
+        // 計測の記録に書く、塗る範囲の選び方。欄の無いバージョンは旧い選択だけなので "classic"。
+        internal static FieldInfo SelectionMethodField => typeof(ColorZone).GetField("selectionMethod", Instance);
+        internal static string SelectionName(ColorZone zone)
+            => SelectionMethodField?.GetValue(zone)?.ToString().ToLowerInvariant() ?? "classic";
+        // 全ゾーンが同じならその名前、混ざっていれば "mixed"。
+        internal static string SelectionName(IEnumerable<ColorZone> zones) {
+            var names = zones.Select(SelectionName).Distinct().ToList();
+            return names.Count == 1 ? names[0] : "mixed";
+        }
+        // 許容範囲だけが違う手で、保存した選択を使い回した回数(新しい選択だけが増やす)。
+        internal static PropertyInfo DecisionHits => typeof(SelectionCache).GetProperty("DecisionHits", Instance);
 
         // ウィンドウの場面: プレビューを作り直し、概要段と確定段のジョブが終わるのを待ち、確定段の出力を読む。
         internal static MethodInfo GeneratePreviewAsync => typeof(PreviewView).GetMethod("GeneratePreviewAsync", Instance);
@@ -47,6 +61,8 @@ namespace Iroca.EditorTests {
         public void BenchSeams_ExistInCurrentProduct() {
             Assert.IsNotNull(BenchSeams.BuildZone, "IrocaAutomation.BuildZone");
             Assert.IsNotNull(BenchSeams.SettingsFromDto, "IrocaAutomation.SettingsFromDto");
+            Assert.IsNotNull(BenchSeams.SelectionMethodField, "ColorZone.selectionMethod");
+            Assert.IsNotNull(BenchSeams.DecisionHits, "SelectionCache.DecisionHits");
             Assert.IsNotNull(BenchSeams.GeneratePreviewAsync, "PreviewView.GeneratePreviewAsync");
             Assert.IsNotNull(BenchSeams.Pipeline, "PreviewView._pipeline");
             Assert.IsNotNull(BenchSeams.ProxyJob, "PreviewPipeline._proxyJob");

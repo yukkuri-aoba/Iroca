@@ -99,13 +99,61 @@ namespace Iroca.EditorTests {
                 StringAssert.Contains(name, settingsWarning);
             }
             StringAssert.DoesNotContain("relaxedSatRamp", settingsWarning, "範囲の中の値は知らせない");
-            string zoneWarning = a.warnings.SingleOrDefault(w => w.StartsWith("zone 'z'"));
+            string zoneWarning = a.warnings.SingleOrDefault(w => w.StartsWith("zone 'z': values out of range"));
             Assert.IsNotNull(zoneWarning, string.Join("\n", a.warnings));
             foreach (var name in new[] { "tolerance", "valueBlend", "partHueBand" }) {
                 StringAssert.Contains(name, zoneWarning);
             }
             StringAssert.DoesNotContain("saturationGuard", zoneWarning, "範囲の中の値は知らせない");
             Assert.IsFalse(b.warnings.Any(w => w.Contains("clamped")), "範囲の中の値なのに知らせた: " + string.Join("\n", b.warnings));
+        }
+
+        // 前の選び方だけが読む欄に、既定と違う値を書くと、新しい選び方のゾーンでは効かないことを知らせる。前の選び方のゾーンと、既定のままの欄では知らせない。
+        [Test]
+        public void ZonesJson_FieldsOnlyTheClassicMethodReads_AreReportedForMaterialZones() {
+            string src = _assets.WritePng("src", Enumerable.Repeat(Red, W * H).ToArray(), W, H);
+            string[] NoEffect(string method, string fields, string settings) {
+                string json = "{\"zones\":[{\"name\":\"z\",\"sample\":[0.784,0.118,0.118],\"target\":[0.1,0.2,0.8],\"selectionMethod\":\"" + method + "\"" + fields + "}],"
+                    + "\"settings\":{" + settings + "}}";
+                var r = StaticResult(IrocaAutomation.RecolorWithZones(src, json, _assets.Folder + "/classic_only_" + method + ".png", overwrite: true));
+                Assert.IsTrue(r.ok, r.error);
+                return r.warnings.Where(w => w.Contains("no effect")).ToArray();
+            }
+            const string fields = ",\"partHueBand\":0.1,\"saturationGuard\":0.5", settings = "\"holeFillPasses\":7";
+            Assume.That(ZonesJsonDefaults.PartHueBand != 0.1f && ZonesJsonDefaults.SaturationGuard != 0.5f && ZonesJsonDefaults.HoleFillPasses != 7, "テストの前提: 既定と違う値");
+
+            string[] material = NoEffect(SelectionDefaults.MaterialName, fields, settings);
+            Assert.AreEqual(2, material.Length, string.Join("\n", material));
+            StringAssert.Contains("partHueBand", material[0]);
+            StringAssert.Contains("saturationGuard", material[0]);
+            StringAssert.DoesNotContain("matchCutoff", material[0], "既定のままの欄は知らせない");
+            StringAssert.Contains("holeFillPasses", material[1]);
+            CollectionAssert.IsEmpty(NoEffect(SelectionDefaults.MaterialName, "", ""), "既定の値だけなら知らせない");
+            CollectionAssert.IsEmpty(NoEffect(SelectionDefaults.ClassicName, fields, settings), "前の選び方には効くので知らせない");
+        }
+
+        // 自動化の知らせと、窓で隠す欄は、同じ一覧(SelectionDefaults)を読む。一覧のどの欄も zones JSON に書け、知らせに名前が出る。
+        [Test]
+        public void ZonesJson_EveryClassicOnlyField_IsReported() {
+            string src = _assets.WritePng("src", Enumerable.Repeat(Red, W * H).ToArray(), W, H);
+            string Written<T>(string name) where T : new() {
+                var field = typeof(T).GetField(name);
+                Assert.IsNotNull(field, $"{typeof(T).Name} に欄が無い: {name}");
+                object value = field.GetValue(new T());
+                string other = value is bool b ? (b ? "false" : "true") : value is int i ? (i + 1).ToString()
+                    : ((float)value + 0.25f).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return $"\"{name}\":{other}";
+            }
+            string zoneFields = string.Join(",", SelectionDefaults.ClassicOnlyZoneFields.Select(Written<IrocaAutomation.ZoneDto>));
+            string settings = string.Join(",", SelectionDefaults.ClassicOnlySettingFields.Select(Written<IrocaAutomation.SettingsDto>));
+            string json = "{\"zones\":[{\"name\":\"z\",\"sample\":[0.784,0.118,0.118],\"target\":[0.1,0.2,0.8],\"selectionMethod\":\""
+                + SelectionDefaults.MaterialName + "\"," + zoneFields + "}],\"settings\":{" + settings + "}}";
+            var r = StaticResult(IrocaAutomation.RecolorWithZones(src, json, _assets.Folder + "/classic_only_all.png", overwrite: true));
+            Assert.IsTrue(r.ok, r.error);
+            string warnings = string.Join("\n", r.warnings.Where(w => w.Contains("no effect")));
+            foreach (var name in SelectionDefaults.ClassicOnlyZoneFields.Concat(SelectionDefaults.ClassicOnlySettingFields)) {
+                StringAssert.Contains(name, warnings);
+            }
         }
 
         // 手で書いたプリセットの範囲の外の値も、同じく丸めて知らせる(MCP の preset も同じ関数を通る)。

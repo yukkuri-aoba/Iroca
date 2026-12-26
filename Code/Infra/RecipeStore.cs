@@ -55,6 +55,22 @@ namespace Iroca {
             return true;
         }
 
+        /// <summary>
+        /// この中身を書くときの形式のバージョン。素材の領域で選ぶゾーンがあれば 2、無ければ 1。0.4.x までのいろかは選び方の欄を
+        /// 知らず、そのまま読むと別の範囲を塗り、保存すると欄を消す。2 なら「新しい形式」と断る。使っていないゾーンも、
+        /// 保存で欄が消えるのは同じなので数える。
+        /// </summary>
+        internal static int FormatVersionOf(IrocaSessionState state) {
+            if (state?.zones != null) {
+                foreach (var z in state.zones) {
+                    if (z != null && z.selectionMethod == SelectionMethod.Material) {
+                        return IrocaRecipe.CurrentFormatVersion;
+                    }
+                }
+            }
+            return IrocaRecipe.BaseFormatVersion;
+        }
+
         // ゾーンだけを読むための形(マスクの文字列を作らない)。
         [Serializable]
         private sealed class ZonesOnly {
@@ -111,7 +127,8 @@ namespace Iroca {
                 return false;
             }
             string json = JsonUtility.ToJson(state);
-            if (json == recipe.sessionJson && recipe.formatVersion == IrocaRecipe.CurrentFormatVersion) {
+            int formatVersion = FormatVersionOf(state);
+            if (json == recipe.sessionJson && recipe.formatVersion == formatVersion) {
                 return false;
             }
             if (keepAsIs != null && keepAsIs(json)) {
@@ -126,7 +143,7 @@ namespace Iroca {
             // Undo には積まない(編集の Undo はウィンドウの編集状態側が持つ。自動保存のたびに
             // アセットの記録が積まれると、ウィンドウの Undo と二重になる)。
             recipe.sessionJson = json;
-            recipe.formatVersion = IrocaRecipe.CurrentFormatVersion;
+            recipe.formatVersion = formatVersion;
             // 中身を変えたのは今のバージョンの仕上がり(ウィンドウのプレビュー)を見てのことなので、
             // 今のバージョンで確かめたことにする。
             recipe.outputVersion = RecipeOutputVersion.Current;
@@ -214,7 +231,7 @@ namespace Iroca {
             var recipe = ScriptableObject.CreateInstance<IrocaRecipe>();
             recipe.sourceTexture = texture;
             recipe.sessionJson = state != null ? JsonUtility.ToJson(state) : "";
-            recipe.formatVersion = IrocaRecipe.CurrentFormatVersion;
+            recipe.formatVersion = FormatVersionOf(state);
             recipe.outputVersion = RecipeOutputVersion.Current;
             // CreateAsset がその場でファイルに書く。SaveAssets は呼ばない(プロジェクトの未保存のアセットを
             // 全部、利用者の知らないところで保存してしまう)。

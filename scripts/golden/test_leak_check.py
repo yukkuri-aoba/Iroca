@@ -8,6 +8,9 @@ Harness の --leak-probe / --leak-judge で合成の小さな画像に当てて�
   - 判定: 同じ部品は外さない・一部だけ塗られた部品を外す（外すのは提案 ∖ 証拠）・細かい提案がほぼ塗られていれば外さない・
     境目が見える縁なら外さない・提案が背景まで広がった / 無いなら何もしない。
 
+漏れの確かめを回すのは旧い選択（classic）の自動調整だけなので、選び方は classic を名指しする。選択だけの入口と
+色替えの一致は、新しい選択（material）でも確かめる。
+
 AI の提案は合成のマスクを渡す（判定は C# だけ。Python はデータを運ぶだけ）。環境不備は skip、ビルド失敗は fail（golden と同じ規則）。
 
 実行: pytest scripts/golden/test_leak_check.py -q
@@ -38,10 +41,11 @@ def harness() -> Path:
     return G.HARNESS_DLL
 
 
-def _run(harness: Path, *args) -> subprocess.CompletedProcess:
+def _run(harness: Path, *args, selection: str = G.CLASSIC) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["dotnet", str(harness), *(str(a) for a in args)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=G.RUN_TIMEOUT_S)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=G.RUN_TIMEOUT_S,
+        env=G.harness_env(selection))
 
 
 def _json_line(stdout: str, tag: str) -> dict:
@@ -76,8 +80,8 @@ class Leak:
     効かない。サンプルが有彩か無彩かは、確かめる塊を足すかどうかに効く）。"""
 
     def __init__(self, harness: Path, tmp: Path, rgba: np.ndarray, evidence: np.ndarray, settings: dict | None = None,
-                 sample=RED):
-        self.harness, self.tmp = harness, tmp
+                 sample=RED, selection: str = G.CLASSIC):
+        self.harness, self.tmp, self.selection = harness, tmp, selection
         self.img, self.mask, self.ev, self.zones = tmp / "in.raw", tmp / "mask.raw", tmp / "ev.raw", tmp / "zones.json"
         G.write_raw(self.img, rgba)
         G.write_raw(self.mask, np.zeros((H, W), np.uint8))
@@ -94,7 +98,8 @@ class Leak:
 
     def probe(self, sel: np.ndarray | None = None) -> tuple[dict, np.ndarray]:
         out = self.tmp / "sel_out.raw"
-        r = _run(self.harness, "--leak-probe", self.img, self.mask, self.zones, out, *self._write_sel(sel))
+        r = _run(self.harness, "--leak-probe", self.img, self.mask, self.zones, out, *self._write_sel(sel),
+                 selection=self.selection)
         assert r.returncode == 0, f"--leak-probe 失敗 (exit={r.returncode}):\n{r.stderr}\n{r.stdout}"
         return _json_line(r.stdout, "LEAKPROBE"), _read_mask(out)
 
@@ -113,14 +118,16 @@ class Leak:
         pj = self.tmp / "proposals.json"
         pj.write_text(json.dumps({"blobs": entries}), encoding="utf-8")
         out = self.tmp / "excl.raw"
-        r = _run(self.harness, "--leak-judge", self.img, self.mask, self.zones, pj, out, *self._write_sel(sel), *extra)
+        r = _run(self.harness, "--leak-judge", self.img, self.mask, self.zones, pj, out, *self._write_sel(sel), *extra,
+                 selection=self.selection)
         assert r.returncode == 0, f"--leak-judge 失敗 (exit={r.returncode}):\n{r.stderr}\n{r.stdout}"
         return _json_line(r.stdout, "LEAKJUDGE"), _read_mask(out)
 
 
 # ─────────────── 選択だけの入口 ───────────────
 
-def test_simulate_selection_matches_recolored_pixels(harness, tmp_path):
+@pytest.mark.parametrize("selection", G.SELECTIONS)
+def test_simulate_selection_matches_recolored_pixels(selection, harness, tmp_path):
     """平塗り（縁に混色が無い）の画像では、選択だけの入口が選んだ画素 = 通常の色替えで変わった画素。"""
     rgba = _image()
     a, b = _rect(20, 80, 20, 100), _rect(150, 200, 120, 220)
@@ -131,10 +138,10 @@ def test_simulate_selection_matches_recolored_pixels(harness, tmp_path):
         work = tmp_path / f"d{int(decontam)}"
         work.mkdir()
         st = G.settings(useDecontamination=decontam)
-        lk = Leak(harness, work, rgba, a, settings=st)
+        lk = Leak(harness, work, rgba, a, settings=st, selection=selection)
         info, sel = lk.probe()
         z = G.zone(sample=[c / 255 for c in RED], target=[0.1, 0.8, 0.2])
-        out = G.run_csharp(rgba, z, st, work / "plain")
+        out = G.run_csharp(rgba, z, st, work / "plain", selection=selection)
         changed = np.any(out[..., :3] != rgba[..., :3], axis=-1)
         assert changed.sum() > 0
         assert np.array_equal(sel, changed), (

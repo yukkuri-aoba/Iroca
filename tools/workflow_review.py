@@ -95,6 +95,9 @@ def validate_review(check_current: bool = True) -> dict:
     if doc.get("dll_source") != "built":
         raise ValueError("比較結果が、ビルドした来歴の分かる DLL で測ったものではありません"
                          f"(dll_source={doc.get('dll_source')!r}。IROCA_HARNESS_DLL を外して compare をやり直す)")
+    if doc.get("env_mark"):
+        raise ValueError(f"比較結果が、出荷の既定でない指定で測ったものです(選び方 {doc.get('selection')}、印 {doc['env_mark']})。"
+                         "IROCA_MATERIAL_SELECTION などの IROCA_* を外して compare をやり直す")
     if check_current:
         changed = rs.diff(state(doc["state_source"]), doc["state"])
         if changed:
@@ -531,6 +534,8 @@ def generate(snapshot: bool = False, measured: dict | None = None) -> None:
                # 来歴の分かる DLL(fixtures がビルドして写したもの)か、IROCA_HARNESS_DLL の外の DLL か(点検 B-5)
                "dll_source": "built" if info is not None else "external",
                "dll_built_from": rs.digest(info.sources) if info is not None else None,
+               # 塗る範囲の選び方と、出力を変える IROCA_* の印(空でなければ承認できない)
+               "selection": fx.selection_method(dll), "env_mark": fx.env_mark(dll),
                "snapshot": measured.get("snapshot"),
                "assets": assets, "cases": cases}
         (REVIEW / "review.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")

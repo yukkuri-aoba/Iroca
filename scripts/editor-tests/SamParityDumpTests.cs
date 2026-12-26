@@ -150,7 +150,7 @@ namespace Iroca.EditorTests {
 
                 string key = $"sam-parity|{runId}|{backend}|{tex.id}";
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                svc.SetSource(key, px);
+                svc.SetSource(key, px, canonicalOrientation: false);
                 yield return WaitFor(svc, () => svc.Phase == MaskSuggestPhase.Idle || svc.Phase == MaskSuggestPhase.Error,
                     "画像のエンコードと暖機");
                 Assert.AreEqual(MaskSuggestPhase.Idle, svc.Phase, svc.ErrorMessage);
@@ -279,6 +279,8 @@ namespace Iroca.EditorTests {
             };
             // ウィンドウの 1 クリック目と同じ部品(ハーネスの --script の eyedropper → target → autotune と同じ)。
             var zone = ZoneEdits.NewZone("Zone 1");
+            // この突き合わせは漏れの確かめの提案まで比べるので、それを回す旧い選択を名指しする。
+            zone.selectionMethod = SelectionMethod.Classic;
             var uv = new Vector2(c.u, c.v);
             ZoneEdits.SetNewSample(zone, ZoneEdits.SampleColorAt(px, c.u, c.v), uv);
             var target = c.target != null && c.target.Length == 3 ? new Color(c.target[0], c.target[1], c.target[2], 1f) : Color.white;

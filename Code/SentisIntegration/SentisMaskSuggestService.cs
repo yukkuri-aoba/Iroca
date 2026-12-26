@@ -94,7 +94,9 @@ namespace Iroca.SentisIntegration {
         string _sourceKey;
         // 呼び出し側が渡した鍵(向きの目印を付ける前)。同じテクスチャの SetSource を見分ける。
         string _rawSourceKey;
-        // 新しい選択のとき、AI 提案が見る画像は正準の向き(ImageOrientation)。0 以外ならソース画素・埋め込みはその向きの画像で、
+        // 呼び出し側が、向きをそろえるよう求めたか(SetSource)。
+        bool _canonicalOrientation;
+        // 向きをそろえるとき、AI 提案が見る画像は正準の向き(ImageOrientation)。0 以外ならソース画素・埋め込みはその向きの画像で、
         // クリックの UV を同じ向きへ写し、できた提案を元の向きへ戻す。鍵にも向きを付けるので、別の向きの埋め込みは使い回さない。
         int _orientation;
         // ソース画素(呼び出し側の向きのまま。参照を 1 つ持つ。次のソース・CancelAll で返す)。ジョブは読む間の参照を自分で足す。
@@ -427,19 +429,19 @@ namespace Iroca.SentisIntegration {
             }
         }
 
-        public void SetSource(string cacheKey, NativePixels pixelsBottomUp) {
+        public void SetSource(string cacheKey, NativePixels pixelsBottomUp, bool canonicalOrientation) {
             if (!_modelsLoaded) {
                 return;
             }
-            if (cacheKey == _rawSourceKey &&
+            if (cacheKey == _rawSourceKey && canonicalOrientation == _canonicalOrientation &&
                 (_embedding != null || _phase == MaskSuggestPhase.Encoding)) {
                 return;
             }
 
             CancelOps();
             _rawSourceKey = cacheKey;
-            _orientation = pixelsBottomUp != null && DebugCaptureHooks.UseMaterialSelection
-                ? ImageOrientation.Canonical(pixelsBottomUp) : 0;
+            _canonicalOrientation = canonicalOrientation;
+            _orientation = pixelsBottomUp != null && canonicalOrientation ? ImageOrientation.Canonical(pixelsBottomUp) : 0;
             if (_orientation != 0) {
                 cacheKey += "|orient" + _orientation;
             }

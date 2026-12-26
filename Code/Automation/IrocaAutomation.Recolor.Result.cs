@@ -111,6 +111,7 @@ namespace Iroca {
                         from = "#" + ColorUtility.ToHtmlStringRGB(z.sampleColor),
                         to = "#" + ColorUtility.ToHtmlStringRGB(z.targetColor),
                         at = z.sampleUV.x >= 0f ? new[] { z.sampleUV.x, z.sampleUV.y } : new float[0],
+                        selectionMethod = SelectionDefaults.NameOf(z.selectionMethod),
                         tolerance = z.tolerance,
                         enabled = z.enabled,
                         autoTune = autoTune != null ? autoTune(z) : "",

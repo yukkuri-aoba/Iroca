@@ -291,7 +291,7 @@ namespace Iroca.EditorTests {
             SetZoneName("窓で直した内容");
             Save();
             Assert.AreEqual("窓で直した内容", RecipeZoneName(), "編集がレシピに書かれない");
-            Assert.AreEqual(IrocaRecipe.CurrentFormatVersion, _recipe.formatVersion);
+            Assert.AreEqual(1, _recipe.formatVersion, "旧い選び方のゾーンだけのレシピは、0.4.x でも読める形式のまま");
 
             SetZoneName("登録した内容");
             Save();

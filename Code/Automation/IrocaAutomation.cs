@@ -75,6 +75,8 @@ namespace Iroca {
             public string name = ZonesJsonDefaults.Name;
             public float[] sample = ZonesJsonDefaults.NewSample();
             public float[] target = ZonesJsonDefaults.NewTarget();
+            // 塗る範囲の選び方。"classic" / "material"。空・省略 = 新しく作るゾーンの既定。
+            public string selectionMethod = ZonesJsonDefaults.SelectionMethod;
             public float tolerance = ZonesJsonDefaults.Tolerance;
             public float valueBlend = ZonesJsonDefaults.ValueBlend;
             public float edgeSoftness = ZonesJsonDefaults.EdgeSoftness;
@@ -104,6 +106,11 @@ namespace Iroca {
             // スポイト位置 [u,v]（0-1）。未指定/長さ不足 = 位置なし。この位置を含む連結成分は、
             // 連続領域モードの包絡ゲート（陰影の明度下限など）で落とさない。
             public float[] sampleUV = null;
+            // 新しい選択(selectionMethod = material)だけが読む、素材を絞る値(ColorZone の同じ名前の項目。自動調整が作る)。
+            // 省略・空 = 無し。
+            public float[] materialTube = null;
+            public int[] materialSeenColors = null;
+            public int[] materialSpreadColors = null;
         }
 
         [Serializable]
@@ -212,6 +219,14 @@ namespace Iroca {
                 fieldDocs = new[] {
                     "sample: 変換元の色（このゾーンが拾う色）",
                     "target: 変換後の色",
+                    "selectionMethod: 塗る範囲の選び方。\"material\"（絵を領域に分け、素材の領域を選ぶ）か \"classic\"（色の近さで画素ごとに選ぶ。"
+                        + "0.4 までの選び方）。空・省略なら新しく作るゾーンの既定",
+                    "materialTube / materialSeenColors / materialSpreadColors: material のゾーンの素材を絞る値（自動調整が作る。"
+                        + "書き出した値をそのまま渡すためのもので、省略可）",
+                    "material のゾーンで効かない欄（classic だけが読む）: edgeSoftness・saturationStrictness・saturationGuard・"
+                        + "shadowForgivenessSatMin・shadowValueFloor・partSatCeiling・partHueBand・chromaCeiling・holeFillMargin・"
+                        + "matchCutoff・highlightRecovery・highlightBandExpand と、settings の antiAliasCleanup・holeFill*・relaxedSatMin。"
+                        + "既定と違う値を書くと warnings で知らせる",
                     "tolerance: 色マッチの許容範囲（大きいほど広く拾う）",
                     "valueBlend: 明度（模様）の保持度。原則 1.0、明度差が極端なときだけ下げる",
                     "edgeSoftness: エッジのソフトランプ。原則 0",
@@ -297,7 +312,12 @@ namespace Iroca {
                 if (state == null) {
                     return Fail(error);
                 }
-                return Json(RunRecolorCore(sourceAssetPath, state, outputAssetPath, overwrite, warnings));
+                var result = RunRecolorCore(sourceAssetPath, state, outputAssetPath, overwrite, warnings);
+                if (result.ok) {
+                    string methods = SelectionMethodNote(state.zones);
+                    result.note = result.note.Length > 0 ? result.note + " " + methods : methods;
+                }
+                return Json(result);
             } catch (Exception ex) {
                 return Fail($"{ex.GetType().Name}: {ex.Message}", warnings);
             }
@@ -318,6 +338,13 @@ namespace Iroca {
                 error = "zones JSON has no zones.";
                 return null;
             }
+            foreach (var z in req.zones) {
+                if (!SelectionDefaults.TryParse(z.selectionMethod, out _)) {
+                    error = $"zone '{z.name}': unknown selectionMethod '{z.selectionMethod}' "
+                        + $"(use \"{SelectionDefaults.ClassicName}\" or \"{SelectionDefaults.MaterialName}\", or omit it).";
+                    return null;
+                }
+            }
             error = null;
             var settings = req.settings ?? new SettingsDto();
             var state = new IrocaSessionState { zones = req.zones.Select(BuildZone).ToList() };
@@ -326,6 +353,7 @@ namespace Iroca {
                     settings.edgeFeather, settings.antiAliasCleanup, settings.holeFillPasses, settings.holeFillMinNeighbors,
                     settings.relaxedSatMin, settings.relaxedSatRamp, settings.decontaminationRadius),
                 state.zones, warnings);
+            ReportClassicOnlyFields(req.zones, state.zones, settings, warnings);
             return state;
         }
 
@@ -492,6 +520,7 @@ namespace Iroca {
                 name = z.name,
                 enabled = true,
                 mode = SelectionMode.ColorPick,
+                selectionMethod = SelectionDefaults.Parse(z.selectionMethod),
                 sampleColor = ToColor(z.sample),
                 sampleColorSet = true,
                 targetColor = ToColor(z.target),
@@ -523,6 +552,10 @@ namespace Iroca {
                     ? new Vector2(z.seedUV[0], z.seedUV[1]) : new Vector2(-1f, -1f),
                 sampleUV = (z.sampleUV != null && z.sampleUV.Length >= 2)
                     ? new Vector2(z.sampleUV[0], z.sampleUV[1]) : new Vector2(-1f, -1f),
+                // JsonUtility は無い配列を空にして書くので、空は「無し」に戻す。
+                materialTube = z.materialTube?.Length > 0 ? z.materialTube : null,
+                materialSeenColors = z.materialSeenColors?.Length > 0 ? z.materialSeenColors : null,
+                materialSpreadColors = z.materialSpreadColors?.Length > 0 ? z.materialSpreadColors : null,
             };
             zone.EnsureId();
             return zone;
@@ -580,6 +613,62 @@ namespace Iroca {
                 }
                 warnings.Add($"zone '{zone.name}': values out of range (or NaN) were clamped to their allowed range: "
                     + string.Join(", ", names) + ".");
+            }
+        }
+
+        // どの選び方で塗ったかの 1 行(note に足す)。selectionMethod を書いていない zones JSON は、いろかの版で塗る範囲が変わりうる。
+        private static string SelectionMethodNote(List<ColorZone> zones) {
+            string NamesOf(SelectionMethod method) =>
+                string.Join(", ", zones.Where(z => z.selectionMethod == method).Select(z => $"'{z.name}'"));
+            string material = NamesOf(SelectionMethod.Material), classic = NamesOf(SelectionMethod.Classic);
+            var parts = new List<string>();
+            if (material.Length > 0) {
+                parts.Add($"Painted with selectionMethod \"{SelectionDefaults.MaterialName}\": {material} "
+                    + $"(set \"{SelectionDefaults.ClassicName}\" to select the way Iroca 0.4 and earlier did).");
+            }
+            if (classic.Length > 0) {
+                parts.Add($"Painted with selectionMethod \"{SelectionDefaults.ClassicName}\": {classic}.");
+            }
+            return string.Join(" ", parts);
+        }
+
+        // fields のうち、dto の値が既定(defaults)と違うものの名前。欄の一覧は SelectionDefaults が持つので、名前で引く。
+        private static List<string> WrittenFields<T>(T dto, T defaults, string[] fields) {
+            var names = new List<string>();
+            foreach (var name in fields) {
+                var field = typeof(T).GetField(name);
+                if (!Equals(field.GetValue(dto), field.GetValue(defaults))) {
+                    names.Add(name);
+                }
+            }
+            return names;
+        }
+
+        /// <summary>
+        /// 前の選び方(classic)だけが読む欄に、既定と違う値が書いてあるのに新しい選択で塗るとき、効かないことを warnings で知らせる。
+        /// settings の欄は、全部のゾーンが新しい選択のときだけ知らせる(前の選び方のゾーンには効く)。
+        /// 書いてあるかは値で見る(ジョブの JSON は読み直す前に全部の欄を書き直すので、欄の有無では分からない)。
+        /// </summary>
+        private static void ReportClassicOnlyFields(List<ZoneDto> dtos, List<ColorZone> zones, SettingsDto s, List<string> warnings) {
+            bool allMaterial = true;
+            for (int i = 0; i < zones.Count; i++) {
+                if (!zones[i].UsesMaterialSelection) {
+                    allMaterial = false;
+                    continue;
+                }
+                var names = WrittenFields(dtos[i], new ZoneDto(), SelectionDefaults.ClassicOnlyZoneFields);
+                if (names.Count > 0) {
+                    warnings.Add($"zone '{zones[i].name}': {string.Join(", ", names)} have no effect with selectionMethod "
+                        + $"\"{SelectionDefaults.MaterialName}\" (only \"{SelectionDefaults.ClassicName}\" reads them).");
+                }
+            }
+            if (!allMaterial) {
+                return;
+            }
+            var settingNames = WrittenFields(s, new SettingsDto(), SelectionDefaults.ClassicOnlySettingFields);
+            if (settingNames.Count > 0) {
+                warnings.Add($"settings {string.Join(", ", settingNames)} have no effect with selectionMethod "
+                    + $"\"{SelectionDefaults.MaterialName}\" (only \"{SelectionDefaults.ClassicName}\" reads them).");
             }
         }
 

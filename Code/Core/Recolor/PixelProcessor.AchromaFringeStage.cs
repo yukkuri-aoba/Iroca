@@ -24,8 +24,7 @@ namespace Iroca {
             AchromaFringeMayRun(ComputeAchromaWeight(zone.sampleColor, zone.targetColor),
                 // 新しい選択のゾーンは、混色帯モードかを素材の地図の地色で決める(IsMixtureBandMaterial)。ここではまだ地図が無いので、
                 // 走りうる側に倒す(印を借りて読まないのは無害。借りずに読むのは不可)。
-                !(DebugCaptureHooks.UseMaterialSelection && zone.mode == SelectionMode.ColorPick)
-                    && IsMixtureBandZone(zone, useDecontamination, edgeFeather));
+                !zone.UsesMaterialSelection && IsMixtureBandZone(zone, useDecontamination, edgeFeather));
 
         /// <summary>
         /// 再着色の段の 6 つ目「無彩のフチ消し」(0.4.0 の計画の 3-7b で ProcessPixelsArrayCore から中身を書き換えずに

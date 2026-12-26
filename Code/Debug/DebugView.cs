@@ -69,17 +69,17 @@ namespace Iroca.DebugTools {
         internal static void DrawCaptureControls(IrocaWindow host) {
             EnsurePrefsLoaded();
 
-            bool materialSelection = EditorGUILayout.ToggleLeft(
+            bool wasClassic = SelectionDefaults.ForNewZones == SelectionMethod.Classic;
+            bool newZonesClassic = EditorGUILayout.ToggleLeft(
                 new GUIContent(
-                    "新しい選択を使う (T5。0.5.0 の作り直し中)",
-                    "領域と素材の地図で選ぶ、作り直し中の選択に切り替えます。旧の選択の詳細設定は効かなくなり、自動調整も新しい形になります。\n" +
-                    "切り替えた後は、スポイトと自動調整をやり直してください(前の自動調整の結果は新しい形を持っていません)。\n" +
-                    "この設定はこの PC の Unity にだけ保存され(すべてのプロジェクトで共有)、レシピには保存されません。テスト(batchmode)では効きません。"),
-                DebugCaptureHooks.UseMaterialSelection);
-            if (materialSelection != DebugCaptureHooks.UseMaterialSelection) {
-                DebugCaptureHooks.UseMaterialSelection = materialSelection;
-                EditorPrefs.SetBool(IrocaPrefs.DebugMaterialSelection, materialSelection);
-                host.MarkPreviewDirty();
+                    "新しく作るゾーンを、前の選び方にする",
+                    "オンにすると、これから作るゾーンは、色の近さで画素ごとに選ぶ前の選び方になります(オフなら、素材の領域で選びます)。\n" +
+                    "選び方はゾーンごとに保存されるので、いまあるゾーンは変わりません。\n" +
+                    "この設定はこの PC の Unity にだけ保存され(すべてのプロジェクトで共有)、テスト(batchmode)では効きません。"),
+                wasClassic);
+            if (newZonesClassic != wasClassic) {
+                SelectionDefaults.ForNewZones = newZonesClassic ? SelectionMethod.Classic : SelectionMethod.Material;
+                EditorPrefs.SetBool(IrocaPrefs.DebugNewZonesClassic, newZonesClassic);
             }
 
             EditorGUI.BeginChangeCheck();

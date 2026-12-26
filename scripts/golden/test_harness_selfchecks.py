@@ -16,7 +16,6 @@ Harness.cs は変えない。環境不備は skip（CI の IROCA_REQUIRE_HARNESS
 from __future__ import annotations
 
 import json
-import os
 import re
 import struct
 import subprocess
@@ -38,15 +37,12 @@ def harness() -> Path:
     return G.HARNESS_DLL
 
 
-def _run(harness: Path, *args, env: dict | None = None) -> subprocess.CompletedProcess:
-    run_env = None
-    if env:
-        run_env = dict(os.environ)
-        run_env.update(env)
+def _run(harness: Path, *args, env: dict | None = None,
+         selection: str = G.MATERIAL) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["dotnet", str(harness), *(str(a) for a in args)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=G.RUN_TIMEOUT_S, env=run_env)
+        timeout=G.RUN_TIMEOUT_S, env=G.harness_env(selection, env))
 
 
 # 検証用の環境変数(docs/testing-architecture.md の「ネイティブメモリのはみ出しを捕まえる」)。どちらも出力は変えないが、
@@ -59,9 +55,10 @@ _NATIVE_MODES = [
 ]
 
 
-def test_preview_selftest(harness):
+@pytest.mark.parametrize("selection", G.SELECTIONS)
+def test_preview_selftest(harness, selection):
     """RecolorPreview の不変量がすべて成り立つ（1 件でも崩れると Harness が非 0 で終わる）。"""
-    r = _run(harness, "--previewselftest")
+    r = _run(harness, "--previewselftest", selection=selection)
     lines = r.stdout.splitlines()
     assert r.returncode == 0, (
         f"--previewselftest が失敗 (exit={r.returncode}):\n{r.stdout}\n{r.stderr}")
@@ -71,8 +68,9 @@ def test_preview_selftest(harness):
     assert not failed, "不変量に反した項目があります:\n" + "\n".join(failed)
 
 
+@pytest.mark.parametrize("selection", G.SELECTIONS)
 @pytest.mark.parametrize("env", _NATIVE_MODES)
-def test_native_memory_selftest(harness, env):
+def test_native_memory_selftest(harness, env, selection):
     """作業配列・色の表(Mono のヒープの外)が処理の後に全部解放でき、使用中の色の表を追い出しても出力が変わらない。
 
     guard は IROCA_NATIVE_GUARD=1 で回す。返した塊をその場で解放しないと、処理の後に塊が残り(ファイナライザ任せ)、
@@ -80,7 +78,7 @@ def test_native_memory_selftest(harness, env):
     poison は IROCA_POOL_POISON=1 で回す。置き場を共有するプールが、プールの数 × 8 個まで返した塊を寝かせる
     (2026-11-10 まで全部で 8 個に縮んでいた)。
     """
-    r = _run(harness, "--nativememselftest", env=env)
+    r = _run(harness, "--nativememselftest", env=env, selection=selection)
     lines = r.stdout.splitlines()
     assert r.returncode == 0, (
         f"--nativememselftest が失敗 (exit={r.returncode}):\n{r.stdout}\n{r.stderr}")
@@ -108,9 +106,10 @@ def test_bit_mask_selftest(harness):
         f"最終行が ALL PASS ではありません:\n{r.stdout}")
 
 
-def test_region_map_selftest(harness):
+@pytest.mark.parametrize("selection", G.SELECTIONS)
+def test_region_map_selftest(harness, selection):
     """新しい選択(T5)の領域の地図(L1): 平塗り・縁の混色・グラデの帯・透明に囲まれた島・細い線の扱いと、メモリが返ること。"""
-    r = _run(harness, "--regionselftest")
+    r = _run(harness, "--regionselftest", selection=selection)
     lines = r.stdout.splitlines()
     assert r.returncode == 0, (
         f"--regionselftest が失敗 (exit={r.returncode}):\n{r.stdout}\n{r.stderr}")

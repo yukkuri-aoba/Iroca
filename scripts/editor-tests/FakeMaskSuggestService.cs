@@ -13,6 +13,8 @@ namespace Iroca.EditorTests {
         // RequestProposal が受理した直後に、その場でエラーになる(Sentis のデコーダが同期で投げたときと同じ。true を返す)。
         public bool errorOnRequest;
         public string sourceKey;
+        // 最後に渡された、向きをそろえるか。
+        public bool canonicalOrientation;
         public readonly Queue<Vector2Like> queue = new Queue<Vector2Like>();
         public MaskSuggestProposal ready;
         public int flushes, cancelAlls, gpuReleases, requests;
@@ -34,14 +36,15 @@ namespace Iroca.EditorTests {
         public int PendingClickCount => queue.Count;
         public event System.Action StateChanged;
 
-        public void SetSource(string cacheKey, NativePixels pixelsBottomUp) {
-            if (cacheKey == sourceKey) {
+        public void SetSource(string cacheKey, NativePixels pixelsBottomUp, bool canonicalOrientation) {
+            if (cacheKey == sourceKey && canonicalOrientation == this.canonicalOrientation) {
                 return;
             }
             // 本物と同じく、元を切り替えると待ち行列を何も知らせずに捨てる。
             queue.Clear();
             ready = null;
             sourceKey = cacheKey;
+            this.canonicalOrientation = canonicalOrientation;
             Set(encodeOnNewSource ? MaskSuggestPhase.Encoding : MaskSuggestPhase.Idle);
         }
 

@@ -17,11 +17,11 @@ namespace Iroca {
     /// </para>
     /// </summary>
     internal static class RecipeOutputVersion {
-        /// <summary>今のバージョン。0 = 0.3.x 以前(outputVersion の記録が無いレシピ)、1 = 0.4.0。</summary>
-        internal const int Current = 1;
+        /// <summary>今のバージョン。0 = 0.3.x 以前(outputVersion の記録が無いレシピ)、1 = 0.4.x、2 = 0.5.0。</summary>
+        internal const int Current = 2;
 
         // バージョンごとの、そのバージョンになった最初のリリース(添え字 = バージョン。0 は記録の無い古いレシピなので無い)。
-        private static readonly string[] FirstRelease = { null, "0.4.0" };
+        private static readonly string[] FirstRelease = { null, "0.4.0", "0.5.0" };
 
         /// <summary>今のバージョンより前の仕上がりで確かめたレシピか(今のバージョンでは仕上がりが変わることがある)。</summary>
         internal static bool IsOutdated(IrocaRecipe recipe) => recipe != null && recipe.outputVersion < Current;

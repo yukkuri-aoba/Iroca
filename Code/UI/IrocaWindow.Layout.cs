@@ -429,10 +429,14 @@ namespace Iroca {
         /// <summary>
         /// UI で作ったままの範囲設定か（自動調整も許容範囲の手直しもしていない）。
         /// 自動調整はこのウィンドウで走らせれば由来が残る。ウィンドウを開き直した後は由来が無いので、
-        /// 自動調整が書くもの（内部サンプル・初期値以外の許容範囲）で見分ける。
+        /// ゾーンと一緒に保存される自動調整の目印（<see cref="ColorZone.autoTunedStamp"/>）で見分ける。目印の無い
+        /// ゾーン（目印を書かない版で調整した）は、自動調整が書くもの（内部サンプル・初期値以外の許容範囲）で見分ける。
         /// </summary>
         internal bool IsUntunedNewZone(ColorZone z) {
             if (!string.IsNullOrEmpty(AutoTuneProvenance(z.id))) {
+                return false;
+            }
+            if (!string.IsNullOrEmpty(z.autoTunedStamp)) {
                 return false;
             }
             if (z.extraSamples != null && z.extraSamples.Count > 0) {

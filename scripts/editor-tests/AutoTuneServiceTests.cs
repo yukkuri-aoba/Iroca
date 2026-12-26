@@ -10,6 +10,8 @@ namespace Iroca.EditorTests {
     /// 自動調整の流れ(<see cref="AutoTuneService"/>)。ウィンドウと自動化が同じ手順を使う: 位置の無いゾーンは証拠なし、
     /// 位置があれば AI の提案を待って証拠つき、背景まで広がった提案は証拠なし、AI が無ければ中止。結果は Core の解析を
     /// 直接呼んだものと同じ。AI は偽物(<see cref="FakeMaskSuggestService"/>)に差し替えるので Sentis の無いホストでも走る。
+    /// 導出の値と手調整の見分けは、解析の違う選び方ごとに確かめる(<see cref="ClassicRedZone"/> は旧い選択、
+    /// <see cref="RedZone"/> は新しいゾーンの既定 = 新しい選択)。待ち・取り消し・参照の数は、新しいゾーンの既定で見る。
     /// </summary>
     public class AutoTuneServiceTests {
         private const int W = 64, H = 64;
@@ -56,6 +58,12 @@ namespace Iroca.EditorTests {
             return z;
         }
 
+        private static ColorZone ClassicRedZone(bool clicked) {
+            var z = RedZone(clicked);
+            z.selectionMethod = SelectionMethod.Classic;
+            return z;
+        }
+
         // 左半分(赤)を素材とする証拠。
         private static bool[] LeftHalfMask() {
             var m = new bool[W * H];
@@ -97,7 +105,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public unsafe void ZoneWithoutPosition_IsAnalysedWithoutEvidence_AndWithoutAskingTheAi() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             var run = Start(zone, "k");
             Assert.AreEqual(AutoTuneService.Status.Analyzing, run.Status);
             Assert.AreEqual(AutoTuneService.ReasonNoSamplePosition, run.ConventionalReason);
@@ -109,6 +117,72 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(run.HadEvidence);
             StringAssert.StartsWith("conventional(no-sample-position)", run.Provenance);
             Assert.AreEqual(1, _pixels.RefCount, "解析が足した参照は返す");
+        }
+
+        // 結果を当てたゾーンが、新しい選択の解析を直接呼んで当てたゾーンと同じか。
+        private static void AssertSameAsMaterialCore(AutoTuneService.Run run, ColorZone zone, ZoneAutoTuner.TuneResult expected) {
+            Assert.AreEqual(AutoTuneService.Status.Done, run.Status, run.Failure + " " + run.FailureDetail);
+            var applied = zone.Clone();
+            run.ApplyTo(applied);
+            var want = zone.Clone();
+            expected.ApplyTo(want);
+            Assert.AreEqual(SelectionMethod.Material, applied.selectionMethod, "自動調整が選び方を変えた");
+            Assert.AreEqual(want.sampleColor, applied.sampleColor, "スポイト色");
+            Assert.AreEqual(want.sampleUV, applied.sampleUV, "スポイト位置");
+            Assert.AreEqual(want.tolerance, applied.tolerance, "許容範囲");
+            Assert.AreEqual(want.valueBlend, applied.valueBlend, "模様保持");
+            Assert.AreEqual(want.derivedValueBlend, applied.derivedValueBlend, "導いた模様保持の控え");
+            Assert.AreEqual(want.materialTube, applied.materialTube, "素材の管");
+            Assert.AreEqual(want.materialSeenColors, applied.materialSeenColors, "提案に見えた色");
+            Assert.AreEqual(want.materialSpreadColors, applied.materialSpreadColors, "広げてよい色");
+            Assert.AreEqual(want.autoTunedStamp, applied.autoTunedStamp, "自動調整の値の目印");
+        }
+
+        [Test]
+        public unsafe void MaterialZoneWithoutPosition_IsAnalysedWithoutAskingTheAi() {
+            var zone = RedZone(clicked: false);
+            Assert.AreEqual(SelectionMethod.Material, zone.selectionMethod, "テストの前提: 新しいゾーンは新しい選択");
+            var run = Start(zone, "k");
+            Assert.AreEqual(AutoTuneService.Status.Analyzing, run.Status);
+            Assert.IsFalse(run.AskedAi);
+            Assert.AreEqual(0, _svc.queue.Count, "AI に求めない");
+            WaitForAnalysis(run);
+            var expected = ZoneAutoTuner.AnalyzeByMaterial(_pixels.Ptr, W, H, zone.Clone(), null, 0, 0, CancellationToken.None);
+            AssertSameAsMaterialCore(run, zone, expected);
+            Assert.IsFalse(run.HadEvidence);
+            Assert.AreEqual(1, _pixels.RefCount, "解析が足した参照は返す");
+        }
+
+        [Test]
+        public unsafe void ClickedMaterialZone_WaitsForTheAiAndUsesItsRegion() {
+            var zone = RedZone(clicked: true);
+            var run = Start(zone, "k");
+            Assert.AreEqual(AutoTuneService.Status.WaitingForEvidence, run.Status, run.Failure + " " + run.FailureDetail);
+            _svc.Finish(LeftHalf());
+            WaitForAnalysis(run);
+            var mask = LeftHalfMask();
+            ZoneAutoTuner.TuneResult expected;
+            fixed (bool* evidence = mask) {
+                expected = ZoneAutoTuner.AnalyzeByMaterial(_pixels.Ptr, W, H, zone.Clone(), evidence, W, H, CancellationToken.None);
+            }
+            AssertSameAsMaterialCore(run, zone, expected);
+            Assert.IsTrue(run.HadEvidence);
+            Assert.AreEqual(1, _pixels.RefCount);
+        }
+
+        // 新しい選択でも、自動調整の値のままのゾーンは手調整と見ず(入力を忘れた後も)、許容範囲を手で動かしたら手調整と見る。
+        [Test]
+        public void UntouchedByUser_AfterAMaterialAutoTune() {
+            var zone = RedZone(clicked: false);
+            var run = Start(zone, "k");
+            WaitForAnalysis(run);
+            run.ApplyTo(zone);
+            var input = run.ToInput();
+            Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, input), "自動調整の値のまま");
+            Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, null), "入力を忘れた後");
+            zone.SetToleranceManually(zone.tolerance + 0.05f);
+            Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, input), "手で動かした許容範囲");
+            Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, null), "手で動かした許容範囲(入力なし)");
         }
 
         // 前の推論のエラーが残っていても、自動調整を押し直せば AI をもう一度試す。
@@ -124,7 +198,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public unsafe void ClickedZone_WaitsForTheAiAndUsesItsRegionAsEvidence() {
-            var zone = RedZone(clicked: true);
+            var zone = ClassicRedZone(clicked: true);
             var run = Start(zone, "k");
             Assert.AreEqual(AutoTuneService.Status.WaitingForEvidence, run.Status);
             Assert.IsTrue(run.AskedAi);
@@ -264,7 +338,7 @@ namespace Iroca.EditorTests {
 
         [Test]
         public void UntouchedByUser_NewZoneAndLastAutoTune() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             Assert.IsTrue(AutoTuneService.UntouchedByUser(zone, null), "新しいゾーンの初期値は手調整ではない");
             zone.saturationGuard += 0.2f;
             Assert.IsFalse(AutoTuneService.UntouchedByUser(zone, null));
@@ -284,7 +358,7 @@ namespace Iroca.EditorTests {
         // 点検 2026-11-09 自-1)。確認に並べる項目も、新しいゾーンの初期の許容範囲を既定へ均してから作る。
         [Test]
         public void UntouchedByUser_AfterUndoingTheAutoTune() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             var before = zone.Clone();
             var run = Start(zone, "k");
             WaitForAnalysis(run);
@@ -305,7 +379,7 @@ namespace Iroca.EditorTests {
         // 手で触っていないので上書きの確認を出さない。そのうえで手で変えたら確認を出す。
         [Test]
         public void UntouchedByUser_AfterTheColorRepickClearedTheIslandValues() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             var run = Start(zone, "k");
             WaitForAnalysis(run);
             var input = run.ToInput();
@@ -337,7 +411,7 @@ namespace Iroca.EditorTests {
         // 「手で触っていない」かを見る(以前は既定と違う値を手調整と見て、スポイトの取り直しが何も知らせずに調整を飛ばした)。
         [Test]
         public void UntouchedByUser_WithoutTheInput_UsesTheStampSavedWithTheZone() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             var run = Start(zone, "k");
             WaitForAnalysis(run);
             var applied = run.ToInput().applied;
@@ -381,7 +455,7 @@ namespace Iroca.EditorTests {
         // それは手調整として見る(許容範囲が適用値と違う)。上限だけが適用値と違うゾーンも、適用値のままとは見ない。
         [Test]
         public void MatchCutoff_IsPartOfTheAppliedValues_AndMovingToleranceByHandClearsIt() {
-            var zone = RedZone(clicked: false);
+            var zone = ClassicRedZone(clicked: false);
             var run = Start(zone, "k");
             WaitForAnalysis(run);
             var input = run.ToInput();

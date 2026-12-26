@@ -180,6 +180,7 @@ namespace Iroca {
             CheckPieceOfLargeFace(check);
             CheckFoldBesidePainted(check);
             CheckStripesOfSimilarHue(check);
+            CheckColorNotInPicture(check);
             CheckThinBlends(check);
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
@@ -826,17 +827,11 @@ namespace Iroca {
                 foreach (int width in new[] { 24, 40 }) {
                     Color32[] px = Fade(W, H, color, new Color32(254, 254, 254, 255), Middle - width / 2, Middle + width / 2);
                     var zone = new ColorZone {
-                        name = "fade", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)color, targetColor = new Color(0.15f, 0.4f, 0.5f),
+                        name = "fade", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)color, targetColor = new Color(0.15f, 0.4f, 0.5f),
                         tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(10.5f / W, 48.5f / H),
                     };
                     zone.EnsureId();
-                    bool saved = DebugCaptureHooks.UseMaterialSelection;
-                    try {
-                        DebugCaptureHooks.UseMaterialSelection = true;
-                        PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
-                    } finally {
-                        DebugCaptureHooks.UseMaterialSelection = saved;
-                    }
+                    PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                     int row = H / 2 * W, start = px[row + 20].r, end = px[row + 300].r, step = 0;
                     for (int x = 10; x < 310; x++) {
                         step = Math.Max(step, Math.Abs(px[row + x + 1].r - px[row + x].r));
@@ -868,17 +863,11 @@ namespace Iroca {
                 }
                 int press = (pad + 30) * w + pad + 20;
                 var zone = new ColorZone {
-                    name = "margin", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)px[press], targetColor = (Color)target,
+                    name = "margin", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)px[press], targetColor = (Color)target,
                     tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2((press % w + 0.5f) / w, (press / w + 0.5f) / h),
                 };
                 zone.EnsureId();
-                bool saved = DebugCaptureHooks.UseMaterialSelection;
-                try {
-                    DebugCaptureHooks.UseMaterialSelection = true;
-                    PixelProcessor.ProcessPixelsArray(px, w, h, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
-                } finally {
-                    DebugCaptureHooks.UseMaterialSelection = saved;
-                }
+                PixelProcessor.ProcessPixelsArray(px, w, h, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                 Color32 flat = px[(2 * pad + Cloth) * w + pad + 48], fold = px[(2 * pad + Cloth + 16) * w + pad + 48], at = px[press];
                 check(flat.r < 200 && fold.r < 200, $"余白と地続きの布: 地もしわも塗る(余白 {pad}・地 {flat.r},{flat.g},{flat.b}・しわ {fold.r},{fold.g},{fold.b})");
                 int off = Math.Max(Math.Abs(at.r - target.r), Math.Max(Math.Abs(at.g - target.g), Math.Abs(at.b - target.b)));
@@ -894,17 +883,11 @@ namespace Iroca {
                 px[y * W + 150] = px[y * W + 190] = new Color32(245, 245, 245, 255);
             }
             var zone = new ColorZone {
-                name = "gray", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)px[48 * W + 20], targetColor = new Color(0.15f, 0.4f, 0.5f),
+                name = "gray", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)px[48 * W + 20], targetColor = new Color(0.15f, 0.4f, 0.5f),
                 tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(20.5f / W, 48.5f / H),
             };
             zone.EnsureId();
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
-            try {
-                DebugCaptureHooks.UseMaterialSelection = true;
-                PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
-            } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
-            }
+            PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
             Color32 line = px[48 * W + 150], beside = px[48 * W + 140];
             int step = Math.Max(Math.Abs(line.r - beside.r), Math.Max(Math.Abs(line.g - beside.g), Math.Abs(line.b - beside.b)));
             check(beside.r < 200 && step <= 8, $"灰色ちょうどの線: 隣と 1 階調しか違わない画素が、別の明るさにならない(線 {line.r},{line.g},{line.b}・隣 {beside.r},{beside.g},{beside.b})");
@@ -916,20 +899,14 @@ namespace Iroca {
             const int W = 400, H = 96;
             Color32[] src = Fade(W, H, new Color32(250, 250, 252, 255), new Color32(130, 130, 145, 255), 200, 390);
             var zone = new ColorZone {
-                name = "shade", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)src[48 * W + 60], targetColor = new Color(0.15f, 0.4f, 0.5f),
+                name = "shade", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)src[48 * W + 60], targetColor = new Color(0.15f, 0.4f, 0.5f),
                 tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(60.5f / W, 48.5f / H),
             };
             zone.EnsureId();
             Color32[] Paint(float keep) {
                 var image = (Color32[])src.Clone();
                 zone.valueBlend = keep;
-                bool saved = DebugCaptureHooks.UseMaterialSelection;
-                try {
-                    DebugCaptureHooks.UseMaterialSelection = true;
-                    PixelProcessor.ProcessPixelsArray(image, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
-                } finally {
-                    DebugCaptureHooks.UseMaterialSelection = saved;
-                }
+                PixelProcessor.ProcessPixelsArray(image, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                 return image;
             }
             float Light(Color32[] image, int x) {
@@ -1098,19 +1075,16 @@ namespace Iroca {
                 source[i] = line ? new Color32(20, 20, 20, 255) : cloth ? new Color32(238, 238, 240, 255) : include[i] ? new Color32(120, 122, 128, 255) : new Color32(255, 255, 255, 255);
             }
             var zone = new ColorZone {
-                name = "include", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)source[60 * N + 40], targetColor = new Color(0.15f, 0.4f, 0.5f),
+                name = "include", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)source[60 * N + 40], targetColor = new Color(0.15f, 0.4f, 0.5f),
                 tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(40.5f / N, 60.5f / N),
             };
             zone.EnsureId();
             Color32[] Paint(bool[] added) {
                 var px = (Color32[])source.Clone();
                 MaskSnapshot masks = added == null ? null : MaskSnapshot.FromBuffers(N, N, null, null, new Dictionary<string, bool[]> { { zone.id, added } });
-                bool saved = DebugCaptureHooks.UseMaterialSelection;
                 try {
-                    DebugCaptureHooks.UseMaterialSelection = true;
                     PixelProcessor.ProcessPixelsArray(px, N, N, masks, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                 } finally {
-                    DebugCaptureHooks.UseMaterialSelection = saved;
                     masks?.Release();
                 }
                 return px;
@@ -1141,17 +1115,11 @@ namespace Iroca {
                 }
                 var before = (Color32[])px.Clone();
                 var zone = new ColorZone {
-                    name = "edge", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)left, targetColor = new Color(0.15f, 0.4f, 0.5f),
+                    name = "edge", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)left, targetColor = new Color(0.15f, 0.4f, 0.5f),
                     tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2(20.5f / W, 60.5f / H),
                 };
                 zone.EnsureId();
-                bool saved = DebugCaptureHooks.UseMaterialSelection;
-                try {
-                    DebugCaptureHooks.UseMaterialSelection = true;
-                    PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
-                } finally {
-                    DebugCaptureHooks.UseMaterialSelection = saved;
-                }
+                PixelProcessor.ProcessPixelsArray(px, W, H, null, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                 Color32 painted = px[60 * W + 20];
                 double sum = 0.0;
                 int count = 0;
@@ -1169,22 +1137,20 @@ namespace Iroca {
         // 新しい選択で、ゾーン 1 つを塗った出力。
         private static Color32[] PaintByMaterial(Color32[] source, int w, int h, ColorZone zone, bool[] excluded = null, bool[] included = null) {
             zone.EnsureId();
+            zone.selectionMethod = SelectionMethod.Material;
             var px = (Color32[])source.Clone();
             MaskSnapshot masks = excluded == null && included == null ? null
                 : MaskSnapshot.FromBuffers(w, h, excluded, null, included == null ? null : new Dictionary<string, bool[]> { { zone.id, included } });
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
             try {
-                DebugCaptureHooks.UseMaterialSelection = true;
                 PixelProcessor.ProcessPixelsArray(px, w, h, masks, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
             } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
                 masks?.Release();
             }
             return px;
         }
 
         private static ColorZone PressAt(Color32[] px, int w, int h, int x, int y) => new ColorZone {
-            name = "press", enabled = true, mode = SelectionMode.ColorPick, sampleColor = (Color)new Color32(px[y * w + x].r, px[y * w + x].g, px[y * w + x].b, 255), targetColor = new Color(0.15f, 0.4f, 0.5f),
+            name = "press", enabled = true, mode = SelectionMode.ColorPick, selectionMethod = SelectionMethod.Material, sampleColor = (Color)new Color32(px[y * w + x].r, px[y * w + x].g, px[y * w + x].b, 255), targetColor = new Color(0.15f, 0.4f, 0.5f),
             tolerance = ZonesJsonDefaults.Tolerance, sampleUV = new Vector2((x + 0.5f) / w, (y + 0.5f) / h),
         };
 
@@ -1598,6 +1564,32 @@ namespace Iroca {
                 touched += cloth && (painted[i].r != px[i].r || painted[i].g != px[i].g || painted[i].b != px[i].b) ? 1 : 0;
             }
             check(painted[(H - 1 - 14) * W + 40].r < 200 && touched == 0, $"離れた別の布の境: 塗る所から離れた、別の布どうしのぼけた境には触らない(変わった画素 {touched})");
+        }
+
+        // 位置を持たず、色だけを渡したゾーン。絵に無い色なら何も塗らず、目で見て書いたくらいの近い色なら、その素材を塗る。
+        private static void CheckColorNotInPicture(Action<bool, string> check) {
+            const int W = 96, H = 96;
+            var gray = new Color32[W * H];
+            var red = new Color32[W * H];
+            for (int i = 0; i < gray.Length; i++) {
+                byte v = (byte)(235 - 195 * (i / W) / (H - 1));
+                gray[i] = new Color32(v, v, v, 255);
+                red[i] = i % W < 48 ? new Color32(176, 40, 44, 255) : new Color32(245, 245, 245, 255);
+            }
+            foreach (var (name, px, color, paints) in new[] {
+                ("灰色の絵に赤", gray, new Color32(200, 50, 50, 255), false), ("赤い布に青", red, new Color32(30, 40, 200, 255), false), ("赤い布に黒", red, new Color32(20, 20, 20, 255), false),
+                ("赤い布に、少し明るい赤", red, new Color32(200, 48, 40, 255), true), ("赤い布に、少し暗い赤", red, new Color32(150, 40, 50, 255), true), ("白い布に灰みの白", red, new Color32(230, 230, 226, 255), true),
+            }) {
+                ColorZone zone = PressAt(px, W, H, 0, 0);
+                zone.sampleColor = color;
+                zone.sampleUV = new Vector2(-1f, -1f);
+                Color32[] painted = PaintByMaterial(px, W, H, zone);
+                int changed = 0;
+                for (int i = 0; i < px.Length; i++) {
+                    changed += painted[i].r != px[i].r || painted[i].g != px[i].g || painted[i].b != px[i].b ? 1 : 0;
+                }
+                check(paints ? changed > W * H / 3 : changed == 0, $"位置の無い色({name}): {(paints ? "近い色の素材を塗る" : "絵に無いので塗らない")}(変わった画素 {changed})");
+            }
         }
 
         // 桃色と、色みの似た藤色の縦縞。境の 1 列は、2 色が 3 割・7 割で混ざった色。桃色を塗ると、境の列は、塗った色と藤色の同じ割合の混ざりになる
@@ -2227,65 +2219,59 @@ namespace Iroca {
             var settings = new SettingsCfg().ToRecolorSettings();
             PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
             Color32[] small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale);
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
-            DebugCaptureHooks.UseMaterialSelection = true;
-            try {
-                foreach ((string name, List<ColorZone> zones, bool wall) in new[] {
-                    ("有彩の布", new List<ColorZone> { Zone(200, 400, false) }, false), ("無彩の布", new List<ColorZone> { Zone(560, 400, false) }, false),
-                    ("2 つの布", new List<ColorZone> { Zone(200, 400, false), Zone(560, 400, false) }, false), ("壁のあるゾーン", new List<ColorZone> { Zone(200, 400, true) }, true),
-                }) {
-                    MaskSnapshot Mask(NativeBitMask common, NativeBitMask own, NativeBitMask include = null) => new MaskSnapshot {
-                        common = common, width = N, height = N, zones = own != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = own } : null,
-                        zoneIncludes = include != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = include } : null,
-                    };
-                    (int, int, int, int) line = (50, 280, 720, 400), more = (180, 100, 230, 680), grayPart = (440, 320, 700, 560), ownPart = (100, 420, 680, 600), added = (300, 600, 460, 740);
-                    // 除外のある所から始める(控えが最初にできるのが除外のある手で、後から消す順。配る先が除外で決まる物を控えに入れると、ここで食い違う)。
-                    MaskSnapshot[] steps = {
-                        Mask(Stripes(line, more, grayPart), null), Mask(Stripes(more), null), Mask(null, null), Mask(Stripes(line), null),
-                        Mask(Stripes(line, more), Stripes(ownPart)), Mask(null, Stripes(ownPart)), Mask(null, null),
-                        // 「ここも塗る」を足す・除外と重ねる・外す。
-                        Mask(null, null, Stripes(added)), Mask(Stripes(line, more), null, Stripes(added, ownPart)), Mask(Stripes(line), null), Mask(null, null),
-                    };
-                    Color32[] Confirm(MaskSnapshot masks, SelectionCache full) {
-                        var o = (Color32[])image.Clone();
-                        PixelProcessor.ProcessPixelsArray(o, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
+            foreach ((string name, List<ColorZone> zones, bool wall) in new[] {
+                ("有彩の布", new List<ColorZone> { Zone(200, 400, false) }, false), ("無彩の布", new List<ColorZone> { Zone(560, 400, false) }, false),
+                ("2 つの布", new List<ColorZone> { Zone(200, 400, false), Zone(560, 400, false) }, false), ("壁のあるゾーン", new List<ColorZone> { Zone(200, 400, true) }, true),
+            }) {
+                MaskSnapshot Mask(NativeBitMask common, NativeBitMask own, NativeBitMask include = null) => new MaskSnapshot {
+                    common = common, width = N, height = N, zones = own != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = own } : null,
+                    zoneIncludes = include != null ? new Dictionary<string, NativeBitMask> { [zones[0].id] = include } : null,
+                };
+                (int, int, int, int) line = (50, 280, 720, 400), more = (180, 100, 230, 680), grayPart = (440, 320, 700, 560), ownPart = (100, 420, 680, 600), added = (300, 600, 460, 740);
+                // 除外のある所から始める(控えが最初にできるのが除外のある手で、後から消す順。配る先が除外で決まる物を控えに入れると、ここで食い違う)。
+                MaskSnapshot[] steps = {
+                    Mask(Stripes(line, more, grayPart), null), Mask(Stripes(more), null), Mask(null, null), Mask(Stripes(line), null),
+                    Mask(Stripes(line, more), Stripes(ownPart)), Mask(null, Stripes(ownPart)), Mask(null, null),
+                    // 「ここも塗る」を足す・除外と重ねる・外す。
+                    Mask(null, null, Stripes(added)), Mask(Stripes(line, more), null, Stripes(added, ownPart)), Mask(Stripes(line), null), Mask(null, null),
+                };
+                Color32[] Confirm(MaskSnapshot masks, SelectionCache full) {
+                    var o = (Color32[])image.Clone();
+                    PixelProcessor.ProcessPixelsArray(o, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
+                    return o;
+                }
+                Color32[] Drag(MaskSnapshot masks, SelectionCache full, SelectionCache proxy) {
+                    fixed (Color32* source = image) {
+                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full, zones);
+                        var o = (Color32[])small.Clone();
+                        PixelProcessor.ProcessPixelsArray(o, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
                         return o;
                     }
-                    Color32[] Drag(MaskSnapshot masks, SelectionCache full, SelectionCache proxy) {
-                        fixed (Color32* source = image) {
-                            var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full);
-                            var o = (Color32[])small.Clone();
-                            PixelProcessor.ProcessPixelsArray(o, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
-                            return o;
-                        }
-                    }
-                    using var full = new SelectionCache();
-                    using var proxy = new SelectionCache();
-                    Confirm(steps[0], full);
-                    int wrong = 0, changed = 0;
-                    Color32[] last = null;
-                    foreach (MaskSnapshot masks in steps) {
-                        using var freshFull = new SelectionCache();
-                        using var freshProxy = new SelectionCache();
-                        Confirm(steps[0], freshFull);
-                        Color32[] dragged = Drag(masks, full, proxy);
-                        wrong += SamePixels(dragged, Drag(masks, freshFull, freshProxy)) ? 0 : 1;
-                        // 同じ除外でもう 1 コマ(引き継いだ控えが、そのまま使える控えに育っていること)。
-                        wrong += SamePixels(dragged, Drag(masks, full, proxy)) ? 0 : 1;
-                        Color32[] confirmed = Confirm(masks, full);
-                        using var none = new SelectionCache();
-                        wrong += SamePixels(confirmed, Confirm(masks, none)) ? 0 : 1;
-                        changed += last != null && !SamePixels(last, confirmed) ? 1 : 0;
-                        last = confirmed;
-                    }
-                    check(changed >= 2, $"マスクだけの手({name}): 場面では、除外を変えると出力が変わる({changed})");
-                    check(wrong == 0, $"マスクだけの手({name}): 控えを引き継いでも、控えの無い状態から求めた出力と同じ(違う手 {wrong})");
-                    // 壁のあるゾーンでも、含めるマスクだけが変わった手(1 つ)は引き継ぐ。
-                    check(wall ? full.StatsHits <= 1 && proxy.StatsHits <= 1 : full.StatsHits >= steps.Length - 1 && proxy.StatsHits >= steps.Length - 1,
-                        $"マスクだけの手({name}): {(wall ? "壁のあるゾーンは、除外が変わったら引き継がない" : "選択と統計の控えを引き継ぐ")}(確定 {full.StatsHits}・操作中 {proxy.StatsHits})");
                 }
-            } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
+                using var full = new SelectionCache();
+                using var proxy = new SelectionCache();
+                Confirm(steps[0], full);
+                int wrong = 0, changed = 0;
+                Color32[] last = null;
+                foreach (MaskSnapshot masks in steps) {
+                    using var freshFull = new SelectionCache();
+                    using var freshProxy = new SelectionCache();
+                    Confirm(steps[0], freshFull);
+                    Color32[] dragged = Drag(masks, full, proxy);
+                    wrong += SamePixels(dragged, Drag(masks, freshFull, freshProxy)) ? 0 : 1;
+                    // 同じ除外でもう 1 コマ(引き継いだ控えが、そのまま使える控えに育っていること)。
+                    wrong += SamePixels(dragged, Drag(masks, full, proxy)) ? 0 : 1;
+                    Color32[] confirmed = Confirm(masks, full);
+                    using var none = new SelectionCache();
+                    wrong += SamePixels(confirmed, Confirm(masks, none)) ? 0 : 1;
+                    changed += last != null && !SamePixels(last, confirmed) ? 1 : 0;
+                    last = confirmed;
+                }
+                check(changed >= 2, $"マスクだけの手({name}): 場面では、除外を変えると出力が変わる({changed})");
+                check(wrong == 0, $"マスクだけの手({name}): 控えを引き継いでも、控えの無い状態から求めた出力と同じ(違う手 {wrong})");
+                // 壁のあるゾーンでも、含めるマスクだけが変わった手(1 つ)は引き継ぐ。
+                check(wall ? full.StatsHits <= 1 && proxy.StatsHits <= 1 : full.StatsHits >= steps.Length - 1 && proxy.StatsHits >= steps.Length - 1,
+                    $"マスクだけの手({name}): {(wall ? "壁のあるゾーンは、除外が変わったら引き継がない" : "選択と統計の控えを引き継ぐ")}(確定 {full.StatsHits}・操作中 {proxy.StatsHits})");
             }
 
             static bool SamePixels(Color32[] a, Color32[] b) => System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan()).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(b.AsSpan()));
@@ -2296,62 +2282,56 @@ namespace Iroca {
         // 色は縮めた後の混ざった色から塗るので、柄の所はぴったりにはならない。「ここも塗る」= 布から明るい所まで広く足しても、暗い布の色の基準は変わらない(足した画素は、統計の後で足す)。
         private static unsafe void CheckDragMatchesConfirm(Action<bool, string> check) {
             const int N = 2048;
-            bool saved = DebugCaptureHooks.UseMaterialSelection;
-            DebugCaptureHooks.UseMaterialSelection = true;
-            try {
-                foreach (string scene in new[] { "細かい柄", "ここも塗る" }) {
-                    bool woven = scene == "細かい柄";
-                    var image = new Color32[N * N];
-                    for (int i = 0; i < image.Length; i++) {
-                        int x = i % N, y = i / N;
-                        bool cloth = x >= 100 && x < 1300 && y >= 100 && y < 1900, other = x >= 1400 && x < 1950 && y >= 100 && y < 1900;
-                        byte level = (byte)(woven ? 238 + 12 * (y - 100) / 1800 : 38 + 30 * (y - 100) / 1800);
-                        image[i] = woven && cloth && y >= 1100 && x / 2 % 2 == 0 ? new Color32(214, 120, 62, 255)
-                            : cloth ? new Color32(level, level, level, 255)
-                            : other ? (woven ? new Color32(60, 90, 160, 255) : new Color32(232, 230, 226, 255)) : new Color32(20, 120, 40, 255);
-                    }
-                    ColorZone zone = PressAt(image, N, N, 700, 500);
-                    zone.EnsureId();
-                    zone.targetColor = new Color(0.9f, 0.2f, 0.4f, 1f);
-                    NativeBitMask added = null;
-                    if (!woven) {
-                        added = NativeBitMask.Allocate(N, N);
-                        for (int i = 0; i < image.Length; i++) {
-                            if (i % N >= 1200 && i % N < 1950 && i / N >= 100 && i / N < 1900) {
-                                added.Set(i, true);
-                            }
-                        }
-                    }
-                    var masks = new MaskSnapshot { width = N, height = N, zoneIncludes = added != null ? new Dictionary<string, NativeBitMask> { [zone.id] = added } : null };
-                    var zones = new List<ColorZone> { zone };
-                    var settings = new SettingsCfg().ToRecolorSettings();
-                    PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
-                    Color32[] small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale), dragged = (Color32[])small.Clone(), confirmed = (Color32[])image.Clone();
-                    using var full = new SelectionCache();
-                    using var proxy = new SelectionCache();
-                    PixelProcessor.ProcessPixelsArray(confirmed, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
-                    fixed (Color32* source = image) {
-                        var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full);
-                        PixelProcessor.ProcessPixelsArray(dragged, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
-                    }
-                    check(!proxy.HasScene(pw, ph), $"操作中と確定({scene}): 元の解像度の地図があるコマは、縮小した画像の地図を作らない(素材の色も元の解像度の地図から引く)");
-                    Color32[] want = PixelProcessor.BoxDownsample(confirmed, N, N, pw, ph, scale);
-                    // 布の内側(縁から離れた所)だけを比べる。細かい柄の場面では、柄のある所。
-                    double off = 0, moved = 0;
-                    int count = 0;
-                    for (int y = (int)((woven ? 1150 : 150) * scale); y < (int)(1850 * scale); y++) {
-                        for (int x = (int)(150 * scale); x < (int)(1150 * scale); x++) {
-                            int i = y * pw + x;
-                            off += Differ(dragged[i], want[i]);
-                            moved += Differ(want[i], small[i]);
-                            count++;
-                        }
-                    }
-                    check(moved / count > 20, $"操作中と確定({scene}): 場面では、布が塗られる(元から {moved / count:0.0} 階調)");
-                    check(off / count < (woven ? 40 : 4), $"操作中と確定({scene}): 操作中のコマの色が、確定の絵を縮めた色と揃う(平均 {off / count:0.0} 階調)");
+            foreach (string scene in new[] { "細かい柄", "ここも塗る" }) {
+                bool woven = scene == "細かい柄";
+                var image = new Color32[N * N];
+                for (int i = 0; i < image.Length; i++) {
+                    int x = i % N, y = i / N;
+                    bool cloth = x >= 100 && x < 1300 && y >= 100 && y < 1900, other = x >= 1400 && x < 1950 && y >= 100 && y < 1900;
+                    byte level = (byte)(woven ? 238 + 12 * (y - 100) / 1800 : 38 + 30 * (y - 100) / 1800);
+                    image[i] = woven && cloth && y >= 1100 && x / 2 % 2 == 0 ? new Color32(214, 120, 62, 255)
+                        : cloth ? new Color32(level, level, level, 255)
+                        : other ? (woven ? new Color32(60, 90, 160, 255) : new Color32(232, 230, 226, 255)) : new Color32(20, 120, 40, 255);
                 }
-            } finally {
-                DebugCaptureHooks.UseMaterialSelection = saved;
+                ColorZone zone = PressAt(image, N, N, 700, 500);
+                zone.EnsureId();
+                zone.targetColor = new Color(0.9f, 0.2f, 0.4f, 1f);
+                NativeBitMask added = null;
+                if (!woven) {
+                    added = NativeBitMask.Allocate(N, N);
+                    for (int i = 0; i < image.Length; i++) {
+                        if (i % N >= 1200 && i % N < 1950 && i / N >= 100 && i / N < 1900) {
+                            added.Set(i, true);
+                        }
+                    }
+                }
+                var masks = new MaskSnapshot { width = N, height = N, zoneIncludes = added != null ? new Dictionary<string, NativeBitMask> { [zone.id] = added } : null };
+                var zones = new List<ColorZone> { zone };
+                var settings = new SettingsCfg().ToRecolorSettings();
+                PixelProcessor.ComputeFitSize(N, N, IrocaConsts.Preview.ProxyMaxSize, out int pw, out int ph, out float scale);
+                Color32[] small = PixelProcessor.BoxDownsample(image, N, N, pw, ph, scale), dragged = (Color32[])small.Clone(), confirmed = (Color32[])image.Clone();
+                using var full = new SelectionCache();
+                using var proxy = new SelectionCache();
+                PixelProcessor.ProcessPixelsArray(confirmed, N, N, masks, zones, settings, default, selectionCache: full, sourcePixels: image);
+                fixed (Color32* source = image) {
+                    var from = PixelProcessor.TryCreateProxyFromFull(source, N, N, in settings, masks, full, zones);
+                    PixelProcessor.ProcessPixelsArray(dragged, pw, ph, masks, zones, settings, default, selectionCache: proxy, sourcePixels: small, proxyFrom: from);
+                }
+                check(!proxy.HasScene(pw, ph), $"操作中と確定({scene}): 元の解像度の地図があるコマは、縮小した画像の地図を作らない(素材の色も元の解像度の地図から引く)");
+                Color32[] want = PixelProcessor.BoxDownsample(confirmed, N, N, pw, ph, scale);
+                // 布の内側(縁から離れた所)だけを比べる。細かい柄の場面では、柄のある所。
+                double off = 0, moved = 0;
+                int count = 0;
+                for (int y = (int)((woven ? 1150 : 150) * scale); y < (int)(1850 * scale); y++) {
+                    for (int x = (int)(150 * scale); x < (int)(1150 * scale); x++) {
+                        int i = y * pw + x;
+                        off += Differ(dragged[i], want[i]);
+                        moved += Differ(want[i], small[i]);
+                        count++;
+                    }
+                }
+                check(moved / count > 20, $"操作中と確定({scene}): 場面では、布が塗られる(元から {moved / count:0.0} 階調)");
+                check(off / count < (woven ? 40 : 4), $"操作中と確定({scene}): 操作中のコマの色が、確定の絵を縮めた色と揃う(平均 {off / count:0.0} 階調)");
             }
 
             static int Differ(Color32 a, Color32 b) => Math.Max(Math.Abs(a.r - b.r), Math.Max(Math.Abs(a.g - b.g), Math.Abs(a.b - b.b)));

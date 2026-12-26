@@ -532,7 +532,7 @@
 
 ## `Code/Core/Selection/Regions/RegionMap.cs`
 
-T5（選択の再設計）の L1。0.5.0 の作り直しで移した（段 A）。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立てたときだけ効く。値と根拠は T5 の枝（b5ed3711）のまま。
+T5（選択の再設計）の L1。0.5.0 の作り直しで移した（段 A）。新しい選択のゾーン（`ColorZone.UsesMaterialSelection`）だけで効く。値と根拠は T5 の枝（b5ed3711）のまま。
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -559,7 +559,7 @@ T5（選択の再設計）の L1。0.5.0 の作り直しで移した（段 A）�
 
 ## `Code/Core/Selection/Material/MaterialMap.cs`
 
-T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立てたときだけ効く。
+T5 の L2。新しい選択のゾーン（`ColorZone.UsesMaterialSelection`）だけで効く。
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
@@ -645,7 +645,7 @@ T5 の L2。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立て�
 
 ## `Code/Core/Selection/Material/FaceMap.cs`
 
-面（接する境の過半がなだらかな領域を全部つなぎ、色の平面の分布の山と、明度の分布の深い谷で分けたもの）。塗る・塗らないは、面ごとに選ばれた画素の過半でそろえる。ただし、そろえるとかえってまだらになる面は、中を浅い谷でも分けてから、その部分ごとにそろえる。切り替え（`DebugCaptureHooks.UseMaterialSelection`）を立てたときだけ効く。
+面（接する境の過半がなだらかな領域を全部つなぎ、色の平面の分布の山と、明度の分布の深い谷で分けたもの）。塗る・塗らないは、面ごとに選ばれた画素の過半でそろえる。ただし、そろえるとかえってまだらになる面は、中を浅い谷でも分けてから、その部分ごとにそろえる。新しい選択のゾーン（`ColorZone.UsesMaterialSelection`）だけで効く。
 色の山は素材を分ける段と同じ平面・同じぼかしの幅（`PlaneBandwidth`・`PlaneCell`・`KernelTruncate`）、明度の谷も素材を分ける段と同じもの（`LightBins`・`LightBandwidth`・`LightValleyRatio`）で見るので、この段のための幅は足していない。まだらを数えるときの「同じ色」も、色の平面と明度を同じぼかしの幅（`PlaneBandwidth`・`LightBandwidth`）で区切った升。過半は `RegionMap.MajorityShare`。
 下の数字は、領域の表の上の計算（開発側 198 件と、正解の無い 117 件）。「切れ目」は、選んだ所と選ばない所の境のうち、なだらかな所を通る長さ（この段を入れる前を 1 とした比）。
 

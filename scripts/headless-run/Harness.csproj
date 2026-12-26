@@ -79,6 +79,8 @@
     <Compile Include="Harness.FlipTest.cs" />
     <!-- 面の地図(FaceMap)と、面の中でそろえる段の契約(regionselftest の一部)。 -->
     <Compile Include="Harness.Faces.cs" />
+    <!-- ゾーンが持つ選び方(ColorZone.selectionMethod)の決まりの自己検査。 -->
+    <Compile Include="Harness.SelectionMethod.cs" />
   </ItemGroup>
 
   <!-- onnxruntime(MIT。ハーネスだけが使い、製品・配布物には入らない)。バージョンは dev_safe の Python の onnxruntime と同じにそろえる

@@ -405,14 +405,19 @@ namespace Iroca {
                 }
 
                 _sub.Restart();
-                palette = GetOrBuildPalette(originalPixels, w, h, po, _sub, selectionCache);
+                // 色の表と HSV を読むのは、前の選び方の選択と再着色の段。新しい選択のゾーンの選択だけを回すときは、どちらも
+                // 走らないので作らない(表を作れない色数の絵では、元の解像度の float 3 本を借りて全画素を変換することになる)。
+                bool needsColors = selectionOnly == null || !AllUseMaterialSelection(sortedZones);
+                if (needsColors) {
+                    palette = GetOrBuildPalette(originalPixels, w, h, po, _sub, selectionCache);
+                }
                 // 行並列(per-index デリゲートは 4K で 1670 万回の呼び出しになるため行単位に集約)。
                 // 各画素は独立・書き込みは自 index のみなので出力は逐次版とビット不変。
                 if (palette != null) {
                     // 色ごとに求めた HSV を番号で引く(同じ色に同じ RGBToHSV を当てた値なのでビット単位で同じ)。
                     pixH = palette.H; pixS = palette.S; pixV = palette.V;
                     pixIdx = palette.Index;
-                } else {
+                } else if (needsColors) {
                     hsvRented = true;
                     pixH = s_floatPool.Rent(len);
                     pixS = s_floatPool.Rent(len);
@@ -512,6 +517,16 @@ namespace Iroca {
             DebugCaptureHooks.RaisePerfReport(
                 new PerfReport(TicksToMs(Stopwatch.GetTimestamp() - _t0), w, h, _perfZones, _perfPhases,
                     _sub.ToEntries(s_perfSubPhaseNames)));
+        }
+
+        // 全部のゾーンが新しい選択か(1 つでも前の選び方があれば false)。
+        private static bool AllUseMaterialSelection(IList<ColorZone> zones) {
+            for (int i = 0; i < zones.Count; i++) {
+                if (zones[i] == null || !zones[i].UsesMaterialSelection) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// <summary>

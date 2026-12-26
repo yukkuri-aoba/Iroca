@@ -206,7 +206,7 @@ namespace Iroca {
             // フィールドで、製品 UI は使わない。
             public string evidenceDiag;
 
-            // 新しい選択(T5。DebugCaptureHooks.UseMaterialSelection)の自動調整の結果(ZoneAutoTuner.Material.cs)。あれば
+            // 新しい選択(ColorZone.UsesMaterialSelection)の自動調整の結果(ZoneAutoTuner.Material.cs)。あれば
             // ApplyTo はこれだけを当て、上の旧の導出の項目は使わない。旧の自動調整では null。
             public MaterialTune material;
 
@@ -948,10 +948,22 @@ namespace Iroca {
         /// うるか）を判定して項目を返す（CollectOverwrittenSettings と同じ項目・同じ順）。
         ///
         /// 非同期化のために事前確認をジョブ開始前へ移動する用途で使う。
+        /// 新しい選択(<see cref="ColorZone.UsesMaterialSelection"/>)のゾーンは、その自動調整が書き換える項目のうち手で動かせる
+        /// 2 つ(許容範囲・模様保持)だけを返す。ほかの項目は書き換えないので、並べない。
         /// </summary>
         public static List<TunedSetting> PreviewOverwrittenSettings(ColorZone zone) {
             var settings = new List<TunedSetting>();
             if (zone == null) {
+                return settings;
+            }
+
+            if (zone.UsesMaterialSelection) {
+                if (!Mathf.Approximately(zone.tolerance, DefaultTolerance)) {
+                    settings.Add(TunedSetting.Tolerance);
+                }
+                if (!Mathf.Approximately(zone.valueBlend, DefaultValueBlend)) {
+                    settings.Add(TunedSetting.PatternPreserve);
+                }
                 return settings;
             }
 

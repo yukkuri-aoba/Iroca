@@ -30,6 +30,15 @@ def test_harness_source_needs_regression_golden_and_visual():
     assert "5-editmode" not in k
 
 
+def test_classic_only_source_adds_abcheck_with_the_old_selection():
+    steps, _ = ts.plan(["Code/Core/Selection/PixelProcessor.RunSelection.cs"])
+    ab = [s for s in steps if s.key == "3-classic-abcheck"]
+    assert ab and ab[0].env == {"IROCA_MATERIAL_SELECTION": "0"}
+    assert "3-classic-abcheck" not in keys(["Code/Core/Pipeline/PixelProcessor.cs"])
+    for p in ts.CLASSIC_ONLY_SOURCES:   # 一覧のファイルが動いたり消えたりしたら気づく
+        assert (ROOT / p).is_file(), p
+
+
 def test_ui_only_skips_regression_and_visual():
     p = "Code/UI/IrocaWindow.cs"
     assert not rs.in_main_scope(p)

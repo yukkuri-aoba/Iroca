@@ -147,7 +147,7 @@ namespace Iroca {
             } else {
                 // メニューを読んでいる間に画像の解析を先行させる(準備済みなら no-op)。
                 if (EnsureTrueSource(_host.SourceTexture) && TrueSourceW > 0) {
-                    ai.PrepareSource(TrueSource, TrueSourceCacheKey());
+                    ai.PrepareSource(TrueSource, TrueSourceCacheKey(), targetZoneId);
                 }
                 foreach (var (op, label) in ops) {
                     if (op == MaskRegionOp.ClearHere) {
@@ -341,8 +341,9 @@ namespace Iroca {
                     || string.IsNullOrEmpty(host.EyedropperZoneId)) {
                     return;
                 }
-                // 新しい選択の領域と素材の地図の先読み(AI の有無・自動調整の設定に関わらず。旧い選択なら何もしない)。
-                if (DebugCaptureHooks.UseMaterialSelection && EnsureTrueSource(texture)) {
+                // 新しい選択の領域と素材の地図の先読み(AI の有無・自動調整の設定に関わらず。塗る相手が旧い選択のゾーンなら要らない)。
+                var method = host.PickSelectionMethod;
+                if (method == SelectionMethod.Material && EnsureTrueSource(texture)) {
                     _pipeline.PrefetchMaterialScene();
                 }
                 if (!aiWanted) {
@@ -359,7 +360,7 @@ namespace Iroca {
                     return;
                 }
                 // 待機中だけ元を渡す(ほかの要求の処理中・計算中なら何もしない。規則は AiSuggestBroker.Prepare)。
-                AiSuggestBroker.Prepare(TrueSourceCacheKey(), TrueSource);
+                AiSuggestBroker.Prepare(TrueSourceCacheKey(), TrueSource, method);
             };
             EditorApplication.update += once;
         }

@@ -59,7 +59,9 @@ namespace Iroca.EditorTests {
             return new MaskSuggestProposal { mask = NativeBools.CopyOf(m, W, H), width = W, height = H, floodWarning = false };
         }
 
+        // 漏れの確かめは旧い選択の自動調整だけが回すので、選び方を名指しする。
         public static void SetUpZone(ColorZone z) {
+            z.selectionMethod = SelectionMethod.Classic;
             z.sampleColor = Image()[ClickY * W + ClickX];
             z.sampleUV = new Vector2((ClickX + 0.5f) / W, (ClickY + 0.5f) / H);
             z.targetColor = new Color(0.95f, 0.6f, 0.7f);

@@ -21,9 +21,10 @@ Python 再実装はもう存在せず、**C# が唯一の正**である（当時
 |---------|------|
 | `synth_textures.py` | 決定論的な合成入力（ベタ/グラデ/AA/ハイライト/無彩背景）。画像バイナリは置かず再現生成 |
 | `golden_lib.py` | C# Harness 実行・raw I/O・正準パラメータ・ケース定義・ハッシュ化・ゴールデン再生成 |
-| `golden_hashes.json` | コミット済みゴールデン（各ケースの出力 SHA-256 と shape）と、そのハッシュの仕上がりのバージョン `outputVersion`（`Code/Infra/RecipeOutputVersion.cs` の `Current` と同じ数。`scripts/source_checks/test_recipe_output_version.py` が見る） |
-| `expected/*.png` | 各ケースの期待出力そのもの。別 toolchain（CI の Linux）での画素比較に使う |
-| `cases/*.png` / `*.zones.json` | 各ケースの入力と zones JSON。Unity 実機のテスト（`scripts/editor-tests/RuntimeParityTests`）が製品経路へ通して `expected/` と比べる |
+| `golden_hashes.json` | コミット済みゴールデン（新しい選択 `material`。各ケースの出力 SHA-256 と shape）と、そのハッシュの仕上がりのバージョン `outputVersion`（`Code/Infra/RecipeOutputVersion.cs` の `Current` と同じ数。`scripts/source_checks/test_recipe_output_version.py` が見る） |
+| `expected/*.png` | 各ケースの期待出力そのもの（`material`）。別 toolchain（CI の Linux）での画素比較に使う |
+| `golden_hashes_old.json` / `expected_old/*.png` | 同じ入力を旧い選択 `classic` で回したゴールデンと期待出力 |
+| `cases/*.png` / `*.zones.json` | 各ケースの入力と zones JSON。Unity 実機のテスト（`scripts/editor-tests/RuntimeParityTests`）が製品経路へ通して `expected/`・`expected_old/` と比べる |
 | `test_golden_csharp.py` | pytest ゲート（C# を走らせ golden と照合） |
 | `test_selection_key_audit.py` | 選択キャッシュキーの網羅性監査。Harness の `--selkey-audit` で `ColorZone` の public フィールドを 1 つずつ摂動し、`BuildSelectionKey` への反映漏れ（選択キャッシュの誤ヒット）を分類台帳 `SELECTION_IRRELEVANT` と突き合わせる |
 | `test_palette_parity.py` | 色の表あり・なしのパリティ。色の表（`PixelProcessor.Palette.cs`）がある経路と画素ごとの経路は同じ式の別実装なので、全ケースと、ハイライト帯の成長が効く合成 2 ケースを、通常の実行と `IROCA_NO_PALETTE=1`（表を作らない）で回してビット単位で比べる。片側だけを変えた変異 5 種（照合・帯成長の候補判定・無彩の領域 L・再着色アンカー・再着色の色ごとの表）をすべて検出することを確かめてある |
@@ -52,6 +53,18 @@ Python 再実装はもう存在せず、**C# が唯一の正**である（当時
   灰白を赤の明部として通していたもので、2026-10-20 に「色のはっきりしたサンプルでは色味の無い画素を明部免除
   しない」で解消した
 
+## 塗る範囲の選び方
+
+ゾーンの `selectionMethod` は、新しい選択 `material`（新しく作るゾーンの既定）と旧い選択 `classic` の 2 つ。ハーネスは、
+選び方を書いていないゾーンの既定を環境変数 `IROCA_MATERIAL_SELECTION`（`1` = material、`0` = classic）で替える。
+golden はハーネスを呼ぶときに選び方をいつも名指しし、シェルの値を引き継がない（`golden_lib.harness_env`）。
+
+- 両方で回すもの: 出力の固定と性質の検査（`test_golden_csharp.py`）・色の表のパリティ・範囲外の値の丸め・
+  選択だけの入口と色替えの一致・プレビュー/ネイティブメモリ/領域の地図の自己検査
+- `classic` だけで回すもの: 旧い選択だけが読む項目や段を見るもの（`test_match_cutoff.py`・`test_leak_lines.py`・
+  `test_leak_check.py` の漏れの確かめ）
+- 環境変数を何も渡さないと `material` になることは `test_no_environment_variable_means_material` が見る
+
 ## 実行
 
 ```bash
@@ -67,6 +80,7 @@ pytest scripts/golden/test_golden_csharp.py -q
 
 ```bash
 python scripts/golden/golden_lib.py --force
+python scripts/golden/golden_lib.py --selection classic --force   # 旧い選択の側
 ```
 
 `golden_hashes.json` が上書きされる（`outputVersion` は前の値を保つ。上げるのはリリースの手順で、`Current` と一緒に上げる。`docs/RELEASING.md` の手順 1）。**再生成前に、その出力変化が意図通りかを必ず確認すること**

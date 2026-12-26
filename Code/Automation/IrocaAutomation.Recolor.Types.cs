@@ -106,6 +106,8 @@ namespace Iroca {
             public string from = "";
             public string to = "";
             public float[] at;
+            // 塗る範囲の選び方("material" / "classic"。zones JSON の selectionMethod と同じ名前)
+            public string selectionMethod = "";
             public float tolerance;
             public bool enabled;
             // 自動調整のかけ方(AutoTuneService.Run.Method: "evidence" / "conventional" / "conventional (理由)" か、

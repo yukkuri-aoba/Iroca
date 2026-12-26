@@ -235,11 +235,15 @@ namespace Iroca {
         /// </summary>
         public AutoTuneTrace Trace { get; } = new AutoTuneTrace();
 
-        /// <summary>証拠が実際に導出に使われたか(導出診断が "fallback" で始まれば従来の導出へ戻った)。</summary>
+        /// <summary>
+        /// 証拠が実際に導出に使われたか。導出診断が "fallback" で始まれば従来の導出へ戻っていて、新しい選択で提案が無かったとき
+        /// (<see cref="ZoneAutoTuner.MaterialDiagNoEvidence"/>)は使っていない。
+        /// </summary>
         public bool UsedEvidence => UsedEvidenceOf(Result);
 
         internal static bool UsedEvidenceOf(in ZoneAutoTuner.TuneResult r)
-            => !string.IsNullOrEmpty(r.evidenceDiag) && !r.evidenceDiag.StartsWith("fallback");
+            => !string.IsNullOrEmpty(r.evidenceDiag) && !r.evidenceDiag.StartsWith("fallback")
+                && r.evidenceDiag != ZoneAutoTuner.MaterialDiagNoEvidence;
 
         /// <summary>
         /// どう調整したか(自動化の zones[].autoTune。英語の決まった文字列で、ここ 1 か所で作る)。
@@ -1067,8 +1071,8 @@ namespace Iroca {
                 started?.Invoke();
                 // ct を Analyze へ渡す。取り消されたら各解析ステップ間で停止し、ゾンビ実行(CPU 2 倍)を防ぐ。
                 bool* excludedPtr = _excluded != null ? _excluded.Ptr : null;
-                if (DebugCaptureHooks.UseMaterialSelection) {
-                    // 新しい選択(T5): 素材を決めてスポイト色を地色へ(AI 提案は投票と管に使う)。T5 には漏れの確かめが無いので回さない。
+                if (_zone.UsesMaterialSelection) {
+                    // 新しい選択: 素材を決めてスポイト色を地色へ(AI 提案は投票と管に使う)。T5 には漏れの確かめが無いので回さない。
                     outcome.Result = ZoneAutoTuner.AnalyzeByMaterial(_px.Ptr, _px.Width, _px.Height, _zone,
                         _ev != null ? _ev.Ptr : null, _evW, _evH, ct, _selections);
                     outcome.EvidencePacked = _packEvidence ? MaskSnapshot.Pack(_ev) : null;

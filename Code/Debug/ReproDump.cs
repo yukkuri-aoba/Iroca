@@ -167,6 +167,7 @@ namespace Iroca.DebugTools {
                 name = z.name,
                 sample = new[] { z.sampleColor.r, z.sampleColor.g, z.sampleColor.b },
                 target = new[] { z.targetColor.r, z.targetColor.g, z.targetColor.b },
+                selectionMethod = SelectionDefaults.NameOf(z.selectionMethod),
                 tolerance = z.tolerance,
                 valueBlend = z.valueBlend,
                 edgeSoftness = z.edgeSoftness,
@@ -192,6 +193,9 @@ namespace Iroca.DebugTools {
                 // 下原点 UV のまま書く(表示向き PNG に合わせた v 反転は取り込み側が行う)。
                 seedUV = z.seedUV.x >= 0f ? new[] { z.seedUV.x, z.seedUV.y } : null,
                 sampleUV = z.HasSampleUV ? new[] { z.sampleUV.x, z.sampleUV.y } : null,
+                materialTube = z.materialTube,
+                materialSeenColors = z.materialSeenColors,
+                materialSpreadColors = z.materialSpreadColors,
             };
         }
 
