@@ -45,7 +45,6 @@ __pycache__/
 archive/
 /dev_safe
 /.venv
-.claude/instructions/notify.md
 Code_Archive/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock

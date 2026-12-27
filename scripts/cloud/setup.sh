@@ -126,9 +126,6 @@ log "Python の依存を入れる（$REQ）"
 
 # --- リポジトリの設定 ---
 git -C "$ROOT" config core.hooksPath scripts/hooks
-if [ -f "$ROOT/dev_safe/setup/claude-notify.md" ] && [ ! -f "$ROOT/.claude/instructions/notify.md" ]; then
-    cp "$ROOT/dev_safe/setup/claude-notify.md" "$ROOT/.claude/instructions/notify.md"
-fi
 
 # --- SAM の埋め込み（無いと主経路の品質ゲートが気づかないうちに skip する） ---
 if [ -d "$ROOT/dev_safe/Tests" ]; then

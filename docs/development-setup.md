@@ -64,21 +64,18 @@ git -C dev_safe config core.hooksPath hooks
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r dev_safe\Tests\requirements.txt
 
-# (3) 通知ルール（本体リポジトリには置けないローカル設定。dev_safe/setup/README.md 参照）
-Copy-Item dev_safe\setup\claude-notify.md .claude\instructions\notify.md
-
-# (4) AI マスク提案の ONNX モデルを取得（%LOCALAPPDATA%\Iroca\Models へ）
+# (3) AI マスク提案の ONNX モデルを取得（%LOCALAPPDATA%\Iroca\Models へ）
 #     sha256 は製品コードから読むので、ここでハッシュを書き写す必要はない
 powershell -ExecutionPolicy Bypass -File scripts\Fetch-Models.ps1
 
-# (5) SAM エンコーダ埋め込みを再生成（4MB × テクスチャ数。リポジトリには入らない）
+# (4) SAM エンコーダ埋め込みを再生成（4MB × テクスチャ数。リポジトリには入らない）
 .\.venv\Scripts\python.exe dev_safe\scripts\freeze_sam_fixtures.py
 #     ホールドアウト被写体の埋め込みは --holdout を付けたときだけ作られる
 #     （無いと dev_safe\scripts\holdout_eval.py が終了コード 2 で止まる）
 .\.venv\Scripts\python.exe dev_safe\scripts\freeze_sam_fixtures.py --holdout
 ```
 
-### (5) を飛ばしたときに何が起きるか（2026-09-21 実測）
+### (4) を飛ばしたときに何が起きるか（2026-09-21 実測）
 
 埋め込み（`texture_sample/ground_truth/sam_fixtures/*_embedding.bin`）は
 「モデル + テクスチャから決定的に再生成できるキャッシュ」なので `.gitignore` 対象。
@@ -91,10 +88,10 @@ powershell -ExecutionPolicy Bypass -File scripts\Fetch-Models.ps1
 skip したのは `test_autotune_evidence`（ワンショット）・`test_assisted_include`
 （追加操作後）・`test_oneshot_vs_preset`（プリセット比較）、つまり**主経路の品質ゲート全部**。
 `freeze_sam_fixtures.py` 実行後は同じ 2 ファイルが `57 passed, 12 xfailed`（skip 0）になる。
-**「緑に見えるのにゲートが走っていない」状態を避けるため、(5) は必須**。
+**「緑に見えるのにゲートが走っていない」状態を避けるため、(4) は必須**。
 2026-11-21 から、ワンショット・追加操作後（ウィンドウで行き着く状態の入口 `dev_safe/scripts/oneshot.py`）はハーネスがその場で
 埋め込みを作るので、埋め込みが無くても skip しない（上の数字はそれより前の測り方のもの）。凍結した埋め込みを読む
-テスト（細い描き込みの提案など）と `holdout_eval.py` のために、(5) は今も要る。
+テスト（細い描き込みの提案など）と `holdout_eval.py` のために、(4) は今も要る。
 
 なお再生成しても追跡済みの凍結ロジット（`*_logits.bin` / `*_scores.bin`）はバイト一致する。
 `index.json` だけ生成時刻と行順が変わる（コミットしない）。
@@ -221,7 +218,6 @@ Unity 本体が要るもの（EditMode テストの実行・`RuntimeParityTests`
 |---|---|
 | Unity 本体・VRChat SDK・lilToon 等の再配布物 | Unity Hub / VPM（バージョンは `ProjectVersion.txt` と `vpm-manifest.json` で固定） |
 | `mobile_sam_*.onnx` | `scripts/Fetch-Models.ps1`（Iroca-Models から sha256 検証つき） |
-| SAM エンコーダ埋め込み・ハーネス実行キャッシュ | 上記 (5) と初回テスト実行で再生成 |
+| SAM エンコーダ埋め込み・ハーネス実行キャッシュ | 上記 (4) と初回テスト実行で再生成 |
 | `mobile_sam.pt`（モデル再エクスポート元） | 上流 MobileSAM から取得（`dev_safe/ml/README.md`） |
-| `.claude/instructions/notify.md` | `dev_safe/setup/claude-notify.md` からコピー |
 | Claude Code のメモリ（`~\.claude\projects\<パス>\memory\`） | private の `claude-memory` リポジトリで同期（手順はその README）。ディレクトリ名は本体の絶対パスから決まるので、**新しい PC でも同じパス（`C:\Users\<同じユーザー名>\Documents\Iroca`）に clone する**。パスが違うとメモリが紐付かない |
