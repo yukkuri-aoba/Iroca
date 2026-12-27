@@ -44,7 +44,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// Ctrl+スクロールのズーム。<paramref name="previewRect"/> は画像の矩形(前後比較では 2 枚をまたぐ)、
+        /// Ctrl+スクロールと、タッチパッドのピンチ(Ctrl+スクロールとして届く)のズーム。<paramref name="previewRect"/> は画像の矩形(前後比較では 2 枚をまたぐ)、
         /// <paramref name="mouse"/> はそれと同じ座標のカーソルの位置(画像の外なら、いちばん近い縁を基準にする)。
         /// </summary>
         private void ZoomByScroll(Event e, Rect previewRect, Vector2 mouse, float maxZoom) {
@@ -53,7 +53,10 @@ namespace Iroca {
                 return;
             }
             float oldZoom = previewZoom;
-            float newZoom = ZoomSteps.Scroll(oldZoom, e.delta.y, maxZoom, ref _zoomScrollPending);
+            bool pinch = _zoomGesture.Next(EditorApplication.timeSinceStartup, e.delta.y, _host.CanTellPinch, _host.CtrlKey);
+            float newZoom = pinch
+                ? ZoomSteps.Pinch(oldZoom, e.delta.y, maxZoom, ref _zoomScrollPending, ref _zoomGesture.HeldAtFit)
+                : ZoomSteps.Scroll(oldZoom, e.delta.y, maxZoom, ref _zoomScrollPending);
             if (newZoom != oldZoom) {
                 if (previewTexture != null) {
                     // 全体表示(100%)以下でも、枠の下限高で止まる低いウィンドウでは

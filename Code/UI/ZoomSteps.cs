@@ -8,7 +8,8 @@ namespace Iroca {
     ///
     /// 倍率はスクロールした量に比例して動かす。マウスの 1 目盛り(量 3)は必ず動き、タッチパッドの細かい量では少しずつ動く。
     /// 以前は「量が 4 たまるごとに、きりのよい倍率へ 1 段」で、マウスは何も起きない目盛りがあり、タッチパッドは止まっては飛んだ。
-    /// 速さ(同じ量で進む段の数)はそのときの値のまま。刻みだけを細かくしたので、機器の見分けは要らない。
+    /// 速さ(同じ量で進む段の数)はそのときの値のまま。タッチパッドのピンチだけは、指の動きに見合う速さにする(<see cref="Pinch"/>。
+    /// 見分けるのは <see cref="ZoomGesture"/>)。
     /// </summary>
     internal static class ZoomSteps {
         // きりのよい倍率。25%〜12800%(全体表示が小さい狭いウィンドウでは、同じ表示倍率に届くのにズームの数字が大きくなる)。
@@ -67,6 +68,47 @@ namespace Iroca {
                 pending = 0f;
             }
             return Steps[to];
+        }
+
+        // ピンチの量 3(マウスの 1 目盛り分。指をタッチパッドの幅の 5 分の 1 ほど動かした分)で拡大する倍率。ユーザーが実機で触って選んだ。
+        private const double PinchPerNotch = 2.2;
+        private static readonly double PinchRate = Math.Log(PinchPerNotch) / 3.0;
+
+        /// <summary>
+        /// ピンチした後の倍率。量に対して同じ割合で拡大・縮小する(刻みの段の数ではなく倍率に比例するので、どの倍率でも指の動きと合う)。
+        /// 刻みに満たない量は <paramref name="pending"/> に残す。縮めて 100% に着いたら、<paramref name="heldAtFit"/> を立てて、続く縮小を
+        /// 受けない(全体表示へ戻したいときに、勢いで通り過ぎない)。
+        /// </summary>
+        internal static float Pinch(float zoom, float deltaY, float maxZoom, ref float pending, ref bool heldAtFit) {
+            if (pending != 0f && Math.Sign(deltaY) != Math.Sign(pending)) {
+                pending = 0f;
+            }
+            if (deltaY < 0f) {
+                heldAtFit = false;
+            } else if (heldAtFit) {
+                return zoom;
+            }
+            pending += deltaY;
+            int from = IndexOf(zoom, maxZoom), to = from, last = LastIndex(maxZoom);
+            double target = Steps[from] * Math.Exp(-pending * PinchRate);
+            while (pending < 0f && to < last && Steps[to + 1] <= target * (1.0 + Epsilon)) {
+                to++;
+            }
+            while (pending > 0f && to > 0 && Steps[to - 1] >= target * (1.0 - Epsilon)) {
+                to--;
+            }
+            if (from > FitIndex && to <= FitIndex) {
+                to = FitIndex;
+                pending = 0f;
+                heldAtFit = true;
+            } else if ((from < FitIndex && to > FitIndex) || (pending < 0f ? to == last : to == 0)) {
+                // 拡大で 100% を通るときは、いちど止まるだけ。上限・下限では、行き止まりの量をためない。
+                to = from < FitIndex && to > FitIndex ? FitIndex : to;
+                pending = 0f;
+            } else {
+                pending += (float)(Math.Log(Steps[to] / Steps[from]) / PinchRate);
+            }
+            return to == from ? zoom : Steps[to];
         }
 
         // 上限を超えない最後の刻みの番号(100% より下にはしない。全体表示にはいつも届かせる)。

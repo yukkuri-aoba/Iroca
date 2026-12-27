@@ -161,6 +161,96 @@ namespace Iroca.UnitRun {
             Check.Equal(1f, ZoomSteps.Snap(1.01f, ZoomLimit), "半端な値");
         }
 
+        // ─── ZoomSteps.Pinch・ZoomGesture（タッチパッドのピンチ。Ctrl+スクロールとして、細かい量で届く） ───
+
+        private static List<float> PinchZoom(float zoom, float delta, int count, ref bool held, float max = ZoomLimit) {
+            var seen = new List<float>();
+            float pending = 0f;
+            for (int i = 0; i < count; i++) {
+                seen.Add(zoom = ZoomSteps.Pinch(zoom, delta, max, ref pending, ref held));
+            }
+            return seen;
+        }
+
+        // 量 3 ごとに 2.2 倍。細かさが違っても、量の合計が同じなら同じ倍率に着き、途中で飛んだり戻ったりしない。
+        public static void Pinch_FollowsTheFingers() {
+            foreach (float start in new[] { 1f, 2f, 5f }) {
+                foreach (float delta in new[] { 0.025f, 0.1f, 0.3f, 0.7f }) {
+                    bool held = false;
+                    float prev = start, largest = 1f;
+                    foreach (float z in PinchZoom(start, -delta, (int)Math.Round(6.3 / delta), ref held)) {
+                        Check.True(z >= prev, $"量 {delta} で拡大中に縮んだ");
+                        largest = Math.Max(largest, z / prev);
+                        prev = z;
+                    }
+                    double want = start * Math.Pow(2.2, 6.3 / 3.0);
+                    Check.True(prev <= want * 1.001 && prev > want / 1.07, $"{start} から量 {delta} の合計 6.3 で {want:F2} の近くに着かない: {prev}");
+                    Check.True(largest < Math.Pow(2.2, delta / 3.0) * 1.07, $"量 {delta} の 1 回で {largest:F3} 倍に飛んだ");
+                }
+            }
+        }
+
+        // 縮めて 100% に着いたら、同じピンチでは 100% のまま。次のピンチ(印を下ろした後)では先へ進む。拡大へ向きを変えたらすぐ動く。
+        public static void Pinch_StopsAtTheWholeView() {
+            bool held = false;
+            var seen = PinchZoom(3f, 0.1f, 200, ref held);
+            Check.Equal(1f, seen[199], "1 回のピンチで 100% を通り過ぎた");
+            Check.True(held, "100% に着いた印が立たない");
+            float pending = 0f, z = 1f;
+            for (int i = 0; i < 3; i++) {
+                z = ZoomSteps.Pinch(z, -0.1f, ZoomLimit, ref pending, ref held);
+            }
+            Check.True(z > 1f && !held, $"向きを変えても拡大しない: {z}");
+            held = false;
+            Check.True(PinchZoom(1f, 0.1f, 20, ref held)[19] < 1f, "次のピンチで 100% より小さくできない");
+        }
+
+        // 上限・下限で止まり、行き止まりの分をためない(戻すとすぐ動く)。
+        public static void Pinch_StaysInRange() {
+            bool held = false;
+            Check.Equal(128f, PinchZoom(1f, -0.3f, 400, ref held)[399], "上限");
+            Check.Equal(0.25f, PinchZoom(0.9f, 0.3f, 200, ref held)[199], "下限");
+            float pending = 0f, z = 4f;
+            for (int i = 0; i < 50; i++) {
+                z = ZoomSteps.Pinch(z, -0.3f, 5.3f, ref pending, ref held);
+            }
+            Check.True(z <= 5.3f && z > 5.1f, $"上限 5.3 の手前で止まらない: {z}");
+            Check.True(ZoomSteps.Pinch(z, 0.3f, 5.3f, ref pending, ref held) < z, "上限から戻すときに、すぐ動かない");
+        }
+
+        // Ctrl とほぼ同時に始まる細かいスクロールはピンチ。Ctrl を先に押していたら違う。始まりで決めて、続く間は変えない。
+        public static void Gesture_TellsPinchFromCtrlScroll() {
+            var ctrl = new CtrlKeyTime();
+            var g = new ZoomGesture();
+            Check.True(g.Next(5.0, 0.1f, true, ctrl), "Ctrl が届かないピンチ");
+            ctrl.Note(true, 10.0);
+            Check.True(g.Next(10.01, 0.1f, true, ctrl) && g.Next(10.2, 0.1f, true, ctrl), "Ctrl と同時に始まるピンチ");
+            Check.True(g.Next(10.8, 0.1f, true, ctrl), "指を置いたまま止めて続けたピンチ");
+            ctrl.Note(false, 11.0);
+
+            ctrl.Note(true, 20.0);
+            Check.True(!g.Next(20.25, 0.1f, true, ctrl) && !g.Next(20.3, 0.1f, true, ctrl), "Ctrl を先に押したスクロールをピンチとみなした");
+            for (double t = 20.5; t < 25.0; t += 0.03) {
+                ctrl.Note(true, t);   // 押し続けている間の繰り返し
+            }
+            Check.True(!g.Next(25.0, 0.1f, true, ctrl), "Ctrl を長く押した後のスクロールをピンチとみなした");
+            Check.True(g.Next(40.0, 0.1f, true, ctrl), "離したことが届かなかった後のピンチを、Ctrl+スクロールとみなした");
+        }
+
+        // マウスのホイールと、見分けられない環境では、ピンチとみなさない。
+        public static void Gesture_MouseWheelIsNotPinch() {
+            var none = new CtrlKeyTime();
+            var g = new ZoomGesture();
+            Check.True(!g.Next(1.0, 3f, true, none) && !g.Next(3.0, -6f, true, none), "マウスのホイールをピンチとみなした");
+            Check.True(!g.Next(5.0, 0.1f, false, none), "見分けられない環境でピンチとみなした");
+            Check.True(g.Next(7.0, 0.1f, true, none), "細かい量のピンチ");
+            g.HeldAtFit = true;
+            g.Next(7.1, 0.1f, true, none);
+            Check.True(g.HeldAtFit, "同じピンチの間に 100% の印が消えた");
+            g.Next(8.0, 0.1f, true, none);
+            Check.True(!g.HeldAtFit, "次のピンチでも 100% の印が残った");
+        }
+
         // ─── PathUtils.SanitizeFileName（プリセット保存・エクスポートの新規ファイル名） ───
 
         private static string San(string s) => PathUtils.SanitizeFileName(s, "fallback");

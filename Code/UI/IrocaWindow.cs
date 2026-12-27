@@ -195,10 +195,31 @@ namespace Iroca {
             try {
                 var e = Event.current;
                 if (e != null) {
+                    if (e.keyCode == KeyCode.LeftControl || e.keyCode == KeyCode.RightControl) {
+                        NoteCtrlKey(e.rawType);
+                    }
                     ClearModesOnEscape(e.rawType, e.keyCode, IrocaWindowFocused());
                 }
             } catch (System.Exception ex) {
                 IrocaLog.Unexpected(ex);
+            }
+        }
+
+        // Ctrl を押している時間(プレビューのズームが、タッチパッドのピンチを Ctrl+スクロールと見分けるのに使う。ZoomGesture)。
+        [System.NonSerialized] private CtrlKeyTime _ctrlKey;
+
+        internal CtrlKeyTime CtrlKey => _ctrlKey;
+
+        /// <summary>
+        /// ピンチを Ctrl+スクロールと見分けられるか。ピンチが Ctrl+スクロールとして届くのは Windows で、Ctrl を押したことは、Unity を
+        /// 使っている間だけ届く。見分けられない間は、どちらも Ctrl+スクロールの速さで動かす。
+        /// </summary>
+        internal bool CanTellPinch => Application.platform == RuntimePlatform.WindowsEditor && _globalEscapeInstalled
+            && UnityEditorInternal.InternalEditorUtility.isApplicationActive;
+
+        private void NoteCtrlKey(EventType type) {
+            if (type == EventType.KeyDown || type == EventType.KeyUp) {
+                _ctrlKey.Note(type == EventType.KeyDown, EditorApplication.timeSinceStartup);
             }
         }
 

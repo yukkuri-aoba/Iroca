@@ -279,6 +279,8 @@ namespace Iroca {
         // Unity の Undo はウィンドウのシリアライズ状態を丸ごと記録・書き戻すため、
         // Ctrl+スクロールのズームで、刻みに満たず次へ持ち越すスクロールの量(ZoomSteps.Scroll)。
         [System.NonSerialized] private float _zoomScrollPending;
+        // 続いているズームの操作が、タッチパッドのピンチか。
+        [System.NonSerialized] private ZoomGesture _zoomGesture;
         // プレビュー用 ScrollView の実測ビューポート幅。詳細クロップの可視範囲算出に使う。
         // テクスチャ実寸基準ではカラム/ウィンドウ幅と食い違うため、毎フレーム実測する。
         [System.NonSerialized] private float _viewportWidth;
