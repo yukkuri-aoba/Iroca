@@ -300,6 +300,153 @@ Birdie Time
 usuha  
 [【無料】猫スウェット / Cat Sweat【18アバター対応】](https://booth.pm/ja/items/9280708)
 
+lowteq shop  
+[【CC0】オリジナルアバター「シャペル」【VRChat想定】](https://booth.pm/ja/items/1349366)
+
+如月十二  
+[オリジナル3Dモデル「DiSaronno」](https://booth.pm/ja/items/1602756)
+
+フラフランド  
+[３Dモデル「メルビレイ」](https://booth.pm/ja/items/1854406)
+
+nrj  
+[\[VRChat\] Lavender Bunny](https://booth.pm/ja/items/2200748)
+
+aemeth  
+[Blossom Avatar Base](https://booth.pm/ja/items/2230724)  
+ライセンス: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+yomox9  
+[Kin_cc0](https://booth.pm/ja/items/2246156)
+
+uonji  
+[オリジナル３Dモデル「シンプルくのいち"サヤ"」](https://booth.pm/ja/items/2631601)
+
+拾い部屋  
+[【PC/Quest対応】VR用3dモデル「2A-7-5 タヴィー」](https://booth.pm/ja/items/2748505)
+
+tenehimuのお店  
+[ClematisV2](https://booth.pm/ja/items/3446850)
+
+yuuya_loのショップ  
+[【VRChat想定3Ｄモデル】「ぱるぱう」](https://booth.pm/ja/items/3700045)
+
+ぴケ（ぴケの創作屋さん）  
+[【無料版 free】VRoid・VRM サクラドレス＆桜和服セット（ぴケの創作屋さん）](https://booth.pm/ja/items/3759805)
+
+edisonlee55（yuna0x0）  
+[Alice Chan (Uniform ver.)](https://booth.pm/ja/items/4031993)  
+ライセンス: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+AstreA  
+[【VRChat 想定】スマホショルダー【AstreA】](https://booth.pm/ja/items/4443914)
+
+うえきマン（植木重工）  
+[【無料】Tamazusa/たまづさ【VRChat想定オリジナルアバター】](https://booth.pm/ja/items/4790683)
+
+MASAKI  
+[シルバノ（馬）](https://booth.pm/ja/items/4811793)
+
+逢坂みら（Mira Shop）  
+[フリーアバター「マルタ」](https://booth.pm/ja/items/4963941)  
+ライセンス: CC BY（商品ページの表記）
+
+t-shop  
+[【🎉無料🎉】【VRchat向け】 \*:゜:☆shortskirt☆゜:\*【桔梗ちゃん対応】](https://booth.pm/ja/items/5119913)
+
+Melling  
+[Melling Shop " Bunny Beret " 【 Liltoon / VRChat】 無料 ♥](https://booth.pm/ja/items/5186732)
+
+でかにくショップ  
+[オリジナル3Dモデル【アンド/Ando】](https://booth.pm/ja/items/5366194)
+
+Kado購買部  
+[【無料配布】フロウ・メモリアルエディション【アバター＆衣装】](https://booth.pm/ja/items/5561492)
+
+Coffeepaw Bakery  
+[【Siah / サイア / 锡亚】 専用衣装/Outfit Warm Summer](https://booth.pm/ja/items/5625922)
+
+店名-未  
+[C00アバター3Dモデル VRC動作確認用](https://booth.pm/ja/items/6142870)
+
+INS-CraftTable（CraftTable）  
+[\[オリジナル3Dモデル\] 玄音](https://booth.pm/ja/items/6185196)
+
+FreezerWorks  
+[【無料】シンプルカーディガン制服【フォーテ用】](https://booth.pm/ja/items/6333088)
+
+taropan  
+[ミリィ Mily / 3Dオリジナルモデル](https://booth.pm/ja/items/6748503)
+
+KUZIRA-MORI  
+[【無料】ちび素体専用Tシャツ+スパッツテクスチャ](https://booth.pm/ja/items/6954280)
+
+SuperKusogaKidsShop  
+[【Free!】おやすみかたおさげ【リディコート用】](https://booth.pm/ja/items/6983990)
+
+ごーば工房  
+[【FREE/無料】GrungeFrost(セット衣装)【マリシア対応】](https://booth.pm/ja/items/7200462)
+
+すっこどっとこむ  
+[無料【キプフェル対応】部屋着パーカー / 花粉症](https://booth.pm/ja/items/7677084)
+
+ChériCat  
+[【無料配布/Free】Crystal Dew Eyes【Eye Texture】](https://booth.pm/ja/items/7705401)
+
+B.E.P Fairy Tech Shop  
+[【無料】オリジナル3Dモデル「リザレビューイ」](https://booth.pm/ja/items/8056944)
+
+neonoir  
+[【VRoid texture】NEON HOODIE//ネオンパーカー](https://booth.pm/ja/items/8121301)
+
+Monster Charmant  
+[Komano eye texture](https://booth.pm/ja/items/8162248)
+
+yorimichi_studio  
+[【VRC衣装】よりみち ぱーかー｜YoriMichi Studio](https://booth.pm/ja/items/8362673)
+
+mingshop  
+[【VRoid・VRMアバター】ふたばちゃんver1.01【FREE】](https://booth.pm/ja/items/8605568)
+
+yorimichi_studio  
+[【VRC衣装】よりみち なつまつり｜YoriMichi Studio](https://booth.pm/ja/items/8667084)
+
+JIMA（JIMA_3D）  
+[マッスルイーグル / MUSCLE EAGLE](https://booth.pm/ja/items/8783367)
+
+pinaponnte  
+[【3D衣装】無料free 羊みたいなもこもこパジャマ](https://booth.pm/ja/items/8872816)
+
+鳥大好きの会  
+[【無料】フタツノ【オリジナル3Dモデル】](https://booth.pm/ja/items/8992969)
+
+Melty×Downer  
+[🍪Free【VRoid正式版】caramel biscuit【衣装セット】](https://booth.pm/ja/items/9103752)
+
+かにランゲージ置き場  
+[おりじなる3Dモデル 「れくちょん」](https://booth.pm/ja/items/9185054)
+
+創作世界の倉庫  
+[DragonEye_ドラゴンの目 テクスチャ画像](https://booth.pm/ja/items/9185662)
+
+DOW  
+[2.0.5 UPDATE!! 【19 アバター対応】 SNOWFLARE - Winter Outfit Set](https://booth.pm/ja/items/9282333)
+
+おしり服屋さん  
+[【VRoid衣装/無料】創作中華3・未](https://booth.pm/ja/items/9410114)
+
+新しめのフォルダ  
+[【Free】🌟Etofelia【12アバター対応】](https://booth.pm/ja/items/9434534)
+
+MUKU FACTORY  
+[【無料 / FREE】【VRChat / VRM】Christmas Special Gothic Eye Collection](https://booth.pm/ja/items/9481528)
+
+nekonoteArtWorks - ネコノテアートワークス -  
+[【🎄無料配布🎄】サンタ帽子 / Santa Hat2026](https://booth.pm/ja/items/9488586)
+
+YOINK!  
+[【無料・23アバター対応】Yoink Bell 🔔 ベル付きメイド服｜全9色・MA対応](https://booth.pm/ja/items/9512266)
+
 ### データの扱い
 
 - 配布パッケージ（zip・インストーラ）にはモデルやテクスチャのデータは含まれていません。
