@@ -303,6 +303,28 @@ namespace Iroca {
         // 内部固め・領域 L の算出・無彩フチ消し・RecolorPixel 内の使用条件が同じ境目でそろう。
         private const float AchromaWeightActiveMin = 1e-4f;
 
+        // 以下は、再着色の段の境のうち、選択の段も読むもの(塗ったときにどう見えるかを、選ぶ前に見分けるため)。選択が再着色の宣言を
+        // 読まないよう、ここに置く(test_core_folder_directions)。
+        // sample OkLab chroma がこれ未満で無彩扱い(→1)。
+        private const float AchromaSampleC = 0.06f;
+        // 弱AA画素を「選択領域の内部」とみなして strength=1 に固める背景密度のしきい(窓面積比)。
+        // 旧実装は「窓内に背景ドナーが1画素でもあれば α 分解」だったため、淡 tint 布地の内部に
+        // 点在するごく少数の未選択画素(彩度整合ゲートの残余等、窓内密度 ~2%)が偽の背景ドナーに
+        // なり、布の内部を「背景との AA 混色」として α 再合成→明るい斑点ノイズになっていた。
+        // 真の AA 境界は片側が背景に接するため窓内密度が高い(細い1px背景スリットでも
+        // ≈1/(2r+1)=14% @r=3)。この比率未満は背景不在=内部と判定して完全再着色に固める。
+        // テクスチャ非依存の幾何比率であり特定素材への較正ではない。
+        private const float DecontamInteriorBgFrac = 0.08f;
+        // 暗いターゲットの明部白暴走対策: 2区間リマップの上端を 1(白) でなく min(1, tL*この値) に
+        // キャップする。tL≥1/MULT(=0.5) では topL=1 で完全 no-op(中〜明ターゲットは従来挙動=byte 不変)、
+        // tL<0.5 の暗いターゲットだけ明部(スペキュラ)が白へ暴走せず tL×MULT に収まる。暗い色を
+        // ターゲットにしても出力がその暗さに収まるための既定挙動。
+        private const float HighlightLMult = 2.0f;
+        // これ以上は素材そのもの。未選択なら、マッチが意図して落とした画素(包絡ゲート・彩度ガード等)とみて
+        // 触らない。ただし選択に囲まれた小さな穴(IsEnclosedBySelection)は、色のばらつきで主マッチから漏れた
+        // 素材の点・列なので全強度で塗る(ゲートが落とすのは成分・領域の単位で、囲まれた数 px の穴ではない)。
+        private const float MixAlphaPure = 0.90f;
+
         // pixels・sourcePixels の検証(null・寸法・同じ領域でないこと)は入口(ProcessPixelsArray / ProcessPixelsNative)が済ませる。
         private static void ProcessPixelsArrayCore(
             Color32* pixels, int w, int h,

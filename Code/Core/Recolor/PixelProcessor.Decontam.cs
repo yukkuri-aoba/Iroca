@@ -24,15 +24,6 @@ namespace Iroca {
         internal const int AchromaFringeExclusionMargin =
             AchromaFringeMatchRadius + AchromaFringeBgRadius;
 
-        // 弱AA画素を「選択領域の内部」とみなして strength=1 に固める背景密度のしきい(窓面積比)。
-        // 旧実装は「窓内に背景ドナーが1画素でもあれば α 分解」だったため、淡 tint 布地の内部に
-        // 点在するごく少数の未選択画素(彩度整合ゲートの残余等、窓内密度 ~2%)が偽の背景ドナーに
-        // なり、布の内部を「背景との AA 混色」として α 再合成→明るい斑点ノイズになっていた。
-        // 真の AA 境界は片側が背景に接するため窓内密度が高い(細い1px背景スリットでも
-        // ≈1/(2r+1)=14% @r=3)。この比率未満は背景不在=内部と判定して完全再着色に固める。
-        // テクスチャ非依存の幾何比率であり特定素材への較正ではない。
-        private const float DecontamInteriorBgFrac = 0.08f;
-
         /// <summary>
         /// AA 境界での α 分解 + 再合成（color decontamination / alpha matting）。
         /// 元テクスチャは「pixel = α × FG + (1-α) × BG」で合成されているため、

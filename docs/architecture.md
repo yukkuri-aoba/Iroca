@@ -95,6 +95,15 @@ Code/Core/
   （直下）     アセンブリの属性（AssemblyInfo.cs）だけ。新しいファイルは上のどれかへ置く
 ```
 
+**フォルダの間の向き**（2026-12-27〜）。`PixelProcessor` は 1 つの partial クラスなので、段が別の段の private な宣言を読んでもコンパイラは
+止めない。`scripts/source_checks/test_core_folder_directions.py` が、メンバーを宣言したフォルダまで調べて許可表と比べる。主な決まり:
+
+- 選択（`Selection/`）は再着色（`Recolor/`）を知らない。両方が読む境の定数は `Pipeline/PixelProcessor.cs` に置く。
+- 旧い選択（`Selection/` の直下）は新しい選択を知らない。新しい選択の中は `Regions/` → `Material/` → `Decision/` の順に積む。
+- 選択・再着色は自動調整（`AutoTune/`）と操作の規則（`Editing/`）を知らない。値（`Settings/`）と画素の道具は、処理の段を知らない。
+- `Pipeline/` は、段が共有する入れ物と定数の置き場で、段を順に呼ぶ所でもあるので、段との間は両方向を許す。
+- 許可表に無い向きで残しているものは、検査の `EXCEPTIONS` に理由を書く（2026-12-27 に 6 個）。
+
 選択の再設計（T5。領域・素材の模型・尤度比の 3 層）は 0.4.0 から外した。枝 `dev-0.4.0-t5` に残っていて、再開するときの
 手がかりは dev_safe の `docs/t5_lessons.md`。`Selection/` の選択は、再設計で置き換える前提だったころ `Selection/Legacy/`
 （入口は `RunLegacySelection`）と呼んでいたもので、今の選択そのもの（2026-11-14 に今の名前へ改めた）。
@@ -373,6 +382,7 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
 | 検査 | 守るもの |
 |---|---|
 | `scripts/source_checks/test_layer_dependencies.py` | 1 章の依存の向き（許可表。違反は 0 で、例外の一覧は持たない） |
+| `scripts/source_checks/test_core_folder_directions.py` | 2.1 の、Core の中のフォルダの間の向き（許可表と、理由つきの例外） |
 | `scripts/source_checks/test_core_no_editor_dependency.py` | Core が UnityEditor を参照しない |
 | `scripts/source_checks/test_no_pixel_sized_managed_arrays.py` | 4 章の、画素数の大きさの管理配列を増やさない |
 | `scripts/source_checks/test_event_subscription_symmetry.py` | 5 章の、static のイベントの購読と解除の対 |

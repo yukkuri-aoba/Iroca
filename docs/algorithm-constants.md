@@ -161,6 +161,7 @@
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs` | 0 |
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialShrink.cs` | 0 |
 | `Code/Core/Selection/Decision/PixelProcessor.MaterialStrength.cs` | 0 |
+| `Code/Core/Selection/Decision/PixelProcessor.SampledRegions.cs` | 0 |
 | `Code/Core/Selection/Decision/PixelProcessor.TranslucentReach.cs` | 0 |
 | `Code/Core/Selection/Material/ColorClusters.cs` | 0 |
 | `Code/Core/Selection/Material/FaceMap.cs` | 0 |
@@ -307,7 +308,6 @@
 
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
-| `AchromaSampleC` | `0.06f` | 不明 | — | サンプルを無彩とみなす OkLab 彩度の境。値を選んだ記録なし |
 | `AchromaDeepChromaPercentile` | `0.9f` | 設計 | — | 彩度を一律にする重みの上限に使う「素材の濃い側の彩度」の分位。基準色の明るい面（AnchorLPct）と同じく上位 1 割を外した濃い側。掃引していない（2026-11-09、淡いクリックの件 3） |
 | `AchromaDeepSameMaterialRatio` | `2f` | 設計 | — | 濃い側の彩度 ÷ 代表の彩度がこれを超えたら、濃い側は別の色の所とみなして上限を弱め、2 倍の比で外す。白から全色まで一様に抜ける布でも P90 ÷ 中央値は 1.8。手元では白へ抜ける布 1.7、色の所が範囲に入った白い布 5.8（上限を掛けると元に無い線 +69%）、実物の 2 件 4.8・5.7 |
 | `AchromaDeepChromaFloorFrac` | `0.5f` | 実測 | — | 濃い側の彩度が AchromaSampleC のこの割合（0.03）以下なら重みに上限を掛けない。手元の白っぽい布 5 件の濃い側は 0.014〜0.031（上限を掛けると元に無い線が +21%）、合成の白へ抜ける色の布は 0.063。dev_safe/_spike/pale_residuals |
@@ -343,7 +343,6 @@
 | `AchromaFringeMaxAlpha` | `0.70f` | 不明 | — | これを超える地色寄りの画素は除外して白拒否を保つ。0.70 の記録なし |
 | `AchromaFringeBgRadius` | `4` | 不明 | — | 背景色を推定する窓の半径。最初から 4 で、選んだ記録なし |
 | `AchromaFringeExclusionMargin` | `AchromaFringeMatchRadius + AchromaFringeBgRadius` | 設計 | — | 無彩フチ消しが除外マスクを読む最大の余白。書く範囲と BG を集める範囲の和 |
-| `DecontamInteriorBgFrac` | `0.08f` | 実測 | — | 背景密度がこれ未満なら内部として固める。観察した偽ドナー約 2% と 1px 隙間の 14% の間 |
 | `DecontamDegenEps` | `1f` | 量子化 | — | sample と背景の差の 2 乗の下限（約 1 階調）。これ未満では α が定まらない |
 | `DecontamLineDistSqMax` | `3000f` | 不明 | — | 混色の線分からの距離² の上限（各 ch 約 31 階調）。由来の記録なし |
 | `DecontamDirectCostRatioFull` | `32` | 計算 | — | 直接足す経路への切り替えの目安。速さの損益分岐 45 の手前。出力は同じ |
@@ -404,7 +403,6 @@
 | `MixLightFrac` | `0.25f` | 不明 | — | 素材と面の明るさの差に対する許容比。選んだ記録なし |
 | `MixFlatChroma` | `12f` | 実測 | — | 面の色度の揃い方と、ほぼ無彩の境。生成り（色度 10 前後）が色づいた観察から。帯成長の候補の色をした確かな選択の画素が面か（面なら素材の面として残す。面でなければ混色の輪の候補）の判定にも同じ式で使う（`IsBoundaryBandMixture`。面の判定を外すと雑音のある素材の境で縁の誤差が 2.36 → 2.75 に悪くなった。2026-12-04） |
 | `MixAlphaMin` | `AchromaFringeMinAlpha` | 設計 | — | 素材がほぼ乗っていない被覆率。無彩フチ消しの下限 5% と揃えた |
-| `MixAlphaPure` | `0.90f` | 不明 | — | これ以上の被覆率は素材そのもの。0.90 の記録なし |
 | `MixAlphaOver` | `0.15f` | 不明 | — | 被覆率が 1＋これを超えたら F は出所でない。選んだ記録なし |
 | `MixCoreRangeMargin` | `0.03f` | 不明 | — | 内側の画素の射影の最小値と比べるときの余白。選んだ記録なし |
 | `MixAsMaterial` | `2f` | 定義 | — | 被覆率 0..1 の外に置いた「素材そのもの」の印 |
@@ -451,7 +449,6 @@
 |---|---|---|---|---|
 | `OklabRemapFullChromaFrac` | `0.35f` | 不明 | — | L 再マップを全量かける彩度比（サンプル比）。効果の検証はあるが値の比較の記録なし |
 | `GateStepsMin` | `8f` | 設計 | — | 明度の彩度ゲートが閉から開へ移る幅の、8 bit の階調の数の下限（新しい選択のときだけ）。移る幅がこれより狭いとき、足りない割合だけゲートを開けておくので、1 階調の色の揺れで動く開き具合は 1/8 以下になる。白い布の影を押したとき、完全な灰色の画素だけが明るい線になるのを防ぐ |
-| `HighlightLMult` | `2.0f` | 設計 | — | 暗い塗り先の明部の上限 tL×2。tL≥0.5 では従来どおりになる値 |
 | `HighlightSpanMin` | `0.12f` | 実測 | — | 新しい選択で、明るい側を写すときの、サンプルから白までの明度の幅の下限。.08・.1 では、生成りの布の織り目の明るさの差が元の 2 倍を超える(元は 3.9 倍)。.12 より広げるほど、淡い水色が白へ消える所の移りが急になる(.12 で最大の段 31・上限 36) |
 | `ResidualSoftLimitFrac` | `2f` | 実測 | — | 1 倍で写す「残りの揺れ」を、素材の彩度のこの倍（ただし無彩の境 AchromaSampleC より狭くしない）で tanh の頭打ちにする。合成の白へ抜ける布の濃い側の残りは素材の彩度の 0.9 倍、範囲に入った別の鮮やかな所は 4〜6 倍だった。1.5・3 でもほぼ同じ数のケースが同じくらい変わり、2 はその中ほど（2026-11-09、淡いクリックの件 3。dev_safe/_spike/pale_residuals） |
 | `AnchorIntentQLo` | `0.5f` | 実測 | — | クリックの彩度 ÷ 素材の混色の予想の彩度（q）がこれ以下なら、クリックした色を塗り先に合わせる。別の地味な色をクリックした実物は q 0.36〜0.40 |
@@ -500,6 +497,10 @@
 | `EdgeFeatherBlurMin` | `0.01f` | 量子化 | — | これ以下の σ では核がほぼ単位元になるので、ぼかし 0 とみなす境目 |
 | `RecolorMinStrength` | `0.001f` | 量子化 | — | 8bit で 1 階調未満の変化しか生まない強度を読み飛ばす境目 |
 | `AchromaWeightActiveMin` | `1e-4f` | 量子化 | — | 無彩パスの重みを 0 とみなす ε |
+| `AchromaSampleC` | `0.06f` | 不明 | — | サンプルを無彩とみなす OkLab 彩度の境。値を選んだ記録なし |
+| `DecontamInteriorBgFrac` | `0.08f` | 実測 | — | 背景密度がこれ未満なら内部として固める。観察した偽ドナー約 2% と 1px 隙間の 14% の間 |
+| `HighlightLMult` | `2.0f` | 設計 | — | 暗い塗り先の明部の上限 tL×2。tL≥0.5 では従来どおりになる値 |
+| `MixAlphaPure` | `0.90f` | 不明 | — | これ以上の被覆率は素材そのもの。0.90 の記録なし |
 | `MinBand` | `1 << 20` | 計算 | — | 入力の控えを並列に写すときの帯の最小の画素数。小さい画像は 1 本で写す。写すだけなので出力に効かない |
 | `Chunk` | `1 << 18` | 計算 | — | 占有率の作業配列を並列に 0 で埋める区間の要素数。小さい画像は 1 本で埋める。0 を書くだけなので出力に効かない |
 

@@ -100,11 +100,7 @@ namespace Iroca {
         // これ未満は素材がほぼ乗っていない(変えない)。無彩フチ消しの下限(AchromaFringeMinAlpha)と同じ 5%:
         // 残る色みは最大でも 13 階調ほどで見えず、背景の画素を数階調だけ動かす無駄な変化を作らない。
         private const float MixAlphaMin = AchromaFringeMinAlpha;
-        // これ以上は素材そのもの。未選択なら、マッチが意図して落とした画素(包絡ゲート・彩度ガード等)とみて
-        // 触らない。ただし選択に囲まれた小さな穴(IsEnclosedBySelection)は、色のばらつきで主マッチから漏れた
-        // 素材の点・列なので全強度で塗る(ゲートが落とすのは成分・領域の単位で、囲まれた数 px の穴ではない)。
-        // 1 + MixAlphaOver を超える(素材色 F より明らかに鮮やか)なら、その F は出所ではない。
-        private const float MixAlphaPure = 0.90f;
+        // 被覆率が 1 + MixAlphaOver を超える(素材色 F より明らかに鮮やか)なら、その F は出所ではない。
         private const float MixAlphaOver = 0.15f;
         private const float MixCoreRangeMargin = 0.03f;  // 「内側画素のどれよりも低い」の余白
         // mixAlpha の値: 負 = 対象外(従来の経路で塗る)、0..1 = 被覆率(合成の式で塗る)、

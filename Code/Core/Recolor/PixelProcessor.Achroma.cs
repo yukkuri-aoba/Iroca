@@ -57,7 +57,6 @@ namespace Iroca {
             private static float Headroom(int mid, int high) => Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, Value(high) - Value(mid)));
         }
 
-        private const float AchromaSampleC = 0.06f;  // sample OkLab chroma がこれ未満で無彩扱い(→1)
         // 彩度を塗り先へ一律にする重みの上限を決める「素材の濃い側の彩度」(コア画素の彩度の AchromaDeepChromaPercentile 分位)。
         // 白へ抜ける色の布は、淡い所をクリックしても濃い側に色がある。濃い側が AchromaSampleC の AchromaDeepChromaFloorFrac 倍
         // 以下なら上限を掛けない(白っぽい布の布目の色味。重みを下げると揺れが増幅されて元に無い線が出る)。AchromaSampleC 以上なら
