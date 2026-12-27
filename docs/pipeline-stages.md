@@ -247,7 +247,7 @@
 - **前後**: 最後の選択の段。この後に M1。
 
 ### S-T5 新しい選択（`ColorZone.UsesMaterialSelection` のゾーン）
-- **名前**: `RunMaterialSelection`（`PixelProcessor.MaterialSelection.cs`。下回りは `RegionMap.cs`・`MaterialMap.cs`・`FaceMap.cs`・`ColorClusters.cs`）。
+- **名前**: `RunMaterialSelection`（`PixelProcessor.MaterialSelection.cs`。下回りは `RegionMap.cs`・`MaterialMap.cs`（と `MaterialMap.*.cs`）・`FaceMap.cs`・`ColorClusters.cs`）。
   どちらで選ぶかはゾーンの `selectionMethod`（`Material` / `Classic`）で決まる。新しく作るゾーンの既定は `SelectionDefaults.ForNewZones`
   （`Material`）で、欄の無い古い保存データは `Classic`（`docs/architecture.md` の 2.1）。
 - **何を**: 色で選ぶゾーン（`SelectionMode.ColorPick`）のうち `selectionMethod` が `Material` のもので、S0〜S12 の代わりに走る。テクスチャを色の境目と色の幅で領域に区切り（L1）、
@@ -346,7 +346,7 @@
   除外の線（壁）で切る段（`CutBehindExclusion`）も、透明な所を回り道にしない。シードを余白や透明な所に置いたときは、ふつうの領域として伝う。
 - **透明な所**（`RegionMap.ClearFill`）: 透明（α = 0）な画素のうち、過半を占める 1 つの色だけを塗りつぶしとして領域に入れない。ほかの色は見える画素と同じに扱う。縁のにじみ止めに外へ延ばした色や、α を透明度に使わないテクスチャで、
   透明な所の手前で塗りが切れて元の色が残るのを防ぐ。透明な画素は、見える画素とは同じ色でも別の領域にする（`RegionMap.Clear`）。つながらない半透明を外す段は、透明な画素を伝うが、外さない。
-- **定数**: 台帳の `RegionMap.cs`・`MaterialMap.cs`・`FaceMap.cs` の節。
+- **定数**: 台帳の `RegionMap.cs`・`MaterialMap.cs`（と `MaterialMap.*.cs`）・`FaceMap.cs` の節。
 - **前後**: 自動調整は A0 の解析の代わりに `ZoneAutoTuner.AnalyzeByMaterial`（素材を決め、スポイト色を地色へ、管を作る。漏れの確かめは回さない）。
   縁や点を押したら隣の大きな面の素材へ寄せるが、寄せた先を塗っても押した所が塗られない（塗る色が過半の混色でもない）なら、それ自身の色の細い線や点なので、押した領域の素材に戻す。
   スポイト位置を移す先は、地色の領域の中で、代表色にいちばん近い色の画素（走査で最初の画素にすると、画像の向きで変わる）。

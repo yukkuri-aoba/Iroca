@@ -69,15 +69,17 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "領域の数の大きさ(ツヤとして足した領域の印)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new bool[selected.Length]"):
         "領域の数の大きさ(同じ色の選ばれた画素の過半に印がある領域)",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[share.Length]"):
+    ("Code/Core/Selection/Material/MaterialMap.Select.cs", "new bool[share.Length]"):
         "面の数の大きさ(面ごとの、塗るか)",
     ("Code/Core/Selection/Material/FaceMap.cs", "new int[face.Length]"):
         "領域の数の大きさ(領域ごとの、面の番号・面の中の部分の番号)",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new double[selected.Length]"):
+    ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new double[selected.Length]"):
         "領域の数(KeepCoreAndSoftlyJoined の、戻すのに足りない接触の長さ)",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[core.Length]"):
+    ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new bool[core.Length]"):
         "領域の数(DropDarkParts が、つながりを 1 度ずつたどる印)",
-    ("Code/Core/Selection/Material/MaterialMap.cs", "new bool[selected.Length]"):
+    ("Code/Core/Selection/Material/MaterialMap.Select.cs", "new bool[selected.Length]"):
+        "領域の数の長さ(4K で多くて数万)。画素数ではない",
+    ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[RowHasWall.Length]"):
         "行の数(画像の高さ)",
