@@ -84,8 +84,6 @@
 
 <h3 id="trouble-crash">ウィンドウの大きさを変えると Unity が落ちる</h3>
 
-<p>ウィンドウの端をドラッグしている途中で Unity が終了し、ログ（<code>%LOCALAPPDATA%\Unity\Editor\Editor.log</code>。落ちた後に Unity を開き直したなら <code>Editor-prev.log</code>）に <code>0x887a0005</code> や <code>Failed to present D3D11 swapchain due to device reset/removed</code> が出ていれば、Unity（Direct3D 11）と GPU ドライバの組み合わせの問題です。いろか以外のウィンドウでも起きますが、いろかのプレビューは描画が多いので、開いているときに起きやすくなります。Intel の内蔵 GPU（Arc B390）で確認しています。</p>
-
-<p>Unity Hub のプロジェクト一覧で、そのプロジェクトの行の右端のメニューから「コマンドライン引数を追加」を選び、<code>-force-d3d12</code> と入れて開き直すと、Unity が Direct3D 12 で動きます。確認した環境では、これで落ちなくなりました（タイトルバーに <code>&lt;DX12&gt;</code> と出ます。戻すときは引数を消します）。GPU ドライバの更新で直ることもあります。</p>
+<p>GPU ドライバとの相性で、ウィンドウの端をドラッグしている途中に Unity が落ちることがあります。いろか以外のウィンドウでも起きます。困ったら、GPU ドライバを最新のものに更新してみてください。</p>
 
 <p>いろかの編集内容は手を止めて 2 秒ほどで自動保存しているので、落ちても失うのは直前の数秒ぶんだけです。</p>
