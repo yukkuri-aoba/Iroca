@@ -46,6 +46,10 @@
 .PARAMETER Graphics
     -nographics を付けずに起動する（GPU を使う段も実機で通す。HiRes のシーンプレビューの段や AI 推論の GPU 経路）。
 
+.PARAMETER OnUserDesktop
+    -Graphics のとき、見えないデスクトップを使わず、ユーザーの画面で動かす（テストの窓を目で見たいとき）。窓を開くテストが
+    前面を何度も奪うので、ユーザーが PC を使っている間は付けない。
+
 .PARAMETER KernelBench
     ループの書き方の速さの比較（KernelBenchTests、Category "Kernel"）だけを回す。結果は出力フォルダの kernel.jsonl。
 
@@ -132,6 +136,7 @@ param(
     [string]$MemCases,
     [string]$HiResCases,
     [switch]$Graphics,
+    [switch]$OnUserDesktop,
     [switch]$AllowForeignCode,
     [switch]$KernelBench,
     [switch]$UndoBench,
@@ -408,12 +413,22 @@ if ($SamParity) {
 }
 if ($DebugCodeOptimization) { $unityArgs += '-debugCodeOptimization' }
 if ($TestFilter) { $unityArgs += @('-testFilter', "`"$TestFilter`"") }
+# -Graphics では、窓を開くテストが batchmode でも本物の窓を作り、出るたびに前面を奪う（ユーザーのゲームが最小化された。
+# 2026-12-27）。見えないデスクトップで動かして、ユーザーの画面に出さない。-nographics では窓は作られない。
+$hidden = $null
 Write-Host "Unity を batchmode で起動します（結果: $outDir）…"
 try {
-    $p = Start-Process -FilePath $UnityExe -ArgumentList $unityArgs -PassThru
-    try { $p.PriorityClass = 'BelowNormal' } catch { }
+    if ($Graphics -and -not $OnUserDesktop) {
+        . (Join-Path $PSScriptRoot 'Start-OnHiddenDesktop.ps1')
+        $hidden = Start-OnHiddenDesktop $UnityExe $unityArgs
+        $p = $hidden.Process
+    } else {
+        $p = Start-Process -FilePath $UnityExe -ArgumentList $unityArgs -PassThru
+        try { $p.PriorityClass = 'BelowNormal' } catch { }
+    }
     $p.WaitForExit()
 } finally {
+    if ($hidden) { $hidden.Close() }
     if ($null -eq $prevIrocaRepo) { Remove-Item Env:IROCA_REPO -ErrorAction SilentlyContinue }
     else { $env:IROCA_REPO = $prevIrocaRepo }
 }

@@ -709,6 +709,9 @@ Python の入口なので、`remote_test.py` の `--` の後ろに置ける。�
   `Link-HostPackage.ps1 -WithEditorTests` で相手の `iroca-remote\Iroca` へリンクした。ホストの Packages・Assets を
   変えたら写し直す。
 - `-Graphics`（batchmode のまま GPU で描く）は ssh の先でも通った（2026-11-19、描画を見る 23 件）。
+  `-Graphics` では、窓を開くテスト（`_panelHost.Show()` の 7 ファイル）が batchmode でも本物の窓を作り、出るたびに前面を奪う（ユーザーの全画面のゲームが最小化された。
+  2026-12-27）。そのため `Run-EditorTests.ps1` は、`-Graphics` の Unity を見えないデスクトップで起動する（`scripts/Start-OnHiddenDesktop.ps1`）。窓を目で見たいときだけ
+  `-OnUserDesktop` を付ける。
 - **画面の要る台本（`-UndoReload`・`-SdkBuild`）も相手で回る**（2026-11-20〜）。ssh の先はデスクトップの無い
   session 0 なので、`editor_tests.py` は同じユーザーがサインインしているデスクトップで、タスク スケジューラー
   （ログオンの種類 Interactive。パスワードは預けない）から Run-EditorTests.ps1 を動かし、出力のファイルを写して待つ。
