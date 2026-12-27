@@ -101,6 +101,10 @@ namespace Iroca {
         SameColorAdded = 37,
         /// <summary>選んだ領域からなだらかに続く淡い所なので、色移りの升にした(<see cref="MaterialMap.TintRegions"/>)。量・しきいは無い。</summary>
         TintSoft = 38,
+        /// <summary>平らに塗られた同じ色の部品の、広い方が塗る側なので足した(<see cref="MaterialMap.AgreeOnFlatColors"/>)。量・しきいは無い。</summary>
+        FlatColorAdded = 40,
+        /// <summary>平らに塗られた同じ色の部品の、広い方が塗らない側なので外した。量・しきいは無い。</summary>
+        FlatColorDropped = 41,
     }
 
     /// <summary>

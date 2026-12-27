@@ -194,6 +194,9 @@ namespace Iroca {
             CheckEdgeShare(check);
             CheckKnobReachesWhite(check);
             CheckWhiteBesideNavy(check);
+            CheckNavyIsNotShade(check);
+            CheckFlatColorsAgree(check);
+            CheckMarginDoesNotVote(check);
             CheckThinOutline(check);
             CheckSpeckledThreadRim(check);
             CheckLineOwner(check);
@@ -1365,11 +1368,11 @@ namespace Iroca {
             }
         }
 
-        // 紺の布と白い布が、ぼけた境で接する。紺はほぼ無彩で、ほかの所に中間の灰色もあるので、色の平面でも明度の分布でも分かれず、1 つの素材に入る。
+        // 濃い灰色の布と白い布が、ぼけた境で接する。灰色は白い布の影とも言える明るさで、ほかの所に中間の灰色もあるので、1 つの素材に入る。
         // 提案が見た明度よりずっと明るい白い布は、なだらかにつながっていても塗らない(暗い側の影とは扱いが違う)。
         private static unsafe void CheckWhiteBesideNavy(Action<bool, string> check) {
             const int N = 320, Split = 200;
-            Color32 navy = new Color32(62, 65, 78, 255), white = new Color32(238, 242, 246, 255), band = new Color32(180, 40, 40, 255);
+            Color32 navy = new Color32(110, 113, 126, 255), white = new Color32(238, 242, 246, 255), band = new Color32(180, 40, 40, 255);
             var px = new Color32[N * N];
             for (int i = 0; i < px.Length; i++) {
                 int x = i % N, y = i / N;
@@ -1383,8 +1386,107 @@ namespace Iroca {
                 zone.materialTube = new[] { 0.02f, L - (float)MaterialMap.TubeLightMargin, L + (float)MaterialMap.TubeLightMargin, L, a, b };
                 int cloth = m.Labels[100 * N + 60], other = m.Labels[100 * N + 260];
                 bool[] selected = map.SelectedRegions(zone, N, N);
-                check(map.MaterialOfRegion[cloth] == map.MaterialOfRegion[other] && map.Faces.FaceOfRegion[cloth] != map.Faces.FaceOfRegion[other], "紺と白い布: 場面では、同じ素材の別の面");
-                check(selected[cloth] && !selected[other], "紺と白い布: 紺を押しても、ぼけた境でつながる白い布は塗らない");
+                check(map.MaterialOfRegion[cloth] == map.MaterialOfRegion[other] && map.Faces.FaceOfRegion[cloth] != map.Faces.FaceOfRegion[other], "灰色と白い布: 場面では、同じ素材の別の面");
+                check(selected[cloth] && !selected[other], "灰色と白い布: 灰色を押しても、ぼけた境でつながる白い布は塗らない");
+            }
+        }
+
+        // 紺の布と白いシャツが、ぼけた境で接する。紺はどの色成分も白より大きく下がっているが、白い布の影にしては暗すぎるので、AI の提案が無くても、紺を押して白は塗らない。
+        private static unsafe void CheckNavyIsNotShade(Action<bool, string> check) {
+            const int N = 320;
+            Color32 navy = new Color32(73, 77, 105, 255), white = new Color32(253, 253, 254, 255), shade = new Color32(176, 178, 192, 255);
+            foreach (bool dark in new[] { true, false }) {
+                var px = new Color32[N * N];
+                for (int i = 0; i < px.Length; i++) {
+                    px[i] = Color32.Lerp(dark ? navy : shade, white, (i % N - 140) / 24f);
+                }
+                fixed (Color32* p = px) {
+                    using RegionMap m = RegionMap.Build(p, N, N, RegionMapSettings.Default);
+                    var map = MaterialMap.Build(m, m.Background);
+                    bool[] selected = map.SelectedRegions(PressAt(px, N, N, 60, 100), N, N);
+                    int left = m.Labels[100 * N + 60], right = m.Labels[100 * N + 260];
+                    check(selected[left] && selected[right] != dark, dark ? "紺と白いシャツ: 紺を押しても、白いシャツは塗らない" : "紺と白いシャツ: 白い布の影の明るさなら、影を押して白も塗る");
+                }
+            }
+        }
+
+        // 平らに塗った同じ色の部品の扱いをそろえる段。白い地に、同じ灰色の部品が 3 つ(広い 1 つ・狭い 2 つ)。狭い 1 つは黒い太い線で囲まれ、中に陰のような濃い灰色がある。
+        private static unsafe void CheckFlatColorsAgree(Action<bool, string> check) {
+            const int W = 400, H = 200;
+            Color32 gray = new Color32(154, 154, 154, 255), other = new Color32(120, 60, 60, 255), inner = new Color32(90, 90, 96, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                bool wide = x >= 20 && x < 160 && y >= 20 && y < 180, small = x >= 200 && x < 260 && y >= 20 && y < 90, third = x >= 200 && x < 260 && y >= 110 && y < 180;
+                bool cloth = x >= 290 && x < 380 && y >= 20 && y < 180, pit = x >= 320 && x < 350 && y >= 80 && y < 120, alone = x >= 60 && x < 120 && y >= 60 && y < 140;
+                px[i] = pit || alone ? inner : wide || small || third ? gray : cloth ? other : new Color32(255, 255, 255, 255);
+                if (small) {
+                    px[i].b += 1;    // 見えない差
+                }
+            }
+            RegionMap m;
+            fixed (Color32* p = px) {
+                m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+            }
+            using (m) {
+                var map = MaterialMap.Build(m, m.Background);
+                int At(int x, int y) => m.Labels[y * W + x];
+                int wide = At(30, 100), small = At(230, 50), third = At(230, 150), cloth = At(300, 30), pit = At(335, 100), alone = At(90, 100);
+                check(new HashSet<int> { wide, small, third, cloth, pit, alone }.Count == 6, "同じ色をそろえる: 場面では、部品は別々の領域");
+                bool[] Agree(int[] on, int clicked = 0, int glint = 0, int[] unit = null) {
+                    var sel = new bool[m.RegionCount + 1];
+                    foreach (int r in on) {
+                        sel[r] = true;
+                    }
+                    var glints = new bool[sel.Length];
+                    glints[glint] = glint > 0;
+                    map.AgreeOnFlatColors(sel, glints, new[] { clicked }, unit ?? map.Faces.FaceOfRegion, null);
+                    return sel;
+                }
+                bool[] few = Agree(new[] { small }), most = Agree(new[] { wide, third }), press = Agree(new[] { small }, small);
+                check(!few[small] && !few[wide] && !few[third], "同じ色をそろえる: 狭い 1 つだけが塗られていたら、塗らない側にそろえる");
+                check(most[small] && most[wide] && most[third] && !most[cloth], "同じ色をそろえる: 広い方が塗られていたら、残りも塗る(違う色は変えない)");
+                check(press[small] && press[wide] && press[third], "同じ色をそろえる: 押した色は、狭くても、同じ色を全部塗る");
+                // 押した所(濃い灰色)が、狭い灰色の部品と 1 つの単位の中にある。単位の地は灰色なので、色だけで見ると、広い灰色に合わせて外れてしまう。
+                int[] joined = (int[])map.Faces.FaceOfRegion.Clone();
+                joined[pit] = joined[small];
+                bool[] within = Agree(new[] { small, pit }, pit, 0, joined);
+                check(within[pit] && within[small], "同じ色をそろえる: 押した所のある部品は、同じ色の広い部品が塗られていなくても外さない");
+                var elsewhere = new bool[map.Count + 1];
+                elsewhere[map.MaterialOfRegion[cloth]] = true;
+                var ofOther = new bool[m.RegionCount + 1];
+                ofOther[wide] = ofOther[cloth] = true;
+                map.AgreeOnFlatColors(ofOther, new bool[ofOther.Length], new[] { cloth }, map.Faces.FaceOfRegion, null, elsewhere);
+                check(ofOther[wide] && !ofOther[small] && !ofOther[third], "同じ色をそろえる: 押した素材でない色は、広い方が塗られていても足さない");
+                bool[] shade = Agree(new[] { cloth, pit });
+                check(shade[pit] && !shade[alone], "同じ色をそろえる: 塗った布に囲まれた陰は、よそに同じ色の塗らない部品があっても外さない");
+                bool[] glinted = Agree(new[] { small }, 0, small);
+                check(glinted[small] && !glinted[wide], "同じ色をそろえる: ツヤとして足した所は、数えず、動かさない");
+            }
+        }
+
+        // 余白と同じ白の布。余白は塗らないと決めてあるだけなので、広くても、同じ色の布を外す理由にしない。
+        private static unsafe void CheckMarginDoesNotVote(Action<bool, string> check) {
+            const int W = 400, H = 240;
+            Color32 white = new Color32(252, 252, 252, 255), line = new Color32(60, 60, 60, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                bool Frame(int left, int right) => x >= left && x < right && y >= 60 && y < 180 && (x < left + 4 || x >= right - 4 || y < 64 || y >= 176);
+                px[i] = Frame(40, 160) || Frame(220, 300) ? line : white;
+            }
+            RegionMap m;
+            fixed (Color32* p = px) {
+                m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+            }
+            using (m) {
+                var map = MaterialMap.Build(m, m.Background);
+                int margin = m.Labels[10 * W + 10], cloth = m.Labels[120 * W + 100], small = m.Labels[120 * W + 260];
+                check(m.Background != null && m.Background[margin] && !m.Background[cloth] && !m.Background[small] && cloth != small, "余白は数えない: 場面では、線で囲まれた 2 枚の布は余白でない別々の領域");
+                var sel = new bool[m.RegionCount + 1];
+                sel[cloth] = true;
+                map.AgreeOnFlatColors(sel, new bool[sel.Length], new[] { 0 }, map.Faces.FaceOfRegion, null);
+                check(sel[cloth] && sel[small] && !sel[margin], "余白は数えない: 余白と同じ白の布を、余白の広さで外さない(同じ白の狭い布は足し、余白は塗らない)");
             }
         }
 

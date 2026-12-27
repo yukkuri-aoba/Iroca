@@ -27,7 +27,7 @@ namespace Iroca
     /// 升の画素は選択が決めた最終の値なので、後の段(無彩の固め・色抜き・縁の混色帯・再着色の統計)は触らない・数えない。
     /// </para>
     /// <para>
-    /// このファイルは地図を作る所。使う所は、スポイトの場所から素材を決める(Sample)・領域を選ぶ(Select)・AI の提案の色の管(Tube)・色移りの升(Tint)・
+    /// このファイルは地図を作る所。使う所は、スポイトの場所から素材を決める(Sample)・領域を選ぶ(Select)・平らな同じ色の扱いをそろえる(FlatColors)・AI の提案の色の管(Tube)・色移りの升(Tint)・
     /// グラデーションの途中の境(Ramps)・自動調整(Tune)に分けて、MaterialMap.*.cs に置く。
     /// </para>
     /// </summary>
@@ -53,7 +53,7 @@ namespace Iroca
         internal const double SoftMergeContact = 0.25;
         // 組のどちらかが、色の平面でこの半径以内(白に近い)のときだけ。色のある素材どうしはまとめない(肌と頬の赤みなど)。
         internal const double SoftMergeNeutralRadius = 0.75;
-        // 色のある素材の明暗のまとめ: 暗い方の明度が、明るい方のこの割合以上(sameHue。MergeMaterials)。
+        // 色のある素材の明暗のまとめ: 暗い方の明度が、明るい方のこの割合以上(sameHue。MergeMaterials)。白・灰・黒に近い素材の影は、明度の差が 1 − この値まで(白い布の影は、明度で半分まで)。
         internal const double ShadeLightRatio = 0.5;
         // ぼかしの窓の半径(幅の何倍まで見るか)。
         internal const double KernelTruncate = 4.0;
@@ -300,7 +300,7 @@ namespace Iroca
         }
 
         // 素材をまとめる(素材の番号は根の番号のまま。飛び番になる)。まとめるのは次の 2 つ。
-        // (1) 白・灰・黒に近い素材と、なだらかにつながるその影。
+        // (1) 白・灰・黒に近い素材と、なだらかにつながるその影。影にしては深すぎる暗さ(白いシャツと、ぼけて接する紺の布)はまとめない。
         // (2) 隣り合う、色のある素材の明暗(明度の谷で分けた、同じ色の山の組)。影は色の比を保ったまま暗くするので、色の平面での離れ方がぼかしの幅(見分けられる限り)に収まり、
         //     暗さが影の範囲(ShadeLightRatio)なら、同じ布の明るい所と暗い所。面の向きや重なりの影のように、境のはっきりした暗い所も入る。
         // 白・灰・黒に近い組は、違う布どうしでも色の比が同じ(白い布と黒い布)なので、(2) ではまとめない。
@@ -390,7 +390,9 @@ namespace Iroca
                 double soft = pairs[key].soft / Math.Max(1.0, Math.Min(border[a], border[b]));
                 double likeness = _peakOfSub[a] != _peakOfSub[b] && Math.Min(radius[a], radius[b]) <= SoftMergeNeutralRadius
                     ? ShadeLikeness(red[a] - red[b], green[a] - green[b], blue[a] - blue[b]) : 0.0;
-                bool shade = likeness >= 1.0;
+                // 影の深さ: 白い布の影は、明度で半分まで(黒い布の濃淡は、比では大きくても、差は小さい)。
+                double depth = Math.Abs(light[a] - light[b]) / (1.0 - ShadeLightRatio);
+                bool shade = likeness >= 1.0 && depth <= 1.0;
                 bool sameHue = _peakOfSub[a] == _peakOfSub[b] && Math.Min(radius[a], radius[b]) > SoftMergeNeutralRadius && distance <= PlaneBandwidth
                     && Math.Min(light[a], light[b]) >= ShadeLightRatio * Math.Max(light[a], light[b]);
                 bool merged = (shade && soft >= SoftMergeContact) || sameHue;
@@ -404,8 +406,8 @@ namespace Iroca
                     WeightA = weight[a], WeightB = weight[b], Shade = shade, Merged = merged,
                 });
                 if (!merged) {
-                    // まとめる条件にどれだけ近いか(1 で届く)。影らしさと接触の両方が届いたときだけまとめるので、遠い方。
-                    double near = Math.Min(likeness, soft / SoftMergeContact);
+                    // まとめる条件にどれだけ近いか(1 で届く)。影らしさ・接触・影の深さの全部が届いたときだけまとめるので、いちばん遠い物。
+                    double near = Math.Min(Math.Min(likeness, soft / SoftMergeContact), 1.0 / Math.Max(depth, 1e-9));
                     if (near > 0.0) {
                         _ladderEdges.Add((a, b, near));
                     }

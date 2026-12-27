@@ -165,6 +165,7 @@ namespace Iroca {
             }
             var beforeAlign = (bool[])selected.Clone();
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace, wantedAll);
+            AgreeOnFlatColors(selected, glints, ClickedRegions(zone, w, h), unit, trace, wantedAll);
             AddSameColorLeftovers(selected, trace, glints);
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
