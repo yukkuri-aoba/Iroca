@@ -162,7 +162,7 @@ MCP が繋がらなくなったとき（`ECONNREFUSED`・Unity が見えない�
 AI のモデルは `%LOCALAPPDATA%\Iroca\Models` をプロジェクト間で共有するので、Lite でもそのまま使える。
 Unity 6 でウィンドウの見た目を見るときは、`Iroca_Lite_U6`（6000.0.67f1・いろか・`com.unity.ai.inference` 2.6.1・MCP for Unity）を使う
 （2026-11-28〜。`Iroca_U6` の ProjectSettings を写して色空間を Linear にし、Lite の Assets/Textures を写して作った）。
-NDMF が有るときの表示（「④ アバターに反映」）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
+NDMF が有るときの表示（下の帯の「アバターに登録」など）を比べるときは、VRChat SDK と NDMF だけを足した `Iroca_LiteVRC_U6`・
 `Iroca_LiteVRC_U2022` を使う（SDK 3.11.0-beta.1 の Unity 6 は、初めて開くと「Input Settings Updated」のダイアログで止まる）。
 2022.3 と並べて撮るには `dev_safe/scripts/ui_capture` の `run --instance <ホスト>`。結果は dev_safe の `docs/unity6_imgui_check_2026-11-28/`。
 

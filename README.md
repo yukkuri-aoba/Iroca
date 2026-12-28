@@ -55,17 +55,18 @@ Iroca/いろか は Unity Editor 上でテクスチャの色を直感的に変�
 1. [Releases](https://github.com/yukkuri-aoba/Iroca/releases) から `Iroca_v<バージョン>.zip` をダウンロードして展開し、中の `Iroca_Installer.unitypackage` を Unity Editor のプロジェクトウィンドウにドラッグ＆ドロップして「Import」をクリックします
 2. 確認ダイアログで「Install」をクリックすると、最新版がダウンロードされて入ります（VCC / ALCOM からも導入できます。[インストール手順](#インストール手順)）
 3. `Tools > いろか` からウィンドウを開きます
-4. テクスチャを選び、「スポイトで変えたい色を選ぶ」を押してプレビュー上の色をクリックし、「変更先カラー」で新しい色を決めます
-5. 「アバターに非破壊で登録」で、アバターに色替えを登録します（元のテクスチャは書き換えず、再生・アップロードのときだけ色替えされます）。画像ファイルとして保存したいときは「テクスチャとして書き出す」を開いて「適用して保存」を押します
+4. テクスチャを選び、「スポイトで変えたい色を選ぶ」を押してプレビュー上の色をクリックし、「変更先」で新しい色を決めます
+5. 「アバターに登録」で、アバターに色替えを登録します（元のテクスチャは書き換えず、再生・アップロードのときだけ色替えされます）。画像ファイルとして保存したいときは「テクスチャとして書き出す」を押し、出た設定の「適用して保存」を押します
 
 詳しい使い方は **[オンラインマニュアル](https://yukkuri-aoba.github.io/Iroca/manual/)** にまとめています。
-いろかウィンドウ上部の「マニュアル」からも開けます。
+いろかウィンドウ右上の「マニュアル」からも開けます。
 
 ### 主な機能
 
 #### 色改変
 - テクスチャの特定部分を指定して色を変更します（カラーゾーン）
 - 色替え対象はプレビュー上の変えたい色をスポイトでクリックして指定します（カラーピック）
+- 仕上がりから選ぶ：画像の下に、いくつかの色で塗った仕上がりを並べて、そこから新しい色を選べます
 - 自動調整：スポイトしたパーツを AI 提案で解析し、暗部からハイライトまで覆うように許容範囲などを自動で合わせます
 - 複数ゾーンが重なる部分の優先度は、ゾーンリストの並び順（`☰` ハンドルをドラッグ）で制御します
 
@@ -84,11 +85,11 @@ Iroca/いろか は Unity Editor 上でテクスチャの色を直感的に変�
 - Scene でクリックした場所の表示：Scene でモデルをクリックすると、その部分がテクスチャのどこにあるかをプレビューに示します（テクスチャを開いていなければ、そのテクスチャを開きます）
 
 #### 非破壊で色替え（NDMF）
-- 元のテクスチャとマテリアルを書き換えずに色替えできます。「アバターに非破壊で登録」でアバターや衣装に「Iroca Recolor」が付き、再生・アップロードのときだけ色替え済みのテクスチャに差し替わります。外せば元に戻ります
+- 元のテクスチャとマテリアルを書き換えずに色替えできます。「アバターに登録」でアバターや衣装に「Iroca Recolor」が付き、再生・アップロードのときだけ色替え済みのテクスチャに差し替わります。外せば元に戻ります
 - 再生しなくても、シーンのアバターに色替えが映ります（NDMF のプレビュー）。いろかで設定を動かすとアバターも追従し、登録前のテクスチャでも試せます
 
 #### その他
-- プレビュー：ズーム（Ctrl+スクロール・100% に戻す）・前後比較・差分表示・押している間だけ元画像を表示
+- プレビュー：ズーム（Ctrl+スクロール・ピンチ・「リセット」で 100%）・前後比較（線で分けて見比べる）・横並び・差分表示・元を表示・「広げる」（画像をウィンドウいっぱいに表示）
 - ゾーンのソロ表示：1 つのゾーンだけをプレビューして、どこを選んでいるか確かめられます
 - 操作モードの表示：プレビュー上のクリックが何をするかを 1 行で表示し、Esc で解除できます
 - プリセット：設定とマスクの保存・読み込み、JSON での書き出し・読み込み対応
@@ -201,6 +202,7 @@ The manual is in Japanese for now; an English version will follow.
 #### Recoloring
 - Target specific texture areas and change their color (Color Zones)
 - Select the color to replace by picking it directly on the preview (Color Pick)
+- Pick from Results: see the result in several colors below the image and choose the new color from them
 - Auto-tune: analyzes the picked part with the AI suggestion and sets the tolerance and related settings to cover it from shadows to highlights
 - Control priority across overlapping zones by their order in the zone list (drag the `☰` handle to reorder)
 
@@ -222,7 +224,7 @@ The manual is in Japanese for now; an English version will follow.
 - See the recoloring on the avatar in the Scene without entering Play mode (NDMF preview). The avatar follows as you change settings in Iroca, even for textures not registered yet
 
 #### Other
-- Preview: zoom (Ctrl+Scroll and Reset), before/after comparison, diff view, hold a button to see the original
+- Preview: zoom (Ctrl+Scroll, pinch, and Reset), Compare (split line), Side by Side, Diff, Original, and Expand (the image fills the window)
 - Solo a zone: preview a single zone to check what it selects
 - Current mode row: one line showing what a click on the preview does, with Esc to leave the mode
 - Presets: save and load settings with masks, JSON export/import
@@ -287,9 +289,9 @@ Iroca is an unofficial tool made by an individual developer. It is not provided,
 ## クレジット / Credits
 
 開発者・AI 補助・AI マスク提案のモデル（MobileSAM）・アルゴリズムの開発に使用させていただいたモデルとテクスチャ・サードパーティの一覧は、[CREDITS.md](CREDITS.md) にまとめています。
-いろかのウィンドウ右上の「クレジット」からも開けます。
+いろかのウィンドウ右上の「…」の「クレジット」からも開けます。
 
-Developer, AI assistance, the AI mask model (MobileSAM), the avatar and outfit data used to develop the algorithms, and third-party notices are listed in [CREDITS.md](CREDITS.md). You can also open it from the "Credits" button in the Iroca window.
+Developer, AI assistance, the AI mask model (MobileSAM), the avatar and outfit data used to develop the algorithms, and third-party notices are listed in [CREDITS.md](CREDITS.md). You can also open it from "Credits" in the "…" menu of the Iroca window.
 
 Copyright (c) 2026 yukkuri__aoba  
 Licensed under [PolyForm Shield License 1.0.0](LICENSE)
