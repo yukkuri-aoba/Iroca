@@ -658,7 +658,7 @@ namespace Iroca {
                     "追跡: 暗くて足さなかった領域は、理由 GlintDarker(明度 < 隣の平均)");
                 Check(tr.Reason[rLogo] == (byte)MaterialReason.GlintTooLarge && tr.Value[rLogo] > tr.Limit[rLogo] && tr.EnterStage[rLogo] == 0,
                     "追跡: 選んだ領域に囲まれた大きい部品は、理由 GlintTooLarge(面積の割合 > 上限)");
-                map.TintRegions(tracedPicked, tracedDecisive, tr);
+                map.TintRegions(tracedPicked, tracedDecisive, null, tr);
                 Check(tr.EnterStage[rWhiteDot] == (byte)MaterialStage.Glint && tr.DropStage[rWhiteDot] == (byte)MaterialStage.Tint && tr.Reason[rWhiteDot] == (byte)MaterialReason.TintTakesGlint && !tracedPicked[rWhiteDot],
                     "追跡: 色移りの升に採った仮の選択 E は、入った段 Glint・外した段 Tint・理由 TintTakesGlint");
             }

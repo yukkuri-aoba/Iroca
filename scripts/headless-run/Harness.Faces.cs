@@ -1027,7 +1027,7 @@ namespace Iroca {
                     }
                     return picked;
                 }
-                MaterialMap.Tint through = MaterialMap.Build(m).TintRegions(Picked()), pressed = map.TintRegions(Picked()), kept = map.TintRegions(Picked(), null, null, m.Background);
+                MaterialMap.Tint through = MaterialMap.Build(m).TintRegions(Picked()), pressed = map.TintRegions(Picked()), kept = map.TintRegions(Picked(), null, null, null, m.Background);
                 check(m.Background != null && m.Background[margin] && through != null && through.IsOn(margin) && through.IsOn(other), "余白へ消える色: 場面では、余白の無い絵とみなすと、余白と、その先の淡い部品まで升になる");
                 foreach (MaterialMap.Tint tint in new[] { kept, pressed }) {
                     check(tint == null || (!tint.IsOn(margin) && !tint.IsOn(other)), $"余白へ消える色: 余白も、余白を伝った先の部品も、升にしない(余白とひと続きの布を{(tint == kept ? "押していない" : "押した")}とき)");

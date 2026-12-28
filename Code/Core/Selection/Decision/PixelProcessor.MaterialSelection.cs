@@ -207,7 +207,7 @@ namespace Iroca
                     made.BeforeTint = before;
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
-                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, null, margin, pressed);
+                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, glints, null, margin, pressed);
                     made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin != null ? Regions.BackgroundFace : null, glints);
                 }
                 lock (_choices) {
@@ -324,7 +324,7 @@ namespace Iroca
             }
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin, scene.Materials.PressedRegion(zone, w, h)) : null;
+            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, glints, trace, margin, scene.Materials.PressedRegion(zone, w, h)) : null;
             return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin != null ? scene.Regions.BackgroundFace : null, glints) };
         }
 

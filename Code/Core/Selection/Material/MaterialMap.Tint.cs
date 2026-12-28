@@ -179,17 +179,20 @@ namespace Iroca {
         /// <summary>
         /// 色移りの升。選んだ素材より「はっきり淡い」領域のかたまり(島)は、選んだ色 F と白 W の混色とみなす。
         /// 種 = 選んだ領域に接し、明るさが接する選んだ領域の平均以上・彩度がその平均より <see cref="GlintChromaMargin"/> を超えて低い、未選択の領域。
-        /// 領域の色の条件: 代表色の色みの成分 C⊥ が、F⊥ の線の上にある(t = clamp01((C⊥·F⊥)/|F⊥|²)・残差 |C⊥ − t·F⊥| ≤ WidthMax。白 t = 0 も通す)。種はさらにこれを満たすこと。広げるときは、この条件だけで決める(明るさ・彩度の比べは無い。F は、広げ元の基準の F を受け継ぐ)。
-        /// 島として決める条件は 3 つ(新しい定数は無い): (1) 島の外周の接触のうち選んだ領域との接触が <see cref="GlintContact"/> 以上、
+        /// 領域の色の条件: 代表色の色みの成分 C⊥ が、F⊥ の線の上にある(t = clamp01((C⊥·F⊥)/|F⊥|²)・残差 |C⊥ − t·F⊥| ≤ WidthMax。白 t = 0 も通す)。種はさらにこれを満たすこと。広げるときは、基準より暗くなく、彩度が基準以下で、この条件を満たす領域を足す(基準は、自分が接する選んだ領域の平均。接する所の過半がツヤとして足した領域で、それに合わなければ、広げ元の基準)。glints はツヤとして足した領域の印(null 可)。
+        /// 島として決める条件は次のとおり(新しい定数は無い): (1) 島の外周の接触のうち選んだ領域との接触が <see cref="GlintContact"/> 以上、
         /// (2) 島の面積の合計が接する選んだ領域の面積の合計より小さい(柄は、載っている布より小さい。比は 1)、(3) 無彩の軸を除いた F⊥(F − mean(F)·(1,1,1))の長さが WidthMax 以上(色みの無い色では割合が雑音で決まる)、(4) 島が硬く選んだ領域に囲まれている(島から、硬く選んでいない領域だけを伝って、画像の端か見えない画素に触れる領域へ行けない。選んだ領域の穴の中にある淡い柄で、広い淡い面は外へつながる)。
         /// 仮の選択 E(<see cref="AddGlints"/> が、淡い側のごく小さいことの免除だけで足した領域)は、島の材料と条件の数え方では選んでいないものとする。採った島の領域は全部、色移りの升にして(E は硬い選択からも外す)、採らなかった島の E は選んだまま(従来)。
+        /// ただし、(5) 島の全部が E で、どれも、E を除いても過半が選ばれている面(<see cref="FaceMap"/>)の中にあり、もっと淡い(明るく、彩度が低い)選んだ領域に接しているなら、島にしない: 全部塗ると決めた布の、
+        /// 濃い所と淡い所の間の色(ツヤの縁など)で、柄ではない。薄く塗ると、両側は全部塗られるので、そこだけ元の色が残る。別の面の白い文字や、いちばん淡い所そのもの(白い点など)は島のまま。
+        /// 一部だけが当てはまる島も、そのまま(同じ島の中で扱いを分けると、そこに境ができる)。
         /// F = 島の外周の選んだ領域の代表色の、接触の辺の数で重みを付けた平均。島を採れば、その島の領域が色移りの升。
         /// 画素 p の強さは b = clamp01((p⊥·F⊥) / |F⊥|²)(⊥ は RGB の平均を引いた成分。白の無彩の陰は動かさない)で、画素の色だけで決まる(同じ色は同じ扱い。領域の割れ方・面積に依らない)。
         /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
         /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。pressed は押した領域(<see cref="PressedRegion"/>。0 = 無い)。
         /// </summary>
-        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0) {
+        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, bool[] glints = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0) {
             int n = selected.Length;
             // 仮の選択 E(ツヤの免除が決め手で足した淡い領域)は、島の材料として「選んでいない」ものに数える。升に採った島の E は最後に硬い選択から外す。
             bool[] hard = selected;
@@ -202,24 +205,26 @@ namespace Iroca {
             RegionInfo* table = _regions.Regions;
             // 領域の数の作業用の表は、プールから借りる(許容範囲を下げるドラッグでは値ごとに呼ばれ、管理配列だと 1 コマに 2MB の使い捨てが Mono のヒープに積もる)。
             using var scratch = new WorkScratch();
-            bool* member = scratch.Bool(n, clear: true), touchSel = scratch.Bool(n, clear: true);
+            bool* member = scratch.Bool(n, clear: true), touchSel = scratch.Bool(n, clear: true), touchCloth = scratch.Bool(n, clear: true);      // touchCloth = 接する選んだ領域の過半が、ツヤとして足した物でない布
             // 基準(接する選んだ領域の平均)。touchSel か member の付いた領域だけ、書いてから読む。
             double* refL = scratch.Double(n, clear: false), refC = scratch.Double(n, clear: false);
             double* refFr = scratch.Double(n, clear: false), refFg = scratch.Double(n, clear: false), refFb = scratch.Double(n, clear: false);
             ForEachRegion(n, r => {
                 if (selected[r]) return;
-                double touching = 0.0, sumL = 0.0, sumC = 0.0, sumR = 0.0, sumG = 0.0, sumB = 0.0;
+                double touching = 0.0, cloth = 0.0, sumL = 0.0, sumC = 0.0, sumR = 0.0, sumG = 0.0, sumB = 0.0;
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
                     int nb = _neighbors[k];
                     if (!selected[nb]) continue;
                     double contact = _neighborContact[k];
                     touching += contact;
+                    cloth += glints == null || !glints[nb] ? contact : 0.0;
                     sumL += contact * _lab[nb * 3];
                     sumC += contact * Chroma(nb);
                     sumR += contact * table[nb].R; sumG += contact * table[nb].G; sumB += contact * table[nb].B;
                 }
                 if (!(touching > 0.0)) return;
                 touchSel[r] = true;
+                touchCloth[r] = cloth > RegionMap.MajorityShare * touching;
                 refL[r] = sumL / touching;
                 refC[r] = sumC / touching;
                 refFr[r] = sumR / touching; refFg[r] = sumG / touching; refFb[r] = sumB / touching;
@@ -244,23 +249,60 @@ namespace Iroca {
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
                     int nb = _neighbors[k];
                     if (selected[nb] || member[nb]) continue;
-                    int from = touchSel[nb] ? nb : r;
-                    double rl = refL[from], rc = refC[from], rfr = refFr[from], rfg = refFg[from], rfb = refFb[from];
-                    // 色の条件: 明るさ・彩度の条件(基準より暗くなく、彩度が基準以下)を満たし、かつ 代表色の色みが F の色みの線の上にある(重い判定なので後)。
-                    // 彩度: 種は「はっきり淡い」(余白あり)。広げるときは、基準より高くなければ足す(選んだ色と島の間のぼけの領域。b が連続に受け持つ)。
-                    if (_lab[nb * 3] >= rl && Chroma(nb) <= rc && OnLine(table, nb, rfr, rfg, rfb, TintLineWidth)) {
-                        member[nb] = true;
-                        refL[nb] = rl;
-                        refC[nb] = rc;
-                        refFr[nb] = rfr; refFg[nb] = rfg; refFb[nb] = rfb;
-                        queue[tail++] = nb;
+                    // 基準は、自分が接する選んだ領域の平均。接する所の過半がツヤとして足した領域なら、平均は布より淡いので、合わなければ広げ元の基準でも見る(見ないと、間の色の領域が、塗る側にも島にも入らず塗り残る)。
+                    int from = touchSel[nb] && Follows(nb, nb) ? nb : !touchCloth[nb] && Follows(nb, r) ? r : 0;
+                    if (from == 0) {
+                        continue;
                     }
+                    member[nb] = true;
+                    refL[nb] = refL[from];
+                    refC[nb] = refC[from];
+                    refFr[nb] = refFr[from]; refFg[nb] = refFg[from]; refFb[nb] = refFb[from];
+                    queue[tail++] = nb;
                 }
             }
+            // 色の条件: 明るさ・彩度の条件(基準より暗くなく、彩度が基準以下)を満たし、かつ 代表色の色みが F の色みの線の上にある(重い判定なので後)。
+            // 彩度: 種は「はっきり淡い」(余白あり)。広げるときは、基準より高くなければ足す(選んだ色と島の間のぼけの領域。b が連続に受け持つ)。
+            bool Follows(int nb, int from) => _lab[nb * 3] >= refL[from] && Chroma(nb) <= refC[from] && OnLine(table, nb, refFr[from], refFg[from], refFb[from], TintLineWidth);
             var outside = new OpenSearch();     // 囲まれているかの判定。要る島が出るまで何も借りない
             bool* seen = scratch.Bool(n, clear: true);
             int* countedFor = scratch.Int(n, clear: true);      // 選んだ領域を、接する領域として最後に数えた島(島の先頭の領域の番号)
             Tint result = null;
+            // 島の全部が仮の選択 E で、E を除いても過半が選ばれている面の中にあり、もっと淡い選んだ領域に接しているか。面ごとの数は、E だけの島が出たときに 1 度だけ数える。
+            double* paintedShare = null;
+            bool IsBetweenPainted(ReadOnlySpan<int> regions) {
+                bool paler = false;
+                foreach (int r in regions) {
+                    if (glintDecisive == null || !glintDecisive[r]) {
+                        return false;
+                    }
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1] && !paler; k++) {
+                        int nb = _neighbors[k];
+                        paler = selected[nb] && _lab[nb * 3] >= _lab[r * 3] && Chroma(nb) <= Chroma(r);
+                    }
+                }
+                if (!paler) {
+                    return false;
+                }
+                int[] face = Faces.FaceOfRegion;
+                if (paintedShare == null) {
+                    paintedShare = scratch.Double(Faces.Count + 1, clear: true);
+                    double* area = scratch.Double(Faces.Count + 1, clear: true);
+                    for (int r = 1; r < n; r++) {
+                        area[face[r]] += table[r].Area;
+                        paintedShare[face[r]] += selected[r] ? table[r].Area : 0.0;
+                    }
+                    for (int f = 1; f <= Faces.Count; f++) {
+                        paintedShare[f] /= Math.Max(area[f], 1.0);
+                    }
+                }
+                foreach (int r in regions) {
+                    if (paintedShare[face[r]] < RegionMap.MajorityShare) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             for (int s0 = 1; s0 < n; s0++) {
                 if (!member[s0] || seen[s0]) continue;
                 seen[s0] = true;
@@ -304,6 +346,7 @@ namespace Iroca {
                 else if (!(islandArea < selArea)) { reason = "direction"; traceReason = MaterialReason.TintDirection; traceValue = islandArea; traceLimit = selArea; }
                 else if (len2 < TintLengthMin * TintLengthMin) { reason = "length"; traceReason = MaterialReason.TintLength; traceValue = len2; traceLimit = TintLengthMin * TintLengthMin; }
                 else if (ReachesOutside(selected, s0, ref outside, scratch)) { reason = "open"; traceReason = MaterialReason.TintOpen; traceValue = double.NaN; traceLimit = double.NaN; }
+                else if (IsBetweenPainted(island)) { reason = "between"; traceReason = MaterialReason.TintBetweenPainted; traceValue = double.NaN; traceLimit = double.NaN; }
                 if (trace != null && reason != "ok") {
                     foreach (int r in island) {
                         trace.Reject(r, MaterialStage.Tint, traceReason, traceValue, traceLimit);

@@ -112,7 +112,7 @@ namespace Iroca {
                         for (int x = rcMinX; x <= rcMaxX; x++) {
                             int i = rowOff + x;
                             float s = strengthForRecolor[i];
-                            // 色移りの升の画素は、混色帯・淡い地・縁の置き換えでなく、下の升の式で塗る(二重に掛けない)。
+                            // 色移りの升の画素は、混色帯・淡い地・縁の置き換えでなく、下の升の式で塗る(二重に掛けない。割合が 1 の画素は、ふつうの塗り替え)。
                             bool tintPx = tintActive && paint.IsTint(i);
                             float maRaw = -1f;
                             int mixColorAt = 0;
@@ -205,7 +205,9 @@ namespace Iroca {
                             float regUp = regRef != ComponentRef.None ? refUp[regRef] : AchromaFormOffset;
                             // 色移りの升の画素 p(強さ s): 選んだ側の色 F を塗り先へ写して混ぜ直す。out = p + s·(R(F) − F)。
                             // ぼかしの升は、その画素自身の塗り替えを強さのぶんだけ混ぜる(塗る面の側とも段なしに続く)ので、下のふつうの経路で塗る。
-                            if (tintPx && !paint.CellAt(i).IsBlend) {
+                            // 割合が 1 の画素も同じ: 色みが F と同じか F より濃く、白は混ざっていない(F は囲む領域の平均なので、隣に淡い縁があると、本当の布より淡い)。F の差だけを足すと、
+                            // すぐ隣の、選んだ領域の画素より塗りが足りず、元の色が点々と残る。
+                            if (tintPx && !paint.CellAt(i).IsBlend && paint.CellAt(i).ShareOf(op) < 1f) {
                                 TintDelta td;
                                 long key = ((long)paint.LabelAt(i) << 32) | ((long)((op.r << 16) | (op.g << 8) | op.b) << 8) | op.a;
                                 if (tintMemo.Active) {
@@ -301,10 +303,7 @@ namespace Iroca {
         // F の分には D を、Q の分には Q 自身の塗り替えを足す: share·D + (1 − share)·(R(Q) − Q)。D だけを強さ 1 で足すと、F が混ざっていない
         // 白い文字に差を丸ごと足して、元にも塗り先にも無い色になる(青い帯の白い文字を赤へ塗ると黄色)。
         private static TintDelta WholeTintDelta(TintDelta tint, in MaterialMap.TintCell cell, Color32 op, in RecolorParams p, float regMid, float regUp) {
-            float share = cell.ShareOf(op), rest = 1f - share;
-            if (rest <= 0f) {
-                return tint;
-            }
+            float share = cell.ShareOf(op), rest = 1f - share;     // 割合が 1 の画素は、ここへ来ない
             int qr = Mathf.Clamp(Mathf.RoundToInt((op.r - share * cell.R) / rest), 0, 255);
             int qg = Mathf.Clamp(Mathf.RoundToInt((op.g - share * cell.G) / rest), 0, 255);
             int qb = Mathf.Clamp(Mathf.RoundToInt((op.b - share * cell.B) / rest), 0, 255);
