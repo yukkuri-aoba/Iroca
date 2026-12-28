@@ -90,6 +90,7 @@ namespace Iroca {
         private void CreateGUI() {
             var root = rootVisualElement;
             root.Clear();
+            IrocaStyles.AddThemeSheet(root);
             IrocaStyles.AddWindowSheet(root);
             _palette = new MaskBrushPalette(() => _host);
             _palette.OpenHostPressed += () => _watch.SearchSoon();

@@ -38,13 +38,8 @@ namespace Iroca {
             name = "iroca-processing";
             AddToClassList(UssClass);
 
-            _foldout = new Foldout { name = "iroca-processing-foldout", value = false };
-            _foldout.AddToClassList(UssClass + "__foldout");
+            _foldout = IrocaParts.DressFoldout(new Foldout { name = "iroca-processing-foldout", value = false });
             _foldoutToggle = _foldout.Q<Toggle>();
-            _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
-            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
-            // 中身の左の字下げを外すための目印(USS は自分の名前だけで選ぶ)。
-            _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     Host.ProcessingFoldout = e.newValue;
@@ -70,10 +65,9 @@ namespace Iroca {
             // 以前はゾーンリスト上部の「通常 / 上級」トグルで出し分けていたが、ゾーン側にも「詳細設定」の折りたたみがあり、同じ
             // 「どこまで見せるか」の軸を 2 つの操作で制御していた（さらにプリセットの「詳細」もあって三重）。モードトグルを廃し、
             // 「畳まれた折りたたみを開く」の一段に統一する（2026-09-11 の UX 見直し）。
-            _details = new Foldout { name = "iroca-processing-details", value = false };
-            _details.AddToClassList(UssClass + "__details");
+            _details = IrocaParts.DressFoldout(new Foldout { name = "iroca-processing-details", value = false });
+            _details.AddToClassList("iroca-line");
             _detailsToggle = _details.Q<Toggle>();
-            _details.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _details.RegisterValueChangedCallback(e => {
                 if (e.target == _details) {
                     Host.ProcessingDetailFoldout = e.newValue;
@@ -124,8 +118,6 @@ namespace Iroca {
             if (_foldout.value != open) {
                 _foldout.SetValueWithoutNotify(open);
             }
-            // 開いているときだけ下に間を空ける(変更前の IMGUI と同じ。畳んだ見出しの下は詰める)。
-            ZoneCard.SetClass(this, UssClass + "--open", open);
             if (_foldout.text != Localization.Processing) {
                 _foldout.text = Localization.Processing;
             }
@@ -203,7 +195,8 @@ namespace Iroca {
         private void AddToggle(VisualElement parent, string elementName,
             System.Func<IrocaSessionState, bool> get, System.Action<IrocaSessionState, bool> set,
             System.Func<string> label, System.Func<string> tooltip) {
-            var toggle = new Toggle("-") { name = elementName };
+            var toggle = IrocaParts.AsSwitch(new Toggle("-") { name = elementName });
+            toggle.AddToClassList(IrocaParts.RowClass);
             AddField(parent, toggle, false);
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
@@ -221,13 +214,16 @@ namespace Iroca {
         }
 
         private void AddField<T>(VisualElement parent, BaseField<T> field, bool indent) {
-            field.AddToClassList(UssClass + "__field");
+            field.AddToClassList("iroca-line");
             if (indent) {
                 field.AddToClassList(UssClass + "__indent");
             }
-            // 数値欄の高さを USS で詰めるための目印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
-            field.Q(className: BaseSlider<float>.textFieldClassName)?.AddToClassList(UssClass + "__slider-input");
             parent.Add(field);
+            // スイッチは名前を左・スイッチを右の端に置くので、名前の幅をそろえない。
+            if (field is Toggle) {
+                return;
+            }
+            IrocaParts.DressSlider(field);
             _labels.Add((field.labelElement, indent ? IndentWidth : 0f));
         }
 

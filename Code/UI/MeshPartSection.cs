@@ -73,6 +73,7 @@ namespace Iroca {
 
             _row = new VisualElement { name = "iroca-mesh-row" };
             _row.AddToClassList(UssClass + "__row");
+            _row.AddToClassList("iroca-line");
             _field = new ObjectField("-") { name = "iroca-mesh-field", objectType = typeof(GameObject), allowSceneObjects = true };
             _field.AddToClassList(UssClass + "__field");
             _field.RegisterValueChangedCallback(e => {
@@ -81,7 +82,8 @@ namespace Iroca {
                 }
             });
             _row.Add(_field);
-            _research = new Button(Rescan) { name = "iroca-mesh-research" };
+            // 字を出すとメッシュの名前の幅が足りないので、絵だけにする(何をするかはツールチップ)。
+            _research = new IconButton("again", Rescan, "iroca-button--square") { name = "iroca-mesh-research" };
             _research.AddToClassList(UssClass + "__research");
             _row.Add(_research);
             Add(_row);
@@ -95,8 +97,7 @@ namespace Iroca {
             _status.AddToClassList(UssClass + "__status");
             Add(_status);
 
-            _islands = new Toggle { name = "iroca-mesh-islands" };
-            _islands.AddToClassList(UssClass + "__toggle");
+            _islands = MakeSwitch("iroca-mesh-islands");
             _islands.RegisterValueChangedCallback(e => {
                 if (e.target == _islands) {
                     ShowIslands = e.newValue;
@@ -118,10 +119,16 @@ namespace Iroca {
                 () => Localization.UvDetailHoverInfo, () => Localization.UvDetailHoverInfoTooltip);
         }
 
+        private static Toggle MakeSwitch(string elementName) {
+            var toggle = IrocaParts.AsSwitch(new Toggle("-") { name = elementName });
+            toggle.AddToClassList(IrocaParts.RowClass);
+            toggle.AddToClassList("iroca-line");
+            return toggle;
+        }
+
         private void AddUvDetail(string elementName, System.Func<bool> get, System.Action<bool> set,
             System.Func<string> label, System.Func<string> tooltip) {
-            var toggle = new Toggle { name = elementName };
-            toggle.AddToClassList(UssClass + "__toggle");
+            var toggle = MakeSwitch(elementName);
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
                     set(e.newValue);
@@ -221,8 +228,7 @@ namespace Iroca {
             SetLabel(_field, Localization.MeshSource);
             // 欄が狭いと名前の後ろが切れるので、指している物の名前を先頭に出す。
             ZoneCard.SetTooltip(_field, ZoneCard.TooltipWithName(current != null ? current.name : null, Localization.MeshSourceTooltip));
-            ZoneCard.SetText(_research, Localization.MeshResearch);
-            ZoneCard.SetTooltip(_research, Localization.MeshResearchTooltip);
+            ZoneCard.SetTooltip(_research, Localization.MeshResearch + "\n" + Localization.MeshResearchTooltip);
             // 言語の切り替えでラベルの文字が変わることがある。
             FitLabelWidth();
             HoldStatusHeight(searching);
@@ -243,9 +249,7 @@ namespace Iroca {
             if (_islands.value != islands) {
                 _islands.SetValueWithoutNotify(islands);
             }
-            if (_islands.text != Localization.MeshShowIslands) {
-                _islands.text = Localization.MeshShowIslands;
-            }
+            SetLabel(_islands, Localization.MeshShowIslands);
             SetEnabled(_islands, hasMesh);
             string noMesh = searching ? Localization.MeshShowIslandsSearchingTooltip : Localization.MeshShowIslandsNoMeshTooltip;
             ZoneCard.SetTooltip(_islands, hasMesh ? Localization.MeshShowIslandsTooltip : noMesh);
@@ -261,9 +265,7 @@ namespace Iroca {
                 if (toggle.value != v) {
                     toggle.SetValueWithoutNotify(v);
                 }
-                if (toggle.text != label()) {
-                    toggle.text = label();
-                }
+                SetLabel(toggle, label());
                 SetEnabled(toggle, detailsUsable);
                 ZoneCard.SetTooltip(toggle, detailsUsable ? tooltip()
                     : hasMesh ? Localization.UvDetailNeedsIslandsTooltip : noMesh);

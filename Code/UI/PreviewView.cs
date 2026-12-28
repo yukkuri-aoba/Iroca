@@ -46,10 +46,6 @@ namespace Iroca {
         [System.NonSerialized] private float _fitScale = 1f;
         // 全体表示の倍率の下限(枠が異常に小さい実測値で 0 や負にならないための保険)。
         private const float MinFitScale = 0.05f;
-        // 全体表示の画像と枠の間に残す、丸め誤差のための余裕(px)。これが無いと浮動小数の端数で
-        // 100% でもスクロールバーが出ることがある。
-        private const float FitSlack = 2f;
-
         /// <summary>画面上の表示倍率(プレビューテクスチャ 1 画素が何 pt か)。全体表示の倍率 × ズーム。</summary>
         internal float EffectiveZoom => previewZoom * _fitScale;
 
@@ -69,135 +65,6 @@ namespace Iroca {
             DetailView.MarkViewChanged();
         }
 
-        private int PanelCount => (comparisonMode && rawPreviewTexture != null) ? 2 : 1;
-
-        // 比較モードの Before/After 見出し行の高さ。
-        private static float ComparisonLabelHeight =>
-            EditorGUIUtility.singleLineHeight + EditorStyles.label.margin.vertical;
-
-        // プレビュー枠に使える高さが分かっているか(ホストが欄の高さを渡す。渡さない初回フレームは従来の 1:1 表示)。
-        private bool HasFrameHeightBudget => availableColumnHeight > 0f;
-
-        // プレビュー枠に使える高さ(欄の高さ − 枠下の余白)。見出しの行とモードの行は欄の外(UI Toolkit の PreviewHeader)に
-        // あるので、欄の高さはそのまま枠に使える(段 6 までは、枠より上の UI の高さを前の描画で測って引いていた)。
-        // 低いウィンドウでも下限(MinViewportHeight)は確保し、あふれた分は外側の ScrollView のスクロールに任せる。
-        private float FrameHeightBudget => Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
-            availableColumnHeight - ViewportBottomPadding);
-
-        /// <summary>
-        /// 高さ <paramref name="columnHeight"/> のカラムで、正方形の画像を枠の高さいっぱいに全体表示するのに要るカラムの幅
-        /// (<see cref="ComputeFitScale"/> の幅と高さの制約がちょうど釣り合う幅)。ホストはこれを目安に左右の列を分け、
-        /// 横に広いウィンドウでプレビューが幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
-        /// 枠より上の UI(プレビューの見出しの欄。UI Toolkit が配置した高さ)。まだ配置されていなければ(0 以下)0 を返す。
-        /// テクスチャの縦横比は見ない(切り替えるたびに設定列の幅が動かないように)。UI Toolkit の配置の合図の中(OnGUI の外)から
-        /// 呼ばれるので、余白と縦バーの幅は描画の中で覚えた値を使う。まだ覚えていなければ 0 を返す。
-        /// </summary>
-        internal float ColumnWidthForSquareFit(float columnHeight, float chromeAbove) {
-            if (columnHeight <= 0f || chromeAbove <= 0f || !s_scrollMetrics.HasValue) {
-                return 0f;
-            }
-            float budget = Mathf.Max(IrocaConsts.Preview.MinViewportHeight,
-                columnHeight - chromeAbove - ViewportBottomPadding);
-            var m = s_scrollMetrics.Value;
-            float side = budget - m.PadVertical - FitSlack;
-            return side + m.PadHorizontal + FitSlack + m.VBarWidth + m.VBarMarginLeft;
-        }
-
-        /// <summary>
-        /// 正方形の全体表示の計算に使う、スクロールビューの余白と縦バーの幅(<see cref="GUI.skin"/> の値)。
-        /// <see cref="GUI.skin"/> は OnGUI の外で読むと例外になるので、OnGUI の外からも呼ばれる
-        /// <see cref="SquareFitSides"/>(上部の写し直しから)は、描画の中で覚えたこの値を使う(2026-12-11)。
-        /// </summary>
-        internal readonly struct ScrollMetrics {
-            public readonly float PadHorizontal;
-            public readonly float PadVertical;
-            public readonly float VBarWidth;
-            public readonly float VBarMarginLeft;
-
-            public ScrollMetrics(float padHorizontal, float padVertical, float vBarWidth, float vBarMarginLeft) {
-                PadHorizontal = padHorizontal;
-                PadVertical = padVertical;
-                VBarWidth = vBarWidth;
-                VBarMarginLeft = vBarMarginLeft;
-            }
-
-            public static ScrollMetrics FromSkin(GUISkin skin) {
-                var pad = skin.scrollView.padding;
-                var vBar = skin.verticalScrollbar;
-                return new ScrollMetrics(pad.horizontal, pad.vertical, vBar.fixedWidth, vBar.margin.left);
-            }
-        }
-
-        // 描画の中(RememberScrollMetrics)で覚えた値。まだ描いていなければ null。
-        private static ScrollMetrics? s_scrollMetrics;
-
-        /// <summary>今のスキンの余白と縦バーの幅を覚える(プレビューの列の描画の中から呼ぶ)。</summary>
-        internal static void RememberScrollMetrics() {
-            s_scrollMetrics = ScrollMetrics.FromSkin(GUI.skin);
-        }
-
-        /// <summary>OnGUI の外でも読める <see cref="ScrollMetrics"/>。描画の中で覚えた値、無ければ組み込みのスキンの値。</summary>
-        internal static ScrollMetrics CurrentScrollMetrics {
-            get {
-                if (s_scrollMetrics.HasValue) {
-                    return s_scrollMetrics.Value;
-                }
-                var skin = EditorGUIUtility.GetBuiltinSkin(EditorGUIUtility.isProSkin ? EditorSkin.Scene : EditorSkin.Inspector);
-                return ScrollMetrics.FromSkin(skin);
-            }
-        }
-
-        /// <summary>テスト用: 覚えた値を置き換える(null で未記録の状態へ戻す)。</summary>
-        internal static void SetScrollMetricsForTest(ScrollMetrics? metrics) {
-            s_scrollMetrics = metrics;
-        }
-
-        /// <summary>
-        /// 高さ <paramref name="columnHeight"/>・幅 <paramref name="columnWidth"/> のカラムで、正方形の画像を全体表示したときの
-        /// 枠の内側の辺を、高さで決まる辺と幅で決まる辺に分けて返す(<see cref="ColumnWidthForSquareFit"/> と同じ決め方。
-        /// 下限で丸めない)。<paramref name="chromeAbove"/> は枠より上の UI の高さ。OnGUI の外からも呼べる。
-        /// </summary>
-        internal static void SquareFitSides(float columnHeight, float columnWidth, float chromeAbove,
-            out float byHeight, out float byWidth) {
-            // 上部の写し直し(OnGUI の外)からも呼ばれるので GUI.skin を読まない。
-            var m = CurrentScrollMetrics;
-            byHeight = columnHeight - chromeAbove - ViewportBottomPadding - m.PadVertical - FitSlack;
-            byWidth = columnWidth - m.VBarWidth - m.VBarMarginLeft - m.PadHorizontal - FitSlack;
-        }
-
-        /// <summary>
-        /// 全体表示(ズーム 100%)の倍率。枠の内側(スクロールビューの余白と比較モードの見出し・
-        /// パネル間隔を除く)に、画像全体がスクロールバー無しで収まる最大の倍率。
-        /// </summary>
-        private float ComputeFitScale(int texW, int texH, int panelCount, float frameW) {
-            if (texW <= 0 || texH <= 0 || frameW <= 1f || !HasFrameHeightBudget) {
-                return 1f;
-            }
-            var pad = GUI.skin.scrollView.padding;
-            float innerW = frameW - pad.horizontal - (panelCount - 1) * IrocaConsts.Preview.PanelSpacing - FitSlack;
-            float innerH = FrameHeightBudget - pad.vertical - FitSlack
-                           - (panelCount == 2 ? ComparisonLabelHeight : 0f);
-            float fit = Mathf.Min(innerW / (texW * (float)panelCount), innerH / texH);
-            return Mathf.Max(MinFitScale, fit);
-        }
-
-        /// <summary>
-        /// 全体表示の倍率を枠の大きさに合わせて更新する。倍率が変わったとき(ウィンドウのリサイズ・
-        /// 比較モードの切替・枠より上の UI の増減)は、見ていた位置を保つようにスクロール量
-        /// (表示 pt 単位)を同じ比で伸縮し、拡大表示を新しい倍率で作り直させる。
-        /// </summary>
-        private void UpdateFitScale(int panelCount, float frameW) {
-            if (previewTexture == null) {
-                return;
-            }
-            float fit = ComputeFitScale(previewTexture.width, previewTexture.height, panelCount, frameW);
-            if (Mathf.Abs(fit - _fitScale) <= 1e-4f) {
-                return;
-            }
-            _previewScrollPos *= fit / _fitScale;
-            _fitScale = fit;
-            DetailView.MarkViewChanged();
-        }
         private const float ZoomEpsilon = 1e-4f;
 
         // プレビューの表示(テクスチャ・拡大表示・差分・見た目。PreviewRenderer)。どこに描くかと入力はこのビューが決める。
@@ -237,63 +104,12 @@ namespace Iroca {
                 _host?.BumpUiState();
             }
         }
-        [System.NonSerialized] private Vector2 _previewScrollPos;
-        // スクロールの上限(Draw が枠と内容の大きさから求める。パンがこの先へ書かないように)。
-        [System.NonSerialized] private Vector2 _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
-        // 前の描画で測ったプレビューの枠の大きさ(スクロールの上限を、レイアウトが丸めた実際の枠で求めるため。枠の見えている範囲は
-        // PreviewFrameInGui)。
-        [System.NonSerialized] private Vector2 _previewFrameSize;
-
-        /// <summary>
-        /// スクロールビューのスクロールの上限(内容の幅と高さ − 見えている幅と高さ。0 未満にしない)。見えている幅と高さは
-        /// IMGUI のスクロールビュー(GUI.BeginScrollView)と同じ決め方で、内容が枠からはみ出す向きのバーの分だけ減らす
-        /// (縦のバーが出て幅が減ると、横もはみ出すことがある)。
-        /// </summary>
-        internal static Vector2 MaxScroll(Vector2 content, Vector2 frame, float vBarWidth, float hBarHeight) {
-            float clipW = frame.x, clipH = frame.y;
-            bool hBar = content.x > clipW;
-            if (hBar) {
-                clipH -= hBarHeight;
-            }
-            if (content.y > clipH) {
-                clipW -= vBarWidth;
-                if (!hBar && content.x > clipW) {
-                    clipH -= hBarHeight;
-                }
-            }
-            return new Vector2(Mathf.Max(0f, content.x - clipW), Mathf.Max(0f, content.y - clipH));
-        }
-
-        /// <summary>
-        /// スクロールの上限に使う枠の大きさ。前の描画で測った枠(<paramref name="measured"/>)が、いま指定した大きさ
-        /// (<paramref name="requested"/>)とレイアウトの丸めの分(1 未満)しか違わなければ測った方を、違えば(ウィンドウの大きさが
-        /// 変わった・まだ測っていないなど)指定した方を使う。向きごとに決める。
-        /// </summary>
-        internal static Vector2 MeasuredFrameSize(Vector2 requested, Vector2 measured) {
-            return new Vector2(
-                Mathf.Abs(measured.x - requested.x) < 1f ? measured.x : requested.x,
-                Mathf.Abs(measured.y - requested.y) < 1f ? measured.y : requested.y);
-        }
-
         // ── Undo/Redo で巻き戻さないビュー状態 ───────────────────────
         // Unity の Undo はウィンドウのシリアライズ状態を丸ごと記録・書き戻すため、
         // Ctrl+スクロールのズームで、刻みに満たず次へ持ち越すスクロールの量(ZoomSteps.Scroll)。
         [System.NonSerialized] private float _zoomScrollPending;
         // 続いているズームの操作が、タッチパッドのピンチか。
         [System.NonSerialized] private ZoomGesture _zoomGesture;
-        // プレビュー用 ScrollView の実測ビューポート幅。詳細クロップの可視範囲算出に使う。
-        // テクスチャ実寸基準ではカラム/ウィンドウ幅と食い違うため、毎フレーム実測する。
-        [System.NonSerialized] private float _viewportWidth;
-        // プレビューカラム(外側 ScrollView)の高さ。ホストがレイアウト確定値を毎フレーム渡す。
-        // プレビュー枠をこの中に収める動的高さ調整に使う。0 は未設定＝調整なし(固定高)。
-        [System.NonSerialized] public float availableColumnHeight;
-        // プレビューカラム(外側 ScrollView)の幅。ホストがレイアウト確定値を毎フレーム渡す。
-        // プレビュー枠の幅をここへ固定するために使う(理由は Draw の frameW 算出コメント)。
-        // 0 は未設定＝従来どおり ExpandWidth で親のクライアント幅いっぱいに伸ばす。
-        [System.NonSerialized] public float availableColumnWidth;
-        // プレビュー枠の下の Space(4) と丸め誤差の余裕。動的高さの計算で差し引く。
-        private const float ViewportBottomPadding = 8f;
-
         // 拡大中のドラッグでは、古い拡大表示(前の確定から切り出したもの)を隠して、追従しているプロキシを
         // 見せる(古いくっきりした絵の下に新しい絵が隠れて、ドラッグ中に画面が止まって見えないように)。
         // 隠している間は古いフル段の出力から切り出し直さない(古い色の拡大表示が戻ってしまう)。隠したときの
@@ -475,18 +291,28 @@ namespace Iroca {
         /// ここで決まる)。
         /// </summary>
         public void Draw() {
+            if (_frameSize.x <= FrameMargin * 2f || _frameSize.y <= FrameMargin * 2f) {
+                return;
+            }
+            TickGlide();
+            GUI.BeginClip(Frame);
             DrawFrame();
+            GUI.EndClip();
             if (Event.current.type == EventType.Repaint) {
                 unchecked { _headerStamp++; }
             }
         }
+
+        // 画像の代わりに出す文(枠の真ん中)。
+        private void DrawMessage(string text) => GUI.Label(new Rect(FrameMargin, FrameMargin, _frameSize.x - FrameMargin * 2f,
+            _frameSize.y - FrameMargin * 2f), text, MessageStyle);
 
         private void DrawFrame() {
             // プレビューが確立していない経路は、見出しを題名だけにして(_headerShowsControls)、案内だけを描く。
             var sourceTexture = _host.SourceTexture;
             if (sourceTexture == null) {
                 _headerShowsControls = false;
-                EditorGUILayout.HelpBox(Localization.SetTexture, MessageType.Info);
+                DrawMessage(Localization.SetTexture);
                 return;
             }
 
@@ -497,7 +323,7 @@ namespace Iroca {
             }
             if (_deferredAtLayout) {
                 _headerShowsControls = false;
-                EditorGUILayout.HelpBox(Localization.PreviewDeferredInPlayMode, MessageType.Info);
+                DrawMessage(Localization.PreviewDeferredInPlayMode);
                 return;
             }
 
@@ -517,7 +343,7 @@ namespace Iroca {
                 // 見出しは消さない(一度プレビューを出した後は、切り替えのたびに見出しの高さが変わり、枠と設定列が動いて戻った)。
                 // 見出しを出しているなら、文はそのモードの行に出る(CurrentGeneratingLabel)。
                 if (!_headerShowsControls) {
-                    EditorGUILayout.LabelField(Localization.PreviewLoadingSource);
+                    DrawMessage(Localization.PreviewLoadingSource);
                 }
                 return;
             }
@@ -545,7 +371,7 @@ namespace Iroca {
                 // 初回生成中(開いた直後)はまだ見出しに操作とモードの行が無いので、生成状態だけ単独の 1 行で表示する。別のテクスチャへ
                 // 切り替えたときは見出しを出したままで、文はそのモードの行に出る(2 か所に出さない)。
                 if (!_headerShowsControls) {
-                    EditorGUILayout.LabelField(CurrentGeneratingLabel());
+                    DrawMessage(CurrentGeneratingLabel());
                 }
                 return;
             }
@@ -574,30 +400,11 @@ namespace Iroca {
             int detW = _drawnDetail.x, detH = _drawnDetail.y;
             float detScale = detW > 0 && detH > 0 ? scale * Mathf.Min((float)srcW / detW, (float)srcH / detH) : scale;
 
-            // プレビュー枠の幅は「カラムの見えている幅」に固定する。ExpandWidth(true) だと
-            // GUILayout は外側 ScrollView の clientWidth をそのまま配るが、GUIScrollGroup は
-            // 「子の最小幅がカラム幅を超えたら clientWidth をその最小幅まで広げ、子をその幅で
-            // 並べる」仕様で、横バーの style を GUIStyle.none にしてもレイアウト上の横スクロールは
-            // 有効なまま(none は"描かない・幅0"であって"許可しない"ではない)。
-            // その結果、(段 6 までこの中にあった)操作行(比較/差分・ズーム率・生成状態)の最小幅がカラム幅を超えるほど
-            // 狭い横並びでは、生成状態ラベルが出入りするだけで枠幅が数十 px 動き、
-            //   ・枠幅がカラム可視幅を超えた分、画像右端がカラムのクリップ外に出る
-            //     (内側の横スクロールでも届かない＝右端が外側スクロールバーの位置で隠れる)
-            //   ・横スクロールの可動域(内容幅 − 枠幅)が縮み、右端まで送った表示が左へ戻る
-            // が同時に起きていた。カラム幅から外側縦バー分を引いた固定値にすれば、枠は常に
-            // カラムの可視範囲へ収まり、周りの UI の都合で幅が動かない。縦バーは出入りするので
-            // 常に引いておく(左カラムで縦バーを常時確保しているのと同じ「幅を動かさない」方針)。
-            var vBarStyle = GUI.skin.verticalScrollbar;
-            float vBarReserve = vBarStyle.fixedWidth + vBarStyle.margin.left;
-            float frameW = availableColumnWidth > 1f
-                ? Mathf.Max(IrocaConsts.Preview.MinViewportWidth, availableColumnWidth - vBarReserve)
-                : 0f;
-
             // 全体表示(100%)の倍率は枠の大きさで決まり、ズームの上限はそれに依存する
             // (上限は画面上の表示倍率で決まっているので、全体表示が大きいほどズームの数字は小さく済む)。
-            UpdateFitScale(PanelCount, frameW);
+            UpdateFitScale();
             // 極小のテクスチャ(ランプ・パレット)は全体表示の倍率だけで上限を超えるが、100%(全体表示)には必ず届かせる
-            // (届かないと「100%」のボタンが 50% になり、全体が見えない)。
+            // (届かないと「リセット」で 50% になり、全体が見えない)。
             float maxZoom = Mathf.Max(1f, ComputeMaxZoom(scale) / _fitScale);
 
             // 保存されていた半端なズームの値や、枠の大きさが変わって上限を超えた値を、毎フレームいちばん近い刻みへ整える。
@@ -606,10 +413,9 @@ namespace Iroca {
 
             // 見出し(題名・比較/差分・元を表示・ズーム)とモードの行は PreviewHeader が描く(ここで決めた値を写す)。
             _headerShowsControls = true;
-            // 「元を表示」は押している間だけ(比較モード中は両方が並んでいるので効かない)。
-            bool peekOriginal = _peekHeld && !comparisonMode && rawPreviewTexture != null;
+            // 元の画像を見せるか(見せ方の「元を表示」)。
+            bool peekOriginal = originalMode && rawPreviewTexture != null;
 
-            int panelCount = PanelCount;
             float effZoom = EffectiveZoom;
             _renderer.SyncMagnifyFilters(scale, DeviceZoom);
 
@@ -624,192 +430,79 @@ namespace Iroca {
                 _pipeline.DetailWanted = detailActive;
             }
 
-            float displayW = previewTexture.width * effZoom;
-            float displayH = previewTexture.height * effZoom;
-            // 枠内に並べる画像の総幅(比較モードは 2 枚＋間隔)。
-            float imagesW = displayW * panelCount + (panelCount - 1) * IrocaConsts.Preview.PanelSpacing;
+            // Scene でモデルをクリックした直後は、拡大中ならその場所が見えるところまで動かす。
+            ApplyPendingSceneFocus();
 
-            // 横スクロールバーが出たときに IMGUI がクライアント高から差し引く高さ。固定 16px
-            // (ViewportMargin)では足りる保証がないので skin の実寸から導出する(+2 は丸めの保険)。
-            // 不足すると画像が枠より横に広いとき、縦も収まるはずなのに縦バーが消えない。
-            var hBarStyle = GUI.skin.horizontalScrollbar;
-            float hBarReserve = hBarStyle.fixedHeight + hBarStyle.margin.vertical + 2f;
-            var scrollPad = GUI.skin.scrollView.padding;
-            // 枠の内容高。比較モードは Before/After の見出し行も含める(含めないと縦バーが残る)。
-            float contentH = displayH + scrollPad.vertical + (panelCount == 2 ? ComparisonLabelHeight : 0f);
-
-            // 詳細クロップの「見えている範囲」は上で確定させた枠幅(frameW)を使う。テクスチャ
-            // 実寸基準だと、広いウィンドウで可視幅を過小評価して右側が高解像度クロップに
-            // 含まれなくなる。カラム幅が未設定のホストでは実測値(_viewportWidth)、それも未計測の
-            // 初回フレームだけテクスチャ基準を暫定値にする(過大評価＝安全側)。
-            float fallbackViewW = Mathf.Min(imagesW,
-                previewTexture.width * panelCount + (panelCount - 1) * IrocaConsts.Preview.PanelSpacing)
-                + IrocaConsts.Preview.ViewportMargin;
-            DetailView.lastViewportW = frameW > 1f
-                ? frameW
-                : (_viewportWidth > 1f ? _viewportWidth : fallbackViewW);
-
-            // プレビュー枠の高さ。
-            float maxViewH;
-            // 画像が枠からはみ出してスクロール(パン)が要るか。
-            bool overflowsFrame;
-            if (frameW > 1f && HasFrameHeightBudget) {
-                // 枠はカラムの残り(FrameHeightBudget)を上限に、内容の高さまで縮める。全体表示(100%)では
-                // 画像がちょうど収まるので枠＝画像で、スクロールバーは出ない。拡大中は残りいっぱいまで
-                // 使い、縮小中は画像の高さまで縮む(枠の下に余白を作らない)。
-                // 横バーの分の高さは、画像が枠より横に広いときだけ足す。縦にもはみ出すときは縦バーの分だけ
-                // 幅が減るので、その分を引いた幅で横のはみ出しを判定する。
-                float budget = FrameHeightBudget;
-                bool vOverflow = contentH + FitSlack > budget;
-                float clientW = frameW - (vOverflow ? vBarReserve : 0f);
-                bool hOverflow = imagesW + scrollPad.horizontal > clientW + 0.5f;
-                maxViewH = Mathf.Min(contentH + (hOverflow ? hBarReserve : FitSlack), budget);
-                overflowsFrame = hOverflow || contentH > maxViewH - (hOverflow ? hBarReserve : 0f) + 0.5f;
-                // 枠の大きさは、前の描画で測った実際の枠の大きさがあればそれで比べる。レイアウトは枠の大きさを丸めるので、
-                // 指定した値では上限が実際と 1 未満ずれ、端の先を書いて戻されるたびに拡大表示を作り直していた(逆向きにずれると
-                // 端まで届かなかった)。丸め方はウィンドウの大きさや画面の拡大率で変わるので、決め方を写さずに測った値を使う。
-                _previewScrollMax = MaxScroll(new Vector2(imagesW + scrollPad.horizontal, contentH),
-                    MeasuredFrameSize(new Vector2(frameW, maxViewH), _previewFrameSize), vBarReserve, hBarStyle.fixedHeight + hBarStyle.margin.top);
-            } else {
-                // 枠の大きさが分からない初回フレーム・カラム寸法を渡さないホスト: 等倍の自然サイズ。
-                contentH = Mathf.Min(displayH, previewTexture.height) + scrollPad.vertical
-                           + (panelCount == 2 ? ComparisonLabelHeight : 0f);
-                maxViewH = contentH + Mathf.Max(IrocaConsts.Preview.ViewportMargin, hBarReserve);
-                overflowsFrame = displayH > maxViewH - hBarReserve
-                                 || imagesW > DetailView.lastViewportW - vBarReserve;
-                _previewScrollMax = new Vector2(float.MaxValue, float.MaxValue);
-            }
-            // 高さは GUILayout.Height で固定なので maxViewH が実値。
-            DetailView.lastViewportH = maxViewH;
-
-            // Scene でモデルをクリックした直後は、拡大中ならその場所が見えるところまでスクロールする。
-            ApplyPendingSceneFocus(overflowsFrame, frameW > 1f ? frameW : DetailView.lastViewportW, maxViewH);
-
-            Vector2 prevScroll = _previewScrollPos;
-            _previewScrollPos = EditorGUILayout.BeginScrollView(
-                _previewScrollPos,
-                GUILayout.Height(maxViewH),
-                frameW > 1f ? GUILayout.Width(frameW) : GUILayout.ExpandWidth(true));
-            if (_previewScrollPos != prevScroll) {
-                // 見えている範囲が動いたので拡大表示を作り直させる(できるまでは前の切り出しを描き続ける)。
-                DetailView.OnViewMoved();
-            }
-
-            Rect activePreviewRect;
-            // Ctrl+スクロールズームの判定領域。比較モードでは Before/After 両パネルを
-            // またぐ矩形にし、どちらのパネル上でもズームできるようにする。
-            Rect zoomHitRect;
-            // 前後比較の変更前の画像の矩形。ツールは載らないので、どのモードでも左ドラッグでパンできる。
-            Rect beforePanRect = default;
-
-            // 画像を枠の左右中央に置く。全体表示は枠の縦横比と画像の縦横比が合わないと片方に余白が
-            // 残り、左寄せだと広いウィンドウで右側だけが大きく空く。画像が枠より広いときは
-            // 両側の FlexibleSpace が 0 になり、従来どおり左端からスクロールする。
-            // 座標を使う側(スポイト・ペイント・目印・詳細クロップ)はどれも画像の矩形
-            // (activePreviewRect)基準なので、置き場所が動いても食い違わない。
-            EditorGUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
+            // 画像の矩形(枠の座標)。横並びでは、同じ大きさの 2 枚を左右の半分に 1 枚ずつ置く。
+            var before = ImageRect(previewZoom, ref _pan);
+            var after = Shift(before, new Vector2(LeftPaneWidth, 0f));
+            bool overflowsFrame = Overflows(before);
+            // 描く矩形(「広げる」や横並びに替えた直後は、前の場所から滑らせる)。入力と拡大表示の範囲は、行き先の矩形で決める。
+            Rect drawnAfter = after, drawnBefore = before;
+            float drawnPane = LeftPaneWidth;
+            GlideRects(ref drawnAfter, ref drawnBefore, ref drawnPane);
 
             // 拡大表示を重ねてよいか(倍率が足りていて、ドラッグの追従で隠していない)と、重ねる位置を求めるもの。
             var detail = new DetailPlacement(detailActive && !_detailHiddenForDrag, detW, detH);
-            if (comparisonMode && rawPreviewTexture != null) {
-                // 見出しの幅はラベルの左右マージンぶん詰める。画像と同じ幅にすると、マージンが
-                // パネル幅へ上乗せされて 2 枚で枠をわずかに超え、全体表示でもスクロールバーが出る。
-                float captionW = Mathf.Max(1f, displayW - EditorStyles.label.margin.horizontal);
-                EditorGUILayout.BeginVertical(GUILayout.Width(displayW));
-                EditorGUILayout.LabelField(Localization.Before, GUILayout.Width(captionW));
-                var rawRect = GUILayoutUtility.GetRect(displayW, displayH,
-                    GUILayout.Width(displayW), GUILayout.Height(displayH));
-                EditorGUILayout.EndVertical();
-
-                GUILayout.Space(IrocaConsts.Preview.PanelSpacing);
-
-                EditorGUILayout.BeginVertical(GUILayout.Width(displayW));
-                EditorGUILayout.LabelField(Localization.After, GUILayout.Width(captionW));
-                activePreviewRect = GUILayoutUtility.GetRect(displayW, displayH,
-                    GUILayout.Width(displayW), GUILayout.Height(displayH));
-                EditorGUILayout.EndVertical();
-
-                // 変更前・変更後と、拡大中はそれぞれの切り出しを描く。
-                _renderer.DrawComparison(rawRect, activePreviewRect, detail, maskView);
-
-                if (Event.current.type == EventType.Repaint) {
-                    DetailView.lastBeforeRect = rawRect;
-                }
-                beforePanRect = rawRect;
-
-                zoomHitRect = Rect.MinMaxRect(
-                    Mathf.Min(rawRect.x, activePreviewRect.x),
-                    Mathf.Min(rawRect.y, activePreviewRect.y),
-                    Mathf.Max(rawRect.xMax, activePreviewRect.xMax),
-                    Mathf.Max(rawRect.yMax, activePreviewRect.yMax));
-            } else {
-                activePreviewRect = GUILayoutUtility.GetRect(displayW, displayH,
-                    GUILayout.Width(displayW), GUILayout.Height(displayH));
-                zoomHitRect = activePreviewRect;
-                _renderer.DrawSingle(activePreviewRect, peekOriginal, diffMode, detail, maskView);
-                // 詳細プレビュー生成中の表示は、枠内のラベルを廃止し
-                // 枠外の単一行に統合する（c107e85）。
+            bool needsBefore = SideNow || SplitNow;
+            _renderer.DrawSingle(drawnAfter, peekOriginal, diffMode, detail, maskView, keepRaw: needsBefore);
+            if (SplitNow) {
+                // 線の左に変更前を重ねる(切り抜きの端は線と同じ画素)。
+                GUI.BeginClip(new Rect(0f, 0f, SplitX(drawnAfter), _frameSize.y));
+                _renderer.DrawBefore(drawnAfter, detail);
+                GUI.EndClip();
             }
-
-            GUILayout.FlexibleSpace();
-            EditorGUILayout.EndHorizontal();
 
             // 連続領域モードのシード(任意上書き)を十字オーバーレイで描画。
-            if (Event.current.type == EventType.Repaint && activePreviewRect.width > 0) {
+            if (Event.current.type == EventType.Repaint && drawnAfter.width > 0) {
                 // 開発者向けの UV の詳しい表示(塗り分け・三角形の線・重なり)。島の輪郭より下に敷く。
-                DrawUvDetailOverlay(activePreviewRect);
+                DrawUvDetailOverlay(drawnAfter);
                 // メッシュの UV の島の輪郭(表示を ON にしているときだけ)。目印より下に敷く。
-                DrawMeshIslandOverlay(activePreviewRect);
+                DrawMeshIslandOverlay(drawnAfter);
                 // Scene でモデルをクリックした場所(その UV の島とクリック位置)
-                DrawSceneHighlightOverlay(activePreviewRect);
-                DrawFloodFillSeedOverlay(activePreviewRect);
+                DrawSceneHighlightOverlay(drawnAfter);
+                DrawFloodFillSeedOverlay(drawnAfter);
                 // スポイトで色を取った位置(自動調整が AI 提案をかける位置)の目印
-                DrawSampleUvOverlay(activePreviewRect);
+                DrawSampleUvOverlay(drawnAfter);
                 // AI 提案の反映待ちクリック位置(受理済み・未反映)の目印
-                DrawAiSuggestPendingOverlay(activePreviewRect);
+                DrawAiSuggestPendingOverlay(drawnAfter);
                 // 開発者向けの、カーソルの下の島の情報(いちばん上)
-                DrawUvDetailHover(activePreviewRect);
+                DrawUvDetailHover(drawnAfter);
             }
 
-            // 画像の矩形を記録する(拡大表示の切り出しの範囲と、描く位置の計算に使う)。
-            if (Event.current.type == EventType.Repaint && activePreviewRect.width > 0) {
-                DetailView.lastPreviewRect = activePreviewRect;
+            if (drawnPane > 0.5f && rawPreviewTexture != null) {
+                // 横並びの左の半分。右の画像のはみ出しを地で隠してから、変更前を描く。
+                var pane = new Rect(0f, 0f, drawnPane, _frameSize.y);
+                GUI.BeginClip(pane);
+                EditorGUI.DrawRect(pane, IrocaColors.PreviewStage);
+                _renderer.DrawBefore(drawnBefore, detail);
+                GUI.EndClip();
+            }
+            if (Event.current.type == EventType.Repaint) {
+                if (SideNow) {
+                    DrawCaption(drawnBefore, new Rect(0f, 0f, drawnPane, _frameSize.y), Localization.Before);
+                    DrawCaption(drawnAfter, MainPane, Localization.After);
+                } else if (SplitNow) {
+                    DrawSplitLine(drawnAfter);
+                }
+                // 見えている範囲と画像の矩形を記録する(拡大表示の切り出しの範囲と、描く位置の計算に使う)。横並びの 2 枚は同じ所を
+                // 見せているので、1 枚分だけでよい。
+                DetailView.lastViewportW = PaneWidth;
+                DetailView.lastViewportH = _frameSize.y;
+                DetailView.lastPreviewRect = before;
             }
 
-            // 拡大表示の切り出しを作り直す。範囲はこのフレームの配置(画像の矩形・スクロール位置・倍率)で決める
+            // 拡大表示の切り出しを作り直す。範囲はこのフレームの配置(画像の矩形・倍率)で決める
             // (以前は描く前に前のフレームの矩形で決めていたので、ズームした直後は 1 コマ古い範囲を切り出していた)。
             if (detailActive) {
-                TickDetailGeneration(detScale, effZoom, panelCount, srcW, srcH);
+                TickDetailGeneration(detScale, effZoom, srcW, srcH);
             } else if (!held) {
                 ReleaseDetailWhileNotZoomed();
             }
 
             if (!held) {
-                HandleFrameInput(activePreviewRect, zoomHitRect, beforePanRect, maxZoom, overflowsFrame, srcW, srcH);
+                HandleFrameInput(after, SideNow ? before : default, maxZoom, overflowsFrame, srcW, srcH);
             }
-
-            EditorGUILayout.EndScrollView();
-            if (Event.current.type == EventType.Repaint) {
-                _previewFrameSize = GUILayoutUtility.GetLastRect().size;
-            }
-            if (!held) {
-                HandleZoomOutsideFrame(zoomHitRect, maxZoom);
-            }
-
-            // スクロールビューの実幅を測り、次フレームの詳細クロップ可視範囲に使う。
-            // Repaint 時のみ有効値が返るため、そのときだけ更新する。値が変わったら追い再描画を
-            // 1 回要求し、旧幅ベースの表示が画面に固定されないようにする(
-            // 幅はレイアウト高に影響しないため追い再描画がループすることはない)。
-            if (Event.current.type == EventType.Repaint) {
-                float vw = GUILayoutUtility.GetLastRect().width;
-                if (vw > 1f && Mathf.Abs(vw - _viewportWidth) > 0.5f) {
-                    _viewportWidth = vw;
-                    _host.RequestPreviewRepaint();
-                }
-            }
-
-            EditorGUILayout.Space(4);
         }
 
         /// <summary>
@@ -817,12 +510,14 @@ namespace Iroca {
         /// (読み直しの間の前の絵には呼ばない)。
         /// </summary>
         /// <param name="activePreviewRect">変更後の画像の矩形。</param>
-        /// <param name="zoomHitRect">画像の矩形(前後比較では 2 枚をまたぐ)。</param>
-        /// <param name="beforePanRect">前後比較の変更前の画像の矩形(無ければ幅 0)。</param>
-        private void HandleFrameInput(Rect activePreviewRect, Rect zoomHitRect, Rect beforePanRect, float maxZoom,
-            bool overflowsFrame, int srcW, int srcH) {
+        /// <param name="beforePanRect">横並びの変更前の画像の矩形(無ければ幅 0)。</param>
+        private void HandleFrameInput(Rect activePreviewRect, Rect beforePanRect, float maxZoom, bool overflowsFrame, int srcW, int srcH) {
             var maskView = _host._maskView;
-            HandlePreviewGlobalInput(zoomHitRect, maxZoom);
+            if (Event.current.type == EventType.MouseDown) {
+                StopGlide();
+            }
+            HandlePreviewGlobalInput(maxZoom);
+            HandleSplitInput(activePreviewRect);
 
             // スポイト・シード指定とマスクペイントは排他。ペイントに入ったら解除する(武装は IrocaWindow.ArmEyedropper がブラシを切る)。
             if (maskView.maskPaintActive) {
@@ -844,7 +539,7 @@ namespace Iroca {
             // スポイトの見本・ブラシのカーソルをマウスに付いて動かす(押していないときも)。
             // スポイトは前後比較の変更前(左)でも取れるので、見本は両方の画像の上で付いて動かす。
             if (eyedropperArmed || maskView.maskPaintActive || UvDetailOverlay.HoverActive) {
-                HandleHoverRepaint(eyedropperArmed && beforePanRect.width > 0f ? zoomHitRect : activePreviewRect);
+                HandleHoverRepaint(activePreviewRect, eyedropperArmed ? beforePanRect : default);
             }
 
             // スポイト武装中はプレビュークリックを横取りして実画素からサンプル取得に充てる
@@ -872,20 +567,16 @@ namespace Iroca {
                 HandlePreviewContextMenu(activePreviewRect);
             }
 
-            // パンはズーム>1 に限らず「画像がビューポートに収まっていない」とき常に許可する
-            // (枠の下限高で止まる低いウィンドウでは、全体表示でも縦がはみ出すことがある。
-            // ズーム率だけで判定するとスクロールバー以外に位置を動かす手段がなくなる)。
-            // はみ出しの判定(overflowsFrame)は枠の高さを決めたところで、縦バーで幅が減る分も
-            // 含めて済ませてある。
+            // パンは「画像が枠に収まっていない」とき常に許可する(はみ出しの判定は枠の大きさを決めたところで済ませてある)。
             //
             // 呼ぶのはツール群より後: 同じ枠にカーソル矩形を出すものがあっても、後勝ちの
             // AddCursorRect でパンのカーソルが見える。
             //
             // 中ボタンドラッグと Alt+左ドラッグはどのツールとも衝突しないので、**どのモードでも**
             // パンできる。以前は塗る/消す中に左ドラッグがブラシへ取られ、拡大して塗っていると
-            // スクロールバー以外に表示を動かす手段が無かった（2026-09-11 の UX 見直し）。
+            // 表示を動かす手段が無かった（2026-09-11 の UX 見直し）。
             // 素の左ドラッグは、ブラシ・スポイト・シード指定が使っていないときだけパンに充てる。
-            if (previewZoom > 1f || overflowsFrame) {
+            if (overflowsFrame) {
                 bool leftDragPans = !maskView.maskPaintActive && !eyedropperArmed && !seedPickArmed;
                 HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect, beforeLeftDragPans: !eyedropperArmed);
             }
@@ -940,7 +631,7 @@ namespace Iroca {
                     // 別のテクスチャへ切り替えた後の最初の結果。前のテクスチャで拡大していた倍率と位置は引き継がない
                     // (比較・差分のモードは見方の好みなので残す)。
                     previewZoom = 1f;
-                    _previewScrollPos = Vector2.zero;
+                    _pan = Vector2.zero;
                     _zoomScrollPending = 0f;
                     DetailView.OnViewMoved();
                 }
@@ -1126,10 +817,10 @@ namespace Iroca {
 
         /// <summary>
         /// 拡大表示の切り出しの作り直しを始める(作り直しが要り、走っているものが無いとき)。範囲はこのフレームの
-        /// 画像の矩形(lastPreviewRect・lastBeforeRect)とスクロール位置から決めるので、Repaint の、画像の矩形が
+        /// 画像の矩形(lastPreviewRect)から決めるので、Repaint の、画像の矩形が
         /// 決まった後で呼ぶ。作り直し待ち・走っている間は再描画を頼み続ける(終わったらすぐ最新の範囲で作り直す)。
         /// </summary>
-        private void TickDetailGeneration(float detScale, float effZoom, int panelCount, int srcW, int srcH) {
+        private void TickDetailGeneration(float detScale, float effZoom, int srcW, int srcH) {
             var dv = DetailView;
             if (Event.current.type == EventType.Repaint &&
                 !dv.detailJob.IsRunning &&
@@ -1138,9 +829,7 @@ namespace Iroca {
                 dv.lastPreviewRect.width > 0) {
                 var latency = dv.TakeLatencyFor(dv.lastDetailDirtyTime, srcW, srcH);
                 dv.lastDetailDirtyTime = 0;
-                var beforeRect = panelCount == 2 ? dv.lastBeforeRect : default;
-                dv.GenerateDetailPreviewAsync(detScale, effZoom, _pixelsPerPoint, _previewScrollPos,
-                    dv.lastViewportW, dv.lastViewportH, dv.lastPreviewRect, beforeRect, latency);
+                dv.GenerateDetailPreviewAsync(detScale, effZoom, _pixelsPerPoint, dv.lastViewportW, dv.lastViewportH, dv.lastPreviewRect, latency);
             } else if (dv.lastDetailDirtyTime > 0 || dv.detailJob.IsRunning) {
                 // 作り直しは Repaint のときにしか始めないので、それ以外の入力のイベント(スクロール・ドラッグ)なら
                 // 次の Repaint を頼む。Layout は後に続くイベントがあるので頼まない(Layout は毎回の描き直しの最初にも来るので、
@@ -1179,8 +868,6 @@ namespace Iroca {
         // 見出しに操作(比較・差分・元を表示・ズーム)とモードの行を出すか。プレビューを描けたら出し(それまでは題名だけ)、読み込み中・
         // 計算中は前のまま。消すのは、テクスチャが無い・読めない・Play 中の待ちのときだけ。
         [System.NonSerialized] private bool _headerShowsControls;
-        // 「元を表示」を押しているか(見出しのボタンを押している間だけ)。
-        [System.NonSerialized] private bool _peekHeld;
         // 描いた Repaint の数。ホストはこれが進んだら見出しへ写し直す(ズームの値・生成中などは描く中で決まる)。
         [System.NonSerialized] private int _headerStamp;
 
@@ -1190,10 +877,7 @@ namespace Iroca {
         /// <summary>見出しに操作とモードの行を出すか(最後に描いたときの値)。</summary>
         internal bool HeaderShowsControls => _headerShowsControls;
 
-        /// <summary>「元を表示」を押しているか。</summary>
-        internal bool PeekHeld => _peekHeld;
-
-        /// <summary>変更前の画像があるか(無ければ「元を表示」は押せない)。</summary>
+        /// <summary>変更前の画像があるか(無ければ、元と見比べる見せ方は選べない)。</summary>
         internal bool HasRawPreview => rawPreviewTexture != null;
 
         /// <summary>「アバターの色」ボタンを出すか(最後の Layout で決めた値)。</summary>
@@ -1207,47 +891,6 @@ namespace Iroca {
 
         /// <summary>ソロ表示しているゾーン(無ければ null)。</summary>
         internal ColorZone SoloZone => _host != null ? _host.SoloZone : null;
-
-        /// <summary>前後比較を切り替える(入れたら差分表示は切る)。</summary>
-        internal void SetComparisonMode(bool on) {
-            if (on == comparisonMode) {
-                return;
-            }
-            comparisonMode = on;
-            if (on) {
-                diffMode = false;
-            }
-            // 画像の並び(位置)が変わるので、拡大表示の切り出しを新しい並びで作り直す。
-            DetailView.OnViewMoved();
-            _host.RequestRepaint();
-        }
-
-        /// <summary>差分表示を切り替える(入れたら前後比較は切る)。</summary>
-        internal void SetDiffMode(bool on) {
-            if (on == diffMode) {
-                return;
-            }
-            diffMode = on;
-            // 拡大表示の差分は、変更後の切り出しと同じ範囲の変更前の切り出しから描く。今の切り出しの分は
-            // 描くときにその場で作る(ShownDetailRawForDiff)ので、作り直しは待たない。
-            if (on && comparisonMode) {
-                comparisonMode = false;
-                DetailView.OnViewMoved();
-            }
-            _host.RequestRepaint();
-        }
-
-        /// <summary>
-        /// 「元を表示」を押した・離した。押している間だけ変更前を表示する。前後比較(横並び)は高ズームで使えず、差分表示は
-        /// 「変わった画素」しか示さないため、拡大して細部を見ているときに「元はどうだったか」を確かめる手段として置いた。
-        /// </summary>
-        internal void SetPeekHeld(bool held) {
-            if (held == _peekHeld) {
-                return;
-            }
-            _peekHeld = held;
-            _host.RequestPreviewRepaint();
-        }
 
         /// <summary>「アバターの色」(マテリアルの色の設定を当てた見え方)を切り替える。</summary>
         internal void SetAppearanceMode(bool on) {
@@ -1282,8 +925,9 @@ namespace Iroca {
         /// 2026-09-14 に撤去)。100% は上限(1 以上)と下限の間に必ずある。
         /// </summary>
         internal void ResetZoom() {
+            Glide();
             previewZoom = 1f;
-            _previewScrollPos = Vector2.zero;
+            _pan = Vector2.zero;
             // 見えている範囲が変わるので拡大表示を作り直させる(Ctrl+スクロール経路と同じ)。
             DetailView.OnViewMoved();
             _host.RequestRepaint();

@@ -7,12 +7,12 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// プレビューの見出しの欄(UI Toolkit。docs/ui-toolkit-migration.md の段 6)。プレビューの IMGUIContainer の上に置く。
-    /// 1 行目: 題名「③ プレビュー」・前後比較／差分表示・元を表示・アバターの色・ズームの表示・なめらか・元の解像度・リセット。
-    /// 幅が足りなければ flex-wrap で折り返す(ズームの組は右に寄せる)。
+    /// プレビューの見出しの欄(UI Toolkit。docs/ui-toolkit-migration.md の段 6)。プレビューの上に置く。
+    /// 1 行目: 見せ方の並び(結果・前後比較・横並び・差分表示・元を表示。どれか 1 つ)と、ズームの表示・なめらか・元の解像度・アバターの色・
+    /// リセット・広げる。1 行に入らない幅では 2 行にし、どちらの行も左右の端までそろえる。
     /// 2 行目(モードの行): クリックがいま何をするか(スポイト・ブラシ・シード指定・AI の待ち)か、使い方の案内・Scene で
     /// クリックした所が別のテクスチャだった案内と「開く」。右端に生成状態とソロ表示。
-    /// プレビューを一度も描いていない間は題名だけ(テクスチャの切り替え・読み直しの間は、前のまま出しておく)。
+    /// プレビューを一度も描いていない間は出さない(テクスチャの切り替え・読み直しの間は、前のまま出しておく)。
     ///
     /// 状態は <see cref="PreviewView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。書くのは要素の
     /// コールバックから PreviewView の入口へ。写し直すきっかけは、ホストの UI の版(RefreshSections)と、プレビューを描いた
@@ -25,11 +25,11 @@ namespace Iroca {
         private readonly Func<IrocaWindow> _host;
         private readonly Func<bool> _shown;
 
-        private readonly Label _title;
-        private readonly VisualElement _viewGroup, _zoomGroup, _modeRow, _sceneOther;
-        private readonly Button _compare, _diff, _peek, _appearance;
+        private readonly VisualElement _row, _zoomGroup, _modeRow, _sceneOther;
+        private readonly SegmentedBar _modes;
+        private readonly Button _appearance;
         private readonly Label _zoomLabel;
-        private readonly Button _smooth, _fullRes, _reset;
+        private readonly Button _smooth, _fullRes, _reset, _expand;
         private readonly Label _mode, _hint, _sceneOtherLabel, _generating, _solo;
         private readonly Button _sceneOpen;
         private readonly Image _generatingIcon;
@@ -43,65 +43,58 @@ namespace Iroca {
         private LanguageMode _zoomLang = (LanguageMode)(-1);
         // ズームの表示の幅を測った言語。
         private LanguageMode _zoomWidthLang = (LanguageMode)(-1);
+        // 1 行に並べるのに要る幅(文字から測る。測り直すのは、言語か出ているボタンが変わったときだけ)と、測ったときの条件。
+        private float _oneLineWidth;
+        private LanguageMode _oneLineLang = (LanguageMode)(-1);
+        private bool _oneLineAppearance;
+
+        /// <summary>見せ方の一覧(並べる順)。「広げる」の道具も同じ順に並べる。</summary>
+        internal static readonly PreviewMode[] Modes = {
+            PreviewMode.Result, PreviewMode.Split, PreviewMode.Side, PreviewMode.Diff, PreviewMode.Original,
+        };
 
         /// <param name="host">いろかのウィンドウ(見つからなければ null。そのときは隠す)。</param>
         /// <param name="shown">見出しを出すか(本体のウィンドウは、プレビューを本体に描いている間だけ)。</param>
-        public PreviewHeader(string elementName, Func<IrocaWindow> host, Func<bool> shown) {
+        /// <param name="expand">「広げる」を押したとき(null なら置かない。プレビューの別ウィンドウ)。</param>
+        public PreviewHeader(string elementName, Func<IrocaWindow> host, Func<bool> shown, Action expand = null) {
             _host = host;
             _shown = shown;
             name = elementName;
             AddToClassList(UssClass);
 
-            var top = new VisualElement { name = elementName + "-row" };
-            top.AddToClassList(UssClass + "__row");
-            Add(top);
+            _row = new VisualElement { name = elementName + "-row" };
+            _row.AddToClassList(UssClass + "__row");
+            _row.RegisterCallback<GeometryChangedEvent>(_ => FitRow());
+            Add(_row);
 
-            _title = new Label { name = "iroca-preview-header-title" };
-            _title.AddBoldClass(UssClass + "__title");
-            top.Add(_title);
-
-            _viewGroup = new VisualElement { name = "iroca-preview-header-view" };
-            _viewGroup.AddToClassList(UssClass + "__group");
-            top.Add(_viewGroup);
-            _compare = MakeButton("iroca-preview-header-compare", () => View?.SetComparisonMode(!View.comparisonMode));
-            _compare.AddToClassList(UssClass + "__toggle--left");
-            _viewGroup.Add(_compare);
-            _diff = MakeButton("iroca-preview-header-diff", () => View?.SetDiffMode(!View.diffMode));
-            _diff.AddToClassList(UssClass + "__toggle--right");
-            _viewGroup.Add(_diff);
-            // 押している間だけ変更前を表示する(IMGUI の RepeatButton と同じ)。押したことは Clickable より先に受ける。
-            _peek = MakeButton("iroca-preview-header-peek", null);
-            _peek.RegisterCallback<PointerDownEvent>(e => {
-                if (e.button == 0) {
-                    View?.SetPeekHeld(true);
-                }
-            }, TrickleDown.TrickleDown);
-            _peek.RegisterCallback<PointerUpEvent>(e => {
-                if (e.button == 0) {
-                    View?.SetPeekHeld(false);
-                }
-            }, TrickleDown.TrickleDown);
-            _peek.RegisterCallback<PointerCaptureOutEvent>(_ => View?.SetPeekHeld(false));
-            _viewGroup.Add(_peek);
-            _appearance = MakeButton("iroca-preview-header-appearance", () => View?.SetAppearanceMode(!View.appearanceMode));
-            _viewGroup.Add(_appearance);
+            _modes = new SegmentedBar(UssClass + "__modes") { name = "iroca-preview-header-modes" };
+            foreach (var mode in Modes) {
+                _modes.Item(mode.ToString(), MakeButton("iroca-preview-header-" + mode.ToString().ToLowerInvariant(), () => View?.SetMode(mode)));
+            }
+            _row.Add(_modes);
 
             _zoomGroup = new VisualElement { name = "iroca-preview-header-zoom" };
-            _zoomGroup.AddToClassList(UssClass + "__group");
             _zoomGroup.AddToClassList(UssClass + "__zoom");
-            top.Add(_zoomGroup);
+            _row.Add(_zoomGroup);
             _zoomLabel = new Label { name = "iroca-preview-header-zoom-label" };
             _zoomLabel.AddToClassList(UssClass + "__zoom-label");
             // 書体が決まって配置された後でないと、文字の幅を測れない。
             _zoomLabel.RegisterCallback<GeometryChangedEvent>(_ => FixZoomLabelWidth());
             _zoomGroup.Add(_zoomLabel);
             _smooth = MakeButton("iroca-preview-header-smooth", () => View?.SetSmoothMagnify(!PreviewView.SmoothMagnify));
-            _zoomGroup.Add(_smooth);
             _fullRes = MakeButton("iroca-preview-header-full-res",
                 () => View?.SetDetailFullResolution(!PreviewView.DetailFullResolution));
-            _zoomGroup.Add(_fullRes);
+            _appearance = MakeButton("iroca-preview-header-appearance", () => View?.SetAppearanceMode(!View.appearanceMode));
             _reset = MakeButton("iroca-preview-header-reset", () => View?.ResetZoom());
-            _zoomGroup.Add(_reset);
+            foreach (var b in new[] { _smooth, _fullRes, _appearance, _reset }) {
+                b.AddToClassList(UssClass + "__zoom-button");
+                _zoomGroup.Add(b);
+            }
+            if (expand != null) {
+                _expand = new IconButton("full", expand) { name = "iroca-preview-header-expand" };
+                _expand.AddToClassList(UssClass + "__zoom-button");
+                _zoomGroup.Add(_expand);
+            }
 
             // モードの行。モードか案内のどれか 1 つを左に、生成状態とソロ表示を右に置く。
             _modeRow = new VisualElement { name = "iroca-preview-header-mode-row" };
@@ -142,7 +135,6 @@ namespace Iroca {
         private Button MakeButton(string elementName, Action onClick) {
             var b = onClick != null ? new Button(onClick) : new Button();
             b.name = elementName;
-            b.AddToClassList(UssClass + "__button");
             return b;
         }
 
@@ -156,50 +148,96 @@ namespace Iroca {
         public void Refresh() {
             var host = _host();
             var view = host != null ? host.Preview : null;
-            bool shown = view != null && _shown();
+            bool shown = view != null && _shown() && view.HeaderShowsControls;
             NoticeView.SetDisplay(this, shown);
             if (!shown) {
                 return;
             }
             JobBlock.Apply(this, !host.IsJobBlockingUI, JobBlock.Pending(host));
-            ZoneCard.SetText(_title, Localization.StepPrefixPreview + Localization.Preview);
-
-            bool controls = view.HeaderShowsControls;
-            NoticeView.SetDisplay(_viewGroup, controls);
-            NoticeView.SetDisplay(_zoomGroup, controls);
-            NoticeView.SetDisplay(_modeRow, controls);
-            if (!controls) {
-                // 押したまま操作が消えたら離したことにする(離したことが届かない)。
-                view.SetPeekHeld(false);
-                return;
-            }
-            RefreshViewGroup(view);
+            RefreshModes(view);
             RefreshZoomGroup(view);
             RefreshModeRow(view);
+            FitRow();
         }
 
-        private void RefreshViewGroup(PreviewView view) {
-            SetToggle(_compare, Localization.ComparisonMode, Localization.ComparisonModeTooltip, view.comparisonMode);
-            SetToggle(_diff, Localization.DiffMode, Localization.DiffModeTooltip, view.diffMode);
-
-            // 比較モード中は両方が既に並んでいるので押せない。押せないときは理由を出す。
-            bool peekable = !view.comparisonMode && view.HasRawPreview;
-            ZoneCard.SetText(_peek, Localization.PeekOriginal);
-            ZoneCard.SetTooltip(_peek, peekable ? Localization.PeekOriginalTooltip
-                : view.comparisonMode ? Localization.PeekOriginalDisabledInComparison
-                : Localization.PeekOriginalDisabledNoOriginal);
-            if (_peek.enabledSelf != peekable) {
-                _peek.SetEnabled(peekable);
+        private void RefreshModes(PreviewView view) {
+            // 変更前の画像がまだ無い間は、元と見比べる見せ方は選べない。
+            bool raw = view.HasRawPreview;
+            foreach (var mode in Modes) {
+                var b = _modes.ButtonOf(mode.ToString());
+                ZoneCard.SetText(b, ModeName(mode));
+                bool usable = raw || mode == PreviewMode.Result;
+                ZoneCard.SetTooltip(b, usable ? ModeTooltip(mode) : Localization.PreviewModeDisabledNoOriginal);
+                if (b.enabledSelf != usable) {
+                    b.SetEnabled(usable);
+                }
             }
-            if (!peekable) {
-                view.SetPeekHeld(false);
-            }
-            ZoneCard.SetClass(_peek, UssClass + "__button--on", view.PeekHeld);
-
-            // 「アバターの色」はマテリアルに色の設定があるときだけ出す。
-            NoticeView.SetDisplay(_appearance, view.AppearanceAvailable);
-            SetToggle(_appearance, Localization.AppearanceMode, Localization.AppearanceModeTooltip, view.appearanceMode);
+            _modes.Select(view.Mode.ToString(), true);
         }
+
+        internal static string ModeName(PreviewMode mode) {
+            switch (mode) {
+                case PreviewMode.Split: return Localization.ComparisonMode;
+                case PreviewMode.Side: return Localization.SideBySideMode;
+                case PreviewMode.Diff: return Localization.DiffMode;
+                case PreviewMode.Original: return Localization.PeekOriginal;
+                default: return Localization.ResultMode;
+            }
+        }
+
+        internal static string ModeTooltip(PreviewMode mode) {
+            switch (mode) {
+                case PreviewMode.Split: return Localization.SplitModeTooltip;
+                case PreviewMode.Side: return Localization.ComparisonModeTooltip;
+                case PreviewMode.Diff: return Localization.DiffModeTooltip;
+                case PreviewMode.Original: return Localization.PeekOriginalTooltip;
+                default: return Localization.ResultModeTooltip;
+            }
+        }
+
+        /// <summary>1 行に並べるのに要る列の幅(左右の余白を含む。まだ測れていなければ 0)。</summary>
+        internal float OneLineColumnWidth => _oneLineWidth <= 0f ? 0f
+            : Mathf.Ceil(_oneLineWidth) + resolvedStyle.paddingLeft + resolvedStyle.paddingRight + RoundingSlack;
+
+        // 列の幅は整数に、行の幅は画面の画素に丸められるので、ちょうどだと 1 未満足りずに 2 行へ折れる。
+        private const float RoundingSlack = 2f;
+
+        // 1 行に入るかを、文字の幅から決める。並びから測ると、2 行にしたことで幅が変わり、1 行との間を行き来する。
+        private void FitRow() {
+            float w = _row.layout.width;
+            if (_row.panel == null || !(w > 1f)) {
+                return;
+            }
+            bool appearance = _appearance.style.display != DisplayStyle.None;
+            if (_oneLineLang != Localization.CurrentLanguage || _oneLineAppearance != appearance || _oneLineWidth <= 0f) {
+                float sum = GroupGap;
+                foreach (var mode in Modes) {
+                    sum += Mathf.Max(ModeMinWidth, TextWidth(_modes.ButtonOf(mode.ToString()), ModeName(mode)) + ModePadding);
+                }
+                sum += TextWidth(_zoomLabel, string.Format(Localization.ZoomLabelShort, PreviewView.MaxZoomPercent));
+                foreach (var b in new[] { _smooth, _fullRes, appearance ? _appearance : null, _reset, _expand }) {
+                    if (b != null) {
+                        sum += ButtonGap + TextWidth(b, b.text) + ButtonPadding + (b is IconButton ? IconWidth : 0f);
+                    }
+                }
+                if (float.IsNaN(sum)) {
+                    return;
+                }
+                _oneLineWidth = sum;
+                _oneLineLang = Localization.CurrentLanguage;
+                _oneLineAppearance = appearance;
+            }
+            bool stack = w < _oneLineWidth;
+            ZoneCard.SetClass(this, UssClass + "--stacked", stack);
+            ZoneCard.SetClass(_modes, "iroca-seg--fill", stack);
+            FixZoomLabelWidth();
+        }
+
+        // 幅の内訳(USS の iroca-seg・__zoom-button と同じ値)。
+        private const float ModeMinWidth = 71f, ModePadding = 18f, ButtonPadding = 20f, ButtonGap = 8f, GroupGap = 14f, IconWidth = 22f;
+
+        private static float TextWidth(TextElement font, string text) =>
+            Mathf.Ceil(font.MeasureTextSize(text, 0f, MeasureMode.Undefined, 0f, MeasureMode.Undefined).x);
 
         private void RefreshZoomGroup(PreviewView view) {
             int percent = view.ZoomPercent;
@@ -217,12 +255,27 @@ namespace Iroca {
                 PreviewView.DetailFullResolution);
             ZoneCard.SetText(_reset, Localization.ZoomReset);
             ZoneCard.SetTooltip(_reset, Localization.ZoomResetTooltip);
+            // 「アバターの色」はマテリアルに色の設定があるときだけ出す。
+            NoticeView.SetDisplay(_appearance, view.AppearanceAvailable);
+            SetToggle(_appearance, Localization.AppearanceMode, Localization.AppearanceModeTooltip, view.appearanceMode);
+            if (_expand != null) {
+                ZoneCard.SetText(_expand, Localization.ExpandPreview);
+                ZoneCard.SetTooltip(_expand, Localization.ExpandPreviewTooltip);
+            }
         }
 
         // ズームの表示の幅を、いちばん大きい倍率の文字の幅にそろえる。文字なりの幅だと、桁が増えただけで見出しが 2 行に折り返し、
         // ズームの途中で枠が跳ねた(見出しの高さは設定列の幅にも効く)。測るのは言語ごとに 1 回で、測った幅は配置に依らないので、
         // 配置の変化から呼ばれても書き続けない。
         private void FixZoomLabelWidth() {
+            // 2 行のときは残りの幅を全部取るので(ボタンは右へ寄る)、桁が変わっても動かない。下限があると、狭い列でボタンがはみ出す。
+            if (ClassListContains(UssClass + "--stacked")) {
+                if (_zoomWidthLang != (LanguageMode)(-1)) {
+                    _zoomWidthLang = (LanguageMode)(-1);
+                    _zoomLabel.style.minWidth = StyleKeyword.Null;
+                }
+                return;
+            }
             if (_zoomWidthLang == Localization.CurrentLanguage || _zoomLabel.panel == null || !(_zoomLabel.layout.width > 1f)) {
                 return;
             }
@@ -295,7 +348,7 @@ namespace Iroca {
         private static void SetToggle(Button b, string text, string tooltip, bool on) {
             ZoneCard.SetText(b, text);
             ZoneCard.SetTooltip(b, tooltip);
-            ZoneCard.SetClass(b, UssClass + "__button--on", on);
+            ZoneCard.SetClass(b, "iroca-button--on", on);
         }
 
         private static void SetBackground(VisualElement e, Color color) {

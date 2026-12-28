@@ -1,281 +1,157 @@
 /*
- * いろかのウィンドウ・マスク編集ウィンドウ・インスペクターの見た目(UI Toolkit)。読み込みは IrocaStyles。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
+ * いろかのウィンドウ・マスク編集ウィンドウ・インスペクターの並び(UI Toolkit)。読み込みは IrocaStyles。配色と部品は iroca-theme.uss
+ * (ウィンドウだけ。インスペクターは Unity の見た目のまま)。書き方の決まりは docs/ui-toolkit-migration.md の 4.2:
  * - クラス名は BEM(block__element--modifier)で、接頭辞 iroca-。name は検索用で、見た目はクラスに付ける。
- * - セレクタは短く、子孫より子(>)。型名・要素名をセレクタに入れない。子の多い要素に :hover を付けない。
- * - 色と寸法は Unity の組み込みの変数(--unity-colors-* / --unity-metrics-*)を使う(ライト・ダークで切り替わる)。
- * - Unity の標準の部品(Toolbar・HelpBox・Foldout・ボタン・欄)は標準の見た目のまま使う。ここで整えるのは並びと、
- *   いろか独自の部品(お知らせの帯・空の状態・書き出し欄の見出しの行)だけ。
+ * - セレクタは短く、子孫より子(>)。Unity のクラス名はここでは使わない(使うのは iroca-theme.uss だけ)。
+ * - 余白は 4・8・12、高さは 28・22・32 だけ(iroca-theme.uss の頭)。枠線は幅に含まれるので、枠の中の余白は 11 と書く。
  * - 実行時に計算する値(設定列の幅など)は C# のインラインの style に残す。
  */
 
+/* 行と行の間。どの行も、上との間は 8。 */
+.iroca-line { margin-top: 8px; }
+/* 横に並ぶ部品の間は 8。 */
+.iroca-gap { margin-left: 8px; }
+
 /* ───── ウィンドウの殻(IrocaWindow.Shell) ───── */
 
-.iroca-window {
-    flex-direction: column;
-    flex-grow: 1;
-}
+.iroca-window { flex-direction: column; flex-grow: 1; }
 
-.iroca-window__header,
-.iroca-window__top,
-.iroca-window__export {
-    flex-shrink: 0;
-}
+.iroca-window__top, .iroca-window__export { flex-shrink: 0; }
 
-/* 横並びの上部を入れるスクロール。低いウィンドウで案内が重なり、上部・中ほどの下限・書き出し欄が入りきらないときは、ここだけが縮んで
- * スクロールする(書き出し欄のボタンをウィンドウの外へ押し出さない)。入りきる間は中身と同じ高さで、見た目は変わらない。 */
-.iroca-window__top-scroll {
-    flex-grow: 0;
-    flex-shrink: 1;
-    min-height: 30px;
-}
+/* 横並びの上部を入れるスクロール。低いウィンドウで案内が重なり、上部・中ほどの下限・下の帯が入りきらないときは、ここだけが縮んで
+ * スクロールする(下の帯のボタンをウィンドウの外へ押し出さない)。入りきる間は中身と同じ高さで、見た目は変わらない。 */
+.iroca-window__top-scroll { flex-grow: 0; flex-shrink: 1; }
 
-/* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低いウィンドウでも少しは残す)。 */
-.iroca-window__body {
-    flex-direction: row;
-    flex-grow: 1;
-    /* 下限を元の大きさにして、縮めない。0 から伸ばす形(basis 0 と min-height)にすると、足りないときに上部が縮みすぎて、
-     * 書き出し欄の下に空きが出た(2022.3 で実測)。 */
-    flex-shrink: 0;
-    flex-basis: 120px;
-    min-height: 120px;
-}
+/* 中ほど: 設定列とプレビューの列。残りいっぱいを取る(低いウィンドウでも少しは残す)。下限を元の大きさにして、縮めない。0 から伸ばす形
+ * (basis 0 と min-height)にすると、足りないときに上部が縮みすぎて、下の帯の下に空きが出た(2022.3 で実測)。 */
+.iroca-window__body { flex-direction: row; flex-grow: 1; flex-shrink: 0; flex-basis: 120px; min-height: 120px; }
 
-.iroca-window__settings {
-    flex-shrink: 0;
-}
+.iroca-window__settings { flex-shrink: 0; }
 
-/* 縦並び(狭いウィンドウ)では設定列がウィンドウいっぱい。幅を中身から決めない(中身からの幅で縮まないと、縦のスクロールバーの幅だけ
- * 列がウィンドウより広くなり、バーがウィンドウの外に出て見えない)。上の縮まない規則に勝つよう、その後ろに置く。 */
-.iroca-window__settings--stacked {
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-width: 0;
-}
+.iroca-window__preview { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
 
-.iroca-window__preview {
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-}
+/* プレビューの面(.iroca-front)の、普段の置き場。 */
+.iroca-window__slot { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
 
-/* プレビューの列の中の IMGUI の欄(残りいっぱい。別ウィンドウへ切り出している間は、上に案内の欄が並ぶ)。 */
-.iroca-window__preview-gui {
-    flex-grow: 1;
-    flex-shrink: 1;
-}
+/* 縦並び(狭いウィンドウ): 上にプレビュー、下に設定列。設定列は幅を中身から決めない(中身からの幅で縮まないと、列がウィンドウより広くなる)。 */
+.iroca-window--stacked > .iroca-window__body { flex-direction: column-reverse; }
+.iroca-window--stacked > .iroca-window__body > .iroca-window__settings { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-top: 12px; }
+.iroca-window--stacked > .iroca-window__body > .iroca-window__preview { flex-grow: 1; flex-shrink: 0; flex-basis: 410px; }
 
 /* ジョブの帯。下端に重ねる(下の欄を押し上げない)。 */
 .iroca-window__job {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding-bottom: 2px;
-    /* 帯は書き出し欄の字の途中を横切って重なるので、上端に線を引いて、重ねた帯だと分かるようにする。 */
-    border-top-width: 1px;
-    border-top-color: var(--unity-colors-default-border);
-    background-color: var(--unity-colors-window-background);
-    display: none;
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 12px; border-top-width: 1px;
+    border-color: var(--iroca-line); background-color: var(--iroca-panel); display: none;
 }
-
-.iroca-window__job--shown {
-    display: flex;
-}
+.iroca-window__job--shown { display: flex; }
 
 /* 設定列のラベルの文字の幅を測る見えない欄(場所を取らない。IrocaWindow.Layout の MeasuredSettingsLabelWidth)。 */
-.iroca-window__label-probe {
-    position: absolute;
-    left: 0;
-    top: 0;
-    visibility: hidden;
-}
+.iroca-window__label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 
-/* ───── ツールバー(IrocaWindow.Toolbar) ───── */
+/* ───── 上の行(IrocaWindow.Head) ───── */
 
-.iroca-toolbar__spacer {
-    flex-grow: 1;
-}
+.iroca-head { flex-direction: row; align-items: center; flex-shrink: 0; padding: 8px 12px; }
+.iroca-head__texture { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; margin-left: 12px; }
+/* 欄の右端を、下のカードの右端(設定列の下限の幅で 312)にそろえる。 */
+.iroca-head__texture-field { width: 232px; flex-shrink: 1; min-width: 60px; margin-right: 4px; }
+.iroca-window--stacked > .iroca-head > .iroca-spacer, .iroca-window--stacked > .iroca-head > .iroca-head__manual { display: none; }
+.iroca-window--stacked > .iroca-head > .iroca-head__texture { flex-grow: 1; }
+.iroca-window--stacked > .iroca-head > .iroca-head__texture > .iroca-head__texture-field { flex-grow: 1; }
 
-/* 編集内容を消すリセットを、よく押すマニュアルと隣り合わせにしない。 */
-.iroca-toolbar__reset {
-    margin-right: 16px;
-}
+/* ───── 案内(IrocaWindow.TopSection) ───── */
 
-/* 右のボタンは縮めない(縮むと字が欠けるうえ、入りきらないことが幅に出ず、言語のボタンをまとめる判断が働かない)。 */
-.iroca-toolbar__button {
-    flex-shrink: 0;
-}
-
-.iroca-toolbar__languages {
-    flex-direction: row;
-    flex-shrink: 0;
-}
-
-/* ───── 上部(IrocaWindow.TopSection) ───── */
-
-.iroca-top {
-    padding: 4px 3px;
-    /* まとめて隠しているお知らせ(高さを測るために並べてある。下の --measure)を、上部のスクロールの中身に数えさせない。 */
-    overflow: hidden;
-}
-
-.iroca-texture-row {
-    flex-direction: row;
-    align-items: center;
-}
-
-.iroca-texture-row__field {
-    flex-grow: 1;
-    flex-shrink: 1;
-}
-
-.iroca-texture-row__heading {
-    -unity-font-style: bold;
-    /* 書き出し欄の左の列と同じ幅にそろえる(欄の左端が上下でそろう)。 */
-    width: 150px;
-    flex-shrink: 0;
-}
+/* まとめて隠しているお知らせ(高さを測るために並べてある。下の --measure)を、上部のスクロールの中身に数えさせない。 */
+.iroca-top { padding: 0 12px; overflow: hidden; }
 
 /* 何も開いていないウィンドウ(空の状態)。何をするウィンドウかと、最初の操作を先に見せる。 */
-.iroca-empty {
-    margin: 6px 3px 2px 3px;
-    padding: 8px 10px;
-    border-width: 1px;
-    border-radius: 3px;
-    border-color: var(--unity-colors-helpbox-border);
-    background-color: var(--unity-colors-helpbox-background);
-}
+.iroca-empty { margin-bottom: 8px; padding: 11px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-panel); }
+.iroca-empty__title { -unity-font-style: bold; white-space: normal; margin: 0 0 4px 0; padding: 0; }
+.iroca-empty__steps { white-space: normal; margin: 0; padding: 0; color: var(--iroca-dim); }
 
-.iroca-empty__title {
-    -unity-font-style: bold;
-    white-space: normal;
-    margin-bottom: 4px;
-}
-
-.iroca-empty__steps {
-    white-space: normal;
-}
-
-.iroca-next-step {
-    white-space: normal;
-    font-size: 10px;
-    margin: 2px 3px 0 3px;
-}
+.iroca-next-step { white-space: normal; font-size: 11px; margin: 0 0 8px 0; padding: 0; color: var(--iroca-dim); }
 
 /* 帯(HelpBox)の右に、ボタンを縦に並べる。 */
-.iroca-notice {
-    flex-direction: row;
-    align-items: stretch;
-}
-
-.iroca-notice__box {
-    flex-grow: 1;
-    flex-shrink: 1;
-}
-
-.iroca-notice__buttons {
-    flex-direction: column;
-    flex-shrink: 0;
-    margin: 1px 0;
-}
-
-.iroca-notice__button {
-    flex-grow: 1;
-}
-
+.iroca-notice { flex-direction: row; align-items: stretch; margin-bottom: 8px; }
+.iroca-notice__box { flex-grow: 1; flex-shrink: 1; }
+.iroca-notice__buttons { flex-direction: column; flex-shrink: 0; margin-left: 8px; }
+.iroca-notice__button { flex-grow: 1; margin-bottom: 4px; }
 /* 狭いウィンドウ: ボタンを本文の下に横に並べる。 */
-.iroca-notice--stacked {
-    flex-direction: column;
-}
-
-.iroca-notice--stacked > .iroca-notice__buttons {
-    flex-direction: row;
-}
-
-.iroca-notice__extra {
-    margin-left: 3px;
-}
+.iroca-notice--stacked { flex-direction: column; }
+.iroca-notice--stacked > .iroca-notice__buttons { flex-direction: row; margin: 4px 0 0 0; }
+.iroca-notice__extra { margin: 0 0 8px 0; }
 
 /* 閉じられるお知らせを 1 行にまとめたときの行(押すと全部出す)。 */
-.iroca-notices__row {
-    -unity-text-align: middle-left;
-}
-
+.iroca-notices__row { margin-bottom: 8px; -unity-text-align: middle-left; }
 /* まとめて隠している間も、全部出したときの高さを測れるように、場所を取らずに並べておく。 */
-.iroca-notices__list--measure {
-    position: absolute;
-    left: 0;
-    right: 0;
-    visibility: hidden;
-}
+.iroca-notices__list--measure { position: absolute; left: 0; right: 0; visibility: hidden; }
 
-/* ───── 書き出し欄(ExportView) ───── */
+/* ───── 下の帯(ExportView) ───── */
 
-.iroca-export {
-    padding: 2px 3px 3px 3px;
-}
-
-.iroca-export__row {
-    flex-direction: row;
-    align-items: center;
-}
-
-/* 見出しと主の操作のボタンの行。ボタンはふつうより少し高くして目立たせる。 */
-.iroca-export__primary-row {
-    height: 24px;
-}
-
-.iroca-export__heading {
-    -unity-font-style: bold;
-    -unity-text-align: middle-left;
-}
-
-/* 左の列(見出し・トグル)。設定行のラベルの列と同じ幅にそろえる。左の余白は、上部のテクスチャ欄(標準の欄の余白 3px)とそろえ、
- * その分だけ列を狭くして、右の欄の左端は動かさない。 */
-.iroca-export__label-column {
-    width: 147px;
-    flex-shrink: 0;
-    margin-left: 3px;
-}
-
-.iroca-export__grow {
-    flex-grow: 1;
-    flex-shrink: 1;
-}
-
-.iroca-export__primary {
-    flex-grow: 1;
-    flex-shrink: 1;
-    height: 22px;
-}
-
+.iroca-export { padding: 11px 12px 12px 12px; border-top-width: 1px; border-color: var(--iroca-line); background-color: var(--iroca-panel); }
+.iroca-export__row { flex-direction: row; align-items: center; }
+.iroca-export__note { flex-grow: 1; flex-shrink: 1; }
+.iroca-export__foot-button { height: 32px; margin-left: 8px; padding: 0 15px; }
+.iroca-export__foot-button--open { border-color: var(--iroca-ink); background-color: var(--iroca-hover); }
+.iroca-window--stacked > .iroca-export .iroca-export__note { display: none; }
+.iroca-window--stacked > .iroca-export .iroca-export__foot-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin-left: 0; padding: 0 4px; }
+.iroca-window--stacked > .iroca-export .iroca-gap { margin-left: 8px; }
+/* 書き出しの設定の板。下の帯のすぐ上に浮かべる(下端は ExportView.PlaceBoard が決める)。 */
+.iroca-export__board { right: 12px; width: 300px; padding: 3px 11px 11px 11px; }
+.iroca-export__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
+.iroca-export__saved-name { margin-top: 4px; }
 /* 狭いウィンドウで字が入りきらないボタン。はみ出させずに省略する(全文はツールチップの 1 行目に出す)。 */
-.iroca-export__elided-button {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
+.iroca-export__elided-button { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* 1 行に 2 つ並ぶボタン。最小の幅(340)でも字が入るよう、左右の余白を詰める。 */
-.iroca-export__tight-button {
-    padding-left: 3px;
-    padding-right: 3px;
-}
+/* ───── プレビューの面(IrocaWindow.FullView) ─────
+   場所は PlaceFront が決める(普段は .iroca-window__slot の場所、「広げる」ではウィンドウ全体)。 */
 
-.iroca-export__saved-name {
-    font-size: 10px;
-    margin-left: 150px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
+.iroca-front { position: absolute; flex-direction: column; background-color: var(--iroca-bg); }
+.iroca-view { flex-grow: 1; flex-shrink: 1; flex-basis: 0; overflow: hidden; background-color: var(--iroca-stage); }
+.iroca-view__image, .iroca-view__dock { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 
-/* 折りたたみの中身。標準の字下げを外し、上の主のボタンの行と左端をそろえる。 */
-.iroca-export__content {
-    margin-left: 0;
+/* 道具は右の上。設定の板は左の上(普段の画面のカードと同じ左端・同じ幅)。 */
+.iroca-view__dock { padding: 12px; flex-direction: column; align-items: flex-end; }
+.iroca-tools { position: relative; padding: 3px; }
+.iroca-tools__modes { flex-direction: column; height: auto; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.iroca-tools__line { height: 1px; margin: 4px; background-color: var(--iroca-line); }
+.iroca-tools .iroca-tool { flex-direction: column; width: 56px; min-width: 0; height: 44px; padding: 0; border-width: 0; border-radius: var(--iroca-radius-small); }
+.iroca-tool > .iroca-button__caption { margin: 2px 0 0 0; font-size: 11px; }
+/* 縦に長い・低いウィンドウでは、下の真ん中に横に並べる。いちばん狭いウィンドウでも左右の余白の中に収まるよう、同じ割合で詰める。 */
+.iroca-view--tools-below > .iroca-view__dock { justify-content: flex-end; align-items: center; }
+.iroca-view--tools-below .iroca-tools { flex-direction: row; max-width: 100%; }
+.iroca-view--tools-below .iroca-tools__modes { flex-direction: row; flex-shrink: 1; }
+.iroca-view--tools-below .iroca-tools .iroca-tool { width: 52px; flex-shrink: 1; }
+.iroca-view--tools-below .iroca-tools__line { width: 1px; height: auto; }
+
+.iroca-zone-panel { left: 12px; top: 12px; width: 300px; }
+.iroca-zone-panel__content { padding: 11px; }
+.iroca-zone-panel__rows { flex-shrink: 0; flex-grow: 0; max-height: 156px; }
+
+.iroca-zone-row {
+    flex-direction: row; align-items: center; flex-shrink: 0; height: 36px; padding: 0 7px;
+    border-width: 1px; border-radius: var(--iroca-radius); border-color: rgba(0, 0, 0, 0); cursor: link;
+    transition-property: background-color, border-color; transition-duration: 0.12s;
 }
+.iroca-zone-row:hover { background-color: var(--iroca-hover); }
+.iroca-zone-row--current { border-color: var(--iroca-accent); background-color: var(--iroca-raised); }
+.iroca-zone-row__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin: 0 8px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iroca-zone-row__mark { margin-left: 8px; color: var(--iroca-dim); opacity: 0; transition-property: rotate, opacity; transition-duration: 0.18s; }
+.iroca-zone-row--current > .iroca-zone-row__mark { opacity: 1; }
+.iroca-zone-row--open > .iroca-zone-row__mark { rotate: 90deg; }
+
+/* ───── 仕上がりの列(CandidateStrip) ─────
+   見出しは設定の列の折りたたみと同じ形。帯のどこを押しても開閉する(枠線 1 + 29 = 30。IrocaWindow.Shell の CandidateHeadHeight と同じ)。 */
+
+.iroca-candidates { flex-shrink: 0; background-color: var(--iroca-bg); }
+.iroca-candidates__top { border-top-width: 1px; border-color: var(--iroca-line); }
+.iroca-candidates__head { flex-direction: row; align-items: center; height: 29px; padding: 0 12px; border-width: 0; border-radius: 0; background-color: rgba(0, 0, 0, 0); }
+.iroca-candidates__head:hover { background-color: var(--iroca-panel); }
+.iroca-candidates__mark { margin: 0 5px 0 -3px; color: var(--iroca-dim); transition-property: rotate; transition-duration: 0.18s; }
+.iroca-candidates--open > .iroca-reveal > .iroca-candidates__top > .iroca-candidates__head > .iroca-candidates__mark { rotate: 90deg; }
+.iroca-candidates__title { flex-grow: 1; margin: 0; padding: 0; color: var(--iroca-ink); -unity-text-align: middle-left; }
+.iroca-candidates__list { padding: 4px 0 0 12px; }
+.iroca-candidates__card { flex-direction: column; align-items: center; width: 84px; height: auto; padding: 3px; margin: 0 8px 12px 0; }
+.iroca-candidates__picture { width: 76px; height: 76px; margin-bottom: 4px; border-radius: var(--iroca-radius-small); -unity-background-scale-mode: scale-and-crop; background-color: var(--iroca-stage); }
 
 /* ───── マスク編集ウィンドウ(MaskBrushWindow・MaskBrushPalette) ───── */
 
@@ -462,703 +338,159 @@
     flex-grow: 1;
 }
 
+/* ───── 設定列のカード ───── */
+
+.iroca-card, .iroca-zone-card {
+    flex-shrink: 0; margin: 0 12px 8px 12px; padding: 11px; border-width: 1px; border-radius: var(--iroca-radius);
+    border-color: var(--iroca-line); background-color: var(--iroca-panel);
+    transition-property: background-color, border-color; transition-duration: 0.12s;
+}
+.iroca-sections { margin-bottom: 12px; }
+
 /* ───── ゾーンの列(ZoneListSection・ZoneCard。設定列の先頭) ───── */
 
-/* いま直しているゾーンの枠・ドラッグの札の色は IrocaColors.ActiveMaskTarget と同じ(ダーク (0.45, 0.65, 0.95)・
- * ライト (0.30, 0.55, 0.85))。ライトは .iroca-zones--light(ZoneListSection がスキンを見て付ける)で付け替える。 */
-.iroca-zones {
-    --iroca-armed-color: rgba(90, 150, 235, 0.6);
-    --iroca-current-color: rgb(115, 166, 242);
-    --iroca-current-wash: rgba(115, 166, 242, 0.35);
-    flex-shrink: 0;
-    margin-bottom: 4px;
-}
-
-/* 見出しは加工設定の見出し(IMGUI の折りたたみ見出し)に寄せる。 */
-.iroca-zones__title {
-    -unity-font-style: bold;
-}
-
-.iroca-zones--light {
-    --iroca-current-color: rgb(77, 140, 217);
-    --iroca-current-wash: rgba(77, 140, 217, 0.35);
-}
-
-.iroca-zones__foldout-content {
-    margin-left: 0;
-}
-
-.iroca-zones__cards {
-    flex-shrink: 0;
-}
+.iroca-zones, .iroca-zones__cards { flex-shrink: 0; }
 
 /* 「スポイトで変えたい色を選ぶ / 別の色を追加」の行。有効なゾーンが無いときは大きく出す。 */
-.iroca-zones__add-row {
-    flex-direction: row;
-    margin-top: 2px;
-}
-
-.iroca-zones__add-color {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    height: 20px;
-}
-
-.iroca-zones__add-row--first > .iroca-zones__add-color {
-    height: 32px;
-}
-
-.iroca-zones__add-empty {
-    flex-shrink: 0;
-}
-
-.iroca-zones__add-row--first > .iroca-zones__add-empty {
-    height: 32px;
-}
+.iroca-zones__add-row { flex-direction: row; margin: 0 12px 8px 12px; }
+.iroca-zones__add-color { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.iroca-zones__add-row--first > .iroca-zones__add-color, .iroca-zones__add-row--first > .iroca-zones__add-empty { height: 32px; }
+.iroca-zones__add-empty { flex-shrink: 0; margin-left: 8px; }
 
 /* ドラッグ中の差し込み位置の線と、マウスに付いて動く札。 */
-.iroca-zones__indicator {
-    position: absolute;
-    height: 3px;
-    background-color: var(--iroca-current-color);
-}
+.iroca-zones__indicator { position: absolute; height: 3px; background-color: var(--iroca-accent); }
+.iroca-zones__ghost { position: absolute; height: 28px; flex-direction: row; align-items: center; padding: 0 11px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-accent); background-color: var(--iroca-raised); opacity: 0.9; }
+.iroca-zones__ghost-swatch { width: 16px; height: 16px; flex-shrink: 0; border-width: 1px; border-radius: var(--iroca-radius-small); border-color: var(--iroca-line); }
+.iroca-zones__ghost-name { -unity-font-style: bold; margin: 0 0 0 8px; padding: 0; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.iroca-zones__ghost {
-    position: absolute;
-    height: 26px;
-    flex-direction: row;
-    align-items: center;
-    padding-left: 22px;
-    border-width: 1px;
-    border-color: var(--iroca-current-color);
-    background-color: var(--iroca-current-wash);
-}
+/* 畳んだカードは、スイッチのほかはどこを押しても開く。 */
+.iroca-zone-card--collapsed { cursor: link; }
+.iroca-zone-card--collapsed:hover { border-color: var(--iroca-dim); background-color: var(--iroca-raised); }
+.iroca-zone-card--dragging { opacity: 0.6; }
+/* いま直しているゾーンの枠(全部のカードを開いているとき。ほかを畳んでいれば、開いているカードがそれだと分かる)。 */
+.iroca-zone-card__outline { position: absolute; left: -1px; right: -1px; top: -1px; bottom: -1px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-accent); display: none; }
+.iroca-zone-card--current > .iroca-zone-card__outline { display: flex; }
 
-.iroca-zones__ghost-swatch {
-    width: 14px;
-    flex-shrink: 0;
-    height: 16px;
-    border-width: 1px;
-    border-color: rgba(0, 0, 0, 0.4);
-}
+.iroca-zone-card__header { flex-direction: row; align-items: center; flex-shrink: 0; height: 28px; }
+/* 絵の左右には 3 の余白があるので、線の端が枠の内側の 12 に来るように寄せる。 */
+.iroca-zone-card__handle { margin: 0 5px 0 -3px; color: var(--iroca-dim); cursor: pan; }
+.iroca-zone-card__when-collapsed { display: none; }
+.iroca-zone-card--collapsed > .iroca-zone-card__header > .iroca-zone-card__when-collapsed { display: flex; }
+.iroca-zone-card--collapsed > .iroca-zone-card__header > .iroca-zone-card__when-open { display: none; }
+.iroca-zone-card__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 40px; margin: 0 4px 0 8px; }
+/* 畳んだカードの名前は、開いたカードの名前の欄の中の文字と同じ左端に置く。 */
+.iroca-zone-card__name-text { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin: 0 8px 0 16px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iroca-zone-card__solo { padding: 0 7px; }
 
-/* 長い名前は札の枠の中で省略する。 */
-.iroca-zones__ghost-name {
-    -unity-font-style: bold;
-    margin-left: 6px;
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
+/* 本文の箱。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく。動いている間は本文を絶対配置にする(ZoneCard.Fold)。 */
+.iroca-zone-card__clip { flex-shrink: 0; }
+.iroca-zone-card--folded > .iroca-zone-card__clip, .iroca-zone-card--folding > .iroca-zone-card__clip { overflow: hidden; }
+.iroca-zone-card--folded > .iroca-zone-card__clip > .iroca-zone-card__body, .iroca-zone-card--folding > .iroca-zone-card__clip > .iroca-zone-card__body { position: absolute; left: 0; right: 0; top: 0; }
+.iroca-zone-card--folded > .iroca-zone-card__clip > .iroca-zone-card__body { visibility: hidden; }
 
-/* カード(IMGUI の helpBox と同じ地と枠)。 */
-.iroca-zone-card {
-    margin: 0 4px 2px 4px;
-    padding: 2px 4px 2px 4px;
-    border-width: 1px;
-    border-radius: 3px;
-    border-color: var(--unity-colors-helpbox-border);
-    background-color: var(--unity-colors-helpbox-background);
-}
-
-/* 掴んでいるカードは暗くする。 */
-.iroca-zone-card--dragging {
-    opacity: 0.6;
-}
-
-/* いま直しているゾーンの枠(ゾーンが 2 つ以上のとき)。 */
-.iroca-zone-card__outline {
-    position: absolute;
-    left: -1px;
-    right: -1px;
-    top: -1px;
-    bottom: -1px;
-    border-width: 2px;
-    border-radius: 3px;
-    border-color: var(--iroca-current-color);
-    display: none;
-}
-
-.iroca-zone-card--current > .iroca-zone-card__outline {
-    display: flex;
-}
-
-/* 行の高さを IMGUI の 1 行(18px＋行間 2px)にそろえる(標準の欄の上下の余白 1px ずつを詰める)。 */
-.iroca-zone-card__field,
-.iroca-zone-card__color,
-.iroca-zone-card__name,
-.iroca-zone-card__enabled,
-.iroca-zone-card__solo,
-.iroca-zone-card__remove,
-.iroca-zone-card__eyedropper,
-.iroca-zone-card__wide-button,
-.iroca-zone-card__half-button {
-    margin-top: 0;
-    margin-bottom: 0;
-}
-
-.iroca-zone-card__row,
-.iroca-zone-card__field {
-    margin-bottom: 2px;
-}
-
-/* スライダーの数値欄は IMGUI の数値欄と同じ 1 行の高さ(標準は 20px で、1 行ごとに 2px 伸びていた)。 */
-.iroca-zone-card__slider-input {
-    height: 18px;
-}
-
-.iroca-zone-card__header,
-.iroca-zone-card__row,
-.iroca-zone-card__swatches {
-    flex-direction: row;
-    align-items: center;
-}
-
-.iroca-zone-card__handle {
-    width: 18px;
-    flex-shrink: 0;
-    -unity-text-align: middle-center;
-    cursor: pan;
-}
-
-.iroca-zone-card__enabled {
-    flex-shrink: 0;
-    margin-right: 0;
-}
-
-.iroca-zone-card__name {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 30px;
-}
-
-.iroca-zone-card__swatches {
-    flex-shrink: 0;
-    margin-left: 2px;
-    margin-right: 2px;
-}
-
-/* 決めていない色は枠だけ(色は C# で写す)。 */
-.iroca-zone-card__swatch {
-    width: 14px;
-    height: 14px;
-    border-width: 1px;
-    border-color: rgba(0, 0, 0, 0.5);
-}
-
-.iroca-zone-card__arrow {
-    width: 14px;
-    padding: 0;
-    -unity-text-align: middle-center;
-}
-
-.iroca-zone-card__solo {
-    width: 48px;
-    flex-shrink: 0;
-}
-
-/* 「ソロ」と × の押し間違いを減らす隙間。 */
-.iroca-zone-card__remove {
-    padding-left: 0;
-    padding-right: 0;
-    width: 22px;
-    flex-shrink: 0;
-    margin-left: 8px;
-}
-
-.iroca-zone-card__button--armed {
-    background-color: var(--iroca-armed-color);
-}
-
-/* 畳んだ本文は場所を取らずに並べたまま隠す(全部開いたときの高さを測るため)。 */
-.iroca-zone-card--collapsed > .iroca-zone-card__body {
-    position: absolute;
-    left: 4px;
-    right: 4px;
-    visibility: hidden;
-}
-
-.iroca-zone-card__color {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-}
-
-/* 幅を決めておく(押すと文字が長い方に替わる。文字なりの幅にすると、押すたびに隣の色の欄が伸び縮みする)。左右の余白は、日英の長い方の
-   文字(英語で約 85px)が入るように詰める。幅は IrocaUiConsts.Layout.EyedropperButtonWidth と同じ値。 */
-.iroca-zone-card__eyedropper {
-    width: 96px;
-    flex-shrink: 0;
-    padding-left: 2px;
-    padding-right: 2px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.iroca-zone-card__note {
-    white-space: normal;
-    font-size: 10px;
-    margin: 0 3px 2px 3px;
-}
-
-.iroca-zone-card__wide-button {
-    margin-bottom: 2px;
-}
-
-.iroca-zone-card__reset {
-    margin-top: 6px;
-}
-
-.iroca-zone-card__details {
-    margin-top: 2px;
-}
-
-.iroca-zone-card__details-content {
-    margin-left: 0;
-}
-
-.iroca-zone-card__group {
-    -unity-font-style: bold;
-    margin: 6px 3px 1px 3px;
-}
-
+.iroca-zone-card__row { flex-direction: row; align-items: center; }
+/* 1 行に 2 つ並ぶボタン。 */
+.iroca-zone-card__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; overflow: hidden; }
+.iroca-zone-card__note { white-space: normal; font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); }
+.iroca-zone-card__group { -unity-font-style: bold; margin: 12px 0 0 0; padding: 0; }
 /* 字下げ(ほかの項目に従う項目・連続領域のシード)。 */
-.iroca-zone-card__indent {
-    margin-left: 15px;
-}
+.iroca-zone-card__indent { margin-left: 15px; }
+.iroca-zone-card__field-label { flex-shrink: 0; margin: 0; padding: 0; }
+.iroca-zone-card__value { flex-grow: 1; flex-shrink: 1; margin: 0; padding: 0; overflow: hidden; }
 
-/* 標準の欄は左の余白 3px を持つので、字下げにも足す(足さないと、チェックの印がほかの行より約 3px 左に出た)。 */
-.iroca-zone-card__field.iroca-zone-card__indent {
-    margin-left: 18px;
-}
+.iroca-zone-chip { flex-direction: row; flex-shrink: 0; width: 44px; height: 20px; border-width: 1px; border-radius: var(--iroca-radius-small); border-color: var(--iroca-line); }
+.iroca-zone-chip__half { flex-grow: 1; }
+.iroca-zone-chip__half--from { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
+.iroca-zone-chip__half--to { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 
-/* シードのボタンの行も、ほかの欄の入力の左端にそろえる(標準の欄は、ラベルと入力の間に 2px 空く)。 */
-.iroca-zone-card__seed-buttons {
-    padding-left: 2px;
-}
+/* 色の帯(ColorBand)。角の丸みは面ごとに付ける。親で切り抜く(overflow: hidden)と縁がなめらかにならず、中の色の欄(IMGUI)は切り抜かれない。 */
+.iroca-color-band { flex-direction: row; flex-shrink: 0; height: 56px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); transition-property: border-color; transition-duration: 0.12s; }
+.iroca-color-band:hover { border-color: var(--iroca-dim); }
+.iroca-color-band__half { flex-grow: 1; flex-basis: 0; }
+.iroca-color-band__field { position: absolute; left: 2px; right: 2px; top: 2px; height: 18px; transform-origin: left top; scale: 1 2.7; }
+.iroca-color-band__fill { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--iroca-raised); -unity-background-scale-mode: stretch-to-fill; }
+.iroca-color-band__fill--source { border-top-left-radius: var(--iroca-radius-inner); border-bottom-left-radius: var(--iroca-radius-inner); }
+.iroca-color-band__fill--target { border-top-right-radius: var(--iroca-radius-inner); border-bottom-right-radius: var(--iroca-radius-inner); }
+.iroca-color-band__label { position: absolute; left: 11px; bottom: 3px; margin: 0; padding: 0; font-size: 12px; color: #ffffff; }
+.iroca-color-band__half--empty > .iroca-color-band__label { color: var(--iroca-ink); }
 
-.iroca-zone-card__field-label {
-    flex-shrink: 0;
-    margin-left: 3px;
-    padding-left: 1px;
-}
+/* ───── 加工設定・マスク・プリセット(1 枚のカードに並ぶ折りたたみ) ───── */
 
-.iroca-zone-card__value {
-    flex-grow: 1;
-    flex-shrink: 1;
-    overflow: hidden;
-}
-
-/* 左右の余白は詰める(狭い設定列で、押した後の「■ クリック」の端が欠けた)。 */
-.iroca-zone-card__half-button {
-    flex-grow: 1;
-    flex-basis: 0;
-    padding-left: 2px;
-    padding-right: 2px;
-}
-
-/* ───── 加工設定(ProcessingSection。ゾーンの列の下) ───── */
-
-.iroca-processing {
-    flex-shrink: 0;
-}
-
-/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
-.iroca-processing--open {
-    margin-bottom: 4px;
-}
-
-/* 見出しはゾーンの列の見出しと同じ太字。 */
-.iroca-processing__title {
-    -unity-font-style: bold;
-}
-
-/* 折りたたみの中身の左の字下げを外す(字下げは行ごとに .iroca-processing__indent で付ける)。 */
-.iroca-processing__content {
-    margin-left: 0;
-}
-
-/* 行の高さを IMGUI の 1 行(18px＋行間 2px)にそろえる(標準の欄の上下の余白 1px ずつを詰める)。 */
-.iroca-processing__field {
-    margin-top: 0;
-    margin-bottom: 2px;
-}
-
-.iroca-processing__slider-input {
-    height: 18px;
-}
-
-/* 字下げ: 欄の標準の左の余白 3px ＋ IMGUI の EditorGUI.indentLevel 1 段(ProcessingSection.IndentWidth の 15px)。 */
-.iroca-processing__indent {
-    margin-left: 18px;
-}
-
-/* ───── マスク(MaskSection・MeshPartSection。加工設定の下) ───── */
-
-/* 「マスクを編集…」のブラシが ON の色は、ゾーンのカードのスポイトと同じ(IrocaColors.ActiveMaskTarget に寄せた半透明の青)。 */
-.iroca-mask {
-    --iroca-armed-color: rgba(90, 150, 235, 0.6);
-    flex-shrink: 0;
-}
-
-/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
-.iroca-mask--open {
-    margin-bottom: 4px;
-}
-
-.iroca-mask__title {
-    -unity-font-style: bold;
-}
-
-.iroca-mask__content {
-    margin-left: 0;
-}
+.iroca-processing, .iroca-mask, .iroca-presets { flex-shrink: 0; }
+.iroca-mask, .iroca-presets { margin-top: 8px; }
+.iroca-processing__indent { margin-left: 15px; }
 
 /* 名前は C# で切ってあり、ふつうは入る。入らないときの保険に、列の端で断ち切らず省略する。 */
-.iroca-mask__summary {
-    font-size: 10px;
-    margin: 0 3px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
+.iroca-mask__summary { font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.iroca-mask__edit--armed {
-    background-color: var(--iroca-armed-color);
-}
-
-.iroca-mesh {
-    margin-top: 2px;
-}
-
-.iroca-mesh__row {
-    flex-direction: row;
-    align-items: center;
-}
-
+.iroca-mesh__row { flex-direction: row; align-items: center; }
 /* メッシュの欄は残りの幅を取る(最小幅は C# でラベルの幅から決める)。 */
-.iroca-mesh__field {
-    flex-grow: 1;
-    flex-shrink: 1;
-    margin-top: 0;
-    margin-bottom: 0;
-}
+.iroca-mesh__field { flex-grow: 1; flex-shrink: 1; }
+.iroca-mesh__research { margin-left: 8px; }
+.iroca-mesh__status { white-space: normal; font-size: 11px; margin: 4px 0 0 0; padding: 0; color: var(--iroca-dim); }
+/* 開発者向けの UV の詳しい表示は、島の表示の下に字下げして置く。 */
+.iroca-mesh__developer { margin-left: 15px; }
 
-/* 左右の余白を詰めて、メッシュの名前に幅を回す。高さは隣の欄と同じ(文字が小さいボタンは、標準だと約 3px 低い)。 */
-.iroca-mesh__research {
-    height: 18px;
-    flex-shrink: 0;
-    margin-top: 0;
-    margin-bottom: 0;
-    padding-left: 2px;
-    padding-right: 2px;
-    font-size: 10px;
-}
-
-.iroca-mesh__status {
-    white-space: normal;
-    font-size: 10px;
-    margin: 1px 3px 2px 3px;
-}
-
-.iroca-mesh__toggle {
-    margin-top: 0;
-    margin-bottom: 2px;
-}
-
-/* 開発者向けの UV の詳しい表示は、島の表示の下に字下げして置く(IMGUI の EditorGUI.indentLevel 1 段)。 */
-.iroca-mesh__developer {
-    margin-left: 15px;
-}
-
-/* ───── プリセット(PresetsSection。マスクの下) ───── */
-
-.iroca-presets {
-    flex-shrink: 0;
-}
-
-/* 開いているときだけ下に間を空ける(変更前の IMGUI と同じ)。 */
-.iroca-presets--open {
-    margin-bottom: 4px;
-}
-
-.iroca-presets__title {
-    -unity-font-style: bold;
-}
-
-/* 折りたたみの中身の左の字下げを外す(「詳細」の中の印だけ .iroca-presets__check で字下げする)。 */
-.iroca-presets__content {
-    margin-left: 0;
-}
-
-.iroca-presets__row {
-    flex-direction: row;
-    align-items: center;
-}
-
-/* 保存名の欄は残りの幅を取り、「保存」は IMGUI の小さいボタンと同じ幅。 */
-.iroca-presets__name-field {
-    flex-grow: 1;
-    flex-shrink: 1;
-    margin-top: 0;
-    margin-bottom: 2px;
-}
-
-.iroca-presets__save {
-    width: 48px;
-    flex-shrink: 0;
-    margin-top: 0;
-    margin-bottom: 2px;
-}
-
-/* 保存先の 2 つのボタン(どちらか 1 つを選ぶ。選んでいる側は押したボタンの色)。 */
-.iroca-presets__storage {
-    flex-direction: row;
-    flex-grow: 1;
-    flex-shrink: 1;
-}
-
-/* 文字は IMGUI の小さいボタン(miniButton)と同じ大きさ。幅は等分せず、字の長い方へ多く配る(等分すると、狭い列で「全プロジェクト共通」の
-   端が欠けた)。それでも入らないときは省略する(全文と説明はツールチップ)。高さはほかの欄と同じ 1 行。 */
-.iroca-presets__segment {
-    height: 18px;
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: auto;
-    min-width: 0;
-    margin: 0;
-    padding-left: 2px;
-    padding-right: 2px;
-    font-size: 10px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.iroca-presets__segment.iroca-presets__segment--on {
-    background-color: var(--unity-colors-button-background-pressed);
-}
-
-/* 「詳細」の中の印は 1 段字下げする(IMGUI の EditorGUI.indentLevel 1 段)。 */
-.iroca-presets__check {
-    margin-left: 18px;
-    margin-top: 0;
-    margin-bottom: 2px;
-}
-
-.iroca-presets__half-button {
-    flex-grow: 1;
-    flex-basis: 0;
-}
-
-.iroca-presets__none {
-    margin-top: 2px;
-}
-
-.iroca-presets__group {
-    margin-top: 2px;
-}
-
-.iroca-presets__group-title {
-    -unity-font-style: bold;
-    font-size: 10px;
-    margin: 4px 3px 0 3px;
-}
-
+.iroca-presets__row { flex-direction: row; align-items: center; }
+/* 保存名の欄は残りの幅を取る。 */
+.iroca-presets__name-field { flex-grow: 1; flex-shrink: 1; }
+.iroca-presets__save { margin-left: 8px; flex-shrink: 0; }
+.iroca-presets__storage { flex-grow: 1; flex-shrink: 1; }
+.iroca-presets__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
+.iroca-presets__none { font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); white-space: normal; }
+.iroca-presets__group-title { -unity-font-style: bold; font-size: 11px; margin: 0; padding: 0; }
 /* 小さい文字(このテクスチャの印・「なし」)。 */
-.iroca-presets__mini {
-    font-size: 10px;
-    flex-shrink: 0;
-    margin: 0 3px;
-}
-
+.iroca-presets__mini { font-size: 11px; flex-shrink: 0; margin: 0 8px 0 0; padding: 0; color: var(--iroca-dim); }
+.iroca-presets__item { margin-top: 4px; }
 /* 長い名前は名前のほうを欠けさせる(行が設定列より広くなって、列の右端が切れないように)。 */
-.iroca-presets__item-name {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    margin-left: 3px;
-}
-
-.iroca-presets__load {
-    min-width: 40px;
-    flex-shrink: 0;
-}
-
-.iroca-presets__delete {
-    width: 22px;
-    flex-shrink: 0;
-}
+.iroca-presets__item-name { flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0 8px 0 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.iroca-presets__load { flex-shrink: 0; margin-right: 4px; }
 
 /* ───── AI の知らせと導入の案内(AiAlertsView・AiSetupView。ウィンドウの上部) ───── */
 
-.iroca-ai-alerts__notice {
-    margin-top: 4px;
-}
-
-.iroca-ai-setup {
-    margin-top: 2px;
-}
-
-.iroca-ai-setup__row {
-    flex-direction: row;
-    align-items: center;
-}
-
-.iroca-ai-setup__progress {
-    flex-grow: 1;
-    flex-shrink: 1;
-    margin-left: 3px;
-}
-
-.iroca-ai-setup__cancel {
-    flex-shrink: 0;
-}
-
-.iroca-ai-setup__half-button {
-    flex-grow: 1;
-    flex-basis: 0;
-}
+.iroca-ai-setup { margin-bottom: 8px; }
+.iroca-ai-setup__row { flex-direction: row; align-items: center; margin-top: 4px; }
+.iroca-ai-setup__progress { flex-grow: 1; flex-shrink: 1; }
+.iroca-ai-setup__cancel { flex-shrink: 0; margin-left: 8px; }
+.iroca-ai-setup__half-button { flex-grow: 1; flex-basis: 0; }
 
 /* ───── プレビューを本体に描かない間の案内(PreviewDetachedView) ───── */
 
-.iroca-preview-detached {
-    flex-shrink: 0;
-    margin-bottom: 4px;
-}
-
-.iroca-preview-detached__title {
-    -unity-font-style: bold;
-    margin: 2px 3px;
-}
+.iroca-preview-detached { flex-shrink: 0; margin: 0 12px 12px 12px; }
+.iroca-preview-detached__title { -unity-font-style: bold; margin: 0 0 4px 0; padding: 0; }
+.iroca-preview-detached__button { margin-top: 8px; }
 
 /* ───── プレビューの見出し(PreviewHeader。本体の列と別ウィンドウの、プレビューの枠の上) ─────
-   1 行目は題名・前後比較/差分表示・元を表示・アバターの色・ズームの組。幅が足りなければ折り返し、ズームの組は右に寄せる。
+   1 行目は見せ方の並びとズームの組。1 行に入らない幅では 2 行にし(--stacked。PreviewHeader.FitRow が決める)、どちらの行も左右の端までそろえる。
    2 行目はモードの行(小さい文字。中身が出入りしても高さを変えない)。 */
 
-.iroca-preview-header {
-    flex-shrink: 0;
-}
+.iroca-preview-header { flex-shrink: 0; padding: 0 12px 8px 12px; }
+.iroca-preview-header__row { flex-direction: row; align-items: center; justify-content: space-between; }
+.iroca-preview-header__zoom { flex-direction: row; align-items: center; flex-shrink: 0; }
+/* 幅は、いちばん大きい倍率の文字に合わせて C# が決める(PreviewHeader.FixZoomLabelWidth)。桁が変わっても隣のボタンが動かない。 */
+.iroca-preview-header__zoom-label { flex-grow: 1; margin: 0; padding: 0; color: var(--iroca-dim); -unity-text-align: middle-left; }
+.iroca-preview-header__zoom-button { margin-left: 8px; padding: 0 9px; }
+.iroca-preview-header--stacked > .iroca-preview-header__row { flex-direction: column; align-items: stretch; }
+.iroca-preview-header--stacked > .iroca-preview-header__row > .iroca-preview-header__zoom { margin-top: 8px; }
 
-.iroca-preview-header__row {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-}
-
-.iroca-preview-header__title {
-    -unity-font-style: bold;
-    margin: 2px 3px;
-    flex-shrink: 0;
-}
-
-.iroca-preview-header__group {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 0;
-    margin: 0;
-}
-
-/* 1 行に並ぶときも、折り返して 2 行目に来たときも右端に寄せる。 */
-.iroca-preview-header__zoom {
-    margin-left: auto;
-}
-
-/* 幅は、いちばん大きい倍率の文字に合わせて C# が決める(PreviewHeader.FixZoomLabelWidth)。桁が変わっても % の位置が動かないよう
-   右に寄せる。 */
-.iroca-preview-header__zoom-label {
-    margin: 0 3px;
-    padding: 0;
-    flex-shrink: 0;
-    -unity-text-align: middle-right;
-}
-
-.iroca-preview-header__button {
-    padding: 1px 6px;
-    margin: 0 1px;
-    flex-shrink: 0;
-}
-
-.iroca-preview-header__button.iroca-preview-header__button--on {
-    background-color: var(--unity-colors-button-background-pressed);
-}
-
-/* 前後比較と差分表示は 1 組のボタン(IMGUI の miniButtonLeft・miniButtonRight)。 */
-.iroca-preview-header__button.iroca-preview-header__toggle--left {
-    margin-right: 0;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-.iroca-preview-header__button.iroca-preview-header__toggle--right {
-    margin-left: 0;
-    border-left-width: 0;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-}
-
-.iroca-preview-header__mode-row {
-    flex-direction: row;
-    align-items: center;
-    min-height: 16px;
-}
-
-/* 小さい文字(IMGUI の miniLabel。ほかの欄の小さい文字と同じ 10px)。狭いときは欠ける(行がプレビューの列より広くならないように)。 */
-.iroca-preview-header__mini {
-    font-size: 10px;
-    margin: 0 3px;
-    padding: 0;
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
+.iroca-preview-header__mode-row { flex-direction: row; align-items: center; margin-top: 8px; min-height: 15px; }
+/* 狭いときは欠ける(行がプレビューの列より広くならないように)。 */
+.iroca-preview-header__mini { font-size: 11px; margin: 0; padding: 0; color: var(--iroca-dim); flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 右の状態(生成中・ソロ表示)は縮めない。左の文と分け合って縮めると、生成中の文が出入りするたびに両方が欠けて戻る。 */
-.iroca-preview-header__status {
-    flex-shrink: 0;
-}
-
+.iroca-preview-header__status { flex-shrink: 0; margin-left: 4px; }
 /* ソロ表示は長いゾーン名で行を埋めないように、半分までで欠けさせる(全文はツールチップ)。 */
-.iroca-preview-header__solo {
-    max-width: 50%;
-}
-
-.iroca-preview-header__spacer {
-    flex-grow: 1;
-}
-
+.iroca-preview-header__solo { max-width: 50%; }
+.iroca-preview-header__spacer { flex-grow: 1; }
 /* 生成中の印(Unity の「更新」のアイコン。文字の印は UI Toolkit の書体に無い)。 */
-.iroca-preview-header__generating-icon {
-    width: 12px;
-    height: 12px;
-    flex-shrink: 0;
-}
-
+.iroca-preview-header__generating-icon { width: 12px; height: 12px; flex-shrink: 0; }
 /* Scene でクリックした所が別のテクスチャだった案内。後ろの薄い色は C# が IrocaColors.SceneOtherNotice で敷く。 */
-.iroca-preview-header__scene-other {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 1;
-    min-width: 0;
-}
-
+.iroca-preview-header__scene-other { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; }
 /* 「開く」は押せると分かるボタンの枠で、高さは小さい文字の行に収める(行が高くなるとプレビューの枠が跳ねる)。 */
-.iroca-preview-header__button.iroca-preview-header__scene-open {
-    font-size: 10px;
-    -unity-font-style: bold;
-    height: 15px;
-    padding: 0 8px;
-    margin: 0 4px;
-}
+.iroca-preview-header__scene-open { font-size: 11px; -unity-font-style: bold; height: 15px; padding: 0 8px; margin: 0 4px; }
+
+/* プレビューの別ウィンドウ。 */
+.iroca-preview-window__header { padding-top: 12px; }
+.iroca-preview-window__image { flex-grow: 1; background-color: var(--iroca-stage); }
 
 /* ───── 太字の要素は主のフォントを分ける(Unity 2022.3 の不具合 UUM-74353 を避ける) ─────
    2022.3 の UI Toolkit は、主のフォント(Inter)に無い字を代替のフォントから引いた結果を、太さを区別せずに主のフォントへ
@@ -1168,21 +500,14 @@
    2022.3 と同じ見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
    太字の規則を足すときは、ここにも足し、クラスは C# で AddBoldClass で付ける(IrocaFonts.cs。Windows では日本語の字を
    Meiryo UI に替えた主のフォントを、普通と太字で分けてインラインで付ける。ここの規則が使われるのは Mac・Linux)。 */
-.iroca-texture-row__heading,
 .iroca-empty__title,
-.iroca-export__heading,
 .iroca-brush__heading,
 .iroca-inspector__caption--bold,
 .iroca-inspector__recipe-name,
-.iroca-zones__title,
 .iroca-zones__ghost-name,
 .iroca-zone-card__group,
-.iroca-processing__title,
-.iroca-mask__title,
-.iroca-presets__title,
 .iroca-presets__group-title,
 .iroca-preview-detached__title,
-.iroca-preview-header__title,
 .iroca-preview-header__scene-open {
     -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-SemiBold SDF.asset");
 }

@@ -22,9 +22,6 @@ namespace Iroca {
     internal sealed class IrocaPreviewWindow : EditorWindow {
         [SerializeField] private IrocaWindow _host;
 
-        // 縦オーバーフロー用の外側スクロール（本体の右カラムと同じ構成）。
-        [System.NonSerialized] private Vector2 _scrollPos;
-
         // 開閉判定のキャッシュ。IsOpen は本体の欄の描画から毎イベント呼ばれるため、
         // 探索(FindObjectsOfTypeAll=ロード済み全オブジェクト走査)を毎フレーム走らせない。
         // ウィンドウが作られるとき(新規作成・レイアウト復元・ドメインリロード)は必ず OnEnable が
@@ -79,7 +76,7 @@ namespace Iroca {
                 utility: false, title: Localization.PreviewWindowTitle, focus: true);
             win._host = host;
             // 全体表示(100%)の画像が小さくなりすぎない下限。プレビューはウィンドウの大きさに合わせて
-            // 拡大縮小するので、これより小さくても崩れはしない(枠は MinViewportHeight で止まる)。
+            // 拡大縮小するので、これより小さくても崩れはしない。
             win.minSize = new Vector2(320, 320);
             win.Show();
         }
@@ -168,6 +165,7 @@ namespace Iroca {
         private void TickHeader() {
             RefreshTitle();
             RefreshJobBar();
+            IrocaStyles.SyncTheme(rootVisualElement);
             if (_header == null || _host == null) {
                 return;
             }
@@ -199,11 +197,13 @@ namespace Iroca {
 
         private void CreateGUI() {
             rootVisualElement.Clear();
+            IrocaStyles.AddThemeSheet(rootVisualElement);
             IrocaStyles.AddWindowSheet(rootVisualElement);
             _header = new PreviewHeader("iroca-preview-window-header", ResolveHost, () => true);
+            _header.AddToClassList("iroca-preview-window__header");
             rootVisualElement.Add(_header);
             _gui = new IMGUIContainer(DrawGUI) { name = "iroca-preview-window" };
-            _gui.style.flexGrow = 1f;
+            _gui.AddToClassList("iroca-preview-window__image");
             // マウスがウィンドウから出たら、スポイトの見本・ブラシのカーソルを消す(本体の殻のプレビューの欄と同じ)。
             _gui.RegisterCallback<MouseLeaveEvent>(_ => {
                 if (_host != null) {
@@ -253,19 +253,10 @@ namespace Iroca {
             // エクスポート中・手動の自動調整中は本体と同じく操作を止める。ここを開けておくと
             // 本体が固まっている間にプレビュー上のペイント/スポイトだけ通ってしまう。
             using (new EditorGUI.DisabledScope(host.IsJobBlockingUI)) {
-                GUILayout.BeginArea(new Rect(0f, 0f, r.width, r.height));
-                // 横バーは描かない(GUIStyle.none)。この外側 ScrollView は縦オーバーフロー専用で、
-                // 横スクロールは内側プレビューに任せる（本体の右カラムと同じ理由）。
-                _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos,
-                    false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
-                    GUILayout.ExpandHeight(true));
-
-                preview.availableColumnHeight = r.height;
-                preview.availableColumnWidth = r.width;
+                // 浮かぶ道具は本体の「広げる」にだけある。
+                preview.SetCover(0f, 0f, 0f, 0f);
+                preview.SetFrame(r.size, _gui.worldBound.position);
                 preview.Draw();
-
-                EditorGUILayout.EndScrollView();
-                GUILayout.EndArea();
             }
         }
 

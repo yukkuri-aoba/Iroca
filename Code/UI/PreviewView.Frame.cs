@@ -1,0 +1,391 @@
+// Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
+// Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using UnityEditor;
+using UnityEngine;
+
+namespace Iroca {
+    /// <summary>プレビューの見せ方。どれか 1 つ。</summary>
+    internal enum PreviewMode {
+        /// <summary>色を替えた結果だけ。</summary>
+        Result,
+        /// <summary>線の左に元、右に結果(線を動かして見比べる)。</summary>
+        Split,
+        /// <summary>元と結果を横に並べる。</summary>
+        Side,
+        /// <summary>変わっていない所を暗い灰色にする。</summary>
+        Diff,
+        /// <summary>元の画像。</summary>
+        Original,
+    }
+
+    // PreviewView: 枠の中のどこに画像を置くか(大きさ・位置・浮かぶ道具を避ける・滑る動き)と、見せ方の切り替え、線での前後比較。
+    //
+    // スクロールビューは使わない。画像は枠の中に置いた矩形で、ドラッグ・2 本指のスクロールで動かし、画像の端が枠の余白に来る所で止める
+    // (枠の外へ出し切れない)。座標はどれも枠の左上を原点にする。
+    internal partial class PreviewView {
+        // ── 見せ方 ────────────────────────────────────────
+
+        // comparisonMode(横並び)と diffMode は前からある保存名。どちらでもなく下の 2 つも無ければ結果だけ。
+        public bool splitMode;
+        public bool originalMode;
+        /// <summary>前後比較の線の位置(画像の見えている幅の中の割合)。</summary>
+        public float split = 0.5f;
+
+        /// <summary>いまの見せ方。</summary>
+        internal PreviewMode Mode => comparisonMode ? PreviewMode.Side : diffMode ? PreviewMode.Diff
+            : splitMode ? PreviewMode.Split : originalMode ? PreviewMode.Original : PreviewMode.Result;
+
+        /// <summary>
+        /// 見せ方を替える。横並びとの行き来では、画像を前の場所から滑らせる(どの画像がどこへ移ったかを見失わないように)。ほかは、
+        /// 見比べられるように一瞬で替える。
+        /// </summary>
+        internal void SetMode(PreviewMode mode) {
+            var before = Mode;
+            if (mode == before) {
+                return;
+            }
+            bool sideChanges = before == PreviewMode.Side || mode == PreviewMode.Side;
+            if (sideChanges) {
+                Glide();
+            }
+            comparisonMode = mode == PreviewMode.Side;
+            diffMode = mode == PreviewMode.Diff;
+            splitMode = mode == PreviewMode.Split;
+            originalMode = mode == PreviewMode.Original;
+            if (sideChanges || mode == PreviewMode.Split) {
+                // 画像の並び(位置)か、拡大表示に要る切り出し(変更前)が変わる。
+                DetailView.OnViewMoved();
+            }
+            _host.RequestRepaint();
+        }
+
+        // 変更前の画像がまだ無い間は、横並び・線での比較は結果だけを描く。
+        private bool SideNow => comparisonMode && rawPreviewTexture != null;
+        private bool SplitNow => splitMode && rawPreviewTexture != null;
+
+        // ── 画像の場所 ──────────────────────────────────────
+
+        /// <summary>画像のまわりの余白(ウィンドウのほかの余白と同じ)。</summary>
+        internal const float FrameMargin = 12f;
+
+        // 枠の大きさ(プレビューの欄の大きさ)と、枠の左上のウィンドウの中での位置(滑る動きの始まりを、欄が動いても同じ場所から始めるため)。
+        [System.NonSerialized] private Vector2 _frameSize;
+        [System.NonSerialized] private Vector2 _frameOrigin;
+        // 浮かぶ道具が覆っている幅(左・上・右・下)。右と下は画像を重ねない大きさにし、左と上は、避けて置けるときだけ避ける。
+        [System.NonSerialized] private Vector4 _cover;
+        // 画像を、基準の位置(空きの真ん中)からずらした量。
+        [System.NonSerialized] private Vector2 _pan;
+
+        /// <summary>プレビューの欄の大きさと、ウィンドウの中での位置を渡す(描く前に毎回)。</summary>
+        internal void SetFrame(Vector2 size, Vector2 origin) {
+            _frameSize = size;
+            _frameOrigin = origin;
+        }
+
+        /// <summary>浮かぶ道具が覆っている幅を渡す(変わったら true)。</summary>
+        internal bool SetCover(float left, float top, float right, float bottom) {
+            var v = new Vector4(left, top, right, bottom);
+            if (v == _cover) {
+                return false;
+            }
+            _cover = v;
+            return true;
+        }
+
+        private Rect Frame => new Rect(Vector2.zero, _frameSize);
+
+        // 横並びは、右の道具の分を除いた幅を半分ずつ使う。
+        private float LeftPaneWidth => SideNow ? Mathf.Floor((_frameSize.x - _cover.z) * 0.5f) : 0f;
+
+        // 変更後の画像を見せる範囲(横並びでは右の半分)。入力も、この外では受けない。
+        private Rect MainPane => new Rect(LeftPaneWidth, 0f, _frameSize.x - LeftPaneWidth, _frameSize.y);
+        private Rect LeftPane => new Rect(0f, 0f, LeftPaneWidth, _frameSize.y);
+
+        // 画像 1 枚に使える枠の幅。
+        private float PaneWidth => SideNow ? LeftPaneWidth : _frameSize.x;
+
+        /// <summary>全体表示(ズーム 100%)の倍率。右と下の道具と余白を除いた所に、画像全体が収まる最大の倍率。</summary>
+        private float ComputeFitScale(int texW, int texH) {
+            if (texW <= 0 || texH <= 0) {
+                return 1f;
+            }
+            float right = SideNow ? 0f : _cover.z;
+            float w = PaneWidth - right - FrameMargin * 2f, h = _frameSize.y - _cover.w - FrameMargin * 2f;
+            return Mathf.Max(MinFitScale, Mathf.Min(w / texW, h / texH));
+        }
+
+        /// <summary>
+        /// 1 つの向きの、画像の始まりの位置(基準の位置から <paramref name="pan"/> だけずらす。動ける範囲へ収めて返す)。
+        /// 画像が、道具に覆われていない所(空き)より小さければ、空きの真ん中に固定する。大きければ、枠の真ん中を基準に、両端が空きの端に来る
+        /// 所までしか動かせない。どちらの場合も画像が枠の外へ出ることは無く、大きさが変わっても位置は飛ばない。
+        /// </summary>
+        internal static float Place(float size, float view, float coverStart, float coverEnd, ref float pan) {
+            float a = coverStart + FrameMargin, b = view - coverEnd - FrameMargin - size;
+            if (a <= b) {
+                pan = 0f;
+                return (a + b) * 0.5f;
+            }
+            float home = Mathf.Clamp((view - size) * 0.5f, b, a);
+            pan = Mathf.Clamp(home + pan, b, a) - home;
+            return home + pan;
+        }
+
+        /// <summary>
+        /// 画像の矩形(横並びでは左の画像。右の画像は <see cref="LeftPaneWidth"/> だけ右)。<paramref name="pan"/> は動ける範囲へ収める。
+        /// </summary>
+        private Rect ImageRect(float zoom, ref Vector2 pan) {
+            float w = previewTexture.width * zoom * _fitScale, h = previewTexture.height * zoom * _fitScale;
+            float x = Place(w, PaneWidth, _cover.x, SideNow ? 0f : _cover.z, ref pan.x);
+            float y = Place(h, _frameSize.y, _cover.y, _cover.w, ref pan.y);
+            return new Rect(x, y, w, h);
+        }
+
+        // 画像が枠に収まっていない(動かせる)か。
+        private bool Overflows(Rect image) =>
+            image.width > PaneWidth - _cover.x - (SideNow ? 0f : _cover.z) - FrameMargin * 2f + 0.5f
+            || image.height > _frameSize.y - _cover.y - _cover.w - FrameMargin * 2f + 0.5f;
+
+        /// <summary>
+        /// 全体表示の倍率を枠の大きさに合わせて更新する。倍率が変わったとき(ウィンドウの大きさ・見せ方・道具の出し入れ)は、見ていた位置を
+        /// 保つようにずらした量を同じ比で伸縮し、拡大表示を新しい倍率で作り直させる。
+        /// </summary>
+        private void UpdateFitScale() {
+            float fit = ComputeFitScale(previewTexture.width, previewTexture.height);
+            if (Mathf.Abs(fit - _fitScale) <= 1e-4f) {
+                return;
+            }
+            _pan *= fit / _fitScale;
+            _fitScale = fit;
+            DetailView.MarkViewChanged();
+        }
+
+        /// <summary>画像をずらす(動ける範囲の端の先へは動かさない)。動いたら true。</summary>
+        private bool PanBy(Vector2 by) {
+            var pan = _pan + by;
+            ImageRect(previewZoom, ref pan);
+            if ((pan - _pan).sqrMagnitude < 1e-4f) {
+                return false;
+            }
+            _pan = pan;
+            DetailView.OnViewMoved();
+            _host.RequestPreviewRepaint();
+            return true;
+        }
+
+        /// <summary>
+        /// 高さ <paramref name="columnHeight"/> の列で、正方形の画像を高さいっぱいに全体表示するのに要る列の幅。ホストはこれを目安に
+        /// 左右の列を分け、横に広いウィンドウで画像が幅で頭打ちになって下が空くのを防ぐ(2026-11-18)。<paramref name="chromeAbove"/> は
+        /// 画像の枠以外(見出しと、仕上がりの列の見出し)の高さ。まだ配置されていなければ(0 以下)0 を返す。テクスチャの縦横比は見ない
+        /// (切り替えるたびに設定列の幅が動かないように)。
+        /// </summary>
+        internal static float ColumnWidthForSquareFit(float columnHeight, float chromeAbove)
+            => columnHeight <= 0f || chromeAbove <= 0f ? 0f : Mathf.Max(0f, columnHeight - chromeAbove);
+
+        /// <summary>
+        /// 高さ <paramref name="columnHeight"/>・幅 <paramref name="columnWidth"/> の列で、正方形の画像を全体表示したときの辺を、高さで
+        /// 決まる辺と幅で決まる辺に分けて返す(下限で丸めない)。
+        /// </summary>
+        internal static void SquareFitSides(float columnHeight, float columnWidth, float chromeAbove, out float byHeight, out float byWidth) {
+            byHeight = columnHeight - chromeAbove - FrameMargin * 2f;
+            byWidth = columnWidth - FrameMargin * 2f;
+        }
+
+        // ── 滑る動き(「広げる」・横並び・ズームのリセット) ───────────────────
+
+        private const double GlideSeconds = 0.2;
+        // 1 コマで進める上限と、1 回の動きで抑えてよい合計(IrocaTween と同じ考え方)。
+        private const double GlideStep = 0.034, GlideSpare = 0.08;
+        // 動きの始まりと、最後に描いた場所(ウィンドウの座標)。
+        [System.NonSerialized] private Rect _glideMain, _glideLeft, _shownMain, _shownLeft;
+        [System.NonSerialized] private float _glideLeftPane, _shownLeftPane;
+        [System.NonSerialized] private double _glideT = 1.0, _glideAt, _glideLeftOver;
+
+        /// <summary>いま見えている場所から、次の場所まで滑らせる。並べ替えの直前に呼ぶ。</summary>
+        internal void Glide() {
+            if (!HasFrameForCurrentTexture || _shownMain.width <= 0f) {
+                return;
+            }
+            bool side = _shownLeftPane > 0.5f;
+            _glideMain = _shownMain;
+            // 1 枚から 2 枚へ分かれるときは、同じ場所から左右へ分かれる。
+            _glideLeft = side ? _shownLeft : _shownMain;
+            _glideLeftPane = _shownLeftPane;
+            _glideT = 0.0;
+            _glideAt = -1.0;
+            _glideLeftOver = GlideSpare;
+        }
+
+        private void StopGlide() => _glideT = 1.0;
+
+        // 動きを進める(描く前に 1 回)。途中なら次のコマも頼む。
+        private void TickGlide() {
+            if (_glideT >= 1.0) {
+                return;
+            }
+            double now = EditorApplication.timeSinceStartup;
+            if (_glideAt >= 0.0) {
+                double dt = now - _glideAt;
+                double cut = System.Math.Min(System.Math.Max(0.0, dt - GlideStep), _glideLeftOver);
+                _glideLeftOver -= cut;
+                _glideT = System.Math.Min(1.0, _glideT + (dt - cut) / GlideSeconds);
+            }
+            _glideAt = now;
+            _host.RequestPreviewRepaint();
+        }
+
+        private float GlideK => 1f - Mathf.Pow(1f - (float)_glideT, 3f);
+
+        // 描く矩形(動いている間は、始まりの場所との間)。描いた場所はウィンドウの座標で覚えておく。
+        private void GlideRects(ref Rect main, ref Rect left, ref float leftPane) {
+            if (_glideT < 1.0) {
+                float k = GlideK;
+                main = IrocaParts.Lerp(Shift(_glideMain, -_frameOrigin), main, k);
+                left = IrocaParts.Lerp(Shift(_glideLeft, -_frameOrigin), left, k);
+                leftPane = Mathf.Lerp(_glideLeftPane, leftPane, k);
+            }
+            if (Event.current.type == EventType.Repaint) {
+                _shownMain = Shift(main, _frameOrigin);
+                _shownLeft = Shift(left, _frameOrigin);
+                _shownLeftPane = leftPane;
+            }
+        }
+
+        private static Rect Shift(Rect r, Vector2 by) {
+            r.position += by;
+            return r;
+        }
+
+        // ── 線での前後比較 ───────────────────────────────────
+
+        /// <summary>線をつかんでいるか(浮かぶ道具は、その間だけ薄くする)。</summary>
+        internal bool HoldingSplit { get; private set; }
+
+        private const float SplitHitHalf = 9f, SplitTagWidth = 96f, SplitTagHeight = 28f, SplitArrowHalf = 9f;
+
+        // 線の位置。画像の見えている幅の中の割合なので、拡大しても線はいつも画面の中にある。画素の境目にそろえる(切り抜きの端と合わせる)。
+        private float SplitX(Rect image) {
+            SplitSpan(image, out float left, out float right);
+            return Mathf.Round(Mathf.Lerp(left, right, split) * _pixelsPerPoint) / _pixelsPerPoint;
+        }
+
+        private void SplitSpan(Rect image, out float left, out float right) {
+            left = Mathf.Max(image.x, 0f);
+            right = Mathf.Max(left + 1f, Mathf.Min(image.xMax, _frameSize.x));
+        }
+
+        private Rect SplitTag(Rect image) {
+            float top = Mathf.Max(image.y, 0f), bottom = Mathf.Min(image.yMax, _frameSize.y);
+            return new Rect(SplitX(image) - SplitTagWidth * 0.5f, (top + bottom - SplitTagHeight) * 0.5f, SplitTagWidth, SplitTagHeight);
+        }
+
+        private Rect SplitHit(Rect image) => Rect.MinMaxRect(SplitX(image) - SplitHitHalf, Mathf.Max(image.y, 0f),
+            SplitX(image) + SplitHitHalf, Mathf.Min(image.yMax, _frameSize.y));
+
+        /// <summary>線の入力。ほかの道具より先に受ける(線の上では、塗る・パンより線を動かす)。</summary>
+        private void HandleSplitInput(Rect image) {
+            var e = Event.current;
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            bool over = SplitNow && (SplitTag(image).Contains(e.mousePosition) || SplitHit(image).Contains(e.mousePosition));
+            switch (e.GetTypeForControl(id)) {
+                case EventType.MouseDown:
+                    if (over && e.button == 0 && !e.alt) {
+                        GUIUtility.hotControl = id;
+                        HoldingSplit = true;
+                        _host.OnSplitHoldChanged();
+                        e.Use();
+                    }
+                    break;
+                case EventType.MouseDrag:
+                    if (GUIUtility.hotControl == id) {
+                        SplitSpan(image, out float left, out float right);
+                        split = Mathf.Clamp01((e.mousePosition.x - left) / (right - left));
+                        _host.RequestPreviewRepaint();
+                        e.Use();
+                    }
+                    break;
+                case EventType.MouseUp:
+                    if (GUIUtility.hotControl == id) {
+                        GUIUtility.hotControl = 0;
+                        EndSplitHold();
+                        e.Use();
+                    }
+                    break;
+                case EventType.Repaint:
+                    // つかんだまま、離した知らせが来なかった(別のウィンドウが前に出たなど)。
+                    if (HoldingSplit && GUIUtility.hotControl != id) {
+                        EndSplitHold();
+                    }
+                    if (SplitNow) {
+                        EditorGUIUtility.AddCursorRect(SplitHit(image), MouseCursor.ResizeHorizontal);
+                        EditorGUIUtility.AddCursorRect(SplitTag(image), MouseCursor.ResizeHorizontal);
+                    }
+                    break;
+            }
+        }
+
+        // カーソルが、変更後(横並びでは右の半分)・変更前(左の半分)の画像の見えている所の上にあるか。画像は枠や自分の半分より大きいことがある。
+        private bool OverMain(Rect image, Vector2 mouse) => image.Contains(mouse) && MainPane.Contains(mouse);
+        private bool OverBefore(Rect image, Vector2 mouse) => image.width > 0f && image.Contains(mouse) && LeftPane.Contains(mouse);
+
+        private void EndSplitHold() {
+            HoldingSplit = false;
+            _host.OnSplitHoldChanged();
+        }
+
+        // 線と札。白い線を暗い線ではさむ(白い布の上でも黒い布の上でも見える)。
+        private void DrawSplitLine(Rect image) {
+            float x = SplitX(image), top = Mathf.Max(image.y, 0f), h = Mathf.Min(image.yMax, _frameSize.y) - top;
+            EditorGUI.DrawRect(new Rect(x - 2f, top, 4f, h), IrocaColors.MarkOutline);
+            EditorGUI.DrawRect(new Rect(x - 1f, top, 2f, h), Color.white);
+            var tag = SplitTag(image);
+            DrawPlate(tag);
+            var c = tag.center;
+            // 真ん中の矢印の左右に 1 つずつ。
+            float side = tag.width * 0.5f - SplitArrowHalf;
+            GUI.Label(new Rect(tag.x, tag.y, side, tag.height), Localization.SplitTagBefore, ChipStyle);
+            GUI.Label(new Rect(c.x + SplitArrowHalf, tag.y, side, tag.height), Localization.SplitTagAfter, ChipStyle);
+            var prev = Handles.color;
+            Handles.color = IrocaColors.Ink;
+            Handles.DrawAAPolyLine(2f, new Vector3(c.x - 3f, c.y - 4f), new Vector3(c.x - 7f, c.y), new Vector3(c.x - 3f, c.y + 4f));
+            Handles.DrawAAPolyLine(2f, new Vector3(c.x + 3f, c.y - 4f), new Vector3(c.x + 7f, c.y), new Vector3(c.x + 3f, c.y + 4f));
+            Handles.color = prev;
+        }
+
+        // 横並びの札(変更前・変更後)。見えている画像の左下の角の内側に置く(上の左端には「広げる」の設定が浮かぶ)。
+        private void DrawCaption(Rect image, Rect pane, string text) {
+            var size = ChipStyle.CalcSize(TempContent.Of(text, ""));
+            float left = Mathf.Max(image.x, pane.x) + 8f, bottom = Mathf.Min(image.yMax, _frameSize.y - _cover.w) - 8f;
+            var r = new Rect(left, bottom - 24f, size.x + 16f, 24f);
+            DrawPlate(r);
+            GUI.Label(r, text, ChipStyle);
+        }
+
+        // 札の地(浮かぶ板と同じ地・枠・角の丸み)。
+        private static void DrawPlate(Rect r) {
+            float radius = EditorGUIUtility.isProSkin ? 6f : 2f;
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Panel, 0f, radius);
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Line, 1f, radius);
+        }
+
+        private static GUIStyle s_messageStyle;
+        private static GUIStyle MessageStyle {
+            get {
+                s_messageStyle ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, wordWrap = true };
+                s_messageStyle.normal.textColor = s_messageStyle.hover.textColor = IrocaColors.Dim;
+                return s_messageStyle;
+            }
+        }
+
+        private static GUIStyle s_chipStyle;
+        private static GUIStyle ChipStyle {
+            get {
+                s_chipStyle ??= new GUIStyle(EditorStyles.label) {
+                    alignment = TextAnchor.MiddleCenter, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0),
+                };
+                // 色はスキンで変わる(途中で切り替えられる)ので毎回入れる。
+                s_chipStyle.normal.textColor = s_chipStyle.hover.textColor = IrocaColors.Ink;
+                return s_chipStyle;
+            }
+        }
+    }
+}

@@ -18,9 +18,7 @@ namespace Iroca {
     //
     // AI(Sentis とモデル)の知らせと導入の案内は AiAlertsView・AiSetupView(段 5b。出す条件と押したときの入口は MaskSuggestSection)。
     public partial class IrocaWindow {
-        [System.NonSerialized] private VisualElement _topSection, _textureRow;
-        [System.NonSerialized] private ObjectField _textureField;
-        [System.NonSerialized] private Button _closeTextureButton;
+        [System.NonSerialized] private VisualElement _topSection;
         [System.NonSerialized] private VisualElement _emptyState;
         [System.NonSerialized] private Label _emptyTitle, _emptySteps, _nextStepLabel;
         [System.NonSerialized] private NoticeView _nSaveFailed, _nLoadFailed, _nMaskUndoTooOld, _nUnbound, _nSourceLocked,
@@ -40,29 +38,6 @@ namespace Iroca {
             _topSection = new VisualElement { name = "iroca-top" };
             _topSection.AddToClassList("iroca-window__top");
             _topSection.AddToClassList("iroca-top");
-
-            // テクスチャ欄。見出し「① 元テクスチャ」を欄のラベルにして 1 行にする。開いているときは右端に「閉じる」を置く。
-            var row = new VisualElement { name = "iroca-texture-row" };
-            row.AddToClassList("iroca-texture-row");
-            _textureField = new ObjectField { name = "iroca-texture-field", objectType = typeof(Texture2D), allowSceneObjects = false };
-            _textureField.AddToClassList("iroca-texture-row__field");
-            _textureField.labelElement.AddBoldClass("iroca-texture-row__heading");
-            _textureField.RegisterValueChangedCallback(e => {
-                var tex = e.newValue as Texture2D;
-                if (tex != (_pendingSourceTextureSet ? _pendingSourceTexture : SourceTexture)) {
-                    // 切り替えは次の Layout(ほかの欄は IMGUI で、描いている途中に編集内容を替えない)。
-                    RequestSourceTextureSwitch(tex);
-                    RequestRepaint();
-                }
-            });
-            row.Add(_textureField);
-            _closeTextureButton = new Button(() => {
-                RequestSourceTextureSwitch(null);
-                RequestRepaint();
-            }) { name = "iroca-texture-close" };
-            row.Add(_closeTextureButton);
-            _topSection.Add(row);
-            _textureRow = row;
 
             // 空の状態(何も開いていないウィンドウ): 何をするウィンドウかと、最初にすること。
             _emptyState = new VisualElement { name = "iroca-empty" };
@@ -213,23 +188,6 @@ namespace Iroca {
                 return;
             }
             bool noTexture = SourceTexture == null;
-
-            // テクスチャ欄。
-            var shownTex = _pendingSourceTextureSet ? _pendingSourceTexture : SourceTexture;
-            if (_textureField.value != shownTex) {
-                _textureField.SetValueWithoutNotify(shownTex);
-            }
-            // 済んだ手順に ✓ を付ける。
-            string heading = Localization.StepPrefixTexture + Localization.SourceTexture
-                             + (StepTextureDone ? Localization.StepDoneMark : "");
-            if (_textureField.label != heading) {
-                _textureField.label = heading;
-            }
-            // 狭いウィンドウでは長い名前が欄の中で切れるので、パスの全文をツールチップの 1 行目に出す。
-            SetTooltip(_textureField, _textureTip.Text(shownTex, Localization.TextureTooltip));
-            NoticeView.SetDisplay(_closeTextureButton, shownTex != null);
-            SetText(_closeTextureButton, Localization.CloseTexture);
-            SetTooltip(_closeTextureButton, Localization.CloseTextureTooltip);
 
             NoticeView.SetDisplay(_emptyState, noTexture);
             if (noTexture) {
@@ -546,7 +504,7 @@ namespace Iroca {
             if (!_shellBuilt) {
                 return;
             }
-            float header = _toolbar != null && !float.IsNaN(_toolbar.layout.height) ? _toolbar.layout.height : 0f;
+            float header = _head != null && !float.IsNaN(_head.layout.height) ? _head.layout.height : 0f;
             float top = _topSection.layout.height;
             if (float.IsNaN(top)) {
                 return;

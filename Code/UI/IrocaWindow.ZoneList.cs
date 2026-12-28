@@ -12,8 +12,6 @@ namespace Iroca {
     // hotControl・GUILayout に頼らない。どの入口も、文書を書く前に Undo を記録し、編集を知らせ(NotifyChanged)、UI の版を進める
     // (RequestRepaint。殻が欄へ写し直し、プレビューと別ウィンドウが描き直す)。
     public partial class IrocaWindow {
-        [SerializeField] private bool zonesFoldout = true;
-
         // ゾーンの欄(殻を組むときに作る。CreateGUI を呼ばないテストでは null)。
         [System.NonSerialized] private ZoneListSection _zoneSection;
 
@@ -23,20 +21,22 @@ namespace Iroca {
         private Color _pendingNewZoneColor;
         private Vector2 _pendingNewZoneUV;
 
-        /// <summary>ゾーンの欄を開いているか(畳むと中のカードを描かない)。</summary>
-        internal bool ZonesFoldout {
-            get => zonesFoldout;
-            set {
-                if (zonesFoldout == value) {
-                    return;
-                }
-                zonesFoldout = value;
-                // 畳んだら、掴んでいるゾーンは離す処理を通らない。
-                if (!value) {
-                    CancelZoneDrag();
-                }
-                RequestRepaint();
+        /// <summary>
+        /// 「仕上がりから選ぶ」の色を、直しているゾーンの変更先にする。縮小画はそのゾーンを塗った仕上がりを見せているので、オフのゾーンは
+        /// オンにする。取り消し(Undo)は 1 回で両方が戻る。
+        /// </summary>
+        internal void ChooseCandidate(Color color) {
+            int index = CurrentZoneIndex;
+            if (index < 0 || index >= zones.Count) {
+                return;
             }
+            var zone = zones[index];
+            int group = Undo.GetCurrentGroup();
+            SetZoneTargetFromField(zone, color);
+            if (!zones[index].enabled) {
+                WriteZone(zones[index], z => z.enabled = true);
+            }
+            Undo.CollapseUndoOperations(group);
         }
 
         // 「いま直しているゾーン」= マスクの編集対象(_maskView.activeMaskTarget)。ブラシと、どのゾーンも塗って

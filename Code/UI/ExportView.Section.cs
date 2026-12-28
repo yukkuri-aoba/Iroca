@@ -6,8 +6,8 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // 書き出し欄(UI Toolkit。docs/ui-toolkit-migration.md の段 2)。ウィンドウの下端に固定で出続けるので、行を少なくする(2026-11-18):
-    // 見出しは主の操作のボタンの行のラベルにし、テクスチャへの書き出しの設定は 2 行にまとめる。
+    // ウィンドウの下の帯(登録と書き出し。UI Toolkit。docs/ui-toolkit-migration.md の段 2)。いつも出続けるので、ふだんは 1 行だけにする:
+    // 主の操作のボタンと、押すと設定の板を浮かべる「テクスチャとして書き出す」。
     //
     // 要素は BuildSection で一度だけ組み、状態は RefreshSection で写す(SetValueWithoutNotify。前と同じなら触らない)。
     // 値を書くのは要素の変更のコールバックから、このクラスのフィールド(ウィンドウに保存される)へ。
@@ -17,76 +17,31 @@ namespace Iroca {
         // いつもある行(SteadyHeight)。
         [System.NonSerialized] private readonly System.Collections.Generic.List<VisualElement> _steadyRows =
             new System.Collections.Generic.List<VisualElement>();
-        [System.NonSerialized] private Label _heading;
-        [System.NonSerialized] private Button _primary;
-        [System.NonSerialized] private Foldout _textureFoldout;
-        [System.NonSerialized] private Button _applyAndSaveInFoldout;
+        [System.NonSerialized] private Label _note;
+        [System.NonSerialized] private Button _register, _export, _applyAndSave;
+        [System.NonSerialized] private VisualElement _footRow;
+        // 書き出しの設定の板(画像の右下に浮かべる)と、その出し入れ。
+        [System.NonSerialized] private VisualElement _board;
+        [System.NonSerialized] private FloatFade _boardFade;
+        [System.NonSerialized] private bool _boardOpen;
         [System.NonSerialized] private Toggle _saveAsNewToggle, _inheritToggle, _shadowMatchToggle;
         [System.NonSerialized] private TextField _fileNameField;
         [System.NonSerialized] private Label _savedNameLabel;
         [System.NonSerialized] private Button _openFolderButton, _revealButton;
         [System.NonSerialized] private HelpBox _boundUnreadable, _exportUsersHint;
         [System.NonSerialized] private ObjectField _boundRecipeField;
-        [System.NonSerialized] private NoticeView _ndmfNotice, _errorNotice;
+        [System.NonSerialized] private NoticeView _errorNotice;
         // 欄ごと押せない理由(テクスチャが無い・ジョブ中)。押せるときは null。写すときに入れ、どの要素のツールチップにもこれを出す。
         [System.NonSerialized] private string _blockedReason;
         [System.NonSerialized] private readonly IrocaWindow.PathTooltip _boundRecipeTip = new IrocaWindow.PathTooltip();
 
-        /// <summary>欄の要素の木を組む(ウィンドウの殻の CreateGUI から)。状態は <see cref="RefreshSection"/> で写す。</summary>
+        /// <summary>下の帯の要素の木を組む(ウィンドウの殻の CreateGUI から)。状態は <see cref="RefreshSection"/> で写す。</summary>
         internal VisualElement BuildSection() {
             _section = new VisualElement { name = "iroca-export" };
             _section.AddToClassList("iroca-window__export");
             _section.AddToClassList("iroca-export");
 
-            // テクスチャが無いときに無効にする範囲(直近のエラーは外に置く。テクスチャを閉じた後も「閉じる」を押せるように)。
-            _mainGroup = new VisualElement { name = "iroca-export-main" };
-            _section.Add(_mainGroup);
-
-            // 見出しと主の操作(NDMF があれば非破壊の登録、無ければ適用して保存)の行。
-            var primaryRow = Row("iroca-export-primary-row");
-            primaryRow.AddToClassList("iroca-export__primary-row");
-            _heading = new Label();
-            _heading.AddBoldClass("iroca-export__heading");
-            _heading.AddToClassList("iroca-export__label-column");
-            primaryRow.Add(_heading);
-            _primary = new Button(OnPrimaryClicked) { name = "iroca-export-primary" };
-            _primary.AddToClassList("iroca-export__primary");
-            ElideText(_primary);
-            primaryRow.Add(_primary);
-            _mainGroup.Add(primaryRow);
-            _steadyRows.Clear();
-            _steadyRows.Add(primaryRow);
-
-#if IROCA_NDMF_PRESENT
-            // 非破壊(NDMF)が主: 元のテクスチャを書き換えず、アバターのビルド時にだけ差し替える。
-            // テクスチャへの書き出しは、配布する衣装や NDMF を使わない場面のために畳んで残す。
-            AddRegisterDetails(_mainGroup);
-            _textureFoldout = new Foldout { name = "iroca-export-texture-foldout" };
-            _textureFoldout.contentContainer.AddToClassList("iroca-export__content");
-            _textureFoldout.RegisterValueChangedCallback(e => {
-                if (e.target == _textureFoldout) {
-                    textureExportFoldout = e.newValue;
-                }
-            });
-            AddTextureExportOptions(_textureFoldout);
-            _applyAndSaveInFoldout = new Button(ApplyRecolor) { name = "iroca-export-apply" };
-            ElideText(_applyAndSaveInFoldout);
-            _textureFoldout.Add(_applyAndSaveInFoldout);
-            _mainGroup.Add(_textureFoldout);
-            _steadyRows.Add(_textureFoldout.Q<Toggle>(className: Foldout.toggleUssClassName));
-#else
-            AddTextureExportOptions(_mainGroup);
-            _steadyRows.Add(_mainGroup.Q<VisualElement>("iroca-export-file-row"));
-            _steadyRows.Add(_mainGroup.Q<VisualElement>("iroca-export-import-row"));
-            // NDMF が無いので非破壊の登録は使えない。理由の案内の右に登録のボタンを置く(押すと、使えない理由と直し方を出す)。
-            _ndmfNotice = new NoticeView("iroca-export-ndmf");
-            _ndmfNotice.Pressed += _ => _host.RegisterToAvatar();
-            _mainGroup.Add(_ndmfNotice);
-            _steadyRows.Add(_ndmfNotice);
-            AddRegisterDetails(_mainGroup);
-#endif
-
-            // 直近のエラー(消えない表示)。
+            // 直近のエラー(消えない表示)。テクスチャを閉じた後も「閉じる」を押せるように、無効にする範囲の外に置く。
             _errorNotice = new NoticeView("iroca-export-error");
             _errorNotice.Pressed += _ => {
                 _lastError = null;
@@ -94,31 +49,93 @@ namespace Iroca {
             };
             _errorNotice.Show(false);
             _section.Add(_errorNotice);
+
+            // テクスチャが無いときに無効にする範囲。
+            _mainGroup = new VisualElement { name = "iroca-export-main" };
+            _section.Add(_mainGroup);
+            AddRegisterDetails(_mainGroup);
+
+            // 書き出しと登録の行。登録(非破壊)が主: 元のテクスチャを書き換えず、アバターのビルド時にだけ差し替える。テクスチャへの
+            // 書き出しは、配布する衣装や NDMF を使わない場面のためのもので、設定は押したときに浮かべる。NDMF が無ければ書き出しが主になる。
+            _footRow = Row("iroca-export-row");
+            _footRow.AddToClassList("iroca-export__foot");
+            _note = new Label { name = "iroca-export-note" };
+            _note.AddToClassList("iroca-small");
+            _note.AddToClassList("iroca-elide");
+            _note.AddToClassList("iroca-export__note");
+            _footRow.Add(_note);
+            _export = new Button(() => SetBoardOpen(!_boardOpen)) { name = "iroca-export-texture" };
+            _register = new Button(() => _host.RegisterToAvatar()) { name = "iroca-export-register" };
+            foreach (var b in RegisterFirst ? new[] { _export, _register } : new[] { _register, _export }) {
+                b.AddToClassList("iroca-export__foot-button");
+                ElideText(b);
+                _footRow.Add(b);
+            }
+            var primary = RegisterFirst ? _register : _export;
+            primary.AddToClassList("iroca-button--primary");
+            primary.AddToClassList("iroca-gap");
+            _mainGroup.Add(_footRow);
+            _section.RegisterCallback<GeometryChangedEvent>(_ => PlaceBoard());
             return _section;
         }
 
+        /// <summary>書き出しの設定の板を組む(殻が、プレビューの面より手前に置く)。</summary>
+        internal VisualElement BuildBoard() {
+            _board = IrocaParts.Div("iroca-float iroca-export__board");
+            _board.name = "iroca-export-board";
+            AddTextureExportOptions(_board);
+            _boardFade = new FloatFade(_board, new Vector2(0f, 8f));
+            _boardOpen = false;
+            PlaceBoard();
+            return _board;
+        }
+
+        // NDMF があり、アバターへの登録が使えるか。
+#if IROCA_NDMF_PRESENT
+        private const bool RegisterFirst = true;
+#else
+        private const bool RegisterFirst = false;
+#endif
+
+        private void SetBoardOpen(bool open) {
+            if (_board == null || _boardOpen == open) {
+                return;
+            }
+            _boardOpen = open;
+            RefreshSection();
+            _boardFade.Set(open, animate: true);
+        }
+
+        /// <summary>書き出しの設定を閉じる。</summary>
+        internal void CloseBoard() => SetBoardOpen(false);
+
+        /// <summary>板の外を押したら閉じる(<paramref name="target"/> = 押した要素。板を開くボタンは自分で開閉する)。</summary>
+        internal void CloseBoardOnOutsidePress(VisualElement target) {
+            if (_boardOpen && target != null && target != _board && !_board.Contains(target) && target != _export && !_export.Contains(target)) {
+                CloseBoard();
+            }
+        }
+
+        // 板を下の帯のすぐ上に置く(帯の高さは、保存先のレシピなどの行の出入りで変わる)。
+        private void PlaceBoard() {
+            float h = _section.layout.height;
+            if (_board != null && h > 0f) {
+                _board.style.bottom = h + BoardGap;
+            }
+        }
+
+        private const float BoardGap = 8f;
+
         /// <summary>
-        /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行の合計。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
-        /// エラー・保存先のレシピ・影の色のチェック・案内・折りたたみの中身は、出ていても数えない(数えると、出入りのたびに
-        /// 設定列の幅まで動く)。
+        /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行だけ。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
+        /// エラー・保存先のレシピ・影の色のスイッチ・案内は、出ていても数えない(数えると、出入りのたびに設定列の幅まで動く)。
         /// </summary>
         internal float SteadyHeight {
             get {
-                if (_section == null) {
-                    return 0f;
-                }
-                float sum = _section.resolvedStyle.paddingTop + _section.resolvedStyle.paddingBottom;
-                if (_textureFoldout != null) {
-                    sum += _textureFoldout.resolvedStyle.marginTop + _textureFoldout.resolvedStyle.marginBottom;
-                }
-                foreach (var row in _steadyRows) {
-                    float h = NoticeView.OuterHeight(row);
-                    if (h <= 0f) {
-                        return 0f;
-                    }
-                    sum += h;
-                }
-                return float.IsNaN(sum) ? 0f : sum;
+                float row = NoticeView.OuterHeight(_footRow);
+                var s = _section?.resolvedStyle;
+                float h = row <= 0f ? 0f : row + s.paddingTop + s.paddingBottom + s.borderTopWidth;
+                return float.IsNaN(h) ? 0f : h;
             }
         }
 
@@ -134,62 +151,64 @@ namespace Iroca {
             b.displayTooltipWhenElided = false;
         }
 
-        private void OnPrimaryClicked() {
-#if IROCA_NDMF_PRESENT
-            _host.RegisterToAvatar();
-#else
-            ApplyRecolor();
-#endif
-        }
-
-        // テクスチャへの書き出しの設定(2 行)。ファイル名の欄は新規ファイルにしないときも消さずに無効にする(出し入れで欄の高さが
-        // 変わると、上の設定列とプレビューが上下に跳ねる)。
+        // テクスチャへの書き出しの設定。「適用して保存」を押すまで効かない設定なので、押すとすぐ効くスイッチではなくチェックボックスにする。
+        // ファイル名の欄は、新規ファイルにしないときも消さずに無効にする(出し入れすると、下のボタンが動いて押し間違える)。
         private void AddTextureExportOptions(VisualElement parent) {
-            var row1 = Row("iroca-export-file-row");
-            _saveAsNewToggle = new Toggle { name = "iroca-export-save-as-new" };
-            _saveAsNewToggle.AddToClassList("iroca-export__label-column");
-            _saveAsNewToggle.RegisterValueChangedCallback(e => {
-                saveAsNewFile = e.newValue;
+            _saveAsNewToggle = AddCheck(parent, "iroca-export-save-as-new", v => {
+                saveAsNewFile = v;
                 _host.RequestRepaint();
             });
-            row1.Add(_saveAsNewToggle);
+            _inheritToggle = AddCheck(parent, "iroca-export-inherit", v => inheritImportSettings = v);
             _fileNameField = new TextField { name = "iroca-export-file-name" };
-            _fileNameField.AddToClassList("iroca-export__grow");
+            _fileNameField.AddToClassList("iroca-line");
             _fileNameField.RegisterValueChangedCallback(e => {
                 newFileName = e.newValue;
                 _host.RequestRepaint();
             });
-            row1.Add(_fileNameField);
-            parent.Add(row1);
+            parent.Add(_fileNameField);
 
             // 入れた名前を作り替えて保存するときだけ、保存される名前を欄の下に出す(RefreshSavedName)。
             _savedNameLabel = new Label { name = "iroca-export-saved-name", displayTooltipWhenElided = false };
             NoticeView.SetDisplay(_savedNameLabel, false);
+            _savedNameLabel.AddToClassList("iroca-small");
+            _savedNameLabel.AddToClassList("iroca-elide");
             _savedNameLabel.AddToClassList("iroca-export__saved-name");
             parent.Add(_savedNameLabel);
 
-            var row2 = Row("iroca-export-import-row");
-            _inheritToggle = new Toggle { name = "iroca-export-inherit" };
-            _inheritToggle.AddToClassList("iroca-export__label-column");
-            _inheritToggle.RegisterValueChangedCallback(e => inheritImportSettings = e.newValue);
-            row2.Add(_inheritToggle);
+            _applyAndSave = new Button(ApplyRecolor) { name = "iroca-export-apply" };
+            _applyAndSave.AddToClassList("iroca-line");
+            ElideText(_applyAndSave);
+            parent.Add(_applyAndSave);
+
+            var row = Row("iroca-export-open-row");
+            row.AddToClassList("iroca-line");
             _openFolderButton = new Button(() => {
                 string path = AssetDatabase.GetAssetPath(_host.SourceTexture);
                 if (!string.IsNullOrEmpty(path)) {
                     EditorUtility.RevealInFinder(path);
                 }
             }) { name = "iroca-export-open-folder" };
-            _openFolderButton.AddToClassList("iroca-export__grow");
-            _openFolderButton.AddToClassList("iroca-export__tight-button");
-            ElideText(_openFolderButton);
-            row2.Add(_openFolderButton);
             // 保存後に Unity 内で書き出し先へ辿り着く導線(「フォルダを開く」は OS のファイルマネージャを開くだけ)。
             _revealButton = new Button(RevealLastSavedInProject) { name = "iroca-export-reveal" };
-            _revealButton.AddToClassList("iroca-export__grow");
-            _revealButton.AddToClassList("iroca-export__tight-button");
-            ElideText(_revealButton);
-            row2.Add(_revealButton);
-            parent.Add(row2);
+            foreach (var b in new[] { _openFolderButton, _revealButton }) {
+                b.AddToClassList("iroca-export__half-button");
+                ElideText(b);
+                row.Add(b);
+            }
+            _revealButton.AddToClassList("iroca-gap");
+            parent.Add(row);
+        }
+
+        private static Toggle AddCheck(VisualElement parent, string name, System.Action<bool> write) {
+            var toggle = IrocaParts.AsCheck(new Toggle { name = name });
+            toggle.AddToClassList("iroca-line");
+            toggle.RegisterValueChangedCallback(e => {
+                if (e.target == toggle) {
+                    write(e.newValue);
+                }
+            });
+            parent.Add(toggle);
+            return toggle;
         }
 
         // 非破壊(NDMF)の登録の付属: 保存先のレシピ・影の色の設定・書き出した画像を使うマテリアルの案内。
@@ -202,7 +221,7 @@ namespace Iroca {
             _boundUnreadable = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-export-bound-unreadable" };
             parent.Add(_boundUnreadable);
             // lilToon の影の色を変更先カラーに合わせるか(合わせられるマテリアルが見つかったら出し、同じテクスチャの間は残す)。
-            _shadowMatchToggle = new Toggle { name = "iroca-export-shadow-match" };
+            _shadowMatchToggle = IrocaParts.AsSwitch(new Toggle { name = "iroca-export-shadow-match" });
             _shadowMatchToggle.RegisterValueChangedCallback(e => _host.OnShadowMatchToggled(e.newValue));
             parent.Add(_shadowMatchToggle);
             _exportUsersHint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-export-users" };
@@ -217,6 +236,9 @@ namespace Iroca {
             bool noTexture = _host.SourceTexture == null;
             if (_mainGroup.enabledSelf == noTexture) {
                 _mainGroup.SetEnabled(!noTexture);
+            }
+            if (noTexture) {
+                CloseBoard();
             }
             _blockedReason = noTexture ? Localization.ExportDisabledNoTexture
                 : _host.IsJobBlockingUI ? Localization.DisabledDuringJob
@@ -235,27 +257,18 @@ namespace Iroca {
                 ? Localization.ExportSoloWarning + "\n" + Localization.ApplyAndSaveTooltip
                 : Localization.ApplyAndSaveTooltip;
 
-#if IROCA_NDMF_PRESENT
-            SetText(_heading, Localization.StepPrefixExport + Localization.ApplyToAvatar);
-            SetText(_primary, register);
-            SetTooltip(_primary, Tip(registerTip));
-            SetText(_textureFoldout, Localization.ExportAsTexture);
-            SetTooltip(_textureFoldout, Tip(Localization.ExportAsTextureTooltip));
-            if (_textureFoldout.value != textureExportFoldout) {
-                _textureFoldout.SetValueWithoutNotify(textureExportFoldout);
-            }
-            SetText(_applyAndSaveInFoldout, apply);
-            SetTooltip(_applyAndSaveInFoldout, Tip(applyTip));
-#else
-            SetText(_heading, Localization.StepPrefixExport + Localization.Export);
-            SetText(_primary, apply);
-            SetTooltip(_primary, Tip(applyTip));
-            // 狭いウィンドウ(縦並び)では、本文を短い文にしてボタンを下に置く(右に置くと本文が何行にも折り返す)。全文はツールチップと、
-            // 「アバターに非破壊で登録」を押したときに出す。
-            _ndmfNotice.Set(compact ? Localization.NdmfUnavailableShort : NdmfUnavailableText, MessageType.Warning,
-                (register, Tip(registerTip)));
-            _ndmfNotice.SetStacked(compact, compact ? NdmfUnavailableText : null);
-#endif
+            SetText(_register, register);
+            // NDMF が無いときも押せる: 使えない理由と直し方を出す(RegisterToAvatar)。
+            SetTooltip(_register, Tip(RegisterFirst ? registerTip : NdmfUnavailableText));
+            SetText(_export, Localization.ExportAsTexture);
+            SetTooltip(_export, Tip(Localization.ExportAsTextureTooltip));
+            // 開いている間は枠だけで示す(塗ると、隣の主のボタンと見分けが付かない)。
+            _export.EnableInClassList("iroca-export__foot-button--open", _boardOpen);
+            string note = RegisterFirst ? Localization.RegisterKeepsOriginalNote
+                : saveAsNewFile ? Localization.ExportKeepsOriginalNote : Localization.ExportOverwritesOriginalNote;
+            SetText(_note, noTexture ? "" : note);
+            SetText(_applyAndSave, apply);
+            SetTooltip(_applyAndSave, Tip(applyTip));
             RefreshTextureExportOptions();
             RefreshRegisterDetails();
 
@@ -368,12 +381,6 @@ namespace Iroca {
         }
 
         private static void SetText(TextElement e, string text) {
-            if (e.text != text) {
-                e.text = text;
-            }
-        }
-
-        private static void SetText(Foldout e, string text) {
             if (e.text != text) {
                 e.text = text;
             }

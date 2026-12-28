@@ -176,7 +176,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 「元を表示」を押している間に、拡大表示の切り出しに描く変更前の画像(変更後の切り出しと同じ範囲・寸法)。
+        /// 「元を表示」の間に、拡大表示の切り出しに描く変更前の画像(変更後の切り出しと同じ範囲・寸法)。
         /// 作れないとき(切り出しが無い・見た目がまだ作れない)は null で、呼び出し側は全体の変更前を出す。
         /// </summary>
         private Texture ShownDetailRaw() {
@@ -208,7 +208,7 @@ namespace Iroca {
         private Texture ShownDetailRawForDiff()
             => Detail.EnsureDetailRaw() ? Detail.detailRawTexture : null;
 
-        /// <summary>「元を表示」を離したときに、変更前の切り出しとその見た目を手放す。</summary>
+        /// <summary>変更前を描かない見せ方に替えたときに、変更前の切り出しとその見た目を手放す。</summary>
         private void ReleaseDetailRaw() {
             Detail.ReleaseDetailRaw();
             if (_appearanceDetailRaw == null) {
@@ -240,48 +240,34 @@ namespace Iroca {
         // ── 描く ─────────────────────────────────────────────
 
         /// <summary>
-        /// 前後比較: 変更前(rawRect)と変更後(afterRect)を並べて描く。拡大中は、変更後の切り出しと同じ範囲の変更前の
-        /// 切り出し(拡大表示の土台から作る)を変更前の画像に重ねる。片方しか作れないときは両方とも全体表示のまま
-        /// (解像度をそろえて比べる)。マスクの重ね表示は変更後に描く。
+        /// 変更前の画像(横並びの左・線での比較の左側)。拡大中は、変更後の切り出しと同じ範囲の変更前の切り出し(拡大表示の土台から作る)を
+        /// 重ねる。
         /// </summary>
-        internal void DrawComparison(Rect rawRect, Rect afterRect, in DetailPlacement d, MaskPaintView mv) {
-            EditorGUI.DrawPreviewTexture(rawRect, ShownRaw);
-            EditorGUI.DrawPreviewTexture(afterRect, ShownPreview);
-
-            var shownDetail = ShownDetail;
-            Texture beforeDetail = d.Allowed && shownDetail != null ? ShownDetailRaw() : null;
-            Rect afterDetailRect = default;
-            if (beforeDetail != null) {
-                GUI.DrawTexture(Detail.ComputeDetailScreenRect(rawRect, d.W, d.H),
-                    beforeDetail, ScaleMode.StretchToFill, false);
-                afterDetailRect = Detail.ComputeDetailScreenRect(afterRect, d.W, d.H);
-                GUI.DrawTexture(afterDetailRect, shownDetail, ScaleMode.StretchToFill, false);
-            }
-            if (beforeDetail != null && DetailOverlayMatches(mv, d)) {
-                DrawMaskOverlaysWithDetail(afterRect, afterDetailRect, mv);
-            } else {
-                DrawMaskOverlays(afterRect, mv);
+        internal void DrawBefore(Rect rect, in DetailPlacement d) {
+            EditorGUI.DrawPreviewTexture(rect, ShownRaw);
+            Texture detail = d.Allowed && ShownDetail != null ? ShownDetailRaw() : null;
+            if (detail != null) {
+                GUI.DrawTexture(Detail.ComputeDetailScreenRect(rect, d.W, d.H), detail, ScaleMode.StretchToFill, false);
             }
         }
 
         /// <summary>
-        /// 1 枚の表示: 変更後(「元を表示」を押している間は変更前)を描き、拡大中は切り出しを重ねる。差分表示ではその上に
+        /// 1 枚の表示: 変更後(「元を表示」の間は変更前)を描き、拡大中は切り出しを重ねる。差分表示ではその上に
         /// 差分を、それ以外ではマスクの重ね表示を描く。差分表示でもブラシを構えている間は、差分の上にマスクの重ね表示も描く
         /// (描かないと、塗っても計算し直すまで何も変わらず、塗れたかが分からない)。
         /// </summary>
-        internal void DrawSingle(Rect rect, bool peekOriginal, bool diffMode, in DetailPlacement d, MaskPaintView mv) {
-            // 「元を表示」で押下中は、変更後の切り出しと同じ範囲・寸法の変更前の切り出しを、拡大表示の土台(取り込み後の
+        internal void DrawSingle(Rect rect, bool peekOriginal, bool diffMode, in DetailPlacement d, MaskPaintView mv, bool keepRaw = false) {
+            // 「元を表示」の間は、変更後の切り出しと同じ範囲・寸法の変更前の切り出しを、拡大表示の土台(取り込み後の
             // 寸法へ縮めたもの。PreviewPipeline.DetailSource)から作って重ねる(ShownDetailRaw)。変更前の
-            // 切り出しは押している間だけ持ち、離したら手放す(拡大中の VRAM が増えるのは押している間だけ)。
+            // 切り出しはその間だけ持ち、替えたら手放す(拡大中の VRAM が増えるのはその間だけ)。
             // 作れないとき(切り出しがまだ無い・見た目がまだ作れない)は、全体の変更前だけを出す。
             // 「アバターの色」の表示中は、切り出しの見た目ができるまで切り出しを重ねない(ShownDetail)。
             var shownDetail = ShownDetail;
             bool detailShown = d.Allowed && shownDetail != null;
             Texture peekDetail = detailShown && peekOriginal ? ShownDetailRaw() : null;
             bool showMasks = !peekOriginal && (!diffMode || mv.maskPaintActive);
-            // 差分表示の間は、変更前の切り出しを差分が読むので持っておく。
-            // Repaint のときだけ見る(「元を表示」の RepeatButton は Layout で false を返すので、押している間も毎フレーム手放して作り直していた)。
-            if (Event.current.type == EventType.Repaint && !peekOriginal && !diffMode) {
+            // 差分表示・横並び・線での比較の間は、変更前の切り出しも描くので持っておく(keepRaw)。
+            if (Event.current.type == EventType.Repaint && !peekOriginal && !diffMode && !keepRaw) {
                 ReleaseDetailRaw();
             }
             if (detailShown && (!peekOriginal || peekDetail != null)) {

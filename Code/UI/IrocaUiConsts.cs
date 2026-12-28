@@ -15,7 +15,11 @@ namespace Iroca {
             // 最長ラベル(「連続領域モード (Flood Fill)」「境界クリーンアップ（α分解）」)の
             // 実測必要幅 ~138px を満たすにはカラム幅 320px が要る。280 時代は labelWidth が
             // 120px まで縮み、実ウィンドウのキャプチャでこれらのラベルが右端で欠けていた。
-            public const float LeftColumnMin = 320f;
+            // 列の左右の余白 12 と、300 のカード。
+            public const float LeftColumnMin = 324f;
+            // 縦並びのウィンドウで、プレビューも本体に描くのに要る高さ。上の行・見出し・画像・下の帯と、設定列にカードの見出しと色の帯が
+            // 見える分。これより低ければ、プレビューは別ウィンドウで見る。
+            public const float StackedPreviewMinHeight = 700f;
             public const float LeftColumnMax = 450f;
             // 横並び時に右(プレビュー)カラムへ優先確保する幅。等倍(100%)の MaxSize px
             // プレビューが横スクロールバー無しで収まる幅＋外側縦バー(~13px)と丸めの余裕。
@@ -25,13 +29,6 @@ namespace Iroca {
             // ちょうど収まる。512 時代は予約 536 が左カラムの幅を押し縮め、設定列の右端(数値
             // フィールド・ボタン)がプレビューの下に隠れて見えていた。
             public const float PreviewColumnReserve = IrocaConsts.Preview.MaxSize + 24f;
-            public const float RemoveButtonWidth = 22f;
-            public const float SmallButtonWidth = 48f;
-            // サンプルカラー欄と同一行に置くスポイトボタンの幅。ラベル短縮版
-            // (EyedropperIdle/Active)が JA/EN とも収まり(左右の余白を詰めた上で。英語の長い方は
-            // 約 85px)、左カラム下限(LeftColumnMin)でもカラーフィールドの操作幅を残せる値。
-            // 幅は USS の .iroca-zone-card__eyedropper で固定しているので、変えるときは両方をそろえる。
-            public const float EyedropperButtonWidth = 96f;
         }
     }
 }

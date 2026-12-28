@@ -20,11 +20,6 @@ namespace Iroca {
         [System.NonSerialized] private PresetsSection _presetsSection;
         [System.NonSerialized] private PreviewDetachedView _previewDetachedStacked, _previewDetachedColumn;
 
-        // プレビュー側の縦オーバーフロー用。プレビュー枠はカラム高に収まるよう動的に縮む
-        // (PreviewView.availableColumnHeight)が、下限(MinViewportHeight)まで縮んでも
-        // 収まらない低ウィンドウではあふれるため、プレビューの列の中に ScrollView を挟み、あふれた分はスクロールで見られるようにする。
-        private Vector2 rightScrollPos;
-
         /// <summary>
         /// ジョブ実行中で UI 操作を止めるべきか。エクスポート中と自動調整中（証拠待ちを含む）は
         /// 操作を受け付けない。
@@ -59,10 +54,10 @@ namespace Iroca {
             _shellBuilt ? !_stacked : position.width >= IrocaUiConsts.Layout.SideBySideMinWidth;
 
         /// <summary>
-        /// 本体がプレビューを描くか: 横並びで、別ウィンドウへ切り出していないとき(<see cref="DrawPreviewColumnGUI"/>)。
-        /// 縦並び・切り出し中は案内(PreviewDetachedView)だけを出す。
+        /// 本体がプレビューを描くか: 別ウィンドウへ切り出しておらず、横並びか、縦並びでも高さが足りるとき
+        /// (<see cref="DrawPreviewColumnGUI"/>)。描かない間は案内(PreviewDetachedView)だけを出す。
         /// </summary>
-        private bool DrawsPreviewInWindow => IsSideBySideLayout && !IrocaPreviewWindow.IsOpen;
+        private bool DrawsPreviewInWindow => (IsSideBySideLayout || (_shellBuilt ? _stackedPreview : StackedPreviewFits(position.height))) && !IrocaPreviewWindow.IsOpen;
 
         /// <summary>
         /// プレビューの枠より上の UI の高さ(本体の列の見出しの欄。UI Toolkit が配置した値)。出していない・まだ配置されていなければ 0。

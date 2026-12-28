@@ -60,7 +60,7 @@ namespace Iroca {
     /// 再計算はウィンドウの描画から進める(<see cref="Tick"/>。EditorApplication.update へ移すと、隠れている間の
     /// CPU の使い方とシーンへの反映が変わる)。メインスレッド専用(ジョブの中身はワーカー)。
     /// </summary>
-    internal sealed unsafe class PreviewPipeline : IDisposable {
+    internal sealed unsafe partial class PreviewPipeline : IDisposable {
         private readonly IPreviewPipelineHost _host;
 
         internal PreviewPipeline(IPreviewPipelineHost host) {
@@ -819,6 +819,7 @@ namespace Iroca {
         public void Dispose() {
             Suspend();
             _proxyJob.Dispose();
+            _candidateJob.Dispose();
             _previewJob.Dispose();
             _detailBasesJob.Dispose();
         }
@@ -855,6 +856,7 @@ namespace Iroca {
         private void CancelJobsAndDropPending() {
             _proxyJob.Cancel();
             _previewJob.Cancel();
+            DropCandidates();
             _detailBasesJob.Cancel();
             SetPending(default);
         }
@@ -885,6 +887,7 @@ namespace Iroca {
                     _proxyJob.Cancel();
                     _previewJob.Cancel();
                 }
+                DropCandidates();
                 _host.RequestRepaint();
                 _dirty = false;
             } else if (!_proxyJob.IsRunning && !_previewJob.IsRunning &&
@@ -996,6 +999,7 @@ namespace Iroca {
                 _cachedPrevH = prevH;
             }
 
+            unchecked { _generationStamp++; }
             var editing = _host.Editing;
             var maskSnap = editing.Masks.ToSnapshot();
 

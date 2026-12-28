@@ -7,12 +7,11 @@ using UnityEngine.UIElements;
 namespace Iroca {
     // ウィンドウの殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
-    // ウィンドウ全体の並び(ツールバー・上部・設定列とプレビューの列・書き出し欄・ジョブの帯)を UI Toolkit の要素の木で組む。
-    // ツールバー・上部(テクスチャ欄と案内の列)・書き出し欄・設定列の欄(ゾーンの列・加工設定・マスク・プリセット)・プレビューを
-    // 本体に描かない間の案内は UI Toolkit の要素(段 2・4・5a・5b・5c。IrocaWindow.Toolbar・.TopSection・ExportView.Section・
-    // ZoneListSection・ProcessingSection・MaskSection・PresetsSection・PreviewDetachedView)、設定列の最後の開発用の欄・プレビューの列・
-    // ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer(計画の 4.4 で残すもの)。各欄の高さは中身から
-    // UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-window.uss。IrocaStyles が読む)。
+    // ウィンドウ全体の並びを UI Toolkit の要素の木で組む:
+    //   上の行(ロゴ・テクスチャ欄・マニュアル・その他)/ 案内 / 設定列と、プレビューの見出し / 下の帯(登録・書き出し)
+    //   その上に重ねて、プレビューの面(画像・仕上がりの列・「広げる」の道具。IrocaWindow.FullView)/ 書き出しの設定の板 / ジョブの帯
+    // プレビューの枠・設定列の最後の開発用の欄・ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer(計画の 4.4 で残すもの)。各欄の
+    // 高さは中身から UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-theme.uss・iroca-window.uss)。
     //
     // 木は CreateGUI で作り直される(再読み込みのたび)。状態はウィンドウのフィールドに持ち、木には持たせない。テストは
     // CreateInstance でウィンドウを作り CreateGUI を呼ばないので、殻が無いときもウィンドウの内部の入口はそのまま動く(_shellBuilt を見る)。
@@ -29,8 +28,10 @@ namespace Iroca {
         [System.NonSerialized] private ScrollView _settingsScroll;
         // 横並びのときに上部を入れるスクロール(縦並びでは空にして隠す)。
         [System.NonSerialized] private ScrollView _topScroll;
-        [System.NonSerialized] private VisualElement _exportSection;
+        [System.NonSerialized] private VisualElement _exportSection, _exportBoard;
         [System.NonSerialized] private VisualElement _previewColumn;
+        // 縦並び(狭いウィンドウ)でも、プレビューを本体に描ける高さがあるか。
+        [System.NonSerialized] private bool _stackedPreview;
         [System.NonSerialized] private IMGUIContainer _debugGui, _previewGui, _jobGui;
         // プレビューの見出しの欄(UI Toolkit。題名・比較・ズームとモードの行)と、最後に写したときのプレビューの描画の数。
         [System.NonSerialized] private PreviewHeader _previewHeader;
@@ -48,7 +49,6 @@ namespace Iroca {
         [System.NonSerialized] private float _settingsColumnWidth;
         // 設定列の幅を決めるのに使うプレビューの見出しの高さ(操作の行が出ているときの値)と、それを固定したか。
         // 決め直すのは、ウィンドウの大きさか言語が変わったときだけ(FitSettingsColumnWidth)。
-        [System.NonSerialized] private VisualElement _previewHeaderModeRow;
         [System.NonSerialized] private float _fitHeaderH;
         [System.NonSerialized] private bool _fitHeaderFixed;
         [System.NonSerialized] private Vector2 _fitForSize;
@@ -64,14 +64,17 @@ namespace Iroca {
         private void CreateGUI() {
             var root = rootVisualElement;
             root.Clear();
+            IrocaStyles.AddThemeSheet(root);
             IrocaStyles.AddWindowSheet(root);
             root.AddToClassList("iroca-window");
             RegisterDropTarget(root);
+            root.RegisterCallback<FocusEvent>(KeepFocusOnSeenParts, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerDownEvent>(e => _exportView.CloseBoardOnOutsidePress(e.target as VisualElement), TrickleDown.TrickleDown);
 
-            // ツールバー。言語の切り替え・クレジットはジョブ中でも押せる(リセットは RefreshToolbar で無効にする)。
-            root.Add(BuildToolbar());
+            // 上の行。言語の切り替え・クレジット(「…」の中)はジョブ中でも押せる。
+            root.Add(BuildHead());
 
-            // 上部: テクスチャ欄と案内の列(横並びのとき。縦並びでは設定列の先頭に移す。ApplyShellMode)。低いウィンドウで案内が重なった
+            // 上部: 案内の列(横並びのとき。縦並びでは設定列の先頭に移す。ApplyShellMode)。低いウィンドウで案内が重なった
             // ときだけスクロールする(縦バーが出ると本文の折り返しが増えて中身が高くなる向きなので、バーは出入りを繰り返さない)。
             // 上部の高さは、縮んでいても中身の高さのまま読める(_topSection.layout)。
             _topScroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-top-scroll" };
@@ -86,21 +89,20 @@ namespace Iroca {
             _body.AddToClassList("iroca-window__body");
             root.Add(_body);
 
-            // 設定列。縦バーは横並びでも縦並びでも常に出して、内容の量で列の中の幅を動かさない(出入りのたびに設定の行が左右にずれる)。
+            // 設定列。縦バーは右の余白に重ねて置くので(iroca-theme.uss)、出入りしても列の中の幅は動かない。
             // 横のスクロールはしない(行は列の幅に収める)。
             _settingsScroll = new ScrollView(ScrollViewMode.Vertical) { name = "iroca-settings" };
             _settingsScroll.AddToClassList("iroca-window__settings");
-            _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.AlwaysVisible;
+            _settingsScroll.verticalScrollerVisibility = ScrollerVisibility.Auto;
             _settingsScroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             // ゾーンの列(段 4)・加工設定(段 5a)・マスク(段 5b)・プリセット(段 5c)。
             _zoneSection = new ZoneListSection(this);
             _settingsScroll.Add(_zoneSection);
+            // 毎回は触らない欄は、1 枚のカードに折りたたみを並べる。
             _processingSection = new ProcessingSection(this);
-            _settingsScroll.Add(_processingSection);
             _maskSection = new MaskSection(this);
-            _settingsScroll.Add(_maskSection);
             _presetsSection = new PresetsSection(this);
-            _settingsScroll.Add(_presetsSection);
+            _settingsScroll.Add(IrocaParts.Div("iroca-card iroca-sections", _processingSection, _maskSection, _presetsSection));
             // ラベルの文字の幅を測る見えない欄(場所を取らない)。列の幅が変わったらラベルの幅を決め直す。
             _labelProbe = new TextField("-") { name = "iroca-label-probe" };
             _labelProbe.AddToClassList("iroca-window__label-probe");
@@ -113,8 +115,8 @@ namespace Iroca {
                 }
                 ApplySettingsScrollShift();
             });
-            // 縦並び(＝狭幅)ではプレビューを本体に描かない。設定列の下へ積まれると、プレビューに割ける高さも幅も足りず検分に
-            // 使えないため、別ウィンドウへ切り出す導線だけを置く。ウィンドウを広げれば従来どおり本体内に戻る。
+            // 縦並び(＝狭幅)で高さも足りないときは、プレビューを本体に描かない(検分に使える大きさにならない)。別ウィンドウへ切り出す導線
+            // だけを置く。ウィンドウを広げれば本体内に戻る。
             _previewDetachedStacked = new PreviewDetachedView(this, canReattach: false);
             _settingsScroll.Add(_previewDetachedStacked);
             // パイプライン透明化（Debug View）の描画フック。Code/Debug/ asmdef がない or 未登録なら何も描かない(高さ 0)。
@@ -129,22 +131,26 @@ namespace Iroca {
             _previewColumn.AddToClassList("iroca-window__preview");
             _previewDetachedColumn = new PreviewDetachedView(this, canReattach: true);
             _previewColumn.Add(_previewDetachedColumn);
-            // プレビューの見出し(題名・比較/差分・元を表示・ズーム・モードの行)。本体にプレビューを描いている間だけ出す。
-            _previewHeader = new PreviewHeader("iroca-preview-header", () => this, () => DrawsPreviewInWindow);
+            // プレビューの見出し(見せ方・ズーム・モードの行)。本体にプレビューを描いている間だけ出す。
+            _previewHeader = new PreviewHeader("iroca-preview-header", () => this, () => DrawsPreviewInWindow, () => SetPreviewExpanded(true));
             _previewColumn.Add(_previewHeader);
-            _previewHeaderModeRow = _previewHeader.Q<VisualElement>("iroca-preview-header-mode-row");
-            // プレビューの欄(枠だけ)。大きさは欄の contentRect から決める(DrawPreviewColumnGUI)。見出しの高さは UI Toolkit の配置が
-            // 欄から除くので、枠の高さは欄の高さで決まる。
+            // プレビューの面(_front)の普段の置き場。面そのものはウィンドウの直下に重ねて置く(IrocaWindow.FullView)。
+            _slot = new VisualElement { name = "iroca-preview-slot" };
+            _slot.AddToClassList("iroca-window__slot");
+            _previewColumn.Add(_slot);
+            _body.Add(_previewColumn);
+            // プレビューの枠。大きさは欄の contentRect から決める(DrawPreviewColumnGUI)。
             _previewGui = new IMGUIContainer(DrawPreviewColumnGUI) { name = "iroca-preview" };
-            _previewGui.AddToClassList("iroca-window__preview-gui");
+            _previewGui.AddToClassList("iroca-view__image");
             // スポイトの見本・ブラシのカーソルは、プレビューの欄から出たら消す(外での移動はほかの欄に届くので、出たことで知る)。
             _previewGui.RegisterCallback<MouseLeaveEvent>(_ => _previewView?.OnPointerLeftPreviewElement());
-            _previewColumn.Add(_previewGui);
-            _body.Add(_previewColumn);
 
             // 書き出し欄。高さは中身なり。
             _exportSection = _exportView.BuildSection();
             root.Add(_exportSection);
+            root.Add(BuildFront());
+            _exportBoard = _exportView.BuildBoard();
+            root.Add(_exportBoard);
 
             // ジョブの帯(進捗バーとキャンセル)。下端に重ねる(下の欄を押し上げない。ジョブの始まりと終わりで欄が上下に跳ねない)。
             // 帯より後ろに足すので、重なった所の入力は帯が受ける。ほかの欄は無効にする(UI Toolkit の欄は SetEnabled、IMGUI の欄は
@@ -160,15 +166,23 @@ namespace Iroca {
             foreach (var part in new VisualElement[] { _body, _topSection, _previewHeader }) {
                 part.RegisterCallback<GeometryChangedEvent>(_ => FitSettingsColumnWidth());
             }
+            foreach (var part in new[] { root, _body, _previewColumn, _slot }) {
+                part.RegisterCallback<GeometryChangedEvent>(_ => PlaceFront());
+            }
 
             _shellBuilt = true;
             _settingsColumnWidth = 0f;
             _fitForSize = Vector2.zero;
             _stacked = position.width < IrocaUiConsts.Layout.SideBySideMinWidth;
+            _stackedPreview = StackedPreviewFits(position.height);
             ApplyShellMode(force: true);
+            ApplyExpanded(animate: false);
             RefreshShell();
             RefreshSections();
         }
+
+        /// <summary>縦並びのウィンドウ(高さ <paramref name="windowHeight"/>)で、上にプレビュー、下に設定列を並べても、どちらも使える高さが残るか。</summary>
+        internal static bool StackedPreviewFits(float windowHeight) => windowHeight >= IrocaUiConsts.Layout.StackedPreviewMinHeight;
 
         private void OnShellGeometryChanged(GeometryChangedEvent e) {
             if (!_shellBuilt) {
@@ -199,33 +213,41 @@ namespace Iroca {
             if (float.IsNaN(w) || w <= 1f) {
                 w = position.width;
             }
+            float h = rootVisualElement.layout.height;
             bool stacked = w < IrocaUiConsts.Layout.SideBySideMinWidth;
-            if (stacked != _stacked) {
+            bool stackedPreview = StackedPreviewFits(float.IsNaN(h) || h <= 1f ? position.height : h);
+            if (stacked != _stacked || stackedPreview != _stackedPreview) {
+                bool turned = stacked != _stacked;
                 _stacked = stacked;
-                ApplyShellMode(force: false);
+                _stackedPreview = stackedPreview;
+                if (turned || stacked) {
+                    ApplyShellMode(force: false, turned);
+                }
             }
+            IrocaStyles.SyncTheme(rootVisualElement);
             bool blocking = IsJobBlockingUI;
             // 帯と灰色は少し待ってから出す(短いジョブで、ウィンドウ全体が一瞬だけ灰色になって戻らないように。JobBlock)。
             bool pending = JobBlock.Pending(this);
             _jobGui.EnableInClassList("iroca-window__job--shown", JobVisualsShown);
             // ジョブ中は UI Toolkit の欄を止める(ツールバーは止めない。言語の切り替え・クレジットはジョブ中でも安全。リセットは
             // RefreshToolbar が止める)。
-            foreach (var section in new VisualElement[] { _topSection, _exportSection, _zoneSection, _processingSection, _maskSection,
-                         _presetsSection, _previewDetachedStacked, _previewDetachedColumn }) {
+            foreach (var section in new VisualElement[] { _headTexture, _topSection, _exportSection, _exportBoard, _zoneSection, _processingSection, _maskSection,
+                         _presetsSection, _previewDetachedStacked, _previewDetachedColumn, _tools, _zonePanel, _candidates }) {
                 JobBlock.Apply(section, !blocking, pending);
             }
             FitSettingsColumnWidth();
         }
 
-        private void ApplyShellMode(bool force) {
-            if (!force) {
+        // turned: 縦並びと横並びが替わったか(替わらず、縦並びのままプレビューの出し入れだけのこともある)。
+        private void ApplyShellMode(bool force, bool turned = true) {
+            if (!force && turned) {
                 ShiftSettingsScrollForTopSection(entering: _stacked);
             }
-            NoticeView.SetDisplay(_previewColumn, !_stacked);
+            NoticeView.SetDisplay(_previewColumn, !_stacked || _stackedPreview);
             NoticeView.SetDisplay(_topScroll, !_stacked);
-            _settingsScroll.EnableInClassList("iroca-window__settings--stacked", _stacked);
+            rootVisualElement.EnableInClassList("iroca-window--stacked", _stacked);
             if (_stacked) {
-                // 縦並び(狭いウィンドウ)では、上部も設定列の先頭に入れる(ウィンドウいっぱいの 1 列なので、上部も一緒にスクロールする)。
+                // 縦並び(狭いウィンドウ)では、案内を設定列の先頭に入れる(案内の分だけプレビューが縮まないように)。
                 if (_topSection.parent != _settingsScroll.contentContainer) {
                     _settingsScroll.Insert(0, _topSection);
                 }
@@ -256,7 +278,7 @@ namespace Iroca {
 
         // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の先頭。
         private void RefreshPreviewDetached() {
-            _previewDetachedStacked?.Refresh(_stacked);
+            _previewDetachedStacked?.Refresh(_stacked && !DrawsPreviewInWindow);
             _previewDetachedColumn?.Refresh(!_stacked && IrocaPreviewWindow.IsOpen);
         }
 
@@ -266,6 +288,8 @@ namespace Iroca {
                 _previewHeaderStamp = _previewView.HeaderStamp;
             }
             _previewHeader?.Refresh();
+            PlaceFront();
+            RefreshFront();
             IrocaPreviewWindow.RefreshHeaderIfOpen();
         }
 
@@ -320,7 +344,7 @@ namespace Iroca {
         // UI Toolkit の欄へ状態を写す(前と同じなら触らない)。internal はテストが呼ぶため。
         internal void RefreshSections() {
             _sectionsPollAt = EditorApplication.timeSinceStartup + TopSectionPollInterval;
-            RefreshToolbar();
+            RefreshHead();
             RefreshTopSection();
             UpdateSettingsLabelWidth();
             RefreshLabelWidthSections();
@@ -369,12 +393,11 @@ namespace Iroca {
 
         // ───────────── 欄(IMGUIContainer)の描画 ─────────────
 
-        // 開発用の欄(Code/Debug の PerfView など。IMGUI で描く。登録が無ければ何も描かない)。縦並び(＝狭幅)ではプレビューを
-        // 本体に描かない(案内は PreviewDetachedView)が、シーンのアバターの色のために計算は進める。縦並びの設定列に残る IMGUI の
-        // 欄はこれだけなので、ここで進める(段 5c まではプリセットの IMGUI の欄が進めていた)。
+        // 開発用の欄(Code/Debug の PerfView など。IMGUI で描く。登録が無ければ何も描かない)。プレビューを本体に描かない間(別ウィンドウへ
+        // 切り出し中・小さいウィンドウ)も、シーンのアバターの色のために計算は進める。その間に残る IMGUI の欄はこれだけなので、ここで進める。
         private void DrawDebugGUI() {
             BeginShellGUI();
-            if (_stacked) {
+            if (!DrawsPreviewInWindow) {
                 _previewView.TickWithoutDrawing();
             }
             EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
@@ -386,38 +409,16 @@ namespace Iroca {
             EditorGUI.EndDisabledGroup();
         }
 
-        // プレビューの列(横並びのとき)。列の大きさを PreviewView に渡して描く。
+        // プレビューの枠。大きさと、ウィンドウの中での位置を PreviewView に渡して描く。
         private void DrawPreviewColumnGUI() {
             BeginShellGUI();
             var r = _previewGui.contentRect;
             if (float.IsNaN(r.width) || float.IsNaN(r.height) || r.width <= 1f || r.height <= 1f) {
                 return;
             }
-            if (Event.current.type == EventType.Layout) {
-                // 書体の余白は描画の中でしか読めないので、設定列の幅を決める所(FitSettingsColumnWidth)のために覚えておく。
-                PreviewView.RememberScrollMetrics();
-            }
             EditorGUI.BeginDisabledGroup(IsJobBlockingUI);
-            // 列の中だけを GUILayout で並べる(欄の高さは UI Toolkit が決めるので、中身の高さを殻に返さない)。
-            GUILayout.BeginArea(new Rect(0f, 0f, r.width, r.height));
-            // 横バーは描かない(GUIStyle.none)。この ScrollView は縦オーバーフロー専用で、横スクロールは内側のプレビューに任せる。
-            // GUIStyle.none はレイアウト上の横スクロールを禁止はしないので、枠の幅は availableColumnWidth で固定する
-            // (PreviewView 側 frameW のコメント参照)。
-            rightScrollPos = EditorGUILayout.BeginScrollView(rightScrollPos,
-                false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView,
-                GUILayout.ExpandHeight(true));
-            // 別ウィンドウへ切り出している間は本体では描かない(同一 PreviewView の二重
-            // レイアウトを避ける。理由は IrocaPreviewWindow のクラスコメント)。案内は列の先頭の PreviewDetachedView。
-            // シーンのアバターの色のために計算は進める。
-            if (IrocaPreviewWindow.IsOpen) {
-                _previewView.TickWithoutDrawing();
-            } else {
-                _previewView.availableColumnHeight = r.height;
-                _previewView.availableColumnWidth = r.width;
-                _previewView.Draw();
-            }
-            EditorGUILayout.EndScrollView();
-            GUILayout.EndArea();
+            _previewView.SetFrame(r.size, _previewGui.worldBound.position);
+            _previewView.Draw();
             EditorGUI.EndDisabledGroup();
         }
 
@@ -464,7 +465,8 @@ namespace Iroca {
                 if (h <= 0f) {
                     return;
                 }
-                wantRight = _previewView.ColumnWidthForSquareFit(h, _fitHeaderH);
+                // 見出しが 1 行に収まる幅も確保する。設定列を広げて見出しが 2 行になると、その分だけ画像が低くなり、かえって小さくなる。
+                wantRight = Mathf.Max(PreviewView.ColumnWidthForSquareFit(h, _fitHeaderH + CandidateHeadHeight), _previewHeader.OneLineColumnWidth);
             }
             float left = SettingsColumnWidthFor(size.x, wantRight);
             // 固定した後は、各行の高さの丸めで出る 1〜2px の違いも動かさない。
@@ -500,29 +502,20 @@ namespace Iroca {
         /// 出ているものを足し戻すのと同じ値で、写し直しの途中(出し入れしたが、まだ配置されていない間)に読んでも変わらない。
         /// </summary>
         private float SteadyBodyHeight(float windowHeight) {
-            float toolbar = NoticeView.OuterHeight(_toolbar);
-            float row = NoticeView.OuterHeight(_textureRow);
+            float head = NoticeView.OuterHeight(_head);
             float export = _exportView.SteadyHeight;
-            if (toolbar <= 0f || row <= 0f || export <= 0f) {
+            if (head <= 0f || export <= 0f) {
                 return 0f;
             }
-            float top = row + _topSection.resolvedStyle.paddingTop + _topSection.resolvedStyle.paddingBottom;
-            float h = windowHeight - toolbar - top - StandingNoticesHeight() - export;
+            float h = windowHeight - head - StandingNoticesHeight() - export;
             return float.IsNaN(h) ? 0f : h;
         }
 
-        // プレビューの見出しの高さ。操作とモードの行が出て、配置されているときだけ(題名だけの間・出した直後は 0)。
-        private float PreviewHeaderHeightWithControls {
-            get {
-                float h = PreviewHeaderHeight;
-                var row = _previewHeaderModeRow;
-                if (h <= 0f || row == null || row.style.display == DisplayStyle.None) {
-                    return 0f;
-                }
-                var r = row.layout;
-                return r.height > 0.5f && r.yMax <= h + 0.5f ? h : 0f;
-            }
-        }
+        // プレビューの見出しの高さ(出ていない・まだ配置されていない間は 0)。
+        private float PreviewHeaderHeightWithControls => PreviewHeaderHeight;
+
+        // 「仕上がりから選ぶ」の見出しの高さ(閉じていても出ている分。USS の .iroca-candidates__head と枠線)。
+        private const float CandidateHeadHeight = 30f;
 
         // 見出しの高さが落ち着いたら固定する(エディタの更新ごと。配置の中では固定しない)。
         private void FixPreviewHeaderHeightWhenSettled() {

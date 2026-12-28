@@ -52,8 +52,6 @@ namespace Iroca {
         [System.NonSerialized] private long _viewInput;
         [System.NonSerialized] private double _viewDirtyTime;
         [System.NonSerialized] public Rect lastPreviewRect;
-        // 前後比較の変更前の画像の矩形(lastPreviewRect と同じ座標。比較していないときは幅 0)。
-        [System.NonSerialized] public Rect lastBeforeRect;
         // スクロールビューの可視領域サイズ（ディスプレイピクセル）。クロップ範囲を
         // 画像全幅ではなく「実際に見えている範囲」だけに絞るために使う。
         [System.NonSerialized] public float lastViewportW, lastViewportH;
@@ -232,8 +230,8 @@ namespace Iroca {
         /// displayZoom は画面上の表示倍率(PreviewView.EffectiveZoom。全体表示の倍率込み。pt)、pixelsPerPoint は画面の拡大率
         /// (1pt が何画素か。Retina・Windows の表示倍率で 1 より大きい)。
         /// </summary>
-        public void GenerateDetailPreviewAsync(float scale, float displayZoom, float pixelsPerPoint, Vector2 previewScrollPos,
-            float viewportW, float viewportH, Rect afterRect, Rect beforeRect, PreviewLatencyCycle latency = null) {
+        public void GenerateDetailPreviewAsync(float scale, float displayZoom, float pixelsPerPoint,
+            float viewportW, float viewportH, Rect afterRect, PreviewLatencyCycle latency = null) {
             long prepStart = PreviewLatencyCycle.Now;
             var p = Pipeline;
             if (_host.SourceTexture == null || p == null) {
@@ -254,16 +252,12 @@ namespace Iroca {
             // ＝displayW)を使っていたため x1 が常に srcW までクランプされ、ズーム時に
             // 可視範囲をはるかに超える全幅をフル解像度で処理していた。viewportW/H は
             // スクロールビューの可視サイズなので、ここから可視ソース範囲を求める。
-            // 前後比較では変更前・変更後の 2 枚が並ぶので、それぞれの見えている範囲を合わせた範囲を切り出す
-            // (同じ切り出しを両方に重ねる。変更前は EnsureDetailRaw が同じ範囲で作る)。
+            // 横並びの 2 枚は同じ所を見せているので、1 枚分の範囲を切り出して両方に重ねる(変更前は EnsureDetailRaw が同じ範囲で作る)。
             int x0 = srcW, y0 = srcH, x1 = 0, y1 = 0;
             // 元の 1 画素の画面の大きさは、縦と横で違うことがある(ComputeDetailScreenRect)。
             float pxPerSrcX = afterRect.width / srcW, pxPerSrcY = afterRect.height / srcH;
-            var viewRect = ClampedViewRect(previewScrollPos, viewportW, viewportH, afterRect, beforeRect);
+            var viewRect = new Rect(0f, 0f, viewportW, viewportH);
             AddVisibleRange(afterRect, viewRect, pxPerSrcX, pxPerSrcY, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
-            if (beforeRect.width > 0f) {
-                AddVisibleRange(beforeRect, viewRect, pxPerSrcX, pxPerSrcY, srcW, srcH, ref x0, ref y0, ref x1, ref y1);
-            }
 
             if (x1 <= x0 || y1 <= y0) {
                 return;
@@ -301,7 +295,7 @@ namespace Iroca {
             // 差分表示と前後比較の間は、変更前の切り出しも一緒に作る(差分は変更後と変更前の切り出しから描き、前後比較は
             // 左に並べる)。以前は差分表示だけで、前後比較では、拡大してパンするたびに変更前を描画の途中(メインスレッド)で
             // 組み立てていた。切り替えた直後の切り出しと「元を表示」の変更前は、描くときに EnsureDetailRaw が同じ範囲で作る。
-            bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode;
+            bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode || _host.Preview.splitMode;
             if (_hasShown && _shown.Equals(range) && detailPreviewTexture != null
                 && (!needRaw || (_hasRawShown && _rawShown.Equals(rawRange) && detailRawTexture != null))) {
                 return false;
@@ -454,27 +448,6 @@ namespace Iroca {
             y0 = Mathf.Min(y0, py0);
             x1 = Mathf.Max(x1, px1);
             y1 = Mathf.Max(y1, py1);
-        }
-
-        /// <summary>
-        /// 見えている範囲(スクロールビューの内容座標)。保持しているスクロール位置はパンやズームの補正で内容の端を
-        /// 越えて動くことがある(IMGUI は表示のときに端へ丸めるが、保持している値は丸められない)ので、そのまま使うと
-        /// 実際に見えている範囲とずれ、端の見えている部分が切り出しから漏れる(縮小表示のまま残る)。
-        /// 内容の端(画像の矩形＋余白)に収まるよう丸める。スクロールバーの分だけ実際の可視範囲は狭いので、
-        /// その分は広めに取って、実際に見えている範囲を必ず含むようにする。
-        /// </summary>
-        private static Rect ClampedViewRect(Vector2 scroll, float viewportW, float viewportH, Rect afterRect, Rect beforeRect) {
-            float right = afterRect.xMax, bottom = afterRect.yMax;
-            if (beforeRect.width > 0f) {
-                right = Mathf.Max(right, beforeRect.xMax);
-                bottom = Mathf.Max(bottom, beforeRect.yMax);
-            }
-            var pad = GUI.skin.scrollView.padding;
-            float contentW = right + pad.right, contentH = bottom + pad.bottom;
-            float slack = GUI.skin.verticalScrollbar.fixedWidth + GUI.skin.horizontalScrollbar.fixedHeight + 4f;
-            float sx = Mathf.Clamp(scroll.x, 0f, Mathf.Max(0f, contentW - viewportW));
-            float sy = Mathf.Clamp(scroll.y, 0f, Mathf.Max(0f, contentH - viewportH));
-            return new Rect(sx, sy, viewportW + slack, viewportH + slack);
         }
 
         public void ApplyPendingResult() {

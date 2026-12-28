@@ -50,7 +50,7 @@ namespace Iroca {
                 return;
             }
             bool open = IrocaPreviewWindow.IsOpen;
-            ZoneCard.SetText(_title, Localization.StepPrefixPreview + Localization.Preview);
+            ZoneCard.SetText(_title, Localization.Preview);
             string text = JapaneseWrap.Apply(open ? Localization.PreviewDetachedActive : Localization.PreviewDetachedNarrowHint);
             if (_box.text != text) {
                 _box.text = text;

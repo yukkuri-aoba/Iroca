@@ -25,10 +25,12 @@ namespace Iroca {
         private readonly TextField _name;
         private readonly Button _save;
         private readonly Label _destinationLabel;
+        private readonly SegmentedBar _storage;
         private readonly Button _storageProject, _storageUser;
+        private const string StorageProject = "project", StorageUser = "user";
         private readonly Toggle _includeMasks, _applyMasks;
         private readonly Button _exportJson, _importJson;
-        private readonly HelpBox _noPresets;
+        private readonly Label _noPresets;
         private readonly Group _projectGroup, _userGroup;
 
         // ラベルの幅を合わせる要素(設定列のほかの欄と同じ幅)。
@@ -40,12 +42,8 @@ namespace Iroca {
             name = "iroca-presets";
             AddToClassList(UssClass);
 
-            _foldout = new Foldout { name = "iroca-presets-foldout", value = false };
-            _foldout.AddToClassList(UssClass + "__foldout");
+            _foldout = IrocaParts.DressFoldout(new Foldout { name = "iroca-presets-foldout", value = false });
             _foldoutToggle = _foldout.Q<Toggle>();
-            _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
-            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
-            _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     View.SetFoldout(e.newValue);
@@ -58,6 +56,7 @@ namespace Iroca {
             // 使い方の説明は各要素のツールチップに委ね、常時表示の HelpBox は置かない。
             // 保存名と「保存」。
             var nameRow = MakeRow("iroca-presets-name-row", UssClass + "__row");
+            nameRow.AddToClassList("iroca-line");
             _name = new TextField("-") { name = "iroca-presets-name" };
             _name.AddToClassList(UssClass + "__name-field");
             // 欄の値が変わったときだけ書く。ラベルの文字を付け直したときも同じ種類のイベント(ChangeEvent<string>)が届くので、
@@ -78,26 +77,24 @@ namespace Iroca {
             // どちらか 1 つを選ぶ。行とラベルは標準の欄と同じクラスを付けて、ほかの行のラベルとそろえる。
             var destinationRow = MakeRow("iroca-presets-destination", UssClass + "__row");
             destinationRow.AddToClassList(BaseField<bool>.ussClassName);
+            destinationRow.AddToClassList("iroca-line");
             _destinationLabel = new Label { name = "iroca-presets-destination-label" };
             _destinationLabel.AddToClassList(BaseField<bool>.labelUssClassName);
             _labels.Add(_destinationLabel);
             destinationRow.Add(_destinationLabel);
-            var storage = new VisualElement();
-            storage.AddToClassList(UssClass + "__storage");
+            _storage = new SegmentedBar("iroca-seg--fill");
+            _storage.AddToClassList(UssClass + "__storage");
             _storageProject = new Button(() => View.SetStorageProject(true)) { name = "iroca-presets-storage-project" };
             _storageUser = new Button(() => View.SetStorageProject(false)) { name = "iroca-presets-storage-user" };
-            foreach (var b in new[] { _storageProject, _storageUser }) {
-                b.AddToClassList(UssClass + "__segment");
-                storage.Add(b);
-            }
-            destinationRow.Add(storage);
+            _storage.Item(StorageProject, _storageProject);
+            _storage.Item(StorageUser, _storageUser);
+            destinationRow.Add(_storage);
             body.Add(destinationRow);
 
             // 低頻度のオプション(マスクの同梱と適用・JSON の書き出しと取り込み)は折りたたみへ。
-            _advanced = new Foldout { name = "iroca-presets-advanced", value = false };
-            _advanced.AddToClassList(UssClass + "__advanced");
+            _advanced = IrocaParts.DressFoldout(new Foldout { name = "iroca-presets-advanced", value = false });
+            _advanced.AddToClassList("iroca-line");
             _advancedToggle = _advanced.Q<Toggle>();
-            _advanced.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _advanced.RegisterValueChangedCallback(e => {
                 if (e.target == _advanced) {
                     View.SetAdvancedFoldout(e.newValue);
@@ -108,17 +105,20 @@ namespace Iroca {
             _includeMasks = AddCheck(_advanced.contentContainer, "iroca-presets-include-masks", v => View.SetIncludeMasks(v));
             _applyMasks = AddCheck(_advanced.contentContainer, "iroca-presets-apply-masks", v => View.SetApplyMasks(v));
             var jsonRow = MakeRow("iroca-presets-json", UssClass + "__row");
+            jsonRow.AddToClassList("iroca-line");
             _exportJson = new Button(() => View.ExportPresetJson()) { name = "iroca-presets-export-json" };
             _importJson = new Button(() => View.ImportPresetJson()) { name = "iroca-presets-import-json" };
             foreach (var b in new[] { _exportJson, _importJson }) {
                 b.AddToClassList(UssClass + "__half-button");
                 jsonRow.Add(b);
             }
+            _importJson.AddToClassList("iroca-gap");
             _advanced.contentContainer.Add(jsonRow);
 
             // 一覧(保存先ごと)。どちらにも無ければ「ありません」の枠だけ。
-            _noPresets = new HelpBox("", HelpBoxMessageType.None) { name = "iroca-presets-none" };
+            _noPresets = new Label { name = "iroca-presets-none" };
             _noPresets.AddToClassList(UssClass + "__none");
+            _noPresets.AddToClassList("iroca-line");
             body.Add(_noPresets);
             _projectGroup = new Group(this, "iroca-presets-project");
             body.Add(_projectGroup);
@@ -145,8 +145,6 @@ namespace Iroca {
             if (_foldout.value != open) {
                 _foldout.SetValueWithoutNotify(open);
             }
-            // 開いているときだけ下に間を空ける(変更前の IMGUI と同じ。畳んだ見出しの下は詰める)。
-            ZoneCard.SetClass(this, UssClass + "--open", open);
             if (_foldout.text != Localization.Presets) {
                 _foldout.text = Localization.Presets;
             }
@@ -167,10 +165,9 @@ namespace Iroca {
             ZoneCard.SetTooltip(_destinationLabel, Localization.PresetSaveDestinationTooltip);
             ZoneCard.SetText(_storageProject, Localization.PresetStorageProject);
             ZoneCard.SetTooltip(_storageProject, Localization.PresetStorageProjectTooltip);
-            ZoneCard.SetClass(_storageProject, UssClass + "__segment--on", view.presetStorageProject);
             ZoneCard.SetText(_storageUser, Localization.PresetStorageUser);
             ZoneCard.SetTooltip(_storageUser, Localization.PresetStorageUserTooltip);
-            ZoneCard.SetClass(_storageUser, UssClass + "__segment--on", !view.presetStorageProject);
+            _storage.Select(view.presetStorageProject ? StorageProject : StorageUser, true);
 
             if (_advanced.value != view.presetAdvancedFoldout) {
                 _advanced.SetValueWithoutNotify(view.presetAdvancedFoldout);
@@ -233,8 +230,9 @@ namespace Iroca {
 
         // 印の左にチェック(IMGUI の ToggleLeft と同じ並び)。字下げは「詳細」の中の 1 段。
         private Toggle AddCheck(VisualElement parent, string elementName, System.Action<bool> write) {
-            var toggle = new Toggle { name = elementName };
-            toggle.AddToClassList(UssClass + "__check");
+            // 保存・読み込みを押したときに効く設定なので、押すとすぐ効くスイッチではなくチェックボックスにする。
+            var toggle = IrocaParts.AsCheck(new Toggle { name = elementName });
+            toggle.AddToClassList("iroca-line");
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
                     write(e.newValue);
@@ -277,6 +275,7 @@ namespace Iroca {
                 _owner = owner;
                 name = elementName;
                 AddToClassList(UssClass + "__group");
+                AddToClassList("iroca-line");
                 _title = new Label { name = elementName + "-title" };
                 _title.AddBoldClass(UssClass + "__group-title");
                 Add(_title);
@@ -360,8 +359,9 @@ namespace Iroca {
                 _load = new Button(() => owner.View.LoadPreset(file)) { name = "iroca-presets-item-load" };
                 _load.AddToClassList(UssClass + "__load");
                 Add(_load);
-                _delete = new Button(() => owner.View.Delete(file)) { name = "iroca-presets-item-delete", text = "×" };
-                _delete.AddToClassList(UssClass + "__delete");
+                _delete = new IconButton("x", () => owner.View.Delete(file), "iroca-button--quiet iroca-button--square iroca-button--edge") {
+                    name = "iroca-presets-item-delete",
+                };
                 Add(_delete);
             }
 

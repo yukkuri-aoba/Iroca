@@ -16,8 +16,6 @@ namespace Iroca {
         public bool saveAsNewFile = true;
         public string newFileName = "";
         public bool inheritImportSettings = true;
-        // NDMF があるときの「テクスチャとして書き出す」の開閉。主は非破壊の登録なので既定は閉じる。
-        public bool textureExportFoldout;
 
         [System.NonSerialized] private IrocaWindow _host;
 

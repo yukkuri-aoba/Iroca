@@ -32,12 +32,8 @@ namespace Iroca {
             name = "iroca-mask";
             AddToClassList(UssClass);
 
-            _foldout = new Foldout { name = "iroca-mask-foldout", value = true };
-            _foldout.AddToClassList(UssClass + "__foldout");
+            _foldout = IrocaParts.DressFoldout(new Foldout { name = "iroca-mask-foldout", value = true });
             _foldoutToggle = _foldout.Q<Toggle>();
-            _foldout.text = "-";   // 見出しのラベルを作らせる(文言は Refresh)
-            _foldout.Q<Label>(className: Foldout.textUssClassName)?.AddBoldClass(UssClass + "__title");
-            _foldout.Q(className: Foldout.contentUssClassName)?.AddToClassList(UssClass + "__content");
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     Host._maskView?.SetFoldout(e.newValue);
@@ -48,10 +44,11 @@ namespace Iroca {
 
             _summary = new Label { name = "iroca-mask-summary" };
             _summary.AddToClassList(UssClass + "__summary");
+            _summary.AddToClassList("iroca-line");
             body.Add(_summary);
 
             _edit = new Button(() => Host._maskView?.OpenEditor()) { name = "iroca-mask-edit" };
-            _edit.AddToClassList(UssClass + "__edit");
+            _edit.AddToClassList("iroca-line");
             body.Add(_edit);
 
             // 右クリックの「パーツ」操作と UV の島の表示に使うメッシュ。パレットを開かなくても、見つかったか・どれを使っているかが
@@ -73,8 +70,6 @@ namespace Iroca {
             if (_foldout.value != open) {
                 _foldout.SetValueWithoutNotify(open);
             }
-            // 開いているときだけ下に間を空ける(変更前の IMGUI と同じ。畳んだ見出しの下は詰める)。
-            ZoneCard.SetClass(this, UssClass + "--open", open);
             if (_foldout.text != Localization.ExclusionMask) {
                 _foldout.text = Localization.ExclusionMask;
             }
@@ -101,7 +96,7 @@ namespace Iroca {
             ZoneCard.SetText(_edit, Localization.MaskEditOpen);
             ZoneCard.SetTooltip(_edit, Localization.MaskEditOpenTooltip);
             // ブラシが ON の間は色を付ける(マスク編集ウィンドウを閉じていても、塗れる状態だと分かるように)。
-            ZoneCard.SetClass(_edit, UssClass + "__edit--armed", mv.maskPaintActive);
+            ZoneCard.SetClass(_edit, "iroca-button--on", mv.maskPaintActive);
 
             _mesh.Refresh();
         }

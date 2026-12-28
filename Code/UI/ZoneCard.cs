@@ -7,8 +7,8 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// ゾーン 1 つ分のカード(UI Toolkit。docs/ui-toolkit-migration.md の段 4)。見出しの行(☰・有効・名前・色の見本・ソロ・×)と、
-    /// 本文(色・自動調整・許容範囲・模様保持・出力彩度・「詳細設定」の折りたたみ)。
+    /// ゾーン 1 つ分のカード(UI Toolkit。docs/ui-toolkit-migration.md の段 4)。見出しの行(つかむ印・有効・名前・ソロ・×。畳んでいる間は
+    /// 名前と色の見本だけ)と、本文(色の帯・スポイト・自動調整・許容範囲・模様保持・出力彩度・「詳細設定」の折りたたみ)。
     ///
     /// カードはゾーンの id ごとに 1 つで、並べ替えても作り直さない(欄の入力のフォーカス・色のウィンドウの行き先・押している途中のスライダーが
     /// そのゾーンに付いたまま残る。ListView の行の使い回しでは、外から並びが変わると別のゾーンを写した。dev_safe の
@@ -28,11 +28,10 @@ namespace Iroca {
         /// <summary>このカードが写すゾーンの鍵(ふつうは id)。</summary>
         public string Key { get; }
 
-        private readonly VisualElement _header, _body, _outline;
-        private readonly Label _handle;
+        private readonly VisualElement _header, _clip, _body, _outline, _handle;
+        private readonly Label _nameText;
         private readonly Toggle _enabled;
         private readonly TextField _name;
-        private readonly VisualElement _swatchFrom, _swatchTo;
         private readonly Button _solo, _remove;
         private readonly Foldout _details;
 
@@ -41,12 +40,13 @@ namespace Iroca {
         // 前の選び方だけが読む欄の名前と、その欄の要素(テストが SelectionDefaults の一覧と突き合わせる)。
         internal IReadOnlyDictionary<string, VisualElement> ClassicOnlyElements => _classicOnly;
         private readonly Dictionary<string, VisualElement> _classicOnly = new Dictionary<string, VisualElement>();
-        // ラベルの幅を合わせる欄(ラベルの要素・字下げ・色の行か)。
-        private readonly List<(VisualElement label, float indent, bool colorRow)> _labels =
-            new List<(VisualElement label, float indent, bool colorRow)>();
-        private float _appliedLabelWidth = -1f, _appliedColorLabelWidth = -1f;
+        // ラベルの幅を合わせる欄(ラベルの要素・字下げ)。
+        private readonly List<(VisualElement label, float indent)> _labels = new List<(VisualElement label, float indent)>();
+        private float _appliedLabelWidth = -1f;
 
         private bool _collapsed;
+        private readonly IrocaTween _fold;
+        private float _foldK = 1f;   // 本文の開き具合(0 = 畳んだ、1 = 開いた)
 
         // 本文の入力欄で打っている要素(打っていなければ null)。
         private VisualElement _focusedText;
@@ -54,6 +54,7 @@ namespace Iroca {
         public ZoneCard(ZoneListSection section, string key) {
             _section = section;
             Key = key;
+            _fold = new IrocaTween(this);
             name = "iroca-zone-card";
             AddToClassList(UssClass);
 
@@ -65,11 +66,12 @@ namespace Iroca {
             // ── 見出しの行 ──
             _header = Row(UssClass + "__header");
             _header.name = "iroca-zone-header";
-            // ☰: 掴んでリストを並べ替える＝優先度を変える(マニピュレータは欄が付ける)。
-            _handle = new Label("☰") { name = "iroca-zone-handle" };
+            // つかむ印: 掴んでリストを並べ替える＝優先度を変える(マニピュレータは欄が付ける)。
+            _handle = new VisualElement { name = "iroca-zone-handle" };
+            _handle.Add(new IrocaIcon("hand"));
             _handle.AddToClassList(UssClass + "__handle");
             _header.Add(_handle);
-            _enabled = new Toggle { name = "iroca-zone-enabled" };
+            _enabled = IrocaParts.AsSwitch(new Toggle { name = "iroca-zone-enabled" });
             _enabled.AddToClassList(UssClass + "__enabled");
             _enabled.RegisterValueChangedCallback(e => {
                 if (e.target == _enabled) {
@@ -77,36 +79,37 @@ namespace Iroca {
                 }
             });
             _header.Add(_enabled);
+            // 畳んでいる間の名前(押すとカードが開くよう、入力の欄にしない)。
+            _nameText = new Label { name = "iroca-zone-name-text", pickingMode = PickingMode.Ignore };
+            _nameText.AddToClassList(UssClass + "__name-text");
+            _nameText.AddToClassList(UssClass + "__when-collapsed");
+            _header.Add(_nameText);
             // 名前欄だけを伸縮させて、行を列の幅に収める。
             _name = new TextField { name = "iroca-zone-name" };
             _name.AddToClassList(UssClass + "__name");
+            _name.AddToClassList(UssClass + "__when-open");
             _name.RegisterValueChangedCallback(e => {
                 if (e.target == _name) {
                     Host.WriteZone(Zone, z => z.name = e.newValue);
                 }
             });
             _header.Add(_name);
-            // 元の色 → 変更先の色の見本。畳んだカードでも、どのゾーンが何色を何色に変えるかが名前を読まずに分かる(表示だけ)。
-            var swatches = Row(UssClass + "__swatches");
-            swatches.name = "iroca-zone-swatches";
-            _swatchFrom = new VisualElement { name = "iroca-zone-swatch-from", pickingMode = PickingMode.Ignore };
-            _swatchFrom.AddToClassList(UssClass + "__swatch");
-            var arrow = new Label("→") { pickingMode = PickingMode.Ignore };
-            arrow.AddToClassList(UssClass + "__arrow");
-            _swatchTo = new VisualElement { name = "iroca-zone-swatch-to", pickingMode = PickingMode.Ignore };
-            _swatchTo.AddToClassList(UssClass + "__swatch");
-            swatches.Add(_swatchFrom);
-            swatches.Add(arrow);
-            swatches.Add(_swatchTo);
+            // 元の色と変更先の色の見本。畳んだカードでも、どのゾーンが何色を何色に変えるかが名前を読まずに分かる(表示だけ。開いている間は
+            // 本文の色の帯が同じことを見せる)。
+            var swatches = new ZoneChip { name = "iroca-zone-swatches" };
+            swatches.AddToClassList(UssClass + "__when-collapsed");
+            swatches.From.name = "iroca-zone-swatch-from";
+            swatches.To.name = "iroca-zone-swatch-to";
             _header.Add(swatches);
             // ソロ表示: このゾーンだけでプレビューを作り直す。ゾーンが実際にどこを選んでいるかを確かめる手段が差分表示(全ゾーン
             // 混在)しか無かったため。表示専用で、保存内容には影響しない。
             _solo = new Button(() => Host.ToggleZoneSolo(Zone)) { name = "iroca-zone-solo" };
             _solo.AddToClassList(UssClass + "__solo");
+            _solo.AddToClassList(UssClass + "__when-open");
+            _solo.AddToClassList("iroca-button--quiet");
             _header.Add(_solo);
-            // 「ソロ」と × の押し間違いを減らす隙間は USS(__remove の左の余白)。
-            _remove = new Button(OnRemoveClicked) { name = "iroca-zone-remove", text = "×" };
-            _remove.AddToClassList(UssClass + "__remove");
+            _remove = new IconButton("x", OnRemoveClicked, "iroca-button--quiet iroca-button--square iroca-button--edge") { name = "iroca-zone-remove" };
+            _remove.AddToClassList(UssClass + "__when-open");
             _header.Add(_remove);
             Add(_header);
 
@@ -121,12 +124,12 @@ namespace Iroca {
                 }
                 // 欄は狭く、長い名前は後ろが欠けるので、全文を先頭に出す。
                 SetTooltip(_name, TooltipWithName(z.name, Localization.ZoneNameTooltip));
+                SetText(_nameText, string.IsNullOrEmpty(z.name) ? Localization.UnnamedZone : z.name);
                 SetTooltip(swatches, Localization.ZoneHeaderSwatchTooltip);
-                SetSwatch(_swatchFrom, z.sampleColor, z.HasSampleColor);
-                SetSwatch(_swatchTo, z.targetColor, z.HasTargetColor);
+                swatches.Show(z);
                 SetText(_solo, Localization.ZoneSolo);
                 SetTooltip(_solo, Localization.ZoneSoloTooltip);
-                SetClass(_solo, UssClass + "__button--armed", !string.IsNullOrEmpty(z.id) && Host.SoloZoneId == z.id);
+                SetClass(_solo, "iroca-button--on", !string.IsNullOrEmpty(z.id) && Host.SoloZoneId == z.id);
                 SetTooltip(_remove, Localization.RemoveZoneTooltip);
             });
 
@@ -135,8 +138,12 @@ namespace Iroca {
             _body.AddToClassList(UssClass + "__body");
             _body.RegisterCallback<FocusInEvent>(OnBodyFocusIn);
             _body.RegisterCallback<FocusOutEvent>(OnBodyFocusOut);
-            Add(_body);
-            BuildColorRows();
+            // 本文を入れる箱。開閉の間はこの高さを動かして、本文を上から順に見せる。
+            _clip = new VisualElement { name = "iroca-zone-body-clip" };
+            _clip.AddToClassList(UssClass + "__clip");
+            _clip.Add(_body);
+            Add(_clip);
+            BuildColorBand();
 
             // スポイト位置が無いときだけ知らせる。自動調整はこの位置に AI マスク提案をかけて証拠にするため、位置が無いゾーン
             // (カラーフィールドで色を決めた／Undo で無効化された)では導出経路が変わる。押してから通知で知るのでは遅いので、事前に
@@ -154,9 +161,14 @@ namespace Iroca {
             });
 
             // スポイト1点から、パーツの濃淡(暗部/中間/明部)を内部で自動サンプリングして許容範囲などを最適化する。
+            var sampleRow = Row(UssClass + "__row");
+            sampleRow.AddToClassList(LineClass);
+            sampleRow.Add(BuildEyedropper());
             var autoTune = new Button(() => Host.RunAutoTuneFromCard(Zone)) { name = "iroca-zone-autotune" };
-            autoTune.AddToClassList(UssClass + "__wide-button");
-            _body.Add(autoTune);
+            autoTune.AddToClassList(UssClass + "__half-button");
+            autoTune.AddToClassList("iroca-gap");
+            sampleRow.Add(autoTune);
+            _body.Add(sampleRow);
             _refreshers.Add(z => {
                 bool canSource = Host.CanSampleSource;
                 bool byColor = z.mode == SelectionMode.ColorPick;
@@ -180,9 +192,8 @@ namespace Iroca {
                 () => Localization.OutputSaturation, _ => Localization.OutputSaturationTooltip);
 
             // 基本の項目だけを常時見せ、残り(連続領域モードを含む)は「詳細設定」へ畳む(既定で閉じる)。
-            _details = new Foldout { name = "iroca-zone-details", value = false };
-            _details.AddToClassList(UssClass + "__details");
-            _details.contentContainer.AddToClassList(UssClass + "__details-content");
+            _details = IrocaParts.DressFoldout(new Foldout { name = "iroca-zone-details", value = false });
+            _details.AddToClassList(LineClass);
             _details.RegisterValueChangedCallback(e => {
                 if (e.target == _details) {
                     Host.SetZoneDetailFoldout(Zone, e.newValue);
@@ -216,48 +227,37 @@ namespace Iroca {
         /// <summary>見出しの行(開くカードが替わるとき、ここを画面の同じ位置に留める)。</summary>
         public VisualElement Header => _header;
 
+        /// <summary>本文(「広げる」の間は、浮かぶ設定の板へ移して見せる。<see cref="LendBody"/>)。</summary>
+        internal VisualElement Body => _body;
+
+        /// <summary>本文を開いている・畳んでいる途中か(途中の高さで、畳むかを決めない)。</summary>
+        internal bool Folding => _fold.Running;
+
+        // 行と行の間(上に 8)。
+        private const string LineClass = "iroca-line";
+
         /// <summary>本文を畳んでいるか(畳んだ本文も、全部開いたときの高さを測れるように、隠して並べてある)。</summary>
         public bool Collapsed => _collapsed;
 
-        // カードの色の 2 行(サンプルカラー＋スポイト、変更先カラー)。カラーフィールドとプレビュー直接スポイトはどちらも sampleColor を
-        // 決める手段なので 1 行に統合してカードの行数を抑える。変更先は自動調整の入力なので、自動調整の直上に置く(「元の色 → 変更先の色
-        // → 自動調整」の順に並べ、入力が全てボタンの上・書き換わる項目が全て下に揃う)。
-        private void BuildColorRows() {
-            var sampleRow = Row(UssClass + "__row");
-            // Unity 純正のスポイト(画面の色を取る)は出さない。色取得は実テクスチャ画素を読む独自のスポイトに一本化しており、
-            // 純正のスポイトはガンマ空間のスクリーン色を読むため精度的に劣り、誤操作の元になる。HDR も出さない。色の α はどこでも
-            // 使っていないので、透明度の帯を出さない(変更前は出ていた)。
-            var sample = new ColorField("-") { name = "iroca-zone-sample-color", showEyeDropper = false, showAlpha = false, hdr = false };
-            sample.AddToClassList(UssClass + "__color");
-            sample.RegisterValueChangedCallback(e => {
-                if (e.target == sample) {
-                    Host.SetZoneSampleFromField(Zone, e.newValue);
-                }
-            });
-            sampleRow.Add(sample);
-            _labels.Add((sample.labelElement, 0f, true));
-            var eyedropper = new Button(() => Host.ToggleZoneEyedropper(Zone)) { name = "iroca-zone-eyedropper" };
-            eyedropper.AddToClassList(UssClass + "__eyedropper");
-            sampleRow.Add(eyedropper);
-            _body.Add(sampleRow);
-
-            var target = new ColorField("-") { name = "iroca-zone-target-color", showEyeDropper = false, showAlpha = false, hdr = false };
-            target.AddToClassList(UssClass + "__color");
-            target.AddToClassList(UssClass + "__field");
-            target.RegisterValueChangedCallback(e => {
-                if (e.target == target) {
-                    Host.SetZoneTargetFromField(Zone, e.newValue);
-                }
-            });
-            _body.Add(target);
-            _labels.Add((target.labelElement, 0f, true));
-
+        // 元の色と変更先の色の帯。どちらも入力で、自動調整の上に置く(「元の色 → 変更先の色 → 自動調整」の順に並べ、入力が全てボタンの上・
+        // 書き換わる項目が全て下に揃う)。Unity 純正のスポイト(画面の色を取る)は出さない: 色取得は実テクスチャ画素を読む独自のスポイトに
+        // 一本化しており、純正のスポイトはガンマ空間のスクリーン色を読むため精度的に劣り、誤操作の元になる。
+        private void BuildColorBand() {
+            var band = new ColorBand("iroca-zone-sample-color", "iroca-zone-target-color",
+                c => Host.SetZoneSampleFromField(Zone, c), c => Host.SetZoneTargetFromField(Zone, c));
+            band.AddToClassList(LineClass);
+            _body.Add(band);
             _refreshers.Add(z => {
-                SetLabel(sample, Localization.SampleColor);
-                SetTooltip(sample, z.UsesMaterialSelection ? Localization.SampleColorMaterialTooltip : Localization.SampleColorTooltip);
-                if (sample.value != z.sampleColor) {
-                    sample.SetValueWithoutNotify(z.sampleColor);
-                }
+                band.Source.Show(Localization.SampleColor, z.sampleColor, z.HasSampleColor,
+                    z.UsesMaterialSelection ? Localization.SampleColorMaterialTooltip : Localization.SampleColorTooltip);
+                band.Target.Show(Localization.TargetColor, z.targetColor, z.HasTargetColor, Localization.TargetColorTooltip);
+            });
+        }
+
+        private Button BuildEyedropper() {
+            var eyedropper = new IconButton("pip", () => Host.ToggleZoneEyedropper(Zone)) { name = "iroca-zone-eyedropper" };
+            eyedropper.AddToClassList(UssClass + "__half-button");
+            _refreshers.Add(z => {
                 // 画素を取れないときだけ押せない(理由をツールチップに出す)。
                 bool canSource = Host.CanSampleSource;
                 bool canSample = canSource && z.mode == SelectionMode.ColorPick;
@@ -265,14 +265,10 @@ namespace Iroca {
                 SetText(eyedropper, armed ? Localization.EyedropperActive : Localization.EyedropperIdle);
                 SetTooltip(eyedropper, canSample ? Localization.EyedropperTooltip
                     : !canSource ? Localization.EyedropperDisabledNoSource : Localization.EyedropperDisabledRectMode);
-                SetClass(eyedropper, UssClass + "__button--armed", armed);
+                SetClass(eyedropper, "iroca-button--on", armed);
                 SetEnabled(eyedropper, canSample);
-                SetLabel(target, Localization.TargetColor);
-                SetTooltip(target, Localization.TargetColorTooltip);
-                if (target.value != z.targetColor) {
-                    target.SetValueWithoutNotify(z.targetColor);
-                }
             });
+            return eyedropper;
         }
 
         // 「詳細設定」を開いたときに出るパラメータ。役割ごとに小見出しで束ねる(どの画素を選ぶか → 明部 → 暗部/無彩色 → 選んだ画素を
@@ -386,8 +382,7 @@ namespace Iroca {
                 () => Localization.SatRampScale, _ => Localization.SatRampScaleTooltip);
 
             var reset = new Button(() => Host.ResetZoneTuningFromCard(Zone)) { name = "iroca-zone-reset-tuning" };
-            reset.AddToClassList(UssClass + "__wide-button");
-            reset.AddToClassList(UssClass + "__reset");
+            reset.AddToClassList(LineClass);
             parent.Add(reset);
             _refreshers.Add(z => {
                 SetText(reset, Localization.ResetZoneTuning);
@@ -405,6 +400,7 @@ namespace Iroca {
             parent.Add(seed);
             // 値とボタンは 2 行に分ける(1 行だと、設定列の下限幅では値が途中で切れて読めなかった)。
             var valueRow = Row(UssClass + "__row");
+            valueRow.AddToClassList(LineClass);
             var seedLabel = new Label { name = "iroca-zone-seed-label" };
             seedLabel.AddToClassList(UssClass + "__field-label");
             var seedValue = new Label { name = "iroca-zone-seed-value" };
@@ -412,19 +408,21 @@ namespace Iroca {
             valueRow.Add(seedLabel);
             valueRow.Add(seedValue);
             seed.Add(valueRow);
-            _labels.Add((seedLabel, 15f, false));
+            _labels.Add((seedLabel, 15f));
             // ボタン行は値と同じ列(ラベル幅ぶん右)から始め、どの項目の操作かを揃えて示す。
             var buttons = Row(UssClass + "__row");
+            buttons.AddToClassList(LineClass);
             buttons.AddToClassList(UssClass + "__seed-buttons");
             // シードを「このゾーンに」置くための武装ボタン(Shift+クリックは対象ゾーンを暗黙に選ぶので、どのゾーンへ入るかが読めない)。
             var pick = new Button(() => Host.ToggleZoneSeedPick(Zone)) { name = "iroca-zone-seed-pick" };
             pick.AddToClassList(UssClass + "__half-button");
             var clear = new Button(() => Host.ClearZoneSeedFromCard(Zone)) { name = "iroca-zone-seed-clear" };
             clear.AddToClassList(UssClass + "__half-button");
+            clear.AddToClassList("iroca-gap");
             buttons.Add(pick);
             buttons.Add(clear);
             seed.Add(buttons);
-            _labels.Add((buttons, 15f, false));
+            _labels.Add((buttons, 15f));
             _refreshers.Add(z => {
                 NoticeView.SetDisplay(seed, z.useFloodFill);
                 if (!z.useFloodFill) {
@@ -438,7 +436,7 @@ namespace Iroca {
                 bool armed = !string.IsNullOrEmpty(z.id) && Host.SeedPickZoneId == z.id;
                 SetText(pick, armed ? Localization.FloodFillSeedPickActive : Localization.FloodFillSeedPick);
                 SetTooltip(pick, Localization.FloodFillSeedPickTooltip);
-                SetClass(pick, UssClass + "__button--armed", armed);
+                SetClass(pick, "iroca-button--on", armed);
                 bool hasSeed = ZoneEdits.HasFloodFillSeed(z);
                 SetText(clear, Localization.FloodFillClear);
                 SetTooltip(clear, hasSeed ? Localization.FloodFillClearTooltip : Localization.FloodFillClearDisabledTooltip);
@@ -465,10 +463,8 @@ namespace Iroca {
         private Slider AddSlider(VisualElement parent, string elementName, float min, float max,
             System.Func<ColorZone, float> get, System.Action<ColorZone, float> set,
             System.Func<string> label, System.Func<ColorZone, string> tooltip, System.Func<ColorZone, bool> enabled = null) {
-            var slider = new Slider("-", min, max) { name = elementName, showInputField = true };
-            slider.AddToClassList(UssClass + "__field");
-            // 数値欄の高さを USS で詰めるための目印(標準の部品の中身は Unity の名前の定数で引き、USS は自分の名前だけで選ぶ)。
-            slider.Q(className: BaseSlider<float>.textFieldClassName)?.AddToClassList(UssClass + "__slider-input");
+            var slider = IrocaParts.DressSlider(new Slider("-", min, max) { name = elementName, showInputField = true });
+            slider.AddToClassList(LineClass);
             // ドラッグなどは 3 桁に丸めて書き、打ち込みは打ったまま書く。見せるのは 3 桁(自動調整が書く桁の長い値も、利用者が
             // 触らない限り変えない。RoundedSliderInput)。
             var input = new RoundedSliderInput(slider, v => {
@@ -478,7 +474,7 @@ namespace Iroca {
                 }
             });
             parent.Add(slider);
-            _labels.Add((slider.labelElement, 0f, false));
+            _labels.Add((slider.labelElement, 0f));
             _refreshers.Add(z => {
                 SetLabel(slider, label());
                 SetTooltip(slider, tooltip(z));
@@ -492,8 +488,9 @@ namespace Iroca {
             System.Func<ColorZone, bool> get, System.Action<ColorZone, bool> set,
             System.Func<string> label, System.Func<ColorZone, string> tooltip,
             System.Func<ColorZone, bool> enabled = null, bool indent = false) {
-            var toggle = new Toggle("-") { name = elementName };
-            toggle.AddToClassList(UssClass + "__field");
+            var toggle = IrocaParts.AsSwitch(new Toggle("-") { name = elementName });
+            toggle.AddToClassList(IrocaParts.RowClass);
+            toggle.AddToClassList(LineClass);
             if (indent) {
                 toggle.AddToClassList(UssClass + "__indent");
             }
@@ -503,7 +500,6 @@ namespace Iroca {
                 }
             });
             parent.Add(toggle);
-            _labels.Add((toggle.labelElement, indent ? 15f : 0f, false));
             _refreshers.Add(z => {
                 SetLabel(toggle, label());
                 SetTooltip(toggle, tooltip(z));
@@ -520,7 +516,7 @@ namespace Iroca {
         /// ゾーンの状態を要素へ写す(前と同じなら触らない)。<paramref name="collapsed"/> = 本文を畳む、<paramref name="current"/> =
         /// いま直しているゾーンの枠を出す。
         /// </summary>
-        public void Refresh(ColorZone zone, bool collapsed, bool current) {
+        public void Refresh(ColorZone zone, bool collapsed, bool current, bool animate = false) {
             if (zone == null) {
                 return;
             }
@@ -530,10 +526,51 @@ namespace Iroca {
             if (_collapsed != collapsed) {
                 _collapsed = collapsed;
                 EnableInClassList(UssClass + "--collapsed", collapsed);
-                // 畳んだ本文は隠して並べておく(高さを測るため)。入力のフォーカスが入らないよう、押せなくもする。
-                _body.SetEnabled(!collapsed);
+                Fold(animate);
             }
             SetClass(this, UssClass + "--current", current);
+        }
+
+        // 本文の箱を開く・畳む。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく(--folded)。入力のフォーカスが入らない
+        // よう、押せなくもする。動いている間は本文を絶対配置にする(普通に置くと、本文の高さまで箱の高さに押さえられて測れない)。
+        private void Fold(bool animate) {
+            bool open = !_collapsed;
+            float from = _foldK;
+            if (open) {
+                _body.SetEnabled(true);
+            }
+            RemoveFromClassList(UssClass + "--folded");
+            AddToClassList(UssClass + "--folding");
+            _fold.Run(RevealBox.Ms, k => {
+                _foldK = Mathf.Lerp(from, open ? 1f : 0f, k);
+                float h = _body.layout.height;
+                _clip.style.height = float.IsNaN(h) ? 0f : h * _foldK;
+            }, () => {
+                RemoveFromClassList(UssClass + "--folding");
+                EnableInClassList(UssClass + "--folded", !open);
+                _clip.style.height = open ? StyleKeyword.Null : new StyleLength(0f);
+                _body.SetEnabled(open);
+                _section.Refresh();
+            });
+            if (!animate) {
+                _fold.Finish();
+            }
+        }
+
+        /// <summary>
+        /// 本文を <paramref name="host"/> へ移す(「広げる」の設定の板)。null ならカードへ戻す。同じ本文を使うので、入力・ツールチップ・使えない
+        /// 理由は、どちらで見ても同じになる。
+        /// </summary>
+        internal void LendBody(VisualElement host) {
+            var to = host ?? _clip;
+            if (_body.parent == to) {
+                return;
+            }
+            bool lent = host != null;
+            to.Add(_body);
+            EnableInClassList(UssClass + "--lent", lent);
+            _body.EnableInClassList(UssClass + "__body--lent", lent);
+            _body.SetEnabled(lent || !_collapsed);
         }
 
         /// <summary>
@@ -559,20 +596,18 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 欄のラベルの幅を合わせる(設定列の幅と言語で決まる。実行時の値なので C# で付ける)。<paramref name="colorLabelWidth"/> は
-        /// 色の 2 行の幅(スポイトのボタンと並ぶサンプルカラーの色見本が潰れないよう詰める)。
+        /// 欄のラベルの幅を合わせる(設定列の幅と言語で決まる。実行時の値なので C# で付ける)。
         /// </summary>
-        public void ApplyLabelWidth(float labelWidth, float colorLabelWidth) {
-            if (Mathf.Approximately(labelWidth, _appliedLabelWidth) && Mathf.Approximately(colorLabelWidth, _appliedColorLabelWidth)) {
+        public void ApplyLabelWidth(float labelWidth) {
+            if (Mathf.Approximately(labelWidth, _appliedLabelWidth)) {
                 return;
             }
             _appliedLabelWidth = labelWidth;
-            _appliedColorLabelWidth = colorLabelWidth;
-            foreach (var (label, indent, colorRow) in _labels) {
+            foreach (var (label, indent) in _labels) {
                 if (label == null) {
                     continue;
                 }
-                float w = (colorRow ? colorLabelWidth : labelWidth) - indent;
+                float w = labelWidth - indent;
                 // ボタンの行は、値の列(ラベルの幅ぶん右)から始める。
                 if (label.ClassListContains(UssClass + "__seed-buttons")) {
                     label.style.marginLeft = w;
@@ -664,14 +699,6 @@ namespace Iroca {
             return row;
         }
 
-        private static void SetSwatch(VisualElement swatch, Color color, bool set) {
-            // まだ決めていない色は枠だけにする。
-            StyleColor want = set ? new StyleColor(new Color(color.r, color.g, color.b, 1f)) : new StyleColor(StyleKeyword.Null);
-            if (swatch.style.backgroundColor != want) {
-                swatch.style.backgroundColor = want;
-            }
-        }
-
         internal static void SetText(TextElement e, string text) {
             if (e.text != text) {
                 e.text = text;
@@ -703,6 +730,39 @@ namespace Iroca {
         private static void SetEnabled(VisualElement e, bool on) {
             if (e.enabledSelf != on) {
                 e.SetEnabled(on);
+            }
+        }
+    }
+
+    /// <summary>元の色と変更先の色の小さい見本(畳んだカードと、「広げる」のゾーンの一覧)。まだ決めていない色は枠だけ。</summary>
+    internal sealed class ZoneChip : VisualElement {
+        public const string UssClass = "iroca-zone-chip";
+
+        public readonly VisualElement From, To;
+
+        public ZoneChip() {
+            AddToClassList(UssClass);
+            From = Half("--from");
+            To = Half("--to");
+        }
+
+        private VisualElement Half(string side) {
+            var e = new VisualElement { pickingMode = PickingMode.Ignore };
+            e.AddToClassList(UssClass + "__half");
+            e.AddToClassList(UssClass + "__half" + side);
+            Add(e);
+            return e;
+        }
+
+        public void Show(ColorZone z) {
+            Paint(From, z.sampleColor, z.HasSampleColor);
+            Paint(To, z.targetColor, z.HasTargetColor);
+        }
+
+        private static void Paint(VisualElement half, Color color, bool set) {
+            StyleColor want = set ? new StyleColor(new Color(color.r, color.g, color.b, 1f)) : new StyleColor(StyleKeyword.Null);
+            if (half.style.backgroundColor != want) {
+                half.style.backgroundColor = want;
             }
         }
     }

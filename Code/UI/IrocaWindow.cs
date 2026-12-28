@@ -100,7 +100,7 @@ namespace Iroca {
                 }
                 return;
             }
-            if (position.width < IrocaUiConsts.Layout.SideBySideMinWidth || !_windowShown) {
+            if (!DrawsPreviewInWindow || !_windowShown) {
                 IrocaPreviewWindow.Open(this);
             }
         }

@@ -204,33 +204,25 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 拡大中で、クリック位置が枠の中に見えていなければ、そこが枠の中央に来るようにスクロールする。
-        /// BeginScrollView の前に呼ぶ。画像の矩形は前の描画のもの(スクロール内容の座標)。
+        /// 拡大中で、クリック位置が枠の中に見えていなければ、そこが枠の中央に来るように画像を動かす。画像を置く前に呼ぶ。
         /// </summary>
-        private void ApplyPendingSceneFocus(bool overflowsFrame, float viewW, float viewH) {
+        private void ApplyPendingSceneFocus() {
             if (!_pendingFocusUv.HasValue) {
                 return;
             }
             var uv = _pendingFocusUv.Value;
-            var r = DetailView.lastPreviewRect;
-            if (!overflowsFrame || r.width <= 0f || viewW <= 1f || viewH <= 1f) {
-                // 全体が見えている(動かす必要が無い)か、まだ一度も描いていない。後者は次の描画で寄せる。
-                if (r.width > 0f) {
-                    _pendingFocusUv = null;
-                }
-                return;
-            }
             _pendingFocusUv = null;
-            Vector2 p = PreviewCoords.UvToScreen(uv, r);
-            float mx = viewW * SceneFocusMargin, my = viewH * SceneFocusMargin;
-            bool visible = p.x >= _previewScrollPos.x + mx && p.x <= _previewScrollPos.x + viewW - mx
-                        && p.y >= _previewScrollPos.y + my && p.y <= _previewScrollPos.y + viewH - my;
-            if (visible) {
+            var image = ImageRect(previewZoom, ref _pan);
+            if (!Overflows(image)) {
+                return;   // 全体が見えている(動かす必要が無い)
+            }
+            var view = new Vector2(PaneWidth, _frameSize.y);
+            Vector2 p = PreviewCoords.UvToScreen(uv, image);
+            float mx = view.x * SceneFocusMargin, my = view.y * SceneFocusMargin;
+            if (p.x >= mx && p.x <= view.x - mx && p.y >= my && p.y <= view.y - my) {
                 return;
             }
-            _previewScrollPos = new Vector2(Mathf.Max(0f, p.x - viewW * 0.5f), Mathf.Max(0f, p.y - viewH * 0.5f));
-            // 見えている範囲が変わるので拡大表示を作り直させる(パン・ズームと同じ扱い)。
-            DetailView.OnViewMoved();
+            PanBy(view * 0.5f - p);
         }
 
         /// <summary>モードの行が空いているときの中身の種類(<see cref="CurrentIdleHint"/>)。</summary>

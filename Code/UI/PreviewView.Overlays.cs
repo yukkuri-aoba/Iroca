@@ -78,8 +78,7 @@ namespace Iroca {
             }
             var found = _host._maskView?.MeshParts?.FoundForDrawing;
             // 札は枠の見えている範囲に収める(拡大中の画像は枠より大きい)。
-            var frame = PreviewFrameInGui();
-            _uvDetail?.DrawHoverInfo(previewRect, frame.width > 0f ? frame : previewRect, found, Event.current.mousePosition);
+            _uvDetail?.DrawHoverInfo(previewRect, MainPane, found, Event.current.mousePosition);
         }
 
         private void ReleaseUvDetail() {

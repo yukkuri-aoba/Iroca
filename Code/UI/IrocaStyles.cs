@@ -16,11 +16,15 @@ namespace Iroca {
     /// </summary>
     internal static class IrocaStyles {
         public const string WindowSheet = "iroca-window.uss";
+        /// <summary>ウィンドウの配色と部品(インスペクターには付けない。Unity のインスペクターの中に出るので、標準の見た目のまま)。</summary>
+        public const string ThemeSheet = "iroca-theme.uss";
+
+        private const string ThemeClass = "iroca-theme", KeysClass = "iroca-theme--keys";
 
         // パッケージの根からの USS の置き場。
         private const string UssFolder = "Code/UI/Uss/";
 
-        private static StyleSheet s_window;
+        private static StyleSheet s_window, s_theme;
         private static bool s_warned;
 
         /// <summary>
@@ -30,16 +34,52 @@ namespace Iroca {
         public static void AddWindowSheet(VisualElement root) {
             // フォントは USS が見つからなくても付ける(OS で替わるので C# で決める)。
             IrocaFonts.ApplyTo(root);
-            var sheet = Window;
+            Add(root, Window, WindowSheet);
+        }
+
+        /// <summary>
+        /// ウィンドウの配色と部品の USS を付け、スキンに合う配色のクラスを付ける。<see cref="AddWindowSheet"/> より前に呼ぶ(同じ強さの規則では
+        /// 後に足したシートが勝ち、欄ごとの並びが部品の既定を上書きできる)。
+        /// </summary>
+        public static void AddThemeSheet(VisualElement root) {
+            Add(root, Theme, ThemeSheet);
+            root.AddToClassList(ThemeClass);
+            SyncTheme(root);
+            // キーボードで動かしている間だけ、選んでいる部品に枠を出す(USS には :focus-visible が無く、押しただけで枠が残ってしまう)。
+            root.RegisterCallback<KeyDownEvent>(e => {
+                if (e.keyCode == KeyCode.Tab) {
+                    root.AddToClassList(KeysClass);
+                }
+            }, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerDownEvent>(_ => root.RemoveFromClassList(KeysClass), TrickleDown.TrickleDown);
+        }
+
+        /// <summary>配色を今のスキンに合わせる(ダーク = スタジオ、ライト = ペーパー。スキンは途中でも変わるので、状態を写すたびに呼ぶ)。</summary>
+        public static void SyncTheme(VisualElement root) {
+            bool dark = EditorGUIUtility.isProSkin;
+            root.EnableInClassList(ThemeClass + "--studio", dark);
+            root.EnableInClassList(ThemeClass + "--paper", !dark);
+        }
+
+        private static void Add(VisualElement root, StyleSheet sheet, string fileName) {
             if (sheet == null) {
                 if (!s_warned) {
                     s_warned = true;
-                    IrocaLog.Warning(Localization.StyleSheetMissing(WindowSheet));
+                    IrocaLog.Warning(Localization.StyleSheetMissing(fileName));
                 }
                 return;
             }
             if (!root.styleSheets.Contains(sheet)) {
                 root.styleSheets.Add(sheet);
+            }
+        }
+
+        private static StyleSheet Theme {
+            get {
+                if (s_theme == null) {
+                    s_theme = Load(ThemeSheet);
+                }
+                return s_theme;
             }
         }
 

@@ -17,7 +17,7 @@ namespace Iroca {
         private void HandlePreviewContextMenu(Rect previewRect) {
             var e = Event.current;
             // 拡大中は画像が枠より大きいので、見えていない場所のメニューを開かないようにする。
-            if (e.type != EventType.ContextClick || !OverVisibleImage(previewRect, e.mousePosition)) {
+            if (e.type != EventType.ContextClick || !OverMain(previewRect, e.mousePosition)) {
                 return;
             }
             // 書き出し・自動調整は始めたときの編集内容で動いていて、途中のマスクの変更は結果に入らない。
