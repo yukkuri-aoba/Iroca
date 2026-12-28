@@ -75,6 +75,10 @@ namespace Iroca {
                 menu.AddDisabledItem(new GUIContent(blocked));
             }
             menu.AddSeparator("");
+            // 狭いウィンドウでは、上の行に「マニュアル」のボタンを出さない。
+            if (_manualButton.resolvedStyle.display == DisplayStyle.None) {
+                menu.AddItem(new GUIContent(Localization.Manual), false, IrocaManual.Open);
+            }
             menu.AddItem(new GUIContent(Localization.Credit), false, ShowCredit);
             menu.DropDown(_moreButton.worldBound);
         }
