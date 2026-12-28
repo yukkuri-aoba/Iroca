@@ -45,6 +45,10 @@ namespace Iroca {
                     }
                 });
                 Add(_field);
+                // 角の丸い面は細かい三角形に分けて描かれ、継ぎ目の 1 画素から下の欄が透ける。未設定の間は欄が白く目立つので、角の無い板で隠す。
+                var back = new VisualElement { pickingMode = PickingMode.Ignore };
+                back.AddToClassList(UssClass + "__back");
+                Add(back);
                 _fill = new ColorBandFill(UssClass + "__fill");
                 _fill.AddToClassList(UssClass + "__fill" + side);
                 Add(_fill);

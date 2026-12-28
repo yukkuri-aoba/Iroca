@@ -332,6 +332,8 @@
 .iroca-color-band:hover { border-color: var(--iroca-dim); }
 .iroca-color-band__half { flex-grow: 1; flex-basis: 0; }
 .iroca-color-band__field { position: absolute; left: 2px; right: 2px; top: 2px; height: 18px; transform-origin: left top; scale: 1 2.7; }
+.iroca-color-band__back { position: absolute; left: 2px; right: 2px; top: 2px; bottom: 2px; display: none; background-color: var(--iroca-raised); }
+.iroca-color-band__half--empty > .iroca-color-band__back { display: flex; }
 .iroca-color-band__fill { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--iroca-raised); -unity-background-scale-mode: stretch-to-fill; }
 .iroca-color-band__fill--source { border-top-left-radius: var(--iroca-radius-inner); border-bottom-left-radius: var(--iroca-radius-inner); }
 .iroca-color-band__fill--target { border-top-right-radius: var(--iroca-radius-inner); border-bottom-right-radius: var(--iroca-radius-inner); }
