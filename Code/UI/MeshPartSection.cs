@@ -25,9 +25,10 @@ namespace Iroca {
         private const int MaxListedMeshes = 20;
         // メッシュ欄(ラベルを除く)の最小幅。ピッカーのボタンと名前の先頭が見える程度。
         private const float MinObjectFieldWidth = 30f;
-        // メッシュ欄(ラベルを除く)に確保したい幅。いちばん長い決まった表示「None (Game Object)」(約 115px)とアイコン・ピッカーの
-        // ボタンが入る。設定列が狭くて足りないときは、この行だけラベルの幅を文字なりまで縮める。
-        private const float ObjectFieldWidth = 160f;
+        // メッシュ欄(ラベルを除く)に確保したい幅。いちばん長い決まった表示「None (Game Object)」とアイコン・ピッカーのボタンが入る。
+        // 設定列が狭くて足りないときは、この行だけラベルの幅を文字なりまで縮める。プリセットの「保存先」のボタンの左端も、この欄の左端に
+        // そろえてある(USS の .iroca-presets__storage)。
+        private const float ObjectFieldWidth = 176f;
 
         /// <summary>
         /// プレビューに UV の島の輪郭を重ねるか(ユーザーごとの表示設定)。プレビューの描画のたびに読むので、値は覚えておく

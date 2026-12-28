@@ -133,6 +133,17 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "描いた後にモードの行が出ない");
         }
 
+        // ボタンの行は画像のすぐ上に、案内と生成状態の行はその上に置く(2026-12-29 のユーザーの指摘)。
+        [Test]
+        public void Header_PutsTheButtonsNextToTheImage() {
+            var header = Header;
+            int mode = header.IndexOf(Q<VisualElement>(header, "iroca-preview-header-mode-row"));
+            int buttons = header.IndexOf(Q<VisualElement>(header, "iroca-preview-header-row"));
+            Assert.GreaterOrEqual(mode, 0, "モードの行が見出しの直下に無い");
+            Assert.AreEqual(header.childCount - 1, buttons, "ボタンの行が見出しのいちばん下に無い");
+            Assert.Less(mode, buttons, "モードの行がボタンの行の下にある");
+        }
+
         private static Button ModeButton(VisualElement header, PreviewMode mode) =>
             Q<Button>(header, "iroca-preview-header-" + mode.ToString().ToLowerInvariant());
 

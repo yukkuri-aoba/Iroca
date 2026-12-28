@@ -103,7 +103,7 @@ namespace Iroca {
 
             // 色を足す入口は「スポイトで色を選ぶ → プレビューをクリック」に一本化する(NewZoneEyedropperId 参照)。有効なゾーンが
             // 無いときは大きく出して開始点にし(条件は NextStepHint の NextStepAddZone と揃える)、あるときは「別の色を追加」として
-            // 2 色目以降も同じ操作で足す。空のゾーンを作る従来のボタンは、色を数値で入れたいとき用に横へ小さく残す。
+            // 2 色目以降も同じ操作で足す。空のゾーンを作る従来のボタンは、色を数値で入れたいとき用に横へ残す。
             _addRow = new VisualElement { name = "iroca-zones-add-row" };
             _addRow.AddToClassList(UssClass + "__add-row");
             _addColor = new Button(() => {

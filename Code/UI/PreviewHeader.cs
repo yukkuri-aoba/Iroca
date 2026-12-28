@@ -8,10 +8,11 @@ using UnityEngine.UIElements;
 namespace Iroca {
     /// <summary>
     /// プレビューの見出しの欄(UI Toolkit。docs/ui-toolkit-migration.md の段 6)。プレビューの上に置く。
-    /// 1 行目: 見せ方の並び(結果・前後比較・横並び・差分表示・元を表示。どれか 1 つ)と、ズームの表示・なめらか・元の解像度・アバターの色・
-    /// リセット・広げる。1 行に入らない幅では 2 行にし、どちらの行も左右の端までそろえる。
-    /// 2 行目(モードの行): クリックがいま何をするか(スポイト・ブラシ・シード指定・AI の待ち)か、使い方の案内・Scene で
+    /// 1 行目(モードの行): クリックがいま何をするか(スポイト・ブラシ・シード指定・AI の待ち)か、使い方の案内・Scene で
     /// クリックした所が別のテクスチャだった案内と「開く」。右端に生成状態とソロ表示。
+    /// 2 行目(ボタンの行): 見せ方の並び(結果・前後比較・横並び・差分表示・元を表示。どれか 1 つ)と、ズームの表示・なめらか・元の解像度・
+    /// アバターの色・リセット・広げる。1 行に入らない幅では 2 行にし、どちらの行も左右の端までそろえる。
+    /// ボタンは画像に効くので、画像のすぐ上に置く(2026-12-29 のユーザーの指摘。前は間にモードの行があり、出すものが無いと帯が空いて見えた)。
     /// プレビューを一度も描いていない間は出さない(テクスチャの切り替え・読み直しの間は、前のまま出しておく)。
     ///
     /// 状態は <see cref="PreviewView"/> にあり、ここは写すだけ(<see cref="Refresh"/>。前と同じなら触らない)。書くのは要素の
@@ -63,6 +64,11 @@ namespace Iroca {
             name = elementName;
             AddToClassList(UssClass);
 
+            // モードの行。モードか案内のどれか 1 つを左に、生成状態とソロ表示を右に置く。
+            _modeRow = new VisualElement { name = "iroca-preview-header-mode-row" };
+            _modeRow.AddToClassList(UssClass + "__mode-row");
+            Add(_modeRow);
+
             _row = new VisualElement { name = elementName + "-row" };
             _row.AddToClassList(UssClass + "__row");
             _row.RegisterCallback<GeometryChangedEvent>(_ => FitRow());
@@ -97,10 +103,6 @@ namespace Iroca {
                 _zoomGroup.Add(_expand);
             }
 
-            // モードの行。モードか案内のどれか 1 つを左に、生成状態とソロ表示を右に置く。
-            _modeRow = new VisualElement { name = "iroca-preview-header-mode-row" };
-            _modeRow.AddToClassList(UssClass + "__mode-row");
-            Add(_modeRow);
             _mode = MiniLabel("iroca-preview-header-mode");
             _modeRow.Add(_mode);
             _sceneOther = new VisualElement { name = "iroca-preview-header-scene-other" };

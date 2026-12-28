@@ -74,7 +74,7 @@ namespace Iroca {
             body.Add(nameRow);
 
             // 保存先は保存の行のすぐ下に置く(一覧は保存先ごとに分けて両方出すので、これは保存だけに効く)。2 つのボタンで
-            // どちらか 1 つを選ぶ。ラベルの幅はほかの行とそろえない(そろえると、狭い列で 2 つのボタンの字が欠ける)。
+            // どちらか 1 つを選ぶ。狭い列ではラベルのほうを縮める(ほかの行と同じ幅のままだと、2 つのボタンの字が欠ける)。
             var destinationRow = MakeRow("iroca-presets-destination", UssClass + "__row");
             destinationRow.AddToClassList("iroca-line");
             _destinationLabel = new Label { name = "iroca-presets-destination-label" };
@@ -209,6 +209,7 @@ namespace Iroca {
             foreach (var label in _labels) {
                 SetWidth(label, labelWidth);
             }
+            _destinationLabel.style.width = labelWidth;
             _projectGroup.ApplyLabelWidth(labelWidth);
             _userGroup.ApplyLabelWidth(labelWidth);
         }

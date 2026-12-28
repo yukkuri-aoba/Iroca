@@ -9,7 +9,7 @@ namespace Iroca {
     // ウィンドウの上の行(UI Toolkit): ロゴ・元テクスチャの欄と「閉じる」・マニュアル・「…」(言語・編集内容のリセット・クレジット)。
     // 毎回は使わないものは「…」にまとめる(前は言語の 3 つのボタンとリセットを並べていて、狭いウィンドウで右のボタンが押し出された)。
     public partial class IrocaWindow {
-        [System.NonSerialized] private VisualElement _head, _headTexture;
+        [System.NonSerialized] private VisualElement _head, _headColumn, _headTexture;
         [System.NonSerialized] private ObjectField _textureField;
         [System.NonSerialized] private Button _closeTextureButton, _manualButton, _moreButton;
 
@@ -27,7 +27,7 @@ namespace Iroca {
             _closeTextureButton = new IconButton("x", () => {
                 RequestSourceTextureSwitch(null);
                 RequestRepaint();
-            }, "iroca-button--quiet iroca-button--square") { name = "iroca-texture-close" };
+            }, "iroca-button--quiet iroca-button--square iroca-button--edge") { name = "iroca-texture-close" };
             // ジョブ中に止める範囲(「…」は止めない)。
             _headTexture = IrocaParts.Div("iroca-head__texture", _textureField, _closeTextureButton);
             _headTexture.name = "iroca-texture-row";
@@ -37,7 +37,8 @@ namespace Iroca {
             _manualButton.AddToClassList("iroca-head__manual");
             _moreButton = new IconButton("more", OpenMoreMenu, "iroca-button--quiet iroca-button--square iroca-button--edge") { name = "iroca-head-more" };
 
-            _head = IrocaParts.Div("iroca-head", new IrocaLogo(), _headTexture, IrocaParts.Div("iroca-spacer"), _manualButton, _moreButton);
+            _headColumn = IrocaParts.Div("iroca-head__column", new IrocaLogo(), _headTexture);
+            _head = IrocaParts.Div("iroca-head", _headColumn, IrocaParts.Div("iroca-spacer"), _manualButton, _moreButton);
             _head.name = "iroca-head";
             return _head;
         }

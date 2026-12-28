@@ -252,7 +252,6 @@ namespace Iroca {
                 if (_topSection.parent != _settingsScroll.contentContainer) {
                     _settingsScroll.Insert(0, _topSection);
                 }
-                _settingsScroll.style.width = StyleKeyword.Null;
             } else {
                 if (_topSection.parent != _topScroll.contentContainer) {
                     _topScroll.Add(_topSection);
@@ -261,8 +260,8 @@ namespace Iroca {
                 if (force || _settingsColumnWidth <= 0f) {
                     _settingsColumnWidth = SettingsColumnWidthFor(position.width, 0f);
                 }
-                _settingsScroll.style.width = _settingsColumnWidth;
             }
+            PutSettingsColumnWidth();
             // 案内のどちらを出すかは並びで決まるので、並びを替えたその場で写す(次の写し直しまで古い方が残らないように)。
             RefreshPreviewDetached();
             _debugGui.MarkDirtyRepaint();
@@ -476,7 +475,14 @@ namespace Iroca {
             }
             _fitWrites++;
             _settingsColumnWidth = left;
-            _settingsScroll.style.width = left;
+            PutSettingsColumnWidth();
+        }
+
+        // 設定列の幅を当てる。上の行の、ロゴからテクスチャの「閉じる」までも、下のカードと同じ幅にそろえる(縦並びでは、どちらも行いっぱい)。
+        private void PutSettingsColumnWidth() {
+            _settingsScroll.style.width = _stacked ? new StyleLength(StyleKeyword.Null) : new StyleLength(_settingsColumnWidth);
+            _headColumn.style.width = _stacked ? new StyleLength(StyleKeyword.Null)
+                : new StyleLength(_settingsColumnWidth - IrocaUiConsts.Layout.EdgeMargin * 2f);
         }
 
         // 配置の中で幅を当てる回数の上限(エディタの更新 1 回・ウィンドウの大きさ 1 つにつき)。1 回目で決まり、見出しの行数が変わったら 2 回目。

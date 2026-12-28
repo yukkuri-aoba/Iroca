@@ -190,7 +190,7 @@ Typical processing times (measured on the author's PC):
 
 1. Download `Iroca_v<version>.zip` from [Releases](https://github.com/yukkuri-aoba/Iroca/releases), extract it, drag and drop `Iroca_Installer.unitypackage` into the Project window of the Unity Editor, click "Import", and then click "Install" in the confirmation dialog (or add it via VCC / ALCOM; see [Installation](#installation))
 2. Open the window: `Tools > いろか`
-3. Select a texture, press "Pick the Color to Change" and click that color on the preview, then choose the new color in "Target Color"
+3. Select a texture, press "Pick a Color" and click that color on the preview, then choose the new color in "Target Color"
 4. Click `Register to Avatar (Non-Destructive)` (the original texture is kept; the recoloring happens only when entering Play mode or uploading). To save an image file instead, open `Export as a Texture` and click `Apply & Save`
 
 See the **[online manual](https://yukkuri-aoba.github.io/Iroca/manual/)** for detailed instructions

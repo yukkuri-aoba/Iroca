@@ -425,7 +425,7 @@ namespace Iroca {
         public static string CtxHeaderCommon => IsJapanese ? "全部のゾーンに共通で直す" : "Fix for All Zones";
         public static string CtxHeaderNoZone => IsJapanese
             ? "先に「スポイトで変えたい色を選ぶ」で色を選んでください"
-            : "Pick a color first with \"Pick the Color to Change\"";
+            : "Pick a color first with \"Pick a Color\"";
         public static string CtxPaintHere => IsJapanese ? "ここも塗る" : "Paint Here Too";
         public static string CtxDontPaintHere => IsJapanese ? "ここは塗らない" : "Don't Paint Here";
         public static string CtxOnlyThisPart => IsJapanese ? "この部分だけ塗る" : "Paint Only This Part";
@@ -1155,7 +1155,7 @@ namespace Iroca {
             : "Use the largest candidate regardless of outline crispness. When Auto is not enough (may spill into surroundings).";
         public static string AiSuggestNoZoneWarning => IsJapanese
             ? "有効なゾーンがまだありません。マスクはゾーンの色替え範囲を直すものなので、先に「スポイトで変えたい色を選ぶ」で色を選んでください。"
-            : "There is no enabled zone yet. Masks adjust where a zone recolors, so first pick a color with \"Pick the Color to Change\".";
+            : "There is no enabled zone yet. Masks adjust where a zone recolors, so first pick a color with \"Pick a Color\".";
 
         // ─────────────────────────────────────────────────────────────
         // AI まわりのエラー文。帯・マスク編集ウィンドウの HelpBox にそのまま出るので、
@@ -1299,14 +1299,15 @@ namespace Iroca {
         // ゾーンが無いときの開始ボタン（押す → プレビューをクリック でゾーンができる）。
         public static string StartWithEyedropper => IsJapanese
             ? "スポイトで変えたい色を選ぶ"
-            : "Pick the Color to Change";
+            : "Pick a Color";
         // ゾーンがあるときの同じボタン（2 色目以降も 1 色目と同じ「押す → クリック」で足す）。
         public static string AddColorWithEyedropper => IsJapanese
             ? "スポイトで別の色を追加"
-            : "Add a Color (Eyedropper)";
+            : "Pick Another Color";
+        // 半分の幅に入る長さにする(何をクリックするかは、プレビューの上のモードの行に出る)。
         public static string StartWithEyedropperActive => IsJapanese
-            ? "プレビューで変えたい色をクリック"
-            : "Click a Color on the Preview";
+            ? "プレビューをクリック"
+            : "Click the Preview";
         public static string StartWithEyedropperTooltip => IsJapanese
             ? "押してからプレビュー上の変えたい色をクリックすると、カラーゾーンを作ってその色を元の色に入れ、自動調整までかけます（自動調整は Preferences の「いろか」でオフにできます）。\nもう一度押すか Esc で解除します。"
             : "Press, then click the color you want to change on the preview: a color zone is created with that color as its Sample Color and auto-tuned (auto-tune can be turned off under Preferences > Iroca).\nPress again or hit Esc to cancel.";
@@ -1486,7 +1487,7 @@ namespace Iroca {
 
         public static string NextStepAddZone => IsJapanese
             ? "次の手順: 「スポイトで変えたい色を選ぶ」を押して、プレビュー上の変えたい色をクリックします。"
-            : "Next: press \"Pick the Color to Change\", then click that color on the preview.";
+            : "Next: press \"Pick a Color\", then click that color on the preview.";
         // 以下 3 つの {0} はゾーン名。2 色目を足したときに、どのゾーンの話かが分かるようにする。
         public static string NextStepPickColorFormat => IsJapanese
             ? "次の手順: 「{0}」の「スポイト」を押してから、プレビュー上の変えたい色をクリックします。"

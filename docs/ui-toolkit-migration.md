@@ -185,6 +185,8 @@ IrocaWindow.CreateGUI()
 
 ### 4.5 動きと、浮かぶ部品（2026-12-28）
 
+（並びの線のそろえ方は `iroca-theme.uss` の頭の「並びの決まり」が正。崩れは `dev_safe/scripts/ui_window_check/c6.cs` で見つかる。）
+
 - 高さ・位置の動きは `IrocaMotion.cs`（`IrocaTween`・`RevealBox`・`FoldMotion`・`FloatFade`・`SegmentedBar`）を通す。USS の `transition` は、
   押した・乗せたときの色だけ。続けて押されても今の位置から動かし、終わりの状態は動きを飛ばしても同じになるようにする。
 - **入力も描き直しも無いと、エディタは次の更新まで約 100ms 眠る**（前面でも、Interaction Mode が No Throttling でも）。マウスを止めていると、

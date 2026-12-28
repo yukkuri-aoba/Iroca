@@ -51,12 +51,14 @@
 /* ───── 上の行(IrocaWindow.Head) ───── */
 
 .iroca-head { flex-direction: row; align-items: center; flex-shrink: 0; padding: 8px 12px; }
-.iroca-head__texture { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; margin-left: 12px; }
-/* 欄の右端を、下のカードの右端(設定列の下限の幅で 312)にそろえる。 */
-.iroca-head__texture-field { width: 232px; flex-shrink: 1; min-width: 60px; margin-right: 4px; }
+/* ロゴ・テクスチャの欄・「閉じる」。幅は C# が下のカードと同じにする(IrocaWindow.PutSettingsColumnWidth)。 */
+.iroca-head__column { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; }
+/* 欄の左端は、カードのゾーン名の欄の左端(82)にそろえる。 */
+.iroca-head__texture { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-left: 14px; }
+.iroca-head__texture-field { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; margin-right: 4px; }
 .iroca-window--stacked > .iroca-head > .iroca-spacer, .iroca-window--stacked > .iroca-head > .iroca-head__manual { display: none; }
-.iroca-window--stacked > .iroca-head > .iroca-head__texture { flex-grow: 1; }
-.iroca-window--stacked > .iroca-head > .iroca-head__texture > .iroca-head__texture-field { flex-grow: 1; }
+/* 右のはみ出し(iroca-button--edge)の分を空ける。空けないと「閉じる」と「…」が重なる。 */
+.iroca-window--stacked > .iroca-head > .iroca-head__column { flex-grow: 1; margin-right: 6px; }
 
 /* ───── 案内(IrocaWindow.TopSection) ───── */
 
@@ -274,11 +276,12 @@
 
 .iroca-zones, .iroca-zones__cards { flex-shrink: 0; }
 
-/* 「スポイトで変えたい色を選ぶ / 別の色を追加」の行。有効なゾーンが無いときは大きく出す。 */
+/* 「スポイトで変えたい色を選ぶ / 別の色を追加」と「空のゾーン」の行。有効なゾーンが無いときは大きく出す。
+   半分ずつにして、分かれ目をカードの中の「スポイト」と「自動調整」・スライダーの左端にそろえる。 */
 .iroca-zones__add-row { flex-direction: row; margin: 0 12px 8px 12px; }
-.iroca-zones__add-color { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+.iroca-zones__add-color, .iroca-zones__add-empty { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; padding: 0 4px; overflow: hidden; }
 .iroca-zones__add-row--first > .iroca-zones__add-color, .iroca-zones__add-row--first > .iroca-zones__add-empty { height: 32px; }
-.iroca-zones__add-empty { flex-shrink: 0; margin-left: 8px; }
+.iroca-zones__add-empty { margin-left: 8px; }
 
 /* ドラッグ中の差し込み位置の線と、マウスに付いて動く札。 */
 .iroca-zones__indicator { position: absolute; height: 3px; background-color: var(--iroca-accent); }
@@ -360,9 +363,13 @@
 .iroca-presets__row { flex-direction: row; align-items: center; }
 /* 保存名の欄は残りの幅を取る。 */
 .iroca-presets__name-field { flex-grow: 1; flex-shrink: 1; }
-.iroca-presets__save { margin-left: 8px; flex-shrink: 0; }
-.iroca-presets__destination-label { flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; }
-.iroca-presets__storage { margin-left: 8px; }
+/* 幅は、スライダーの数値の箱と同じ。 */
+.iroca-presets__save { width: 44px; padding: 0; margin-left: 8px; flex-shrink: 0; }
+/* 幅は C# がほかの欄のラベルに合わせる。列が狭いときは縮み、2 つのボタンの左端がマスクの「メッシュ」の欄とそろう
+   (212 = MeshPartSection.ObjectFieldWidth + 間 8 + 「探し直す」28)。 */
+.iroca-presets__destination-label { flex-grow: 0; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; }
+.iroca-presets__storage { flex-grow: 1; flex-shrink: 0; flex-basis: 212px; }
+.iroca-presets__storage > .iroca-seg__button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; padding: 0 2px; }
 .iroca-presets__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
 .iroca-presets__none { font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); white-space: normal; }
 .iroca-presets__group-title { -unity-font-style: bold; font-size: 11px; margin: 0; padding: 0; }
@@ -388,8 +395,8 @@
 .iroca-preview-detached__button { margin-top: 8px; }
 
 /* ───── プレビューの見出し(PreviewHeader。本体の列と別ウィンドウの、プレビューの枠の上) ─────
-   1 行目は見せ方の並びとズームの組。1 行に入らない幅では 2 行にし(--stacked。PreviewHeader.FitRow が決める)、どちらの行も左右の端までそろえる。
-   2 行目はモードの行(小さい文字。中身が出入りしても高さを変えない)。 */
+   1 行目はモードの行(小さい文字。中身が出入りしても高さを変えない)。
+   2 行目は見せ方の並びとズームの組。1 行に入らない幅では 2 行にし(--stacked。PreviewHeader.FitRow が決める)、どちらの行も左右の端までそろえる。 */
 
 .iroca-preview-header { flex-shrink: 0; padding: 0 12px 8px 12px; }
 .iroca-preview-header__row { flex-direction: row; align-items: center; justify-content: space-between; }
@@ -403,7 +410,7 @@
 .iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom { flex-wrap: wrap; }
 .iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom > .iroca-preview-header__zoom-button { margin-left: 4px; padding: 0 5px; }
 
-.iroca-preview-header__mode-row { flex-direction: row; align-items: center; margin-top: 8px; min-height: 15px; }
+.iroca-preview-header__mode-row { flex-direction: row; align-items: center; margin-bottom: 8px; min-height: 15px; }
 /* 狭いときは欠ける(行がプレビューの列より広くならないように)。 */
 .iroca-preview-header__mini { font-size: 11px; margin: 0; padding: 0; color: var(--iroca-dim); flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 右の状態(生成中・ソロ表示)は縮めない。左の文と分け合って縮めると、生成中の文が出入りするたびに両方が欠けて戻る。 */
