@@ -547,6 +547,60 @@ def phantom_crop_row(orig: np.ndarray, before: np.ndarray, after: np.ndarray, ph
     ])
 
 
+DOT_VIEW = 48  # 「点」の段に写す窓の一辺（px）。CROP_SIZE まで拡大する（8 倍）
+
+
+def dots_change(orig: np.ndarray, before: np.ndarray | None, after: np.ndarray) -> dict:
+    """塗りの足りない点（濃淡の途中に残る、元の色が 1 割〜 残った画素。dev_safe の regression/underpainted_dots.py）の数。
+
+    変化画素の数・元に無い線・IoU のどれにも出ない。等倍の切り出しでも 1 画素の点は見えないので、拡大した段を作る
+    （2026-12-29 に、ユーザーが窓を拡大して見つけた。前からある点は「変化 0」のパネルに埋もれるので、変化の有無に依らず数える）。
+    """
+    from regression import underpainted_dots as ud
+    marks = ud.dots(orig, after) > 0
+    if before is None:
+        old = None
+    elif before is after or (before.shape == after.shape and np.array_equal(before, after)):
+        old = marks
+    else:
+        old = ud.dots(orig, before) > 0
+    return {"before": None if old is None else int(old.sum()), "after": int(marks.sum()),
+            "_marks": marks, "_new": None if old is None else marks & ~old}
+
+
+def dots_row(orig: np.ndarray, before: np.ndarray | None, after: np.ndarray, dots: dict) -> np.ndarray | None:
+    """塗りの足りない点がいちばん密な所（増えた点があればそこ）の拡大（元・変更前・変更後・印つき）。点が無ければ None。"""
+    if not dots["after"]:
+        return None
+    from regression import phantom_edges as pe
+    grown = dots["_new"] is not None and bool(dots["_new"].any())
+    y, x = pe.densest_window(dots["_new"] if grown else dots["_marks"], DOT_VIEW)
+    marked = after.copy()
+    marked[dots["_marks"], :3] = (255, 0, 200)
+    times = CROP_SIZE // DOT_VIEW
+    cols = [(orig, f"{times} 倍 元 @({x},{y}) 塗りの足りない点が" + ("増えた所" if grown else "多い所"), (120, 40, 120))]
+    if before is not None:
+        cols.append((before, f"{times} 倍 変更前（点 {dots['before']:,}）", (160, 80, 30)))
+    cols += [(after, f"{times} 倍 変更後（点 {dots['after']:,}）", (30, 140, 60)), (marked, "印: 赤紫=塗りの足りない点", (120, 40, 120))]
+    return _hstack_with_sep([_add_label(_crop(a, y, x, DOT_VIEW).repeat(times, 0).repeat(times, 1), label, color)
+                             for a, label, color in cols])
+
+
+def print_dots_table(dots: dict) -> None:
+    """全ケースの、塗りの足りない点の増減と、多い順の上位（変化 0 のケースも入る）。dots = ケース → {before, after}。"""
+    known = {k: v for k, v in dots.items() if v and v["before"] is not None}
+    up = sorted((k for k in known if known[k]["after"] > known[k]["before"]), key=lambda k: known[k]["before"] - known[k]["after"])
+    print(f"[塗りの足りない点] {sum(v['before'] for v in known.values()):,} → {sum(v['after'] for v in known.values()):,}"
+          f"（増えた {len(up)} / {len(known)} ケース）")
+    for k in up[:20]:
+        print(f"  増えた  {k:44}{known[k]['before']:>9,}{known[k]['after']:>9,}")
+    if up:
+        print("  ※ 増えたケースは、パネルの「塗りの足りない点が増えた所」の段を必ず見ること。")
+    top = sorted((k for k in dots if dots[k] and dots[k]["after"]), key=lambda k: -dots[k]["after"])[:5]
+    if top:
+        print("  多い順（変化 0 でも出す。前からある点は、変化の一覧には出ない）: " + "・".join(f"{k} {dots[k]['after']:,}" for k in top))
+
+
 def _crop(rgba: np.ndarray, y: int, x: int, size: int) -> np.ndarray:
     size = min(size, rgba.shape[0], rgba.shape[1])
     return rgba[y:y + size, x:x + size]
@@ -1209,6 +1263,13 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
                 lines.append(f"変更前から変わった画素 {stats['changed']:,}(元へ戻った {stats['toward_original']:,} / "
                              f"元から離れた {stats['away_from_original']:,})  元に無い線の組 "
                              f"{stats['phantom']['before']:,} → {stats['phantom']['after']:,}")
+        # ── 点の段: 塗りの足りない点の拡大（変化 0 のケースにも付ける） ──
+        dots = dots_change(input_rgba, before_rgba, after_rgba)
+        got["dots"] = {k: v for k, v in dots.items() if not k.startswith("_")}
+        zoomed = dots_row(input_rgba, before_rgba, after_rgba, dots)
+        if zoomed is not None:
+            rows.append(zoomed)
+        del dots
         panel = _vstack_with_sep(rows)
         swatch = cond.get("target_u8")
         panel = _vstack_with_sep([panel, caption_strip(panel.shape[1], lines, swatch)])
@@ -1221,6 +1282,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
 
 
     reused_before: list[str] = []          # 変更前の PNG を復号せずに済んだケース
+    dot_counts: dict[str, dict] = {}       # 塗りの足りない点の数（全ケース。変化 0 も）
 
     def _take(got: dict) -> None:
         case_id = got["case_id"]
@@ -1243,6 +1305,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
         conditions[case_id] = got["cond"]
         if got["change"] is not None:
             change_summary[case_id] = got["change"]
+        dot_counts[case_id] = got["dots"]
         generated.append(got["path"])
         if got["review"]:
             to_review.append(got["path"])
@@ -1284,6 +1347,8 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
                     "alpha_contract": {"checked": len(generated), "violations": alpha_contract},
                     # 基準(workflow_review.review_baselines)との突き合わせ(状態 (b) の塗り先の 1 色目。退行は承認不可)
                     "baseline_check": {"checked": len(baseline_checked), "regressions": baseline_regs},
+                    # 塗りの足りない点の数(全ケース。変化 0 も)
+                    "dots": dot_counts,
                     # 試験用に出力をわざと変えたケース(IROCA_REVIEW_PERTURB。1 件でもあれば承認不可)
                     "perturbed": perturbed,
                     # どの状態で塗ったか(全ケース。approve が一覧の欠けを見る)
@@ -1313,6 +1378,8 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
         else:
             print("  すべてのケースが変更前とビット一致（出力に影響しない変更）。")
         print()
+    print_dots_table(dot_counts)
+    print()
     print(f"[選択の使い回し] 使い回さずに測った出力を、回帰が使い回して測った出力(キャッシュにある "
           f"{len(share_checked)}/{len(generated)} ケース)と突き合わせ: 食い違い {len(share_leaks)} ケース")
     for cid, n in sorted(share_leaks.items()):
@@ -1340,12 +1407,14 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     def _review_order(p: Path):
         st = change_summary.get(p.name[:-len("_comparison.png")], {})
         ph = st.get("phantom") or {}
-        return (-(ph.get("after", 0) - ph.get("before", 0)), -st.get("changed", 0))
+        dot = dot_counts.get(p.name[:-len("_comparison.png")]) or {}
+        more_dots = dot.get("after", 0) - dot["before"] if dot.get("before") is not None else 0
+        return (-max(more_dots, 0), -(ph.get("after", 0) - ph.get("before", 0)), -st.get("changed", 0))
     to_review.sort(key=_review_order)
     print("=" * 60)
     print(f"【エージェントへ】変化があったケース {len(to_review)}/{len(generated)} 枚を "
           "Read ツールで 1 枚ずつ確認してください（変更前とビット一致のケースは読まなくてよい）。"
-          "元に無い線が増えた順に並べています。「元に無い線が増えた所」の段があるパネルは、増えた線の所を必ず見ること。")
+          "塗りの足りない点が増えた順、次に元に無い線が増えた順に並べています。「元に無い線が増えた所」「塗りの足りない点が増えた所」の段があるパネルは、そこを必ず見ること。")
     print("=" * 60)
     for p in to_review:
         print(f"  {p}")
@@ -1354,6 +1423,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
     print("各画像で以下を確認:")
     print("  [v] 元テクスチャにない質感・ノイズが追加されていないか")
     print("  [v] 変換対象エリアに変換漏れがないか")
+    print("  [v] ツヤ・ぼかしの縁に、元の色が残った点が無いか（8 倍に拡大した「塗りの足りない点」の段）")
     print("  [v] 関係ない部分（全体サムネイルで確認）が変わっていないか")
     print("  [v] 全体サムネイルで切り出し範囲外のエリアも確認したか")
     print()

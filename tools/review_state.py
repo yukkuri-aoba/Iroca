@@ -52,6 +52,8 @@ DEV_SAFE_FILES = (
     "dev_safe/Tests/regression/headless_io.py",
     # 出力にだけある線の物差し(パネルの 3 段目と cases の phantom)
     "dev_safe/Tests/regression/phantom_edges.py",
+    # 塗りの足りない点の物差し(パネルの拡大の段と、change_summary・cases の dots)
+    "dev_safe/Tests/regression/underpainted_dots.py",
     # GT 許容(同色の別部位)の規則と理由つき上書き。変われば design 採点が変わる
     "dev_safe/Tests/regression/gt_tolerance.py", "dev_safe/Tests/regression/colorspace.py",
     "dev_safe/Tests/Baselines/gt_tolerance_overrides.json",

@@ -111,7 +111,8 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
 - `call<n>/zone<i>_material_trace.tsv`（領域ごと: 面積・代表色・素材・入った段・外した段・理由の段・理由・量・しきい・最後に試した段と理由・広げても戻さなかった印（kept_out）・最終・色移り・帯・選択段の強さの平均）と `zone<i>_material_trace.png`（理由ごとの色。最後に選ばれた領域は明るく、選ばれなかった領域は暗く。凡例は同じ call の `legend.json` の `materialTraceLegend`）。
 - 面の中でそろえる段が変えた領域には、段 `Face` と理由 `FaceAdded`・`FaceDropped`（量は、そろえる単位の中の選ばれた画素の割合。しきいは過半。押した領域のある単位は、その割合まで下がる）が付く。単位は面で、面ごとそろえるとまだらになる面だけは、中を浅い谷でも分けた部分。先に管の段が外していれば、外した段 `Tube` は履歴に残る。
 - 塗った色と同じ色の片を足す段が足した領域には、段 `SameColor` と理由 `SameColorAdded`（量は、片の中の同じ色の画素の割合）が付く。平らに塗った同じ色の部品の扱いを広い方にそろえた領域は、同じ段で理由が `FlatColorAdded`・`FlatColorDropped`。つまみで広げた後のそろえ直しは段 `Widen` で、面の残りを足した領域が `WidenRejoined`、過半に届かず外した領域が `FaceDropped`（量はどちらも、入った画素の割合。しきいは過半）。
-- 選んだ領域からなだらかに続く淡い所を色移りの升にした領域には、段 `Tint` と理由 `TintSoft` が付く。
+- 選んだ領域からなだらかに続く淡い所を色移りの升にした領域には、段 `Tint` と理由 `TintSoft` が付く。囲まれた淡い島でも、全部塗ると決まった面の中のツヤだけでできていて、
+  もっと淡い選んだ領域に接しているので升にしなかった領域は、「最後に試した段」の欄に `Tint` と `TintBetweenPainted` が残る。
 - 素材をまとめる判定は `zone<i>_material_merge.tsv` に、素材の組ごと（`P` の行: 距離・白さ・なだらかな接触の割合・影らしいか（shade）・まとめたか（merged））と、領域ごとのまとめる前の素材（`R` の行）で出る。
 - `--regionselftest` に、記録が段の動き（ツヤ・管の明度の端・無彩の守り・面の中でそろえる・広げる・色移り）と合う場面がある。
 
@@ -224,7 +225,7 @@ hostile は処理されない例外・クラッシュ・ハングだけを数え
 | `generalization_reference.json`（1 つの基準） | 節 cases（33 被写体 × 面の内側の 6 クリック = 198 件。位置・縁からの深さ・部品の中での色の割合も）、pinned（名前つきの床の位置）、assisted（状態 (d) の 33 件）、flip（上下反転の 33 件） | 汎化レポートの compare・`test_autotune_evidence`（標準の床・名前つきの床）・`test_assisted_include`・視覚レビューの退行の判定 | `generalization_report.py run --label <名前>` → `freeze <JSON>`（節がそろわなければ凍結しない） |
 | `color_reference.json` | 色の物差し（塗り上がりの地色と指定した色の差） | `color_report.py compare` | `color_report.py run` → `freeze` |
 | `quality_gate_reference.json` | 品質の物差し（`compute_all_metrics` の値。全件 171 ケース） | `test_recolor_quality_gate` | `quality_report.py --freeze` |
-| `phantom_edges_reference.json` | 元に無い線の組 | `test_phantom_edges*` | `phantom_edges_report.py run` → `freeze` |
+| `phantom_edges_reference.json` | 元に無い線の組と、塗りの足りない点（`dots`。2026-12-29〜） | `test_phantom_edges*` | `phantom_edges_report.py run` → `freeze` |
 | `fallback_autotune_baseline.json` | 予備の経路（位置の無いゾーン）の選択 | `test_fallback_autotune` | `measure_fallback_autotune.py --baseline` |
 | `refactor-pre/*.json` | 合成・シード・部位マスク・プロキシ表示・AI 提案の E2E・細い描き込みの基準 | それぞれのテスト | それぞれの `measure_*.py --baseline`（細い描き込みは `--freeze`）。コマンドはテストの冒頭 |
 | `gt_tolerance_overrides.json` | GT 許容の理由つきの上書き（下の「GT の 3 値と二本立ての採点」） | 採点 | 手で書く |
@@ -1460,6 +1461,13 @@ python tools/visual_review.py check --index         # （任意）今ステー�
   同じ節・同じ余裕（`SELECTION_SLACK`）で突き合わせる（`tools/workflow_review.py` の `review_baselines`）。退行があると承認できない。
 - **変化の有無は機械の比較で決め、目は中身の良し悪しを見る。** 縮小したパネルは同じ絵を「違う」と読み違えることがある
   （2026-11-21 にパネルを全部読んだとき、まとめ役と読む役の両方で起きた）。
+- **塗りの足りない点**（2026-12-29〜。`dev_safe/Tests/regression/underpainted_dots.py`）: 濃淡の途中（ツヤ・ぼかしの縁）で、両隣より
+  塗りが足りず、元の色が残って見える画素。全部のパネルで変更前後の数を数え、点のある物には、いちばん密な所（増えたならそこ）を
+  8 倍に拡大した段を付ける。数は `change_summary.json` の `dots`（全ケース）と `review.json` の各ケースの `dots`。compare は、増えた
+  ケースを一覧の先頭に出し、変化 0 のケースも含めた多い順の上位を表示する。
+  ユーザーが窓を拡大して見つけるまで、2 日間気付かなかった。縮めたパネルにも等倍の切り出しにも 1 画素の点は写らず、前から
+  ある点は「変化 0」に埋もれ、`test_unpainted_dots` は 1 階調も変わらない画素だけを、`phantom_edges` は同じ色の隣だけを見ていた。
+  合成の契約は `test_highlight_rim_dots.py`、被写体ごとの退行の床は `test_phantom_edges*`（基準は同じ JSON の `dots`）。
 - 状態 (b) の計算は被写体ごとに子のプロセスへ配って結果キャッシュに置き、描くときはキャッシュから被写体ごとに読む。
   試験用に `IROCA_REVIEW_PERTURB=<case_id>,…` を立てると、そのケースの塗り先をずらして変化の検知を確かめられる（承認はできない）。
 - 実行キャッシュの鍵には、共通の除外の配列だけでなく、ゾーン別の `includeMask` / `excludeMask` / `evidenceMask` の raw の

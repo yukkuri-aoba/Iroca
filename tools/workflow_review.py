@@ -346,6 +346,10 @@ def _measure_subjects(sids, snapshot: bool, prior: dict | None = None) -> dict:
                 phantom = {k: v for k, v in ph.items() if not k.startswith("_")}
                 ph_row = vr.phantom_crop_row(rgba, before, output, ph)
                 del ph
+            # 塗りの足りない点(変化の有無に依らず数え、拡大した段を付ける)
+            dots = vr.dots_change(rgba, before, output)
+            dot_row = vr.dots_row(rgba, before, output, dots)
+            dots = {k: v for k, v in dots.items() if not k.startswith("_")}
             gt_tile = tile(overlay, f"GT採点 適合 {metrics['precision']:.3f}→設計 {metrics['precision_design']:.3f} "
                                     f"再現 {metrics['recall']:.3f}")
             if mode == "click":
@@ -371,7 +375,7 @@ def _measure_subjects(sids, snapshot: bool, prior: dict | None = None) -> dict:
             if changed_any:
                 lines.append(f"変更前から変わった画素 {int(diff_px.sum()):,}"
                              + (f"  元に無い線の組 {phantom['before']:,} → {phantom['after']:,}" if phantom else ""))
-            panel = vr._vstack_with_sep([top, bottom] + ([ph_row] if ph_row is not None else []))
+            panel = vr._vstack_with_sep([top, bottom] + [row for row in (ph_row, dot_row) if row is not None])
             panel = vr._vstack_with_sep([panel, vr.caption_strip(panel.shape[1], lines, cond.get("target_u8"))])
             Image.fromarray(panel).save(folder / name)
             cases[cid] = {"workflow": workflow, "metrics": {k: metrics[k] for k in SELECTION_METRICS},
@@ -379,7 +383,7 @@ def _measure_subjects(sids, snapshot: bool, prior: dict | None = None) -> dict:
                           "tolerance_gt": r["tolerance_gt"], "regressions": regressions, "condition": cond,
                           "panel": name, "panel_sha256": sha256(folder / name),
                           "changed_from_snapshot": int(diff_px.sum()) if before is not None else None,
-                          "phantom": phantom}
+                          "phantom": phantom, "dots": dots}
             print(f"[workflow] {cid}: regression={regressions} satisfied={mea.satisfied(metrics)} "
                   f"(strict {mea.satisfied_strict(metrics)}; 適合 {metrics['precision']:.3f}→設計 "
                   f"{metrics['precision_design']:.3f}, 許容 {metrics['tolerated_frac']*100:.0f}%)", flush=True)
