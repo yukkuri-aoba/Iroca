@@ -531,6 +531,9 @@ namespace Iroca {
             SetClass(this, UssClass + "--current", current);
         }
 
+        // 開閉の長さ。1 枚が開くとき別の 1 枚が畳まれるので、高さに関わらず同じにする(違えると、下の物が行き来する)。
+        internal const float FoldMs = 240f;
+
         // 本文の箱を開く・畳む。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく(--folded)。入力のフォーカスが入らない
         // よう、押せなくもする。動いている間は本文を絶対配置にする(普通に置くと、本文の高さまで箱の高さに押さえられて測れない)。
         private void Fold(bool animate) {
@@ -541,17 +544,17 @@ namespace Iroca {
             }
             RemoveFromClassList(UssClass + "--folded");
             AddToClassList(UssClass + "--folding");
-            _fold.Run(RevealBox.Ms, k => {
+            _fold.Run(FoldMs, k => {
                 _foldK = Mathf.Lerp(from, open ? 1f : 0f, k);
                 float h = _body.layout.height;
-                _clip.style.height = float.IsNaN(h) ? 0f : h * _foldK;
+                _clip.style.height = float.IsNaN(h) ? 0f : RevealBox.OnPixel(h * _foldK);
             }, () => {
                 RemoveFromClassList(UssClass + "--folding");
                 EnableInClassList(UssClass + "--folded", !open);
                 _clip.style.height = open ? StyleKeyword.Null : new StyleLength(0f);
                 _body.SetEnabled(open);
                 _section.Refresh();
-            });
+            }, IrocaTween.Even);
             if (!animate) {
                 _fold.Finish();
             }
@@ -586,12 +589,10 @@ namespace Iroca {
             if (!float.IsNaN(h) && !float.IsNaN(held)) {
                 extra += Mathf.Max(0f, h + _body.resolvedStyle.marginTop + _body.resolvedStyle.marginBottom - held);
             }
-            // 閉じる動きの途中も中身は高さを持つので、値(開いているか)でなく、出ているかで見る。
-            if (_details.contentContainer.resolvedStyle.display != DisplayStyle.None) {
-                float d = _details.contentContainer.layout.height;
-                if (!float.IsNaN(d)) {
-                    extra -= d;
-                }
+            // 中身そのものでなく、切り抜く箱の高さを引く。開け閉めの途中は箱の方が低く、本文の高さに入っているのは箱の分だけ。
+            float d = _details.contentContainer.parent.layout.height;
+            if (!float.IsNaN(d)) {
+                extra -= d;
             }
             return extra;
         }

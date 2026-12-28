@@ -63,8 +63,8 @@ namespace Iroca {
         private string _revealKey;
         private IVisualElementScheduledItem _settle;
         private bool _settling;
-        // カードの開閉が動き終わるまで(RevealBox.Ms)と、その後の配置の分。
-        private const long SettleMs = (long)RevealBox.Ms + 60;
+        // カードの開閉が動き終わるまで(ZoneCard.FoldMs)と、その後の配置の分。
+        private const long SettleMs = (long)ZoneCard.FoldMs + 60;
         // 開くカードを替えてから、まだ配置が決まっていないか(重い処理が挟まると、待つ時間が配置より先に過ぎる)。待ち直しは回数で切る。
         private bool _awaitingLayout;
         private int _settleTries;

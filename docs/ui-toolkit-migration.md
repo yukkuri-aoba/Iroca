@@ -187,8 +187,14 @@ IrocaWindow.CreateGUI()
 
 - 高さ・位置の動きは `IrocaMotion.cs`（`IrocaTween`・`RevealBox`・`FoldMotion`・`FloatFade`・`SegmentedBar`）を通す。USS の `transition` は、
   押した・乗せたときの色だけ。続けて押されても今の位置から動かし、終わりの状態は動きを飛ばしても同じになるようにする。
-- 位置を動かす時計に `schedule` を使わない。約 10ms ごとなので、60Hz の画面では 1 コマに進む量が行き来して、軽いのに「重い」と見える
-  （2026-12-29）。`IrocaTween` は `EditorApplication.update` で 4ms ごとに進める。高さを変えると、Unity は 1 回につき 2 回描く。
+- **入力も描き直しも無いと、エディタは次の更新まで約 100ms 眠る**（前面でも、Interaction Mode が No Throttling でも）。マウスを止めていると、
+  動きは 1 秒に 10 コマになり、裏の計算の結果に気づくのも段ごとに最大 0.1 秒遅れる（2026-12-29）。動きの間・押した直後・編集の直後は、
+  `UiAwake.Keep`（`IrocaMotion.cs`）で描き直し続けて眠らせない。`IrocaTween` を通せば、自分で呼ばなくてよい。
+- 眠りは、更新を自分で回す台本や EditMode のテストでは見えない。動きを足したら `dev_safe/scripts/ui_window_check/awake.py` で確かめる。
+- 位置を動かす時計に `schedule` を使わない。起きている間でも約 10ms ごとなので、60Hz の画面では 1 コマに進む量が行き来する。`IrocaTween` は
+  `EditorApplication.update` で 4ms ごとに進める。高さを変えると、Unity は 1 回につき 2 回描く。
+- 高さの開け閉めは `IrocaTween.Even`（ほぼ同じ速さ）で進め、切り抜く箱の高さだけを変える。中身の高さを変えると、開き切るまで行がつぶれて
+  見える。箱の端を横切る行は `RowFade` で薄くする。
 - 動いている間は、重い計算を始めない・結果を画面に当てない（`PreviewPipeline` を待たせる）。1 コマでも止まると、動きが飛んで見える。
 - 浮かぶ部品は、出し入れのたびに作らず、消しもしない。画面の外に置いて「しまってある」印（`IrocaParts.Away`）を付ける。作り直しと
   `display` の切り替えは、出す瞬間に全部の配置を解き直すので引っかかる。しまってある間はキーボードのフォーカスも入らないようにする。

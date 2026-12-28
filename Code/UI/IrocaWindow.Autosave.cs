@@ -23,13 +23,19 @@ namespace Iroca {
         [System.NonSerialized] private double _lastInputAt;
         private const double InputRestSeconds = 0.6;
         private const double EditResponseSeconds = 0.3;
+        // 押した後、色や印の移り変わり(USS の transition。長くて 0.18 秒)が終わるまでの長さ。
+        private const double PressMotionSeconds = 0.25;
 
         // 殻を組むときに呼ぶ(CreateGUI)。
-        private void WatchInputForAutosave(VisualElement root) {
+        private void WatchInput(VisualElement root) {
             void Seen(EventBase _) => _lastInputAt = EditorApplication.timeSinceStartup;
+            void Pressed(EventBase e) {
+                Seen(e);
+                UiAwake.Keep(root, PressMotionSeconds);
+            }
             root.RegisterCallback<PointerMoveEvent>(Seen, TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerDownEvent>(Seen, TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerUpEvent>(Seen, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerDownEvent>(Pressed, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerUpEvent>(Pressed, TrickleDown.TrickleDown);
             root.RegisterCallback<WheelEvent>(Seen, TrickleDown.TrickleDown);
             root.RegisterCallback<KeyDownEvent>(Seen, TrickleDown.TrickleDown);
         }
@@ -57,6 +63,9 @@ namespace Iroca {
             }
             // この編集の計算が、直後の動きと描き直しを引っかからせないようにする(ふつうの色替えはこの長さで済む)。
             UiMotion.KeepResponsive(EditResponseSeconds);
+            // 眠らせると、できた結果を受け取るのが段ごとに最大 0.1 秒遅れる(マウスを止めているとき、概要 107 → 14 ミリ秒、確定 214 → 78
+            // ミリ秒。2026-12-29)。長い計算の間は描き直し続けず、前からの見回り(RequestRepaintAfter)に任せる。
+            UiAwake.Keep(rootVisualElement, EditResponseSeconds);
             MarkPreviewDirty();
             // 編集(自動化・Undo の書き戻しを含む)も UI の版を進める(殻と別ウィンドウが描き直す)。
             BumpUiState();

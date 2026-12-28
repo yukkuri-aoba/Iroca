@@ -8,6 +8,55 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
+    /// 動きの間、エディタを眠らせない。Unity のエディタは、入力も描き直しも無いと、次の更新まで約 100ms 眠る(前面にあっても、設定の
+    /// Interaction Mode が No Throttling でも)。マウスを止めていると、動きは 1 秒に 10 コマになる(2026-12-29、本物の操作の記録で確かめた)。
+    /// 描き直すたびに次の更新が来るので、更新のたびに描き直しを頼み続ける。
+    /// </summary>
+    internal static class UiAwake {
+        private static readonly Dictionary<VisualElement, double> Until = new Dictionary<VisualElement, double>();
+        private static readonly List<VisualElement> Over = new List<VisualElement>();
+
+        /// <summary>眠らせないでいるか(テスト用)。</summary>
+        internal static bool Any => Until.Count > 0;
+
+        /// <summary><paramref name="part"/> のあるウィンドウを、これから <paramref name="seconds"/> 秒の間、描き直し続ける。</summary>
+        public static void Keep(VisualElement part, double seconds) {
+            if (part.panel == null) {
+                return;
+            }
+            double until = EditorApplication.timeSinceStartup + seconds;
+            Until[part] = Until.TryGetValue(part, out double now) ? Math.Max(now, until) : until;
+            EditorApplication.update -= Tick;
+            EditorApplication.update += Tick;
+            part.MarkDirtyRepaint();
+        }
+
+        /// <summary>もう描き直し続けなくてよい(動きが早く終わったとき)。</summary>
+        public static void Release(VisualElement part) => Until.Remove(part);
+
+        private static void Tick() => TickAt(EditorApplication.timeSinceStartup);
+
+        // internal はテストが時刻を進めて呼ぶため。
+        internal static void TickAt(double now) {
+            Over.Clear();
+            foreach (var part in Until) {
+                if (part.Key.panel == null || now >= part.Value) {
+                    Over.Add(part.Key);
+                } else {
+                    part.Key.MarkDirtyRepaint();
+                }
+            }
+            foreach (var part in Over) {
+                Until.Remove(part);
+            }
+            Over.Clear();
+            if (Until.Count == 0) {
+                EditorApplication.update -= Tick;
+            }
+        }
+    }
+
+    /// <summary>
     /// 0→1 へ、終わりに向けてゆっくりになる動き。途中で次の動きが始まったら、今の位置から続ける(呼ぶ側が今の値を始まりにする)。
     /// 高さや位置は auto を含む USS の transition では動かせないので、これで動かす。色と回転は USS の transition に任せる。
     /// </summary>
@@ -16,9 +65,9 @@ namespace Iroca {
         // ただし抑えるのは 1 回の動きで合わせて SpareMs まで。どのコマも遅いとき(CPU がふさがっているとき)に抑え続けると、動きが間延びする。
         private const float StepMs = 34f, SpareMs = 80f;
 
-        // 動きを進める間隔(秒)。UI Toolkit の schedule は約 10ms ごとで、60Hz の画面(16.7ms)では 1 コマに 1 回分と 2 回分が混ざり、
-        // 移動量が 18・7・11・7px のように行き来してがたついて見える。細かく進めれば、どのコマにも直前の位置が出る(2026-12-29)。
-        // 描くのが間に合わないときは、描き終わるたびに進む。
+        // 動きを進める間隔(秒)。UI Toolkit の schedule は、エディタが起きていても約 10ms ごとで、60Hz の画面(16.7ms)では 1 コマに 1 回分と
+        // 2 回分が混ざり、移動量が 18・7・11・7px のように行き来する。細かく進めれば、どのコマにも直前の位置が出る(2026-12-29)。
+        // 描くのが間に合わないときは、描き終わるたびに進む。更新そのものが来続けるようにするのは UiAwake。
         private const double TickSeconds = 0.004;
 
         private static readonly HashSet<IrocaTween> Active = new HashSet<IrocaTween>();
@@ -39,6 +88,7 @@ namespace Iroca {
         private readonly VisualElement _host;
         private Action<float> _step;
         private Action _done;
+        private Func<float, float> _ease;
         private float _ms, _t, _spare;
         private double _last;
 
@@ -56,6 +106,7 @@ namespace Iroca {
         private void Enter() {
             Active.Add(this);
             UiMotion.Started((_ms + SpareMs) / 1000.0);
+            UiAwake.Keep(_host, (_ms + SpareMs) / 1000.0);
             if (!Ticking) {
                 Ticking = true;
                 _due = EditorApplication.timeSinceStartup;
@@ -96,8 +147,26 @@ namespace Iroca {
 
         public bool Running => _step != null;
 
-        public void Run(float ms, Action<float> step, Action done = null) {
-            (_step, _done, _ms, _t, _spare, _last) = (step, done, ms, 0f, SpareMs, -1);
+        /// <summary>動き全体の長さ(ms)。動きの途中で、進んだ割合を保ったまま変えてよい(動かす距離が、並べ終わるまで分からないとき)。</summary>
+        public float Ms {
+            set => _ms = value;
+        }
+
+        /// <summary>
+        /// 高さの開け閉めの進み方。ほぼ同じ速さで進み、終わりだけゆっくりになる(速さは平均の 1.33 倍まで)。<see cref="EaseOut"/> は始まりが
+        /// 平均の 3 倍速く、90px を開くと最初の 1 コマで 27px 跳んで、残りは止まって見える(2026-12-29)。
+        /// </summary>
+        internal static float Even(float t) => t * (1f + t * (1f - t));
+
+        private static float EaseOut(float t) => 1f - Mathf.Pow(1f - t, 3f);
+
+        /// <summary>高さを px 動かす時間(ms)。長く動くほど延ばして、1 コマの移動量を抑える。</summary>
+        internal static float TravelMs(float px) => Mathf.Clamp(170f + 0.4f * Mathf.Abs(px), 180f, MaxTravelMs);
+
+        internal const float MaxTravelMs = 300f;
+
+        public void Run(float ms, Action<float> step, Action done = null, Func<float, float> ease = null) {
+            (_step, _done, _ease, _ms, _t, _spare, _last) = (step, done, ease ?? EaseOut, ms, 0f, SpareMs, -1);
             if (_host.panel == null) {
                 Finish();
                 return;
@@ -121,7 +190,7 @@ namespace Iroca {
             if (_t >= 1f) {
                 Finish();
             } else {
-                _step(1f - Mathf.Pow(1f - _t, 3f));
+                _step(_ease(_t));
             }
         }
 
@@ -135,17 +204,69 @@ namespace Iroca {
         public void Stop() {
             _step = null;
             _done = null;
-            if (Active.Remove(this) && !AnyRunning) {
-                UiMotion.Ended();
+            if (Active.Remove(this)) {
+                UiAwake.Release(_host);
+                if (!AnyRunning) {
+                    UiMotion.Ended();
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// 箱が開く・畳まれる間、箱の下の端を横切っている行を、見えている分だけ濃くする。端で切るだけだと、文字が途中で切れたまま動いて見える。
+    /// </summary>
+    internal sealed class RowFade {
+        // これより高い行(中の折りたたみなど)は、その中の行ごとに見る。
+        private const float TallRow = 64f;
+
+        private readonly VisualElement _box;
+        // 濃さを変えた行の、元の指定と元の濃さ(使えない行はもともと薄い)。
+        private readonly Dictionary<VisualElement, (StyleFloat was, float full)> _rows = new Dictionary<VisualElement, (StyleFloat, float)>();
+
+        public RowFade(VisualElement box) {
+            _box = box;
+        }
+
+        /// <summary>箱の上から height までが見えているときの濃さにする。行の高さは開き始めてから決まるので、毎回見直す。</summary>
+        public void Apply(float height) => Apply(_box, height);
+
+        private void Apply(VisualElement parent, float height) {
+            foreach (var e in parent.hierarchy.Children()) {
+                float h = e.layout.height;
+                if (e.resolvedStyle.display == DisplayStyle.None || !(h > 0f)) {
+                    continue;
+                }
+                if (h > TallRow && e.hierarchy.childCount > 0) {
+                    if (_rows.Remove(e, out var own)) {
+                        e.style.opacity = own.was;
+                    }
+                    Apply(e, height - e.layout.y);
+                    continue;
+                }
+                if (!_rows.TryGetValue(e, out var row)) {
+                    row = (e.style.opacity, e.resolvedStyle.opacity);
+                    _rows.Add(e, row);
+                }
+                float seen = Mathf.Clamp01((height - e.layout.y) / h);
+                e.style.opacity = row.full * seen * seen;
+            }
+        }
+
+        /// <summary>元の濃さへ戻す。</summary>
+        public void Clear() {
+            foreach (var row in _rows) {
+                row.Key.style.opacity = row.Value.was;
+            }
+            _rows.Clear();
         }
     }
 
     /// <summary>上から順に現れて、下から畳まれる箱。開き切った後の高さは中身に任せる(auto)。中身の余白は margin でなく padding で付ける。</summary>
     internal sealed class RevealBox : VisualElement {
-        public const float Ms = 180f;
         public readonly VisualElement Body;
         private readonly IrocaTween _tween;
+        private readonly RowFade _fade;
         private float _k;
 
         public bool Open { get; private set; }
@@ -159,6 +280,7 @@ namespace Iroca {
             Add(Body);
             style.display = DisplayStyle.None;
             _tween = new IrocaTween(this);
+            _fade = new RowFade(Body);
         }
 
         public void Set(bool open, bool animate, Action done = null) {
@@ -168,14 +290,17 @@ namespace Iroca {
             Open = open;
             float from = _k;
             style.display = DisplayStyle.Flex;
-            Float(true);
-            _tween.Run(Ms, e => {
+            Float(Body, true);
+            _tween.Run(IrocaTween.MaxTravelMs, e => {
                 _k = Mathf.Lerp(from, open ? 1f : 0f, e);
-                float ppp = EditorGUIUtility.pixelsPerPoint, h = Body.layout.height;
-                style.height = float.IsNaN(h) ? 0f : Mathf.Round(h * _k * ppp) / ppp;
+                float full = float.IsNaN(Body.layout.height) ? 0f : Body.layout.height, h = OnPixel(full * _k);
+                _tween.Ms = IrocaTween.TravelMs(full * ((open ? 1f : 0f) - from));
+                style.height = h;
+                _fade.Apply(h);
                 Moving?.Invoke();
             }, () => {
-                Float(false);
+                _fade.Clear();
+                Float(Body, false);
                 if (open) {
                     style.height = StyleKeyword.Auto;
                 } else {
@@ -183,16 +308,22 @@ namespace Iroca {
                 }
                 Moving?.Invoke();
                 done?.Invoke();
-            });
+            }, IrocaTween.Even);
             if (!animate) {
                 _tween.Finish();
             }
         }
 
+        /// <summary>画面の画素にそろえた高さ。そろえないと、下に並ぶ物が別々に丸められて、間隔が 1px ずつ揺れる。</summary>
+        internal static float OnPixel(float h) {
+            float ppp = EditorGUIUtility.pixelsPerPoint;
+            return Mathf.Round(h * ppp) / ppp;
+        }
+
         // 動いている間は、中身を絶対配置にする。普通に置くと、中身の高さまで箱の高さに押さえられて、本来の高さが測れない。
-        private void Float(bool on) {
-            Body.style.position = on ? Position.Absolute : Position.Relative;
-            Body.style.left = Body.style.right = Body.style.top = on ? 0f : new StyleLength(StyleKeyword.Null);
+        internal static void Float(VisualElement body, bool on) {
+            body.style.position = on ? Position.Absolute : Position.Relative;
+            body.style.left = body.style.right = body.style.top = on ? 0f : new StyleLength(StyleKeyword.Null);
         }
     }
 
@@ -318,21 +449,27 @@ namespace Iroca {
     /// <summary>
     /// 標準の Foldout の中身を、上から順に開き、下から畳む。値・開閉の保存は標準のまま: 標準は値が変わった瞬間に中身を出し入れするので、
     /// その直後(描く前)に高さを前の値へ戻してから動かす。知らせの無い書き込み(状態を写しただけ)では動かさない。
+    ///
+    /// 中身は切り抜く箱に入れ、動いている間は絶対配置で本来の高さに並べる。中身そのものの高さを変えると、開き切るまで中の行がつぶれて、
+    /// 伸びながら下へずれて見える。
     /// </summary>
     internal sealed class FoldMotion {
         private readonly Foldout _foldout;
-        private readonly VisualElement _content;
+        private readonly VisualElement _content, _clip;
         private readonly IrocaTween _tween;
+        private readonly RowFade _fade;
+        private float _k;
 
         public static void Attach(Foldout foldout) => new FoldMotion(foldout);
 
         private FoldMotion(Foldout foldout) {
             _foldout = foldout;
             _content = foldout.contentContainer;
-            // 切り抜きは動く間だけでなく、いつも掛けておく(切り替えたコマで中身が増えると、その部品が切り抜かれずに残る。iroca-window.uss の
-            // .iroca-zone-card__clip)。
-            _content.style.overflow = Overflow.Hidden;
+            _clip = IrocaParts.Div("iroca-fold__clip");
+            foldout.hierarchy.Insert(foldout.hierarchy.IndexOf(_content), _clip);
+            _clip.Add(_content);
             _tween = new IrocaTween(foldout);
+            _fade = new RowFade(_content);
             foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     Move(e.newValue);
@@ -340,32 +477,26 @@ namespace Iroca {
             });
         }
 
-        // 中身の本来の高さ。箱の高さに押さえられて縮まないようにして測る。
-        private float NaturalHeight() {
-            float h = 0f;
-            foreach (var child in _content.Children()) {
-                if (child.resolvedStyle.display != DisplayStyle.None && child.resolvedStyle.position != Position.Absolute && !float.IsNaN(child.layout.yMax)) {
-                    h = Mathf.Max(h, child.layout.yMax + child.resolvedStyle.marginBottom);
-                }
-            }
-            return h + _content.resolvedStyle.paddingBottom;
-        }
-
         private void Move(bool open) {
             if (_foldout.panel == null) {
                 return;
             }
-            float now = _content.layout.height;
-            float from = _tween.Running ? _content.style.height.value.value : open || float.IsNaN(now) ? 0f : now;
-            foreach (var child in _content.Children()) {
-                child.style.flexShrink = 0f;
-            }
+            float from = _tween.Running ? _k : open ? 0f : 1f, to = open ? 1f : 0f;
             _content.style.display = DisplayStyle.Flex;
-            _tween.Run(RevealBox.Ms, k => _content.style.height = Mathf.Lerp(from, open ? NaturalHeight() : 0f, k), () => {
-                _content.style.height = StyleKeyword.Null;
+            RevealBox.Float(_content, true);
+            _tween.Run(IrocaTween.MaxTravelMs, k => {
+                _k = Mathf.Lerp(from, to, k);
+                float full = float.IsNaN(_content.layout.height) ? 0f : _content.layout.height, h = RevealBox.OnPixel(full * _k);
+                _tween.Ms = IrocaTween.TravelMs(full * (to - from));
+                _clip.style.height = h;
+                _fade.Apply(h);
+            }, () => {
+                _fade.Clear();
+                RevealBox.Float(_content, false);
+                _clip.style.height = StyleKeyword.Null;
                 // 動いている間に、値が知らせなしに書き換わっている(取り消しなど)ことがある。
                 _content.style.display = _foldout.value ? DisplayStyle.Flex : DisplayStyle.None;
-            });
+            }, IrocaTween.Even);
         }
     }
 }

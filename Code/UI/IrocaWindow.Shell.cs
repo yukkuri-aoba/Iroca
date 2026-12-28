@@ -68,7 +68,7 @@ namespace Iroca {
             IrocaStyles.AddWindowSheet(root);
             root.AddToClassList("iroca-window");
             RegisterDropTarget(root);
-            WatchInputForAutosave(root);
+            WatchInput(root);
             root.RegisterCallback<FocusEvent>(KeepFocusOnSeenParts, TrickleDown.TrickleDown);
             root.RegisterCallback<PointerDownEvent>(e => _exportView.CloseBoardOnOutsidePress(e.target as VisualElement), TrickleDown.TrickleDown);
 

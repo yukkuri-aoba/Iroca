@@ -147,7 +147,9 @@
 .iroca-fold__head:hover > .unity-toggle__input > .iroca-fold__mark { color: var(--iroca-ink); }
 .iroca-fold__head:checked > .unity-toggle__input > .iroca-fold__mark { rotate: 90deg; }
 .iroca-fold__head > .unity-toggle__input > .unity-foldout__text { margin: 0; }
-.iroca-fold__content { margin: 0; }
+/* 中身を切り抜く箱(FoldMotion)。切り抜きは、動いていないときも掛けておく(切り替えたコマで中身が増えると、切り抜かれずに残る)。 */
+.iroca-fold__clip { flex-shrink: 0; overflow: hidden; }
+.iroca-fold__content { margin: 0; flex-shrink: 0; }
 
 /* ───── キーボードで動かしている間だけの枠 ───── */
 .iroca-theme--keys .unity-button:focus { border-width: 1px; border-color: var(--iroca-ink); }
