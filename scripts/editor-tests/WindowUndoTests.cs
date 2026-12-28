@@ -468,6 +468,7 @@ namespace Iroca.EditorTests {
                 made = AssetDatabase.GetAssetPath(recipe);
                 Assert.AreNotSame(shared, recipe);
                 CollectionAssert.AreEqual(new[] { recipe }, component.recipes);
+                Assert.AreEqual(0, _win.UnboundRecipeCount, "登録して結び付いたのに、結び付いていないと知らせ続ける");
                 CollectionAssert.AreEqual(new[] { shared }, first.GetComponent<IrocaRecolor>().recipes, "1 体目のレシピが変わった");
                 Assert.AreEqual("窓の内容", RecipeStore.Load(recipe).zones[0].name, "今の色で作る");
                 Assert.AreEqual("レシピの内容", RecipeStore.Load(shared).zones[0].name, "1 体目のレシピの中身が変わった");

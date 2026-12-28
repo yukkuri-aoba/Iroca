@@ -54,6 +54,9 @@ namespace Iroca {
             _editedRecipe = recipe;
             if (recipe != null) {
                 SessionPersistence.RememberBoundRecipe(SourceTexture, recipe);
+                // 登録で新しいレシピのファイルができた時点(まだ結び付いていない)で数えた「結び付いていないレシピ」を取り消す。残すと、
+                // 登録した直後のウィンドウに「どのレシピにも結び付いていない」と出続ける。
+                SetUnboundRecipeCount(0);
             }
         }
 
