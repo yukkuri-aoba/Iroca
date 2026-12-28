@@ -274,6 +274,9 @@ namespace Iroca {
         private FoldMotion(Foldout foldout) {
             _foldout = foldout;
             _content = foldout.contentContainer;
+            // 切り抜きは動く間だけでなく、いつも掛けておく(切り替えたコマで中身が増えると、その部品が切り抜かれずに残る。iroca-window.uss の
+            // .iroca-zone-card__clip)。
+            _content.style.overflow = Overflow.Hidden;
             _tween = new IrocaTween(foldout);
             foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
@@ -303,10 +306,8 @@ namespace Iroca {
                 child.style.flexShrink = 0f;
             }
             _content.style.display = DisplayStyle.Flex;
-            _content.style.overflow = Overflow.Hidden;
             _tween.Run(RevealBox.Ms, k => _content.style.height = Mathf.Lerp(from, open ? NaturalHeight() : 0f, k), () => {
                 _content.style.height = StyleKeyword.Null;
-                _content.style.overflow = StyleKeyword.Null;
                 // 動いている間に、値が知らせなしに書き換わっている(取り消しなど)ことがある。
                 _content.style.display = _foldout.value ? DisplayStyle.Flex : DisplayStyle.None;
             });

@@ -226,6 +226,9 @@ namespace Iroca {
             parent.Add(_shadowMatchToggle);
             _exportUsersHint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-export-users" };
             parent.Add(_exportUsersHint);
+            foreach (var e in new VisualElement[] { _boundRecipeField, _boundUnreadable, _shadowMatchToggle, _exportUsersHint }) {
+                e.AddToClassList("iroca-export__detail");
+            }
         }
 
         /// <summary>状態を欄へ写す(UI の版が進んだとき・一定の間隔。前と同じなら触らない)。</summary>

@@ -89,6 +89,8 @@
 
 .iroca-export { padding: 11px 12px 12px 12px; border-top-width: 1px; border-color: var(--iroca-line); background-color: var(--iroca-panel); }
 .iroca-export__row { flex-direction: row; align-items: center; }
+/* 登録の付属の行(保存先のレシピ・影の色・知らせ)と、下のボタンの行との間。 */
+.iroca-export__detail { margin-bottom: 8px; }
 .iroca-export__note { flex-grow: 1; flex-shrink: 1; }
 .iroca-export__foot-button { height: 32px; margin-left: 8px; padding: 0 15px; }
 .iroca-export__foot-button--open { border-color: var(--iroca-ink); background-color: var(--iroca-hover); }
@@ -303,9 +305,10 @@
 .iroca-zone-card__name-text { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin: 0 8px 0 16px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iroca-zone-card__solo { padding: 0 7px; }
 
-/* 本文の箱。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく。動いている間は本文を絶対配置にする(ZoneCard.Fold)。 */
-.iroca-zone-card__clip { flex-shrink: 0; }
-.iroca-zone-card--folded > .iroca-zone-card__clip, .iroca-zone-card--folding > .iroca-zone-card__clip { overflow: hidden; }
+/* 本文の箱。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく。動いている間は本文を絶対配置にする(ZoneCard.Fold)。
+   切り抜き(overflow)は開閉で切り替えず、いつも掛けておく。切り替えたのと同じコマで中に部品を入れる(「広げる」から本文を戻す)と、Unity がその部品の
+   切り抜きを決めないまま残し、スライダーの線がはみ出す・Unity 6 ではアサートが出続ける。 */
+.iroca-zone-card__clip { flex-shrink: 0; overflow: hidden; }
 .iroca-zone-card--folded > .iroca-zone-card__clip > .iroca-zone-card__body, .iroca-zone-card--folding > .iroca-zone-card__clip > .iroca-zone-card__body { position: absolute; left: 0; right: 0; top: 0; }
 .iroca-zone-card--folded > .iroca-zone-card__clip > .iroca-zone-card__body { visibility: hidden; }
 

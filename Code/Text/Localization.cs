@@ -483,8 +483,8 @@ namespace Iroca {
             ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）"
             : "To paint another part too, right-click it and choose \"Paint Here Too\" (using \"Paint Only This Part\" again replaces the part)";
         public static string NotifyZoneDisabledHint => IsJapanese
-            ? "このゾーンは無効なので、チェックを入れるまで見た目は変わりません"
-            : "This zone is disabled, so nothing changes until you check it";
+            ? "このゾーンはオフなので、スイッチを入れるまで見た目は変わりません"
+            : "This zone is off, so nothing changes until you turn it on";
         public static string NotifyOnlyThisPartFormat => Keys(IsJapanese
             ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)");
         public static string NotifyCommonOverlap => IsJapanese
@@ -910,11 +910,11 @@ namespace Iroca {
             ? "処理の途中なので使えません。終わるまで待つか、いろかのウィンドウの下端の帯で止めてください。"
             : "Not available while processing. Wait until it finishes, or stop it in the bar at the bottom of the Iroca window.";
         public static string ExportDisabledNoTexture => IsJapanese
-            ? "テクスチャを開いていないので使えません。上の「元テクスチャ」でテクスチャを選んでください。"
-            : "Not available because no texture is open. Pick a texture in \"Source Texture\" above.";
+            ? "テクスチャを開いていないので使えません。上のテクスチャの欄で選んでください。"
+            : "Not available because no texture is open. Pick one in the texture field above.";
         public static string FileNameDisabledTooltip => IsJapanese
-            ? "「新規ファイルとして保存」がオフなので、名前は付けられません（元のテクスチャと同じ名前で保存します）。名前を付けて保存するときは、左のチェックを入れてください。"
-            : "\"Save as New File\" is off, so a name cannot be set (it is saved under the original texture's name). To save under a name, turn on the checkbox on the left.";
+            ? "「新規ファイルとして保存」がオフなので、名前は付けられません（元のテクスチャと同じ名前で保存します）。名前を付けて保存するときは、上の「新規ファイルとして保存」をオンにしてください。"
+            : "\"Save as New File\" is off, so a name cannot be set (it is saved under the original texture's name). To save under a name, turn on \"Save as New File\" above.";
         public static string RevealInProjectDisabledTooltip => IsJapanese
             ? "表示できる保存済みのテクスチャがありません。「適用して保存」で保存すると使えます。"
             : "There is no saved texture to show. Save with \"Apply & Save\" to use this.";
@@ -1339,8 +1339,8 @@ namespace Iroca {
             ? "シードを置いていないので、消すものがありません。「指定」を押してプレビューをクリックすると置けます。"
             : "No seed is set, so there is nothing to clear. Press \"Set\" and click the preview to place one.";
         public static string EyedropperDisabledNoSource => IsJapanese
-            ? "テクスチャの画素を読めないので使えません。上の「元テクスチャ」でテクスチャを選び、Read/Write の案内が出ていればそれに従ってください。"
-            : "Not available because the texture's pixels cannot be read. Pick a texture in \"Source Texture\" above, and follow the Read/Write notice if it is shown.";
+            ? "テクスチャの画素を読めないので使えません。上のテクスチャの欄で選び、Read/Write の案内が出ていればそれに従ってください。"
+            : "Not available because the texture's pixels cannot be read. Pick one in the texture field above, and follow the Read/Write notice if it is shown.";
         public static string EyedropperDisabledRectMode => IsJapanese
             ? "このゾーンは古いプリセットの「UV の矩形で選ぶ」ゾーンなので、スポイトで色を取れません。色を選ぶときは、スポイトで新しいゾーンを足してください。"
             : "This zone selects a UV rectangle (from an old preset), so the eyedropper cannot pick its color. To pick a color, add a new zone with the eyedropper.";
@@ -2008,8 +2008,8 @@ namespace Iroca {
             : "The shadow color texture \"{1}\" of material \"{0}\" is not recolored, so the shaded parts keep its colors. Recolor that texture to the same color in Iroca too.";
         public static string ShadowColorMatchButton => IsJapanese ? "影の色も合わせる" : "Match Shadow Color";
         public static string ShadowColorMatchButtonTooltip => IsJapanese
-            ? "影の色を変更先の色に合わせる設定を「Iroca Recolor」に足します。シーンのプレビューと再生・アップロードにだけ効き、マテリアルそのものは変わりません。まだ登録していなければ、登録するまではシーンのプレビューにだけ効き、「アバターに登録」したときに設定に入ります。\n足した後は、「アバターに反映」の「影の色を変更先の色に合わせる」で切り替えられます。"
-            : "Adds a setting to \"Iroca Recolor\" that matches the shadow color to the target color. It only affects the scene preview and play/upload; the material itself is not changed. If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to Avatar (Non-Destructive)\".\nAfterwards, you can switch it with \"Match Shadow Color to Target Color\" under \"Apply to Avatar\".";
+            ? "影の色を変更先の色に合わせる設定を「Iroca Recolor」に足します。シーンのプレビューと再生・アップロードにだけ効き、マテリアルそのものは変わりません。まだ登録していなければ、登録するまではシーンのプレビューにだけ効き、「アバターに登録」したときに設定に入ります。\n足した後は、ウィンドウの下の帯の「影の色を変更先の色に合わせる」で切り替えられます。"
+            : "Adds a setting to \"Iroca Recolor\" that matches the shadow color to the target color. It only affects the scene preview and play/upload; the material itself is not changed. If not registered yet, it only affects the scene preview until you register, and is added to the setting when you use \"Register to Avatar (Non-Destructive)\".\nAfterwards, you can switch it with \"Match Shadow Color to Target Color\" in the bar at the bottom of the window.";
         public static string ShadowColorDismissTooltip => IsJapanese
             ? "このテクスチャではこの案内を表示しません。次に Unity を開いたときにまた出ます。"
             : "Hide this notice for this texture. It comes back the next time you open Unity.";

@@ -117,6 +117,8 @@
 .iroca-switch:hover > .unity-toggle__input > .iroca-switch__box, .iroca-check:hover > .unity-toggle__input > .iroca-check__box { border-color: var(--iroca-ink); }
 .iroca-switch:checked > .unity-toggle__input > .iroca-switch__box, .iroca-check:checked > .unity-toggle__input > .iroca-check__box { background-color: var(--iroca-accent); border-color: var(--iroca-accent); }
 .iroca-switch:checked > .unity-toggle__input > .iroca-switch__box > .iroca-switch__knob { translate: 14px 0; background-color: var(--iroca-on-accent); }
+/* 一部だけオン(複数のマテリアルで食い違うとき)。まん中の「－」で、オフと見分ける。 */
+.iroca-switch__box.unity-toggle__mixed-values > .iroca-switch__knob { height: 2px; border-radius: 1px; translate: 7px 0; background-color: var(--iroca-ink); }
 .iroca-check__box { width: 16px; height: 16px; border-radius: 3px; }
 .iroca-check__mark { width: 14px; height: 14px; color: var(--iroca-on-accent); opacity: 0; transition-property: opacity; transition-duration: 0.12s; }
 .iroca-check:checked > .unity-toggle__input > .iroca-check__box > .iroca-check__mark { opacity: 1; }
