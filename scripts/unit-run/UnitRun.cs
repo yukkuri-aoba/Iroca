@@ -2165,6 +2165,27 @@ namespace Iroca.UnitRun {
             Check.True(a1 * a1 + b1 * b1 <= (a0 * a0 + b0 * b0) * 1.01f, "chroma not raised");
         }
 
+        // 塗り先の色相を 1 度ずつ一周させても、合わせた影の色は飛ばない。影を途中まで合わせるとき(元の色と向きが少しずれた影)に
+        // 色相の近い回りで途中まで回すと、塗り先が元の色の真反対をまたぐ所で回る向きが逆になり、桃の影が青緑の影へ急に変わる。
+        public static void ShadowMatch_NoJumpAroundTheHueCircle() {
+            foreach (float offset in new[] { -40f, -30f, -20f, -10f, 0f, 10f, 20f, 30f, 40f }) {
+                var shadow = ShadowAt(offset);
+                UnityEngine.Vector3 before = default;
+                for (int degrees = 0; degrees <= 360; degrees++) {
+                    float hue = degrees * Mathf.Deg2Rad;
+                    OkLab.OklabToRgbInGamut(0.75f, 0.08f * Mathf.Cos(hue), 0.08f * Mathf.Sin(hue), out float r, out float g, out float b);
+                    var matched = ShadowColorMatch.Compute(shadow, PaleBlue, new Color(r, g, b));
+                    OkLab.RgbToOklab(matched.r, matched.g, matched.b, out float ml, out float ma, out float mb);
+                    var now = new UnityEngine.Vector3(ml, ma, mb);
+                    // 影の色味は 0.05 なので、塗り先の 1 度で動くのは 0.05 × 1 度 = 0.0009 まで。
+                    if (degrees > 0) {
+                        Check.True((now - before).magnitude < 0.003f, $"shadow {offset} deg, target {degrees} deg: moved {(now - before).magnitude}");
+                    }
+                    before = now;
+                }
+            }
+        }
+
         // ─── ColorTintLut（「アバターの色」表示: マテリアルのメインカラーの掛け算） ───
 
         // 白の掛け算の表は、どの値もそのまま返す。
