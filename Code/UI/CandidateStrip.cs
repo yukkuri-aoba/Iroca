@@ -76,8 +76,8 @@ namespace Iroca {
         /// <summary>使えるか(直すゾーンがあり、プレビューが出ている)。</summary>
         internal bool Usable => Zone != null && _host.Preview != null && _host.Preview.HeaderShowsControls;
 
-        /// <summary>開いて見せているか。</summary>
-        internal bool Open => _host.CandidatesOpen && Usable;
+        /// <summary>開いて見せているか。プレビューを別ウィンドウに出している間などは、この列は見えないので計算しない。</summary>
+        internal bool Open => _host.CandidatesOpen && Usable && _host.DrawsPreviewInWindow;
 
         private ColorZone Zone {
             get {

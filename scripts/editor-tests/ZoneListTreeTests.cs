@@ -564,6 +564,37 @@ namespace Iroca.EditorTests {
             _win.RefreshSections();
             Assert.IsTrue(panel.Contains(Card(1).Body) && Card(0).Contains(Card(0).Body), "ゾーンを替えても、設定が前のゾーンのまま");
 
+            // 見出しが隠れているので、クリックのモードとソロ表示は画像の上に知らせる。ソロはそこでやめられる。
+            var mode = Q<Label>(_win.rootVisualElement, "iroca-view-mode");
+            var solo = Q<Button>(_win.rootVisualElement, "iroca-view-solo");
+            Assert.AreEqual(DisplayStyle.None, mode.parent.style.display.value, "知らせることが無いのに出ている");
+            _win.EyedropperZoneId = IrocaWindow.NewZoneEyedropperId;
+            _win.SetSoloZone(_win.Session.zones[0].id);
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.Flex, mode.parent.style.display.value, "スポイトとソロの間、知らせが出ない");
+            Assert.AreEqual(_win.Preview.InteractionModeText(), mode.text);
+            StringAssert.Contains("服", solo.text);
+            Assert.IsFalse(string.IsNullOrEmpty(solo.tooltip));
+            _win.EyedropperZoneId = null;
+            _win.SetSoloZone(null);
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.None, mode.parent.style.display.value, "終わったのに知らせが残る");
+
+            // ゾーンが無くなったら、板から色を選び始められる。
+            var start = Q<Button>(panel, "iroca-zone-panel-start");
+            Assert.AreEqual(DisplayStyle.None, start.style.display.value, "ゾーンがあるのに、始めのボタンが出ている");
+            var kept = _win.Session.zones.ToList();
+            _win.Session.zones.Clear();
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.Flex, start.style.display.value, "ゾーンが無いのに、始めのボタンが出ない");
+            Assert.AreEqual(Localization.StartWithEyedropper, start.text);
+            Assert.IsFalse(string.IsNullOrEmpty(start.tooltip));
+            Assert.IsNull(panel.Q<Slider>("iroca-zone-tolerance"), "消えたゾーンの設定が板に残っている");
+            _win.Session.zones.AddRange(kept);
+            _win.SetCurrentZoneIndex(1);
+            _win.RefreshSections();
+            Assert.AreEqual(1, panel.Query<Slider>("iroca-zone-tolerance").ToList().Count, "設定が 1 つのゾーンの分だけ出ていない");
+
             _win.SetPreviewExpanded(false);
             Assert.IsTrue(Card(0).Contains(Card(0).Body) && Card(1).Contains(Card(1).Body), "戻しても、設定がカードに戻らない");
         }

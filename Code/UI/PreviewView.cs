@@ -450,6 +450,10 @@ namespace Iroca {
                 // 線の左に変更前を重ねる(切り抜きの端は線と同じ画素)。
                 GUI.BeginClip(new Rect(0f, 0f, SplitX(drawnAfter), _frameSize.y));
                 _renderer.DrawBefore(drawnAfter, detail);
+                if (maskView.maskPaintActive) {
+                    // 線の左でも塗れるので、塗った所を見せる(DrawSingle と同じ理由)。
+                    _renderer.DrawMasks(drawnAfter, detail, maskView);
+                }
                 GUI.EndClip();
             }
 

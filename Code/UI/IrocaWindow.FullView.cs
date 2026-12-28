@@ -25,6 +25,10 @@ namespace Iroca {
         [System.NonSerialized] private SegmentedBar _toolModes;
         [System.NonSerialized] private IconButton _toolCandidates, _toolReset, _toolBack;
         [System.NonSerialized] private RevealBox _zonePanelFields;
+        [System.NonSerialized] private Button _zonePanelStart;
+        [System.NonSerialized] private VisualElement _viewStatus;
+        [System.NonSerialized] private Label _viewMode;
+        [System.NonSerialized] private Button _viewSolo;
         [System.NonSerialized] private FloatFade[] _floating;
         [System.NonSerialized] private IrocaTween _dim;
         [System.NonSerialized] private float _floatingOpacity = 1f;
@@ -34,6 +38,8 @@ namespace Iroca {
 
         // 浮かぶ設定の板と画像のまわりの余白。
         private const float FloatMargin = PreviewView.FrameMargin;
+        // 設定の板と、その下の知らせの間。
+        private const float StatusGap = 8f;
         // 道具を縦(右の端)に置くか横(下の真ん中)に置くかの境: 縦に長い・低いウィンドウでは横に置く。
         private const float ToolsBelowAspect = 1.24f, ToolsBelowHeight = 400f;
         // 「広げる」を押したとき、設定の板を開いておくウィンドウの幅。
@@ -70,14 +76,20 @@ namespace Iroca {
             var dock = IrocaParts.Div("iroca-view__dock", _tools);
             dock.pickingMode = PickingMode.Ignore;
             _zonePanel = BuildZonePanel();
-            _view = IrocaParts.Div("iroca-view", _previewGui, dock, _zonePanel);
+            // クリックが何をするか(スポイト・ブラシ・シード指定)とソロ表示の知らせ。見出しが隠れるので、設定の板の下に浮かべる。
+            _viewMode = new Label { name = "iroca-view-mode" };
+            _viewMode.AddToClassList("iroca-view__mode");
+            _viewSolo = new Button(() => ToggleZoneSolo(SoloZone)) { name = "iroca-view-solo" };
+            _viewStatus = IrocaParts.Div("iroca-float iroca-view__status", _viewMode, _viewSolo);
+            NoticeView.SetDisplay(_viewStatus, false);
+            _view = IrocaParts.Div("iroca-view", _previewGui, dock, _zonePanel, _viewStatus);
             _candidates = new CandidateStrip(this);
             _front = IrocaParts.Div("iroca-front", _view, _candidates);
             _front.name = "iroca-front";
             _floating = new[] { new FloatFade(_tools, new Vector2(8f, 0f)), new FloatFade(_zonePanel, new Vector2(-8f, 0f)) };
             _dim = new IrocaTween(_view);
             _floatingOpacity = 1f;
-            foreach (var e in new[] { _tools, _zonePanel, _view }) {
+            foreach (var e in new[] { _tools, _zonePanel, _view, _viewStatus }) {
                 e.RegisterCallback<GeometryChangedEvent>(_ => CoverPreview());
             }
             return _front;
@@ -121,9 +133,15 @@ namespace Iroca {
             _zoneRows.Clear();
             _zonePanelFields = new RevealBox("iroca-zone-panel__fields");
             _zonePanelBody = _zonePanelFields.Body;
+            // ゾーンが 1 つも無い間の始め方(設定の列と同じボタン)。無いと、広げたままでは色を選び始められない。
+            _zonePanelStart = new Button(() => {
+                ToggleNewZoneEyedropper();
+                RefreshSections();
+            }) { name = "iroca-zone-panel-start" };
+            _zonePanelStart.AddToClassList("iroca-zone-panel__start");
             var all = new ScrollView(ScrollViewMode.Vertical);
             all.AddToClassList("iroca-zone-panel__all");
-            all.Add(IrocaParts.Div("iroca-zone-panel__content", rows, _zonePanelFields));
+            all.Add(IrocaParts.Div("iroca-zone-panel__content", _zonePanelStart, rows, _zonePanelFields));
             var panel = IrocaParts.Div("iroca-float iroca-zone-panel", all);
             panel.name = "iroca-zone-panel";
             return panel;
@@ -203,6 +221,7 @@ namespace Iroca {
             bool below = w < h * ToolsBelowAspect || h < ToolsBelowHeight;
             ZoneCard.SetClass(_view, "iroca-view--tools-below", below);
             _zonePanel.style.maxHeight = h - FloatMargin * 2f;
+            _viewStatus.style.top = Mathf.Min(_zonePanel.layout.yMax + StatusGap, h - _viewStatus.layout.height - FloatMargin);
             bool changed;
             if (previewExpanded) {
                 bool under = _previewView.comparisonMode;
@@ -248,6 +267,7 @@ namespace Iroca {
                 return;
             }
             _candidates.Refresh(animate: !_placingFront);
+            RefreshViewStatus();
             if (!previewExpanded) {
                 ReturnLentBodies();
                 return;
@@ -255,6 +275,24 @@ namespace Iroca {
             RefreshTools();
             RefreshZonePanel();
             CoverPreview();
+        }
+
+        private void RefreshViewStatus() {
+            string mode = previewExpanded ? _previewView.InteractionModeText() : null;
+            var solo = previewExpanded ? SoloZone : null;
+            NoticeView.SetDisplay(_viewStatus, mode != null || solo != null);
+            NoticeView.SetDisplay(_viewMode, mode != null);
+            if (mode != null) {
+                ZoneCard.SetText(_viewMode, mode);
+                ZoneCard.SetTooltip(_viewMode, Localization.PreviewModeTooltip);
+            }
+            NoticeView.SetDisplay(_viewSolo, solo != null);
+            ZoneCard.SetClass(_viewSolo, "iroca-gap-top", mode != null);
+            if (solo != null) {
+                string zoneName = string.IsNullOrEmpty(solo.name) ? Localization.UnnamedZone : solo.name;
+                ZoneCard.SetText(_viewSolo, string.Format(Localization.EndSoloFormat, ShortZoneName(zoneName)));
+                ZoneCard.SetTooltip(_viewSolo, string.Format(Localization.PreviewSoloFormat, zoneName) + "\n" + Localization.EndSoloTooltip);
+            }
         }
 
         private void RefreshTools() {
@@ -297,6 +335,8 @@ namespace Iroca {
                     _zoneRowHost.Add(row);
                 }
             }
+            NoticeView.SetDisplay(_zonePanelStart, cards.Count == 0);
+            ZoneListSection.RefreshAddColor(this, _zonePanelStart);
             int current = CurrentZoneIndex;
             var shown = current >= 0 && current < cards.Count ? cards[current] : null;
             bool open = ZonePanelOpen && shown != null;
@@ -309,12 +349,23 @@ namespace Iroca {
                 }
             }
             shown?.LendBody(_zonePanelBody);
+            DropOrphanBodies(shown?.Body);
             _zonePanelFields.Set(open, !_placingFront);
         }
 
         private void ReturnLentBodies() {
             foreach (var card in _zoneSection.Cards) {
                 card.LendBody(null);
+            }
+            DropOrphanBodies(null);
+        }
+
+        // 貸している間にゾーンごと消えた(取り消し・テクスチャの切り替え・プリセットの読み込み)カードの本文は、返す先が無いので外す。
+        private void DropOrphanBodies(VisualElement keep) {
+            for (int i = _zonePanelBody.childCount - 1; i >= 0; i--) {
+                if (_zonePanelBody[i] != keep) {
+                    _zonePanelBody.RemoveAt(i);
+                }
             }
         }
 

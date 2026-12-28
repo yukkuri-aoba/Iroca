@@ -264,19 +264,24 @@ namespace Iroca {
             }
         }
 
-        private void RefreshAddRow() {
-            bool first = !Host.AnyZoneEnabled;
-            bool canSample = Host.CanSampleSource;
-            bool armed = Host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId;
-            ZoneCard.SetText(_addColor, armed ? Localization.StartWithEyedropperActive
+        /// <summary>「スポイトで変えたい色を選ぶ / 別の色を追加」のボタンへ状態を写す(「広げる」の設定の板にも同じボタンを置く)。</summary>
+        internal static void RefreshAddColor(IrocaWindow host, Button button) {
+            bool first = !host.AnyZoneEnabled;
+            bool canSample = host.CanSampleSource;
+            bool armed = host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId;
+            ZoneCard.SetText(button, armed ? Localization.StartWithEyedropperActive
                 : first ? Localization.StartWithEyedropper : Localization.AddColorWithEyedropper);
-            ZoneCard.SetTooltip(_addColor, canSample ? Localization.StartWithEyedropperTooltip : Localization.EyedropperDisabledNoSource);
-            ZoneCard.SetClass(_addColor, "iroca-button--on", armed);
-            ZoneCard.SetClass(_addColor, "iroca-button--primary", first && !armed);
-            ZoneCard.SetClass(_addRow, UssClass + "__add-row--first", first);
-            if (_addColor.enabledSelf != canSample) {
-                _addColor.SetEnabled(canSample);
+            ZoneCard.SetTooltip(button, canSample ? Localization.StartWithEyedropperTooltip : Localization.EyedropperDisabledNoSource);
+            ZoneCard.SetClass(button, "iroca-button--on", armed);
+            ZoneCard.SetClass(button, "iroca-button--primary", first && !armed);
+            if (button.enabledSelf != canSample) {
+                button.SetEnabled(canSample);
             }
+        }
+
+        private void RefreshAddRow() {
+            RefreshAddColor(Host, _addColor);
+            ZoneCard.SetClass(_addRow, UssClass + "__add-row--first", !Host.AnyZoneEnabled);
             ZoneCard.SetText(_addEmpty, Localization.AddZone);
             ZoneCard.SetTooltip(_addEmpty, Localization.AddZoneTooltip);
         }

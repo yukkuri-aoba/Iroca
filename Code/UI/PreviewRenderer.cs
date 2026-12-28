@@ -253,7 +253,7 @@ namespace Iroca {
 
         /// <summary>
         /// 1 枚の表示: 変更後(「元を表示」の間は変更前)を描き、拡大中は切り出しを重ねる。差分表示ではその上に
-        /// 差分を、それ以外ではマスクの重ね表示を描く。差分表示でもブラシを構えている間は、差分の上にマスクの重ね表示も描く
+        /// 差分を、それ以外ではマスクの重ね表示を描く。差分表示・「元を表示」でもブラシを構えている間は、マスクの重ね表示も描く
         /// (描かないと、塗っても計算し直すまで何も変わらず、塗れたかが分からない)。
         /// </summary>
         internal void DrawSingle(Rect rect, bool peekOriginal, bool diffMode, in DetailPlacement d, MaskPaintView mv, bool keepRaw = false) {
@@ -265,7 +265,7 @@ namespace Iroca {
             var shownDetail = ShownDetail;
             bool detailShown = d.Allowed && shownDetail != null;
             Texture peekDetail = detailShown && peekOriginal ? ShownDetailRaw() : null;
-            bool showMasks = !peekOriginal && (!diffMode || mv.maskPaintActive);
+            bool showMasks = (!peekOriginal && !diffMode) || mv.maskPaintActive;
             // 差分表示・横並び・線での比較の間は、変更前の切り出しも描くので持っておく(keepRaw)。
             if (Event.current.type == EventType.Repaint && !peekOriginal && !diffMode && !keepRaw) {
                 ReleaseDetailRaw();
@@ -277,7 +277,7 @@ namespace Iroca {
                 GUI.DrawTexture(detailScreenRect, peekOriginal ? peekDetail : shownDetail,
                     ScaleMode.StretchToFill, false);
 
-                // 変更前を見せている間は差分もマスクも重ねない(下の全体表示と同じ理由)。
+                // 変更前を見せている間は差分を重ねない(下の全体表示と同じ理由)。
                 if (!peekOriginal && diffMode) {
                     // 切り出しの上は、変更後の切り出しと同じ範囲の変更前の切り出しから差分を描く(描いている 2 枚から
                     // 作るので、切り出しと差分が食い違わない)。切り出しの外側(新しく見えた端)は、下に描いている
@@ -290,15 +290,7 @@ namespace Iroca {
                     }
                 }
                 if (showMasks) {
-                    // マスクの重ね表示: 詳細の範囲は、詳細と同じ範囲・寸法で描いた等倍のもの
-                    // (MaskPaintView.RebuildDetailOverlay)を重ね、その外は全体用を引き伸ばす。等倍のものが
-                    // まだ無い・範囲が古いときは全体用だけ(以前と同じ)。ペイント中の直接書き込み(PaintMask)は
-                    // 両方へ入るので、塗ったそばから見える。
-                    if (DetailOverlayMatches(mv, d)) {
-                        DrawMaskOverlaysWithDetail(rect, detailScreenRect, mv);
-                    } else {
-                        DrawMaskOverlays(rect, mv);
-                    }
+                    DrawMasks(rect, d, mv);
                 }
             } else {
                 EditorGUI.DrawPreviewTexture(rect, peekOriginal ? ShownRaw : ShownPreview);
@@ -311,6 +303,19 @@ namespace Iroca {
                 if (showMasks) {
                     DrawMaskOverlays(rect, mv);
                 }
+            }
+        }
+
+        /// <summary>
+        /// マスクの重ね表示: 詳細の範囲は、詳細と同じ範囲・寸法で描いた等倍のもの(MaskPaintView.RebuildDetailOverlay)を重ね、その外は
+        /// 全体用を引き伸ばす。等倍のものがまだ無い・範囲が古い・切り出しを出していないときは全体用だけ。ペイント中の直接書き込み
+        /// (PaintMask)は両方へ入るので、塗ったそばから見える。
+        /// </summary>
+        internal void DrawMasks(Rect rect, in DetailPlacement d, MaskPaintView mv) {
+            if (d.Allowed && ShownDetail != null && DetailOverlayMatches(mv, d)) {
+                DrawMaskOverlaysWithDetail(rect, Detail.ComputeDetailScreenRect(rect, d.W, d.H), mv);
+            } else {
+                DrawMaskOverlays(rect, mv);
             }
         }
 

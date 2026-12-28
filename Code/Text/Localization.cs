@@ -1590,6 +1590,10 @@ namespace Iroca {
         public static string PreviewSoloTooltip => IsJapanese
             ? "1 つのゾーンだけをプレビューしています。保存される内容は変わりません（有効なゾーンがすべて適用されます）。"
             : "Only one zone is being previewed. This does not change what gets saved (every enabled zone is applied).";
+        public static string EndSoloFormat => IsJapanese ? "「{0}」のソロ表示をやめる" : "End Solo of \"{0}\"";
+        public static string EndSoloTooltip => IsJapanese
+            ? "押すと、有効なゾーンをすべて塗った表示に戻します。"
+            : "Click to show every enabled zone again.";
 
         // ─────────────────────────────────────────────────────────────
         // ズームを 100% へ戻すボタン（ズーム自体は Ctrl+スクロール。拡大後に初期表示へ戻す手段が無かった）。

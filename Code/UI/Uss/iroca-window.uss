@@ -125,6 +125,10 @@
 
 .iroca-zone-panel { left: 12px; top: 12px; width: 300px; }
 .iroca-zone-panel__content { padding: 11px; }
+.iroca-zone-panel__start { height: 32px; }
+.iroca-view__status { left: 12px; width: 300px; padding: 7px 11px; }
+.iroca-view__mode { margin: 0; padding: 0; color: var(--iroca-ink); white-space: normal; }
+.iroca-gap-top { margin-top: 8px; }
 .iroca-zone-panel__rows { flex-shrink: 0; flex-grow: 0; max-height: 156px; }
 
 .iroca-zone-row {
@@ -148,7 +152,7 @@
 .iroca-candidates__head:hover { background-color: var(--iroca-panel); }
 .iroca-candidates__mark { margin: 0 5px 0 -3px; color: var(--iroca-dim); transition-property: rotate; transition-duration: 0.18s; }
 .iroca-candidates--open > .iroca-reveal > .iroca-candidates__top > .iroca-candidates__head > .iroca-candidates__mark { rotate: 90deg; }
-.iroca-candidates__title { flex-grow: 1; margin: 0; padding: 0; color: var(--iroca-ink); -unity-text-align: middle-left; }
+.iroca-candidates__title { flex-grow: 1; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 0; padding: 0; color: var(--iroca-ink); -unity-text-align: middle-left; }
 .iroca-candidates__list { padding: 4px 0 0 12px; }
 .iroca-candidates__card { flex-direction: column; align-items: center; width: 84px; height: auto; padding: 3px; margin: 0 8px 12px 0; }
 .iroca-candidates__picture { width: 76px; height: 76px; margin-bottom: 4px; border-radius: var(--iroca-radius-small); -unity-background-scale-mode: scale-and-crop; background-color: var(--iroca-stage); }

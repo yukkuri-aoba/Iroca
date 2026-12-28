@@ -57,7 +57,7 @@ namespace Iroca {
         /// 本体がプレビューを描くか: 別ウィンドウへ切り出しておらず、横並びか、縦並びでも高さが足りるとき
         /// (<see cref="DrawPreviewColumnGUI"/>)。描かない間は案内(PreviewDetachedView)だけを出す。
         /// </summary>
-        private bool DrawsPreviewInWindow => (IsSideBySideLayout || (_shellBuilt ? _stackedPreview : StackedPreviewFits(position.height))) && !IrocaPreviewWindow.IsOpen;
+        internal bool DrawsPreviewInWindow => (IsSideBySideLayout || (_shellBuilt ? _stackedPreview : StackedPreviewFits(position.height))) && !IrocaPreviewWindow.IsOpen;
 
         /// <summary>
         /// プレビューの枠より上の UI の高さ(本体の列の見出しの欄。UI Toolkit が配置した値)。出していない・まだ配置されていなければ 0。

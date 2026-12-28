@@ -579,14 +579,15 @@ namespace Iroca {
         /// その分は列をスクロールしてもらう(2026-11-12 のユーザーの要望: 詳細設定の開け閉めで畳む/開くが変わらないように)。
         /// </summary>
         public float ExtraHeightIfAllOpen() {
+            // 本文の高さのうち、欄の高さにまだ入っていない分。畳んだカードと、本文を「広げる」の板へ貸しているカード(箱が空)で 0 より
+            // 大きい。どちらも前の配置の値どうしなので、開閉・貸し借りの直後でも食い違わない。
             float extra = 0f;
-            if (_collapsed) {
-                float h = _body.layout.height;
-                if (!float.IsNaN(h)) {
-                    extra += h + _body.resolvedStyle.marginTop + _body.resolvedStyle.marginBottom;
-                }
+            float h = _body.layout.height, held = _clip.layout.height;
+            if (!float.IsNaN(h) && !float.IsNaN(held)) {
+                extra += Mathf.Max(0f, h + _body.resolvedStyle.marginTop + _body.resolvedStyle.marginBottom - held);
             }
-            if (_details.value) {
+            // 閉じる動きの途中も中身は高さを持つので、値(開いているか)でなく、出ているかで見る。
+            if (_details.contentContainer.resolvedStyle.display != DisplayStyle.None) {
                 float d = _details.contentContainer.layout.height;
                 if (!float.IsNaN(d)) {
                     extra -= d;
