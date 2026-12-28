@@ -129,8 +129,8 @@ namespace Iroca.EditorTests {
             var section = Section;
             Assert.IsTrue(Q<Foldout>(section, "iroca-presets-foldout").value, "開いた状態が写っていない");
             Assert.AreEqual("Mirror", Q<TextField>(section, "iroca-presets-name").value, "保存名");
-            Assert.IsFalse(Q<Button>(section, "iroca-presets-storage-project").ClassListContains("iroca-presets__segment--on"));
-            Assert.IsTrue(Q<Button>(section, "iroca-presets-storage-user").ClassListContains("iroca-presets__segment--on"),
+            Assert.IsFalse(Q<Button>(section, "iroca-presets-storage-project").ClassListContains("iroca-button--on"));
+            Assert.IsTrue(Q<Button>(section, "iroca-presets-storage-user").ClassListContains("iroca-button--on"),
                 "選んでいる保存先の印が無い");
             Assert.IsTrue(Q<Foldout>(section, "iroca-presets-advanced").value, "「詳細」の開閉");
             Assert.IsFalse(Q<Toggle>(section, "iroca-presets-include-masks").value, "マスクを保存する");

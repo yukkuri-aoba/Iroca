@@ -72,7 +72,7 @@
 .iroca-seg > .iroca-seg__button { height: 26px; min-width: 71px; padding: 0 9px; border-width: 0; border-radius: var(--iroca-radius-inner); background-color: rgba(0, 0, 0, 0); }
 .iroca-seg > .iroca-seg__button:hover { background-color: var(--iroca-hover); }
 .iroca-seg > .iroca-seg__button.iroca-button--on, .iroca-seg > .iroca-seg__button.iroca-button--on:hover { background-color: rgba(0, 0, 0, 0); }
-.iroca-seg--fill > .iroca-seg__button { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 0; padding: 0 4px; }
+.iroca-seg--fill > .iroca-seg__button { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 0; padding: 0 2px; }
 
 /* ───── 欄 ───── */
 .unity-base-field { margin: 0; align-items: center; }

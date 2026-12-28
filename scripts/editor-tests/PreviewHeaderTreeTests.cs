@@ -2,6 +2,7 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
@@ -89,7 +90,7 @@ namespace Iroca.EditorTests {
 
         private static bool Shown(VisualElement e) => e.style.display != DisplayStyle.None;
 
-        private static bool On(VisualElement e) => e.ClassListContains("iroca-preview-header__button--on");
+        private static bool On(VisualElement e) => e.ClassListContains("iroca-button--on");
 
         // プレビューを描けた後の形にする(描くと Draw が立てるフラグ)。
         private void PretendDrawn() {
@@ -117,24 +118,26 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // プレビューを描くまでは題名だけ。描いた後は操作とモードの行が出る。
+        // プレビューを描くまでは見出しを出さない。描いた後は操作とモードの行が出る。
         [Test]
-        public void Header_ShowsTheTitleOnlyUntilThePreviewIsDrawn() {
+        public void Header_IsHiddenUntilThePreviewIsDrawn() {
             _win.RefreshSections();
             var header = Header;
-            Assert.IsTrue(Shown(header), "本体にプレビューを描く形なのに見出しが出ていない");
-            Assert.AreEqual(Localization.StepPrefixPreview + Localization.Preview, Q<Label>(header, "iroca-preview-header-title").text);
-            Assert.IsFalse(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "描く前に操作が出ている");
-            Assert.IsFalse(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "描く前にモードの行が出ている");
+            Assert.IsFalse(Shown(header), "描く前に見出しが出ている");
 
             PretendDrawn();
             _win.RefreshSections();
-            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "描いた後に操作が出ない");
+            Assert.IsTrue(Shown(header), "本体にプレビューを描く形なのに見出しが出ていない");
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-modes")), "描いた後に操作が出ない");
             Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-zoom")), "描いた後にズームが出ない");
             Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "描いた後にモードの行が出ない");
         }
 
-        // 比較・差分・ズーム・なめらかの状態が写り、どのボタンにもツールチップがある。比較中は「元を表示」が押せず、理由が出る。
+        private static Button ModeButton(VisualElement header, PreviewMode mode) =>
+            Q<Button>(header, "iroca-preview-header-" + mode.ToString().ToLowerInvariant());
+
+        // 見せ方・ズーム・なめらかの状態が写り、どのボタンにもツールチップがある。変更前の画像がまだ無い間は、元と見比べる見せ方を
+        // 押せず、理由を出す。
         [Test]
         public void Header_MirrorsTheView() {
             PretendDrawn();
@@ -144,15 +147,17 @@ namespace Iroca.EditorTests {
             PreviewView.SmoothMagnify = true;
             _win.RefreshSections();
             var header = Header;
-            Assert.IsTrue(On(Q<Button>(header, "iroca-preview-header-compare")), "前後比較の入りが写らない");
-            Assert.IsFalse(On(Q<Button>(header, "iroca-preview-header-diff")), "差分表示の切りが写らない");
+            foreach (PreviewMode mode in System.Enum.GetValues(typeof(PreviewMode))) {
+                Assert.AreEqual(mode == PreviewMode.Side, On(ModeButton(header, mode)), $"{mode}: 見せ方が写らない");
+                Assert.IsFalse(string.IsNullOrEmpty(ModeButton(header, mode).tooltip), $"{mode} にツールチップが無い");
+            }
             Assert.IsTrue(On(Q<Button>(header, "iroca-preview-header-smooth")), "なめらかの入りが写らない");
             StringAssert.Contains("200%", Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの値が写らない");
-            var peek = Q<Button>(header, "iroca-preview-header-peek");
-            Assert.IsFalse(peek.enabledSelf, "前後比較の間に「元を表示」が押せる");
-            Assert.AreEqual(Localization.PeekOriginalDisabledInComparison, peek.tooltip, "押せない理由が出ない");
-            foreach (var name in new[] { "iroca-preview-header-compare", "iroca-preview-header-diff", "iroca-preview-header-smooth",
-                         "iroca-preview-header-full-res", "iroca-preview-header-reset" }) {
+            Assert.IsFalse(View.HasRawPreview, "テストの前提: 変更前の画像がまだ無い");
+            Assert.IsFalse(ModeButton(header, PreviewMode.Original).enabledSelf, "元の画像が無いのに「元を表示」が押せる");
+            Assert.AreEqual(Localization.PreviewModeDisabledNoOriginal, ModeButton(header, PreviewMode.Original).tooltip, "押せない理由が出ない");
+            foreach (var name in new[] { "iroca-preview-header-smooth", "iroca-preview-header-full-res", "iroca-preview-header-reset",
+                         "iroca-preview-header-expand" }) {
                 Assert.IsFalse(string.IsNullOrEmpty(Q<Button>(header, name).tooltip), $"{name} にツールチップが無い");
             }
             Assert.AreEqual(Localization.ZoomHint, Q<Label>(header, "iroca-preview-header-zoom-label").tooltip);
@@ -160,8 +165,20 @@ namespace Iroca.EditorTests {
             View.comparisonMode = false;
             View.previewZoom = 1f;
             _win.RefreshSections();
-            Assert.IsFalse(On(Q<Button>(header, "iroca-preview-header-compare")), "前後比較の切りが写らない");
+            Assert.IsTrue(On(ModeButton(header, PreviewMode.Result)), "結果へ戻したのが写らない");
             StringAssert.Contains("100%", Q<Label>(header, "iroca-preview-header-zoom-label").text);
+        }
+
+        // 見せ方はどれか 1 つ。前からの保存名(comparisonMode・diffMode)とも食い違わない。
+        [Test]
+        public void SetMode_KeepsExactlyOneMode() {
+            foreach (PreviewMode mode in System.Enum.GetValues(typeof(PreviewMode))) {
+                View.SetMode(mode);
+                Assert.AreEqual(mode, View.Mode);
+                int on = new[] { View.comparisonMode, View.diffMode, View.splitMode, View.originalMode }.Count(v => v);
+                Assert.AreEqual(mode == PreviewMode.Result ? 0 : 1, on, $"{mode}: 見せ方が 2 つ以上入っている");
+            }
+            View.SetMode(PreviewMode.Result);
         }
 
         // ボタンを押すと PreviewView の入口を通って状態が変わる。前後比較と差分表示はどちらか 1 つ。表示の設定なので Undo には載せない。
@@ -177,17 +194,18 @@ namespace Iroca.EditorTests {
             Mount(header);
             int undoGroup = Undo.GetCurrentGroup();
 
-            Press(Q<Button>(header, "iroca-preview-header-compare"));
-            Assert.IsTrue(View.comparisonMode, "前後比較のボタンが写らない");
-            Press(Q<Button>(header, "iroca-preview-header-diff"));
-            Assert.IsTrue(View.diffMode, "差分表示のボタンが写らない");
-            Assert.IsFalse(View.comparisonMode, "差分表示を入れたのに前後比較が残る");
-            Press(Q<Button>(header, "iroca-preview-header-compare"));
-            Assert.IsFalse(View.diffMode, "前後比較を入れたのに差分表示が残る");
+            // 変更前の画像がある形にする(無いと、元と見比べる見せ方は押せない)。
+            foreach (PreviewMode mode in System.Enum.GetValues(typeof(PreviewMode))) {
+                ModeButton(header, mode).SetEnabled(true);
+            }
+            foreach (var mode in new[] { PreviewMode.Side, PreviewMode.Diff, PreviewMode.Split, PreviewMode.Original, PreviewMode.Result }) {
+                Press(ModeButton(header, mode));
+                Assert.AreEqual(mode, View.Mode, $"{mode} のボタンが写らない");
+            }
             Press(Q<Button>(header, "iroca-preview-header-smooth"));
             Assert.IsTrue(PreviewView.SmoothMagnify, "なめらかのボタンが写らない");
             Press(Q<Button>(header, "iroca-preview-header-reset"));
-            Assert.AreEqual(1f, View.previewZoom, "「100%」のボタンで 100% に戻らない");
+            Assert.AreEqual(1f, View.previewZoom, "「リセット」のボタンで 100% に戻らない");
             Assert.AreEqual(undoGroup, Undo.GetCurrentGroup(), "表示の設定の操作が Undo に載った");
         }
 
@@ -228,11 +246,11 @@ namespace Iroca.EditorTests {
             Localization.CurrentLanguage = LanguageMode.Japanese;
             _win.RefreshSections();
             var header = Header;
-            string ja = Q<Button>(header, "iroca-preview-header-compare").text;
+            string ja = Q<Button>(header, "iroca-preview-header-split").text;
             string jaZoom = Q<Label>(header, "iroca-preview-header-zoom-label").text;
             Localization.CurrentLanguage = LanguageMode.English;
             _win.RefreshSections();
-            Assert.AreNotEqual(ja, Q<Button>(header, "iroca-preview-header-compare").text, "ボタンの文言が切り替わらない");
+            Assert.AreNotEqual(ja, Q<Button>(header, "iroca-preview-header-split").text, "ボタンの文言が切り替わらない");
             Assert.AreNotEqual(jaZoom, Q<Label>(header, "iroca-preview-header-zoom-label").text, "ズームの文言が切り替わらない");
         }
 
@@ -275,7 +293,7 @@ namespace Iroca.EditorTests {
             var header = Header;
             typeof(PreviewView).GetField("_loadingAtLayout", Bf).SetValue(View, true);
             _win.RefreshSections();
-            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-view")), "読み込み中に操作が消えた");
+            Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-modes")), "読み込み中に操作が消えた");
             Assert.IsTrue(Shown(Q<VisualElement>(header, "iroca-preview-header-mode-row")), "読み込み中にモードの行が消えた");
             Assert.AreEqual(Localization.PreviewLoadingSource, Q<Label>(header, "iroca-preview-header-generating").text,
                 "絵が無い読み込み中の文がモードの行に出ない");
@@ -357,35 +375,12 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 前後比較の 2 枚目の上でのズームは、2 枚の間の間隔(倍率で伸びない)を数えない。画像の外のカーソルは近い縁へ丸める。
+        // ズームで動かさない点は、画像の中の割合。画像の外のカーソルは近い縁へ丸める。
         [Test]
-        public void ZoomAnchor_SkipsTheGapAndClampsToTheImage() {
-            const float panel = 100f;
-            float gap = IrocaConsts.Preview.PanelSpacing;
-            var both = new Rect(20f, 10f, panel * 2f + gap, 80f);
-            Assert.AreEqual(new Vector2(30f, 40f), PreviewView.ZoomAnchor(both, new Vector2(50f, 50f), panel, 2));
-            Assert.AreEqual(new Vector2(130f, 40f), PreviewView.ZoomAnchor(both, new Vector2(20f + panel + gap + 30f, 50f), panel, 2),
-                "2 枚目の上で間隔の分まで伸びるものとして数えた");
-            Assert.AreEqual(panel, PreviewView.ZoomAnchor(both, new Vector2(20f + panel + gap * 0.5f, 50f), panel, 2).x, 1e-3f,
-                "間隔の上で 1 枚目の右端を基準にしていない");
-            var one = new Rect(20f, 10f, panel, 80f);
-            Assert.AreEqual(new Vector2(0f, 80f), PreviewView.ZoomAnchor(one, new Vector2(5f, 300f), panel, 1), "画像の外で近い縁へ丸めない");
-        }
-
-        // 枠の見えている範囲は、スクロールの中の座標で「スクロール位置から枠の大きさの分」。画面の座標を覚えて比べないので、ウィンドウを
-        // 動かした後も、描き直しを待たずに枠の上のズーム・右クリック・見本が効く。
-        [Test]
-        public void PreviewFrame_IsTheScrolledPartOfTheContent() {
-            var inFrame = typeof(PreviewView).GetMethod("InPreviewFrame", Bf);
-            Assert.IsNotNull(inFrame, "テストの前提: 枠の中かの判定が無い");
-            bool In(float x, float y) => (bool)inFrame.Invoke(View, new object[] { new Vector2(x, y) });
-            Assert.IsTrue(In(5000f, 5000f), "枠を測る前は、画像の矩形だけで決める");
-            typeof(PreviewView).GetField("_previewFrameSize", Bf).SetValue(View, new Vector2(200f, 100f));
-            typeof(PreviewView).GetField("_previewScrollPos", Bf).SetValue(View, new Vector2(300f, 50f));
-            Assert.IsTrue(In(310f, 60f), "見えている左上の近く");
-            Assert.IsTrue(In(490f, 140f), "見えている右下の近く");
-            Assert.IsFalse(In(290f, 60f), "スクロールで左へ隠れた所");
-            Assert.IsFalse(In(310f, 160f), "枠の下");
+        public void ZoomAnchor_ClampsToTheImage() {
+            var image = new Rect(20f, 10f, 100f, 80f);
+            Assert.AreEqual(new Vector2(0.3f, 0.5f), PreviewView.ZoomAnchor(image, new Vector2(50f, 50f)));
+            Assert.AreEqual(new Vector2(0f, 1f), PreviewView.ZoomAnchor(image, new Vector2(5f, 300f)), "画像の外で近い縁へ丸めない");
         }
 
         // スポイトの見本の札は、カーソルが枠のどこにあっても枠の中に収まり、下へ回せないときもカーソルの点を隠さない。
@@ -406,12 +401,12 @@ namespace Iroca.EditorTests {
             }
         }
 
-        // 枠より上の高さ(見出しの欄)がまだ配置されていない間は、設定列の幅を比率で分ける(0 を返す)。配置された後の幅は
-        // GUI.skin を読むので描画の中でしか求められない(呼び元は列の Layout)。そちらは撮影と入力のシナリオで見る。
+        // 枠以外の高さ(見出しの欄)がまだ配置されていない間は、設定列の幅を比率で分ける(0 を返す)。
         [Test]
-        public void ColumnWidthForSquareFit_ReturnsZeroUntilTheHeaderIsLaidOut() {
-            Assert.AreEqual(0f, View.ColumnWidthForSquareFit(700f, 0f), "見出しの高さが分からないのに幅を返した");
-            Assert.AreEqual(0f, View.ColumnWidthForSquareFit(0f, 40f), "列の高さが分からないのに幅を返した");
+        public void ColumnWidthForSquareFit_FollowsTheHeight() {
+            Assert.AreEqual(0f, PreviewView.ColumnWidthForSquareFit(700f, 0f), "見出しの高さが分からないのに幅を返した");
+            Assert.AreEqual(0f, PreviewView.ColumnWidthForSquareFit(0f, 40f), "列の高さが分からないのに幅を返した");
+            Assert.AreEqual(600f, PreviewView.ColumnWidthForSquareFit(700f, 100f), "正方形の画像が高さいっぱいに収まる幅でない");
         }
     }
 }

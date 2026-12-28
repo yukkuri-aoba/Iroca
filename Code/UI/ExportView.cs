@@ -143,10 +143,7 @@ namespace Iroca {
             return saved == typed + ".png" || saved == typed ? null : saved;
         }
 
-#if !IROCA_NDMF_PRESENT
         private static string NdmfUnavailableText => Localization.NdmfUnavailable(NdmfSupport.State);
-
-#endif
 
         // 保存先のレシピを読めるか。描画のたびに JSON(マスク込み)を読まないよう、中身が変わったときだけ読み直す。
         [System.NonSerialized] private readonly RecipeSummaryCache _boundSummary = new RecipeSummaryCache();

@@ -44,7 +44,8 @@ namespace Iroca {
         // ズームの表示の幅を測った言語。
         private LanguageMode _zoomWidthLang = (LanguageMode)(-1);
         // 1 行に並べるのに要る幅(文字から測る。測り直すのは、言語か出ているボタンが変わったときだけ)と、測ったときの条件。
-        private float _oneLineWidth;
+        private float _oneLineWidth, _zoomLineWidth;
+        private bool _tight;
         private LanguageMode _oneLineLang = (LanguageMode)(-1);
         private bool _oneLineAppearance;
 
@@ -214,21 +215,30 @@ namespace Iroca {
                 foreach (var mode in Modes) {
                     sum += Mathf.Max(ModeMinWidth, TextWidth(_modes.ButtonOf(mode.ToString()), ModeName(mode)) + ModePadding);
                 }
-                sum += TextWidth(_zoomLabel, string.Format(Localization.ZoomLabelShort, PreviewView.MaxZoomPercent));
+                float zoom = TextWidth(_zoomLabel, string.Format(Localization.ZoomLabelShort, PreviewView.MaxZoomPercent));
                 foreach (var b in new[] { _smooth, _fullRes, appearance ? _appearance : null, _reset, _expand }) {
                     if (b != null) {
-                        sum += ButtonGap + TextWidth(b, b.text) + ButtonPadding + (b is IconButton ? IconWidth : 0f);
+                        zoom += ButtonGap + TextWidth(b, b == _expand ? Localization.ExpandPreview : b.text) + ButtonPadding + (b is IconButton ? IconWidth : 0f);
                     }
                 }
+                sum += zoom;
                 if (float.IsNaN(sum)) {
                     return;
                 }
                 _oneLineWidth = sum;
+                // 2 行のときの、ズームの行に要る幅。見せ方の分を除く。
+                _zoomLineWidth = zoom;
                 _oneLineLang = Localization.CurrentLanguage;
                 _oneLineAppearance = appearance;
             }
             bool stack = w < _oneLineWidth;
             ZoneCard.SetClass(this, UssClass + "--stacked", stack);
+            bool tight = w < _zoomLineWidth;
+            if (_tight != tight) {
+                _tight = tight;
+                ZoneCard.SetClass(this, UssClass + "--tight", tight);
+                RefreshExpand();
+            }
             ZoneCard.SetClass(_modes, "iroca-seg--fill", stack);
             FixZoomLabelWidth();
         }
@@ -258,9 +268,13 @@ namespace Iroca {
             // 「アバターの色」はマテリアルに色の設定があるときだけ出す。
             NoticeView.SetDisplay(_appearance, view.AppearanceAvailable);
             SetToggle(_appearance, Localization.AppearanceMode, Localization.AppearanceModeTooltip, view.appearanceMode);
+            RefreshExpand();
+        }
+
+        private void RefreshExpand() {
             if (_expand != null) {
-                ZoneCard.SetText(_expand, Localization.ExpandPreview);
-                ZoneCard.SetTooltip(_expand, Localization.ExpandPreviewTooltip);
+                ZoneCard.SetText(_expand, _tight ? "" : Localization.ExpandPreview);
+                ZoneCard.SetTooltip(_expand, (_tight ? Localization.ExpandPreview + "\n" : "") + Localization.ExpandPreviewTooltip);
             }
         }
 

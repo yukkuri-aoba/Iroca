@@ -733,6 +733,7 @@ namespace Iroca {
         public static string SplitTagBefore => IsJapanese ? "元" : "Old";
         public static string SplitTagAfter => IsJapanese ? "結果" : "New";
         // 「広げる」の道具の短い名前（全文はツールチップ）。
+        public static string SideBySideShort => IsJapanese ? SideBySideMode : "Side";
         public static string DiffModeShort => IsJapanese ? "差分" : "Diff";
         public static string PeekOriginalShort => IsJapanese ? "元" : "Original";
         public static string ExpandPreview => IsJapanese ? "広げる" : "Expand";
@@ -754,7 +755,7 @@ namespace Iroca {
         public static string CandidatesDisabledTooltip => IsJapanese
             ? "ゾーンが無いか、プレビューがまだ出ていないので使えません。設定の列でゾーンを足すと使えます"
             : "Not available without a zone or before the preview appears. Add a zone in the settings column to use this";
-        public static string CandidatesTool => IsJapanese ? "仕上がり" : "Results";
+        public static string CandidatesTool => IsJapanese ? "仕上がり" : "Pick";
         public static string CandidatesToolTooltip => IsJapanese
             ? "色ごとの仕上がりを画像の下に並べて、そこから変更先を選びます。もう一度押すとしまいます"
             : "Line up results in several colors below the image and pick the Target Color from them. Click again to hide";
@@ -1746,7 +1747,7 @@ namespace Iroca {
         // ─────────────────────────────────────────────────────────────
         public static string RegisterNonDestructive => IsJapanese ? "アバターに登録" : "Register to Avatar (Non-Destructive)";
         // 狭いウィンドウのボタン用(英語は全文が入らない。全文はツールチップの 1 行目に出す)。
-        public static string RegisterNonDestructiveShort => IsJapanese ? RegisterNonDestructive : "Register (Non-Destructive)";
+        public static string RegisterNonDestructiveShort => IsJapanese ? RegisterNonDestructive : "Register to Avatar";
         public static string ExportAsTexture => IsJapanese ? "テクスチャとして書き出す" : "Export as a Texture";
         public static string ExportAsTextureTooltip => IsJapanese
             ? "色替えを書き込んだ画像ファイル（PNG）を作ります。配布・販売する衣装のように、受け取る側にいろかや NDMF が無い場合に使います。自分のアバターには「アバターに登録」がおすすめです（元のテクスチャを残したまま、何度でも直せます）。"

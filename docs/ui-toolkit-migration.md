@@ -95,6 +95,11 @@
 
 ### 4.1 窓の殻
 
+2026-12-28 に並びを作り直した（ユーザーが試作で決めた形。4.5）。下の図は移行を始めたときの形で、違うのは次のところ。
+ツールバーは無くなり、上の帯（`IrocaWindow.Head`。ロゴ・テクスチャ欄・マニュアル・「…」メニュー）になった。プレビュー列は、見出し
+（`PreviewHeader`）・画像・画像の下の見出し「仕上がりから選ぶ」（`CandidateStrip`）の順。高さが足りる縦並びでは、設定の上に画像を出す。
+「広げる」（`IrocaWindow.FullView`）の間は、画像がウィンドウいっぱいになり、左に設定の板、右（狭ければ下）に見比べの道具が浮かぶ。
+
 ```
 IrocaWindow.CreateGUI()
 ├ Toolbar（言語・リセット・マニュアル・クレジット）
@@ -121,9 +126,9 @@ IrocaWindow.CreateGUI()
     呼ばれる）。前と同じ値・文言・ツールチップなら触らない（触るたびに描き直しと配置の計算が走る）。
   - 書くのは `RegisterValueChangedCallback` から今の書き込みの入口（`RequestRepaint` などを含む）へ。`Bind`（SerializedObject への
     結び付け）は使わない（状態はウィンドウのフィールドと `EditingSession` にあり、Undo の入口も別にある）。
-  - 標準の部品（`Toolbar`・`ToolbarButton`・`ToolbarMenu`・`HelpBox`・`Foldout`・`ObjectField` ほか）は標準の見た目のまま使う。
-    見た目を合わせるのは、いろかに特有の部品（案内とボタンの列・テクスチャを開く前の案内など）だけ。`TwoPaneSplitView` は使わない
-    （設定列の幅は殻が決める）。
+  - 標準の部品（`HelpBox`・`Foldout`・`ObjectField`・`Slider`・`Toggle` ほか）を使い、動き（入力・フォーカス・ドラッグ）は標準のままにする。
+    見た目は、いろかのウィンドウ（本体・プレビュー・マスク編集）では `iroca-theme.uss` で替える（2026-12-28。それまでは標準のまま）。
+    インスペクターは Unity の欄に並ぶので、標準の見た目のまま。`TwoPaneSplitView` は使わない（設定列の幅は殻が決める）。
   - UI Toolkit の操作要素（スライダー・数値欄のドラッグ・並べ替えなど）は、ドラッグ中に IMGUI の `GUIUtility.hotControl` を立てず、
     パネルのポインタを捕捉する。「マウスを押したまま（ドラッグ中）か」は `hotControl` で見ず、ウィンドウの `PointerHeld`（`hotControl` と
     パネルの捕捉の両方を見る）で見る（スライダーを UI Toolkit にした後、ドラッグ中のプレビューが追従しなくなった。2026-12-11）。
@@ -137,17 +142,21 @@ IrocaWindow.CreateGUI()
       取らなかった）。標準の動きとしてそのまま使う（`button_focus`）。プレビューを押すと文字の欄のフォーカスは外れる
       （`preview_click_blurs`）。
     - 設定列のホイールは欄の上でも列をスクロールする（`wheel_over_slider`）。
-- 見た目は USS（`Code/UI/Uss/*.uss`）。色は Unity の変数（`--unity-colors-*`）を使い、ダーク・ライトの両方に合わせる
-  （スキンを切り替えると変数の値が替わることを 2026-12-10 に確かめた）。`IrocaColors` の色は USS の変数へ移す。
-  - 読み込みは `IrocaStyles.AddWindowSheet`。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも
+- 見た目は USS（`Code/UI/Uss/*.uss`）。ウィンドウの色は、`iroca-theme.uss` の変数（`--iroca-*`）だけを使う。値はダーク用とライト用の 2 組で、
+  Unity のテーマに合わせて `IrocaStyles.SyncTheme` が切り替える。標準の部品の色は、標準のシートに焼き込まれていて `--unity-colors-*` を
+  差し替えても変わらないので、部品ごとに上書きする。インスペクターの色は Unity の変数のまま。IMGUI で描く所（画像の後ろ・線・札）は
+  `IrocaColors` に同じ値を持つ。
+  - 読み込みは `IrocaStyles.AddWindowSheet`（インスペクターと共通）と `AddThemeSheet`（ウィンドウだけ）。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも
     `Packages/com.yukkuri-aoba.iroca/...`）。見つからなければ Console に 1 回だけ知らせ、既定の見た目で動く。
   - 書き方:
     - クラス名は BEM で接頭辞 `iroca-`（`iroca-export__row`・`iroca-window__job--shown`）。`name` は探すためだけに使い、
       USS のセレクタには使わない。
-    - セレクタは短く（クラス 1 つか 2 つ）、子孫より子（`>`）。型名・要素名（`Button`・`.unity-button`）をセレクタに書かない
-      （Unity のバージョンで中の作りが変わると外れる）。
+    - セレクタは短く（クラス 1 つか 2 つ）、子孫より子（`>`）。型名・要素名（`Button`・`.unity-button`）は、部品の見た目を替える
+      `iroca-theme.uss` にだけ書く（Unity のバージョンで中の作りが変わると外れるので、1 か所に集め、2022.3 と Unity 6 の両方で見る）。
     - 子の多い要素に `:hover` を付けない（ホバーのたびに子のスタイルを全部解き直す）。
     - 固定の見た目（余白・並び・色）は USS のクラスに、実行時に決まる値（設定列の幅など）だけ C# のインラインに書く。
+    - 間は 4・8・12 のどれか。高さは、押すもの・入れるものが 28、設定の行が 22、下の帯のボタンが 32。枠線は幅に入るので、枠のある箱の
+      中の余白は 11（枠 1＋11 で 12）。
     - 太字（`-unity-font-style: bold`）の規則を足したら、USS の末尾の「太字の要素は主のフォントを分ける」規則にもそのクラスを足し、
       クラスは C# の `AddBoldClass` で付ける（2022.3 の不具合 UUM-74353 で、日本語の字の太さが先に出した方へ寄る。8 章。足し忘れは
       `scripts/source_checks/test_bold_class_fonts.py` が落とす）。C# のインラインで太字にしない。
@@ -173,6 +182,19 @@ IrocaWindow.CreateGUI()
   `contentRect` から）だけ。入力（パン・ブラシ・スポイト・右クリック・Ctrl+スクロール）もそのまま。
 - Esc の全体フック（`EditorApplication.globalEventHandler` の反射）と、色の選択ウィンドウの持ち主の判定（`ColorPicker` の反射）は残る。
   ゾーンの色を UITK の `ColorField` に替えると、後者は形が変わる（4 段で確かめる）。
+
+### 4.5 動きと、浮かぶ部品（2026-12-28）
+
+- 高さ・位置の動きは `IrocaMotion.cs`（`IrocaTween`・`RevealBox`・`FoldMotion`・`FloatFade`・`SegmentedBar`）を通す。USS の `transition` は、
+  押した・乗せたときの色だけ。続けて押されても今の位置から動かし、終わりの状態は動きを飛ばしても同じになるようにする。
+- 動いている間は、重い計算を始めない・結果を画面に当てない（`PreviewPipeline` を待たせる）。1 コマでも止まると、動きが飛んで見える。
+- 浮かぶ部品は、出し入れのたびに作らず、消しもしない。画面の外に置いて「しまってある」印（`IrocaParts.Away`）を付ける。作り直しと
+  `display` の切り替えは、出す瞬間に全部の配置を解き直すので引っかかる。しまってある間はキーボードのフォーカスも入らないようにする。
+- 「広げる」の設定の板は、ゾーンのカードの本文をそのまま移して使う（`ZoneCard.LendBody`）。同じ欄を 2 組作らない。
+- 画像は枠の中に矩形で置く（`PreviewView.Place`）。空きより小さければ真ん中、大きければ端が余白より内側へ来ない。画像を枠の外へ
+  出してしまえる道を作らない。IMGUI のスクロールビューは使わない。
+- 「仕上がりから選ぶ」は概要段と同じ小さい画像（長い辺 384）と同じ選択のキャッシュで塗る（`PreviewPipeline.Candidates`）。開いている間だけ計算し、
+  選ぶと変更先の色に入る（Undo 1 回）。
 
 ## 5. 進め方
 

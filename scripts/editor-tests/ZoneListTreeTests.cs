@@ -543,19 +543,47 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(Localization.FloodFillSeedNotSet, Q<Label>(Card(1), "iroca-zone-seed-value").text);
         }
 
-        // 欄をたたむと、ウィンドウの状態(保存する)に写り、掴んでいるゾーンは離す。
+        // 「広げる」の設定の板には、直しているゾーンのカードの本文をそのまま移して使う。ゾーンを替えると本文も替わり、戻すとカードへ戻る。
         [Test]
-        public void Foldout_FollowsTheWindowState() {
+        public void ExpandedView_BorrowsTheBodyOfTheCurrentCard() {
             AddZones("服", "靴");
+            _win.SetCurrentZoneIndex(0);
+            const BindingFlags bf = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(PreviewView).GetField("_headerShowsControls", bf).SetValue(_win.Preview, true);
+            // 本体にプレビューを描く形にする。表示していないウィンドウの幅は決まっていない。
+            typeof(IrocaWindow).GetField("_stacked", bf).SetValue(_win, false);
             _win.RefreshSections();
-            var foldout = Q<Foldout>(Section, "iroca-zones-foldout");
-            Assert.IsTrue(foldout.value);
-            _win.BeginZoneDrag(0);
-            _win.ZonesFoldout = false;
+            var panel = Q<VisualElement>(_win.rootVisualElement, "iroca-zone-panel");
+            _win.SetPreviewExpanded(true);
+            Assert.IsTrue(_win.PreviewExpanded, "テストの前提: プレビューを本体に描く形なのに、広げられない");
+            Assert.IsTrue(panel.Contains(Card(0).Body), "直しているゾーンの設定が、浮かぶ板に無い");
+            Assert.IsTrue(Card(0).Contains(Card(0).Header) && !panel.Contains(Card(1).Body), "ほかのゾーンの設定まで移っている");
+            Assert.AreEqual(2, panel.Query<ZoneRow>().ToList().Count, "ゾーンの一覧が足りない");
+
+            _win.SetCurrentZoneIndex(1);
             _win.RefreshSections();
-            Assert.IsFalse(foldout.value, "たたんだ状態が写っていない");
-            Assert.IsFalse(_win.IsDraggingZone, "たたんだのにドラッグが続いている");
-            _win.ZonesFoldout = true;
+            Assert.IsTrue(panel.Contains(Card(1).Body) && Card(0).Contains(Card(0).Body), "ゾーンを替えても、設定が前のゾーンのまま");
+
+            _win.SetPreviewExpanded(false);
+            Assert.IsTrue(Card(0).Contains(Card(0).Body) && Card(1).Contains(Card(1).Body), "戻しても、設定がカードに戻らない");
+        }
+
+        // 「仕上がりから選ぶ」の色は、直しているゾーンの変更先になり、オフのゾーンはオンになる。取り消しは 1 回で両方が戻る。
+        [Test]
+        public void ChooseCandidate_SetsTheTargetAndTurnsTheZoneOn_InOneUndoStep() {
+            AddZones("服", "靴");
+            _win.SetCurrentZoneIndex(1);
+            var before = _win.Session.zones[1].targetColor;
+            _win.Session.zones[1].enabled = false;
+            Undo.IncrementCurrentGroup();
+            var color = CandidateStrip.Colors[3];
+            _win.ChooseCandidate(color);
+            Assert.AreEqual(color, _win.Session.zones[1].targetColor);
+            Assert.IsTrue(_win.Session.zones[1].enabled, "選んだ仕上がりどおりに塗られない(ゾーンがオフのまま)");
+            Assert.AreNotEqual(color, _win.Session.zones[0].targetColor, "ほかのゾーンの色まで替わった");
+            Undo.PerformUndo();
+            Assert.AreEqual(before, _win.Session.zones[1].targetColor, "取り消しで色が戻らない");
+            Assert.IsFalse(_win.Session.zones[1].enabled, "取り消しで有効・無効が戻らない");
         }
     }
 }

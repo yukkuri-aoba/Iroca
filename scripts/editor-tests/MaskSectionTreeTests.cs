@@ -128,11 +128,11 @@ namespace Iroca.EditorTests {
                 Q<Label>(section, "iroca-mask-summary").text, "編集対象のまとめ");
             var edit = Q<Button>(section, "iroca-mask-edit");
             Assert.AreEqual(Localization.MaskEditOpenTooltip, edit.tooltip);
-            Assert.IsFalse(edit.ClassListContains("iroca-mask__edit--armed"), "ブラシが OFF なのに色が付いている");
+            Assert.IsFalse(edit.ClassListContains("iroca-button--on"), "ブラシが OFF なのに色が付いている");
 
             mv.maskPaintActive = true;
             _win.RefreshSections();
-            Assert.IsTrue(edit.ClassListContains("iroca-mask__edit--armed"), "ブラシが ON の色が付かない");
+            Assert.IsTrue(edit.ClassListContains("iroca-button--on"), "ブラシが ON の色が付かない");
             mv.maskPaintActive = false;
 
             mv.maskFoldout = false;
@@ -294,7 +294,8 @@ namespace Iroca.EditorTests {
                 var section = Section;
                 Assert.AreEqual(Localization.ExclusionMask, Q<Foldout>(section, "iroca-mask-foldout").text, $"{lang}: 見出し");
                 Assert.AreEqual(Localization.MaskEditOpen, Q<Button>(section, "iroca-mask-edit").text, $"{lang}: 編集のボタン");
-                Assert.AreEqual(Localization.MeshResearch, Q<Button>(section, "iroca-mesh-research").text, $"{lang}: 探し直す");
+                // 図だけのボタンなので、名前はツールチップの 1 行目に出す。
+                StringAssert.StartsWith(Localization.MeshResearch + "\n", Q<Button>(section, "iroca-mesh-research").tooltip, $"{lang}: 探し直す");
             }
         }
     }

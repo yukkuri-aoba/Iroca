@@ -86,29 +86,30 @@ namespace Iroca.EditorTests {
             } finally { Object.DestroyImmediate(tex); }
         }
 
-        // パンが止まるスクロールの上限は、内容から見えている幅・高さを引いたもの(0 未満にしない)。はみ出す向きのバーの分
-        // だけ見えている所が減り、縦のバーで幅が減ると横もはみ出すことがある(IMGUI のスクロールビューと同じ)。
+        // 画像は、枠の余白(と道具が覆う幅)の内側から外れない。空きより小さければ真ん中に置いて動かさず、大きければ、両端が余白の
+        // 端に来る所までしか動かせない。
         [Test]
-        public void MaxScroll_IsContentMinusTheVisibleArea() {
-            var frame = new Vector2(400f, 300f);
-            Assert.AreEqual(new Vector2(615f, 515f), PreviewView.MaxScroll(new Vector2(1000f, 800f), frame, 15f, 15f), "両方はみ出す");
-            Assert.AreEqual(new Vector2(0f, 500f), PreviewView.MaxScroll(new Vector2(300f, 800f), frame, 15f, 15f), "縦だけ");
-            Assert.AreEqual(new Vector2(5f, 515f), PreviewView.MaxScroll(new Vector2(390f, 800f), frame, 15f, 15f),
-                "縦のバーで幅が減って横もはみ出す");
-            Assert.AreEqual(Vector2.zero, PreviewView.MaxScroll(new Vector2(100f, 100f), frame, 15f, 15f), "収まる");
-        }
-
-        // スクロールの上限は、レイアウトが丸めた実際の枠(前の描画で測った大きさ)で求める。指定した 455.8 の枠が 456 に
-        // 丸められると、上限は 1585 − 456 = 1129(指定のままだと 1129.2 で、端の先を書いては戻されていた)。測った値が
-        // 丸めの分より離れていれば(ウィンドウの大きさが変わった・まだ測っていない)、指定した大きさのまま。
-        [Test]
-        public void MeasuredFrameSize_UsesTheRoundedFrameOnlyWhenClose() {
-            var size = PreviewView.MeasuredFrameSize(new Vector2(400.4f, 455.8f), new Vector2(400.4f, 456f));
-            Assert.AreEqual(new Vector2(400.4f, 456f), size);
-            Assert.AreEqual(1129f, PreviewView.MaxScroll(new Vector2(300f, 1585f), size, 15f, 15f).y, 1e-3f);
-            Assert.AreEqual(new Vector2(400f, 300f), PreviewView.MeasuredFrameSize(new Vector2(400f, 300f), Vector2.zero), "まだ測っていない");
-            Assert.AreEqual(new Vector2(400f, 300f), PreviewView.MeasuredFrameSize(new Vector2(400f, 300f), new Vector2(420f, 280f)),
-                "窓の大きさが変わった");
+        public void Place_KeepsTheImageInsideTheFrame() {
+            const float m = PreviewView.FrameMargin;
+            foreach (float size in new[] { 50f, 380f, 400f, 900f, 5000f }) {
+                foreach (var (start, end) in new[] { (0f, 0f), (120f, 0f), (0f, 60f), (120f, 60f) }) {
+                    foreach (float want in new[] { 0f, 37f, -9000f, 9000f }) {
+                        float pan = want;
+                        float at = PreviewView.Place(size, 400f, start, end, ref pan);
+                        string what = $"大きさ {size}・覆い {start}/{end}・ずらし {want}: {at}";
+                        float a = start + m, b = 400f - end - m;
+                        if (size <= b - a) {
+                            Assert.AreEqual((a + b - size) * 0.5f, at, 1e-3f, "空きの真ん中でない。" + what);
+                            Assert.AreEqual(0f, pan, "動かせないのにずれが残る。" + what);
+                        } else {
+                            Assert.LessOrEqual(at, a + 1e-3f, "始まりの側に空きができた。" + what);
+                            Assert.GreaterOrEqual(at + size, b - 1e-3f, "終わりの側に空きができた。" + what);
+                            float again = pan;
+                            Assert.AreEqual(at, PreviewView.Place(size, 400f, start, end, ref again), 1e-3f, "同じずれで場所が変わる。" + what);
+                        }
+                    }
+                }
+            }
         }
 
         [SetUp]

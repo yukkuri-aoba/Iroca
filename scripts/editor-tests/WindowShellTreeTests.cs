@@ -84,7 +84,8 @@ namespace Iroca.EditorTests {
         [Test]
         public void TreeIsBuiltAndStateIsCopied() {
             // 欄が組まれている。
-            Q<Toolbar>("iroca-toolbar");
+            Q<VisualElement>("iroca-head");
+            Q<Button>("iroca-head-more");
             Q<VisualElement>("iroca-top");
             Q<VisualElement>("iroca-export");
             Q<ScrollView>("iroca-settings");
@@ -92,7 +93,7 @@ namespace Iroca.EditorTests {
             // 開いているテクスチャがテクスチャ欄に写り、テクスチャを開く前の案内は出ていない。
             Assert.AreSame(_win.SourceTexture, Q<ObjectField>("iroca-texture-field").value);
             Assert.IsFalse(Shown(Q<VisualElement>("iroca-empty")), "テクスチャを開いているのに、開く前の案内が出ている");
-            Assert.IsTrue(Q<ToolbarButton>("iroca-toolbar-reset").enabledSelf, "テクスチャを開いているのにリセットが押せない");
+            Assert.AreEqual(Visibility.Visible, Q<Button>("iroca-texture-close").style.visibility.value, "テクスチャを開いているのに「閉じる」が無い");
 
             // 書き出しの設定が写る(値を書き換えて写し直すと、要素の値も変わる。変更の通知は出さない)。
             var saveAsNew = Q<Toggle>("iroca-export-save-as-new");
@@ -106,16 +107,15 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(fileName.enabledSelf, "新規ファイルにしないのに、ファイル名の欄が押せる");
             Assert.AreEqual(Localization.FileNameDisabledTooltip, fileName.tooltip, "無効のファイル名の欄に理由が出ていない");
 
-            // テクスチャを閉じると、開く前の案内が出て、リセットと書き出しは理由つきで止まる。
+            // テクスチャを閉じると、開く前の案内が出て、書き出しは理由つきで止まる。
             _win.SwitchSourceTexture(null);
             _win.RefreshSections();
             Assert.IsNull(Q<ObjectField>("iroca-texture-field").value);
             Assert.IsTrue(Shown(Q<VisualElement>("iroca-empty")), "テクスチャを閉じたのに、開く前の案内が出ない");
-            var reset = Q<ToolbarButton>("iroca-toolbar-reset");
-            Assert.IsFalse(reset.enabledSelf);
-            Assert.AreEqual(Localization.ResetSessionDisabledNoTexture, reset.tooltip);
+            Assert.AreEqual(Visibility.Hidden, Q<Button>("iroca-texture-close").style.visibility.value);
             Assert.IsFalse(Q<VisualElement>("iroca-export-main").enabledSelf);
-            Assert.AreEqual(Localization.ExportDisabledNoTexture, Q<Button>("iroca-export-primary").tooltip);
+            Assert.AreEqual(Localization.ExportDisabledNoTexture, Q<Button>("iroca-export-register").tooltip);
+            Assert.AreEqual(Localization.ExportDisabledNoTexture, Q<Button>("iroca-export-texture").tooltip);
         }
 
         // 手順の途中のゾーンを 1 つ足す(done = 色も範囲も決まっていて、案内する手順が無い)。
@@ -206,7 +206,7 @@ namespace Iroca.EditorTests {
             var zone = AddZone("服", done: true);
             _win.RefreshSections();
             var export = Q<VisualElement>("iroca-export");
-            var button = export.Q<Button>("iroca-export-apply") ?? Q<Button>("iroca-export-primary");
+            var button = Q<Button>("iroca-export-apply");
             Assert.AreEqual(Localization.ApplyAndSave, button.text);
             var before = ShownElements(export);
 
@@ -236,25 +236,18 @@ namespace Iroca.EditorTests {
         public void ExportControls_TellWhyTheyAreDisabledWithoutATexture() {
             _win.SwitchSourceTexture(null);
             _win.RefreshSections();
-            var export = Q<VisualElement>("iroca-export");
-            foreach (var name in new[] { "iroca-export-primary", "iroca-export-texture-foldout", "iroca-export-apply", "iroca-export-save-as-new",
+            foreach (var name in new[] { "iroca-export-register", "iroca-export-texture", "iroca-export-apply", "iroca-export-save-as-new",
                          "iroca-export-file-name", "iroca-export-inherit", "iroca-export-open-folder", "iroca-export-reveal" }) {
-                var e = export.Q<VisualElement>(name);
-                if (e == null) {
-                    continue;   // NDMF の有無で組む要素が違う
-                }
-                Assert.AreEqual(Localization.ExportDisabledNoTexture, e.tooltip, $"{name}: 押せない理由が出ていない");
+                Assert.AreEqual(Localization.ExportDisabledNoTexture, Q<VisualElement>(name).tooltip, $"{name}: 押せない理由が出ていない");
             }
         }
 
         // 「保存される名前」は、ファイル名の欄に打っている間は出し入れしない(1 文字ごとに、打っている欄ごと上下に動く)。
         [Test]
         public void SavedNameRow_DoesNotComeAndGoWhileTyping() {
-            var export = Q<VisualElement>("iroca-export");
+            var board = Q<VisualElement>("iroca-export-board");
             var field = Q<TextField>("iroca-export-file-name");
             var row = Q<Label>("iroca-export-saved-name");
-            // NDMF があると欄は折りたたみの中なので、開いておく(畳んだままだと、欄にフォーカスを置けない版がある)。
-            _win._exportView.textureExportFoldout = true;
             _win._exportView.saveAsNewFile = true;
             _win._exportView.newFileName = "name";
             _win.RefreshSections();
@@ -266,7 +259,7 @@ namespace Iroca.EditorTests {
                 LogAssert.ignoreFailingMessages = true;
             }
             _panelHost.Show();
-            _panelHost.rootVisualElement.Add(export);
+            _panelHost.rootVisualElement.Add(board);
             field.Focus();
             Assume.That(field.focusController?.focusedElement, Is.SameAs(field), "テストの前提: ファイル名の欄にフォーカスがある");
             _win._exportView.newFileName = "";

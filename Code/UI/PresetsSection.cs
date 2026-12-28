@@ -74,16 +74,13 @@ namespace Iroca {
             body.Add(nameRow);
 
             // 保存先は保存の行のすぐ下に置く(一覧は保存先ごとに分けて両方出すので、これは保存だけに効く)。2 つのボタンで
-            // どちらか 1 つを選ぶ。行とラベルは標準の欄と同じクラスを付けて、ほかの行のラベルとそろえる。
+            // どちらか 1 つを選ぶ。ラベルの幅はほかの行とそろえない(そろえると、狭い列で 2 つのボタンの字が欠ける)。
             var destinationRow = MakeRow("iroca-presets-destination", UssClass + "__row");
-            destinationRow.AddToClassList(BaseField<bool>.ussClassName);
             destinationRow.AddToClassList("iroca-line");
             _destinationLabel = new Label { name = "iroca-presets-destination-label" };
-            _destinationLabel.AddToClassList(BaseField<bool>.labelUssClassName);
-            _labels.Add(_destinationLabel);
+            _destinationLabel.AddToClassList(UssClass + "__destination-label");
             destinationRow.Add(_destinationLabel);
-            _storage = new SegmentedBar("iroca-seg--fill");
-            _storage.AddToClassList(UssClass + "__storage");
+            _storage = new SegmentedBar(UssClass + "__storage");
             _storageProject = new Button(() => View.SetStorageProject(true)) { name = "iroca-presets-storage-project" };
             _storageUser = new Button(() => View.SetStorageProject(false)) { name = "iroca-presets-storage-user" };
             _storage.Item(StorageProject, _storageProject);

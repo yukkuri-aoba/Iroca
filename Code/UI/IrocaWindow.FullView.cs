@@ -110,7 +110,8 @@ namespace Iroca {
         }
 
         private static string ShortNameOf(PreviewMode mode) =>
-            mode == PreviewMode.Diff ? Localization.DiffModeShort : mode == PreviewMode.Original ? Localization.PeekOriginalShort : PreviewHeader.ModeName(mode);
+            mode == PreviewMode.Diff ? Localization.DiffModeShort : mode == PreviewMode.Original ? Localization.PeekOriginalShort
+            : mode == PreviewMode.Side ? Localization.SideBySideShort : PreviewHeader.ModeName(mode);
 
         private VisualElement BuildZonePanel() {
             // 一覧はいつも出し、どの設定を開いていても 1 回で切り替えられるようにする。

@@ -147,34 +147,36 @@ namespace Iroca {
             }
             float k = Mathf.Min(w / Box.width, h / Box.height);
             var shapes = IrocaIcon.Flatten(IrocaIcon.LogoPath);
-            var cover = new float[w * h];
             var xs = new List<float>();
-            for (int row = 0; row < h * Rows; row++) {
-                float y = Box.y + (row + 0.5f) / Rows / k;
-                xs.Clear();
-                foreach (var s in shapes) {
-                    for (int i = 0; i < s.Count; i++) {
-                        Vector2 a = s[i], b = s[(i + 1) % s.Count];
-                        if ((a.y <= y) != (b.y <= y)) {
-                            xs.Add((a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) - Box.x) * k);
+            var cover = new float[w];   // 1 行分の、輪郭の内側が占める割合
+            UnityEngine.Object.DestroyImmediate(_tex);
+            _tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var pixels = _tex.GetRawTextureData<Color32>();
+            for (int line = 0; line < h; line++) {
+                System.Array.Clear(cover, 0, w);
+                for (int sub = 0; sub < Rows; sub++) {
+                    float y = Box.y + (line + (sub + 0.5f) / Rows) / k;
+                    xs.Clear();
+                    foreach (var s in shapes) {
+                        for (int i = 0; i < s.Count; i++) {
+                            Vector2 a = s[i], b = s[(i + 1) % s.Count];
+                            if ((a.y <= y) != (b.y <= y)) {
+                                xs.Add((a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) - Box.x) * k);
+                            }
+                        }
+                    }
+                    xs.Sort();
+                    for (int i = 0; i + 1 < xs.Count; i += 2) {
+                        for (int x = Mathf.Max(0, (int)xs[i]); x < w && x < xs[i + 1]; x++) {
+                            cover[x] += Mathf.Max(0f, Mathf.Min(xs[i + 1], x + 1f) - Mathf.Max(xs[i], x)) / Rows;
                         }
                     }
                 }
-                xs.Sort();
-                int line = (h - 1 - row / Rows) * w;
-                for (int i = 0; i + 1 < xs.Count; i += 2) {
-                    for (int x = Mathf.Max(0, (int)xs[i]); x < w && x < xs[i + 1]; x++) {
-                        cover[line + x] += Mathf.Max(0f, Mathf.Min(xs[i + 1], x + 1f) - Mathf.Max(xs[i], x)) / Rows;
-                    }
+                // 画素の並びは下の行から。
+                for (int x = 0; x < w; x++) {
+                    pixels[(h - 1 - line) * w + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(cover[x]) * 255f));
                 }
             }
-            UnityEngine.Object.DestroyImmediate(_tex);
-            _tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
-            var px = new Color32[w * h];
-            for (int i = 0; i < px.Length; i++) {
-                px[i] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Clamp01(cover[i]) * 255f));
-            }
-            _tex.SetPixels32(px);
             _tex.Apply(false);
             style.backgroundImage = _tex;
         }

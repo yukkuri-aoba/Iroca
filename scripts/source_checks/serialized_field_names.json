@@ -57,8 +57,7 @@
       "_lastSavedAssetPath",
       "inheritImportSettings",
       "newFileName",
-      "saveAsNewFile",
-      "textureExportFoldout"
+      "saveAsNewFile"
     ],
     "IrocaAutomation.ChangeRequest": [
       "at",
@@ -363,10 +362,13 @@
       "_recipeKeptOverUndo",
       "_session",
       "_settingsScrollY",
+      "candidatesOpen",
+      "previewExpanded",
       "processingDetailFoldout",
       "processingFoldout",
       "sourceTexture",
-      "zonesFoldout"
+      "zonePanelOpen",
+      "zonePanelOpenSideBySide"
     ],
     "MaskBrushWindow": [
       "_host"
@@ -411,7 +413,10 @@
       "appearanceMode",
       "comparisonMode",
       "diffMode",
-      "previewZoom"
+      "originalMode",
+      "previewZoom",
+      "split",
+      "splitMode"
     ],
     "ReproDump.MetaDto": [
       "assetPath",

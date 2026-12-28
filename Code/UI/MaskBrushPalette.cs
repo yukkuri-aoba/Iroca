@@ -38,6 +38,7 @@ namespace Iroca {
         private readonly VisualElement _ai;
         private readonly Label _aiHeader, _granularityLabel;
         private readonly Button[] _granularity = new Button[3];
+        private readonly SegmentedBar _segments;
         private readonly HelpBox _aiPhaseBox;
         private readonly VisualElement _aiStatus;
         private readonly ProgressBar _aiProgress;
@@ -113,6 +114,7 @@ namespace Iroca {
             _layerKind.AddToClassList(UssClass + "__caption");
             _content.Add(_layerKind);
             var kindRow = Pair("iroca-brush-kind-row");
+            kindRow.AddToClassList(UssClass + "__pair--tight");
             _exclude = PairButton(kindRow, "iroca-brush-exclude", () => Act(mv => mv.SelectIncludeLayer(false)));
             _include = PairButton(kindRow, "iroca-brush-include", () => Act(mv => mv.SelectIncludeLayer(true)));
             _content.Add(kindRow);
@@ -128,6 +130,8 @@ namespace Iroca {
             _brushSize = new SliderInt("", MaskPaintView.BrushSizeMin, MaskPaintView.BrushSizeMax) {
                 name = "iroca-brush-size", showInputField = true,
             };
+            IrocaParts.DressSlider(_brushSize);
+            _brushSize.AddToClassList("iroca-line");
             _brushSize.labelElement.AddToClassList(UssClass + "__field-label");
             _brushSize.RegisterValueChangedCallback(e => Act(mv => mv.SetBrushSize(e.newValue)));
             _content.Add(_brushSize);
@@ -143,15 +147,16 @@ namespace Iroca {
             granularityRow.AddToClassList(UssClass + "__granularity");
             _granularityLabel = new Label();
             _granularityLabel.AddToClassList(UssClass + "__field-label");
-            _granularityLabel.AddToClassList(UssClass + "__granularity-label");
             granularityRow.Add(_granularityLabel);
+            _segments = new SegmentedBar("iroca-seg--fill");
+            _segments.AddToClassList(UssClass + "__segments");
             for (int i = 0; i < _granularity.Length; i++) {
                 var value = (MaskSuggestGranularity)i;
                 var b = new Button(() => SetGranularity(value)) { name = "iroca-brush-granularity-" + i };
-                b.AddToClassList(UssClass + "__segment");
-                granularityRow.Add(b);
+                _segments.Item(value.ToString(), b);
                 _granularity[i] = b;
             }
+            granularityRow.Add(_segments);
             _ai.Add(granularityRow);
 
             // 推論の状態。待機中も推論中と同じ高さを空けておく(提案を出すたびに下の「元に戻す」などが上下に動かない)。
@@ -208,14 +213,17 @@ namespace Iroca {
             // 省略したときに Unity がツールチップを文字の全文へ差し替えるのは止める(操作の説明が消え、幅を広げると空になる)。
             _clear = new Button(() => Act(mv => mv.ClearActiveMaskWithUndo())) { name = "iroca-brush-clear", displayTooltipWhenElided = false };
             _clear.AddToClassList(UssClass + "__clear");
+            _clear.AddToClassList("iroca-line");
             _content.Add(_clear);
             _hint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-brush-hint" };
+            _hint.AddToClassList(UssClass + "__note");
             _content.Add(_hint);
 
             // AI 提案の効果が出ない/外した場合の注意書き。クリック 1 回で即マスクへ反映されるため(積み上げ・確定ボタンは無い)、
             // 「反映されない」に先に気づけるよう出す。「追加先」の明示はここには置かない(上に対象と種類が見えている)。
             // 右クリックの結果のたびに出入りするので、いちばん下に置く(操作のボタンの上に置くと、押そうとしたボタンが動く)。
             _aiNotes = new VisualElement { name = "iroca-brush-ai-notes" };
+            _aiNotes.AddToClassList(UssClass + "__note");
             _noZone = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-no-zone" };
             _aiNotes.Add(_noZone);
             _floodWarning = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-brush-ai-flood" };
@@ -260,6 +268,9 @@ namespace Iroca {
         private static Button PairButton(VisualElement row, string name, System.Action clicked) {
             var b = new Button(clicked) { name = name };
             b.AddToClassList(UssClass + "__pair-button");
+            if (row.childCount > 0) {
+                b.AddToClassList("iroca-gap");
+            }
             row.Add(b);
             return b;
         }
@@ -406,7 +417,7 @@ namespace Iroca {
             SetClass(_paint, UssClass + "__pair-button--include", paintActive && mv.editIncludeLayer);
             SetText(_erase, Localization.BrushErase);
             SetTooltip(_erase, Localization.BrushEraseTooltip);
-            SetClass(_erase, UssClass + "__pair-button--armed", eraseActive);
+            SetClass(_erase, "iroca-button--on", eraseActive);
 
             if (_brushSize.value != mv.brushSize) {
                 _brushSize.SetValueWithoutNotify(mv.brushSize);
@@ -434,8 +445,8 @@ namespace Iroca {
                 var g = (MaskSuggestGranularity)i;
                 SetText(_granularity[i], GranularityLabel(g));
                 SetTooltip(_granularity[i], GranularityTooltip(g));
-                SetClass(_granularity[i], UssClass + "__segment--on", ctl.Granularity == g);
             }
+            _segments.Select(ctl.Granularity.ToString(), true);
 
             // 状態はそのときのもの(IMGUI のときは同じフレームの Layout と Repaint で並ぶ要素がそろうよう Layout のときに決めて
             // いたが、UI Toolkit では写した要素がそのまま描かれるので要らない)。

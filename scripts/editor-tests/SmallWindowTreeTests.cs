@@ -143,7 +143,7 @@ namespace Iroca.EditorTests {
 
             mv.ActivateBrush(erase: true);
             brush.RefreshPalette();
-            Assert.IsTrue(Q<Button>(root, "iroca-brush-erase").ClassListContains("iroca-brush__pair-button--armed"));
+            Assert.IsTrue(Q<Button>(root, "iroca-brush-erase").ClassListContains("iroca-button--on"));
             // 武装中の消すのボタンをもう一度押すと、ブラシが切れる。
             mv.ToggleBrushTool(erase: true);
             Assert.IsFalse(mv.maskPaintActive);

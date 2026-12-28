@@ -155,122 +155,39 @@
 
 /* ───── マスク編集ウィンドウ(MaskBrushWindow・MaskBrushPalette) ───── */
 
-/* 武装中・選んでいる側の色(赤=除外 / 緑=含める / 青=消す)。ブラシのカーソル・重ね表示と同じ意味。半透明にして、
+/* 武装中・選んでいる側の色(赤=除外 / 緑=含める / 強調の色=消す)。ブラシのカーソル・重ね表示と同じ意味。半透明にして、
  * ダーク・ライトのどちらの地の上でも同じ向きの色に見えるようにする。 */
-.iroca-brush {
-    flex-grow: 1;
-    --iroca-exclude-color: rgba(235, 80, 80, 0.55);
-    --iroca-include-color: rgba(80, 200, 80, 0.55);
-    --iroca-armed-color: rgba(90, 150, 235, 0.6);
-}
-
-.iroca-brush__scroll {
-    flex-grow: 1;
-}
-
-.iroca-brush__content {
-    padding: 2px 2px 4px 2px;
-}
+.iroca-brush { flex-grow: 1; --iroca-exclude-color: rgba(235, 80, 80, 0.55); --iroca-include-color: rgba(80, 200, 80, 0.55); }
+.iroca-brush__missing-host { padding: 12px; }
+.iroca-brush__scroll { flex-grow: 1; }
+.iroca-brush__content { padding: 12px; }
 
 /* 処理中の案内。本体のジョブの帯と同じく下端に重ねる(中身を押し下げない)。 */
-.iroca-brush__job {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding-bottom: 2px;
-    background-color: var(--unity-colors-window-background);
-}
+.iroca-brush__job { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; background-color: var(--iroca-bg); }
 
-.iroca-brush__row {
-    flex-direction: row;
-    align-items: center;
-}
+.iroca-brush__row { flex-direction: row; align-items: center; }
+.iroca-brush__pair { margin-top: 8px; }
+/* 種類の見出しのすぐ下は詰める(見出しと組だと分かるように)。 */
+.iroca-brush__pair--tight { margin-top: 4px; }
+.iroca-brush__pair-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
+.iroca-brush__pair-button.iroca-brush__pair-button--exclude { background-color: var(--iroca-exclude-color); }
+.iroca-brush__pair-button.iroca-brush__pair-button--include { background-color: var(--iroca-include-color); }
 
-/* 2 つのボタンの行の両端を、ほかの行(標準の欄・ボタンの左右の余白 3px)にそろえる(ボタンの 1px と合わせて 3px)。 */
-.iroca-brush__pair {
-    padding: 0 2px;
-}
+.iroca-brush__caption { font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); }
+.iroca-brush__heading { -unity-font-style: bold; margin: 12px 0 0 0; padding: 0; }
 
-.iroca-brush__pair-button {
-    flex-grow: 1;
-    flex-basis: 0;
-    margin-left: 1px;
-    margin-right: 1px;
-}
-
-.iroca-brush__pair-button.iroca-brush__pair-button--exclude {
-    background-color: var(--iroca-exclude-color);
-}
-
-.iroca-brush__pair-button.iroca-brush__pair-button--include {
-    background-color: var(--iroca-include-color);
-}
-
-.iroca-brush__pair-button.iroca-brush__pair-button--armed {
-    background-color: var(--iroca-armed-color);
-}
-
-.iroca-brush__caption {
-    font-size: 10px;
-    margin: 2px 3px 0 3px;
-}
-
-.iroca-brush__heading {
-    -unity-font-style: bold;
-    margin: 6px 3px 2px 3px;
-}
-
-/* 編集対象・ブラシサイズ・提案の粒度のラベル。幅と余白を同じにして、右の欄の始まりを縦にそろえる。日英のどの字も入り、
- * いちばん狭いウィンドウ(280px)でも粒度の 3 つのボタンに字が入る幅。 */
-.iroca-brush__field-label {
-    width: 76px;
-    min-width: 76px;
-    flex-shrink: 0;
-    margin-right: 2px;
-    padding-left: 1px;
-    padding-right: 0;
-}
-
-.iroca-brush__granularity {
-    padding-right: 3px;
-}
-
-.iroca-brush__granularity-label {
-    margin-left: 3px;
-}
-
-.iroca-brush__segment {
-    flex-grow: 1;
-    flex-basis: 0;
-    margin-left: 0;
-    margin-right: 0;
-}
-
-.iroca-brush__segment.iroca-brush__segment--on {
-    background-color: var(--iroca-armed-color);
-}
+/* 編集対象・ブラシサイズ・提案の粒度のラベル。幅を同じにして、右の欄の始まりを縦にそろえる。日英のどの字も入る幅。 */
+.iroca-brush__field-label { width: 80px; min-width: 80px; flex-shrink: 0; margin: 0; padding: 0; }
+.iroca-brush__granularity { margin-top: 8px; }
+.iroca-brush__segments { flex-grow: 1; flex-shrink: 1; }
 
 /* 推論の状態の行。待機中も同じ高さを空けておく(提案を出すたびに下の操作が上下に動かない)。 */
-.iroca-brush__status {
-    min-height: 18px;
-    justify-content: center;
-}
-
-.iroca-brush__progress {
-    flex-grow: 1;
-}
-
-.iroca-brush__first-action {
-    margin-top: 8px;
-}
-
+.iroca-brush__status { min-height: 18px; margin-top: 4px; justify-content: center; }
+.iroca-brush__progress { flex-grow: 1; }
+.iroca-brush__first-action { margin-top: 12px; }
 /* 長いゾーン名は「…」に省略する(全文はツールチップ)。 */
-.iroca-brush__clear {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+.iroca-brush__clear { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iroca-brush__note { margin-top: 8px; }
 
 /* ───── インスペクター(IrocaRecolorEditor・IrocaRecipeEditor) ───── */
 
@@ -435,7 +352,8 @@
 /* 保存名の欄は残りの幅を取る。 */
 .iroca-presets__name-field { flex-grow: 1; flex-shrink: 1; }
 .iroca-presets__save { margin-left: 8px; flex-shrink: 0; }
-.iroca-presets__storage { flex-grow: 1; flex-shrink: 1; }
+.iroca-presets__destination-label { flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 0; padding: 0; overflow: hidden; }
+.iroca-presets__storage { margin-left: 8px; }
 .iroca-presets__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
 .iroca-presets__none { font-size: 11px; margin: 8px 0 0 0; padding: 0; color: var(--iroca-dim); white-space: normal; }
 .iroca-presets__group-title { -unity-font-style: bold; font-size: 11px; margin: 0; padding: 0; }
@@ -472,6 +390,9 @@
 .iroca-preview-header__zoom-button { margin-left: 8px; padding: 0 9px; }
 .iroca-preview-header--stacked > .iroca-preview-header__row { flex-direction: column; align-items: stretch; }
 .iroca-preview-header--stacked > .iroca-preview-header__row > .iroca-preview-header__zoom { margin-top: 8px; }
+/* 2 行にしても入らない幅。間と余白を詰め、「広げる」は図だけにする(名前はツールチップの 1 行目)。それでも入らなければ折り返す。 */
+.iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom { flex-wrap: wrap; }
+.iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom > .iroca-preview-header__zoom-button { margin-left: 4px; padding: 0 5px; }
 
 .iroca-preview-header__mode-row { flex-direction: row; align-items: center; margin-top: 8px; min-height: 15px; }
 /* 狭いときは欠ける(行がプレビューの列より広くならないように)。 */
