@@ -447,6 +447,75 @@ nekonoteArtWorks - ネコノテアートワークス -
 YOINK!  
 [【無料・23アバター対応】Yoink Bell 🔔 ベル付きメイド服｜全9色・MA対応](https://booth.pm/ja/items/9512266)
 
+ぴケ（ぴケの創作屋さん）  
+[【free】VRoid・VRM Steam punk Dress Set（ぴケの創作屋さん）](https://booth.pm/ja/items/3604872)
+
+躑躅屋  
+[【無料】オリジナル3Dモデル『ヨリ』](https://booth.pm/ja/items/3721509)
+
+うえきマン（植木重工）  
+[【無料】VRChat想定アバター「ハウスドラゴン(House_Dragon)」](https://booth.pm/ja/items/3836718)
+
+タッキーのやつ  
+[オリジナル3Dモデル『ウメワカ』](https://booth.pm/ja/items/3873551)
+
+のらんコーポレーション  
+[サンタ服（くりねこちゃん・しろがねこちゃん・あいねこくんPCVR版・ももねこちゃん用）](https://booth.pm/ja/items/4364884)
+
+psychpsyo  
+[Neumodian - 3D Avatar](https://booth.pm/ja/items/4870447)
+
+zuchicorn  
+[【VRCアバター】わたこめこ cottondwarf / オリジナル3Dモデル【Quest対応】](https://booth.pm/ja/items/5789922)
+
+MikeCore  
+[【マヌカ - Manuka】 市松模様のチェーン - Checkered Chain | Ver 1.1 (FREE)](https://booth.pm/ja/items/6100038)
+
+SugarPop 3D  
+[オリジナル3Dモデル「ミゼラ」](https://booth.pm/ja/items/6130458)
+
+Coffeepaw Bakery  
+[【Siah / サイア / 锡亚】 専用衣装/Outfit NETMARE](https://booth.pm/ja/items/6217977)
+
+めぐめぐショップ  
+[【無料】メグレマ/megurema | オリジナルアバター【Public可,VRC想定】](https://booth.pm/ja/items/6468640)
+
+ﾈｺﾁｬﾝはすべて可愛い  
+[【ミルフィ/Milfy対応】【Free】ツートーンキラキラEyeTexture](https://booth.pm/ja/items/6732513)
+
+ささみにく  
+[\[無料\] スルカ 【オリジナル3Dモデル】](https://booth.pm/ja/items/6793470)
+
+もふ狂シュミル  
+[【無料 free】キプフェル Kipfel 専用 ハートのアイテクスチャ (Eye Texture)](https://booth.pm/ja/items/7619069)
+
+おとなぁのおみせ  
+[怪人-Vermine-【オリジナル3Dモデル】](https://booth.pm/ja/items/8000552)
+
+ワラントスの工房  
+[VRChat向けオリジナル3Dモデル「アワイ」](https://booth.pm/ja/items/8058760)
+
+ballball  
+[【vrchat 対応】ゆるかわデニムオーバーオールセット / 软萌牛仔背带裤套装](https://booth.pm/ja/items/8158170)
+
+duchess  
+[【VRChat対応】Roa｜シンプル可愛いオリジナル3Dアバター V1.0.0](https://booth.pm/ja/items/8274319)
+
+ごーば工房  
+[【FREE/セット衣装】MOURNVEIN Set【アルエ/マリシア対応】](https://booth.pm/ja/items/8298346)
+
+MomijiDesignStore  
+[フェミニン花柄ワンピース（VRoid用・無料）](https://booth.pm/ja/items/8326406)
+
+Astellier  
+[【無料】ふわふわの白ワンピース【キプフェル】まめふれんず対応 Fluffy White One-Piece Dress](https://booth.pm/ja/items/8685621)
+
+ひめはる日和  
+[【無料！】【エルシオン対応衣装】ウィンターミルク](https://booth.pm/ja/items/9199758)
+
+KORUMIN STUDIO  
+[【21アバター対応】☔あめもよう☔ 紫陽花の花窓ワンピース＆ヴェールケープ＆ブーツ -AMEMOYOU-【全25色・MA対応】](https://booth.pm/ja/items/9492585)
+
 ### データの扱い
 
 - 配布パッケージ（zip・インストーラ）にはモデルやテクスチャのデータは含まれていません。
