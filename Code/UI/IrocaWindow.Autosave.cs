@@ -1,5 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using UnityEditor;
+using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
@@ -12,7 +14,25 @@ namespace Iroca {
         private AutosaveSchedule Autosave => _autosave ??= new AutosaveSchedule(
             // 書き出し・手動の自動調整の最中や、マスクを塗っている途中は待つ(終わってから 1 回保存する)。
             () => IsJobBlockingUI || (_maskView != null && _maskView.isPainting),
-            () => SavePersistedSessionForCurrentTexture());
+            SaveSessionInBackground,
+            // 登録済みなら、レシピ(Unity のアセット)への保存がメインスレッドを 0.1 秒近く止める。手が止まるのを待つ。
+            () => UiMotion.Running || PointerHeld
+                || (BoundRecipe != null && EditorApplication.timeSinceStartup - _lastInputAt < InputRestSeconds));
+
+        // このウィンドウで最後にマウスかキーを使った時刻(EditorApplication.timeSinceStartup)と、手が止まったとみなす長さ。
+        [System.NonSerialized] private double _lastInputAt;
+        private const double InputRestSeconds = 0.6;
+        private const double EditResponseSeconds = 0.3;
+
+        // 殻を組むときに呼ぶ(CreateGUI)。
+        private void WatchInputForAutosave(VisualElement root) {
+            void Seen(EventBase _) => _lastInputAt = EditorApplication.timeSinceStartup;
+            root.RegisterCallback<PointerMoveEvent>(Seen, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerDownEvent>(Seen, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerUpEvent>(Seen, TrickleDown.TrickleDown);
+            root.RegisterCallback<WheelEvent>(Seen, TrickleDown.TrickleDown);
+            root.RegisterCallback<KeyDownEvent>(Seen, TrickleDown.TrickleDown);
+        }
 
         // OnEnable の初めで呼ぶ(有効化の途中の読み込みも編集として受ける。前の作りでは、開いた直後の読み込みも
         // 自動保存の予定を立てていた)。二重に購読しないよう、一度外してから付ける。
@@ -35,6 +55,8 @@ namespace Iroca {
             if (kind != EditChange.Content && _maskView != null) {
                 _maskView.maskDirty = true;
             }
+            // この編集の計算が、直後の動きと描き直しを引っかからせないようにする(ふつうの色替えはこの長さで済む)。
+            UiMotion.KeepResponsive(EditResponseSeconds);
             MarkPreviewDirty();
             // 編集(自動化・Undo の書き戻しを含む)も UI の版を進める(殻と別ウィンドウが描き直す)。
             BumpUiState();

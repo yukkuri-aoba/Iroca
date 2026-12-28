@@ -1,5 +1,6 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
+using System;
 
 namespace Iroca {
     // EditingSession のうち、保存と復元: テクスチャごとのファイル(マスク = MaskFileStore、ゾーンと設定 = SessionFileStore)と、
@@ -203,6 +204,32 @@ namespace Iroca {
             // 非破壊のレシピが結び付いていればそちらにも書く。
             recipeChangedOutside = !SaveToBoundRecipe(saved);
             return maskOk && sessionOk;
+        }
+
+        /// <summary>
+        /// 自動保存。中身は <see cref="Save"/> と同じだが、ファイルへはメインスレッドの外で書く(<see cref="SaveQueue"/>。ディスクへ書き切る
+        /// 待ちが、ウィンドウの動きを引っかからせるため)。書く中身はここで写し取るので、この後の編集は混ざらない。
+        /// 書けたかは <paramref name="done"/> にメインスレッドで渡す。レシピは Unity のアセットなので、ここで書く。
+        /// </summary>
+        internal void SaveInBackground(bool saveMasks, Action<bool> done, out bool recipeChangedOutside) {
+            // 読めなかったファイルが残っているときは、退避とフラグの扱いがあるので、いつもの保存にする。
+            if (MaskLoadFailed || SessionLoadFailed) {
+                done(Save(saveMasks, out recipeChangedOutside));
+                return;
+            }
+            var saved = ToSaveState();
+            string path = StorageKey;
+            if (path == null) {
+                done(true);
+            } else {
+                var writeMasks = saveMasks ? MaskFileStore.PrepareSave(path, saved.maskState, lastLoadFailed: false) : null;
+                var writeSession = SessionFileStore.PrepareSave(path, saved, lastLoadFailed: false);
+                SaveQueue.Run(() => {
+                    bool maskOk = writeMasks == null || writeMasks();
+                    return writeSession() && maskOk;
+                }, done);
+            }
+            recipeChangedOutside = !SaveToBoundRecipe(saved);
         }
 
         /// <summary>

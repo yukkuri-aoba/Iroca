@@ -59,8 +59,10 @@ namespace Iroca.EditorTests {
         private static bool[] Pattern() => new[] { true, false, false, true, false, true, false, false };
 
         // ゾーン 1 つと、そのゾーンの除外マスクを持つ編集を保存する。ゾーンの id を返す。
-        private string SaveSample() {
-            var e = Open();
+        private string SaveSample() => SaveSample(out _);
+
+        private string SaveSample(out EditingSession e) {
+            e = Open();
             var zone = new ColorZone { name = "服", tolerance = 0.3f, sampleColor = new Color(0.8f, 0.2f, 0.2f), sampleColorSet = true };
             zone.EnsureId();
             e.State.zones.Add(zone);
@@ -91,6 +93,61 @@ namespace Iroca.EditorTests {
             for (int i = 0; i < expected.Length; i++) {
                 Assert.AreEqual(expected[i], layer.Get(i), $"画素 {i}");
             }
+        }
+
+        // 自動保存(ファイルへは裏で書く)は、いつもの保存と同じファイルを作る。頼んだ後の編集は混ざらない。
+        [Test]
+        public void SaveInBackground_WritesTheSameFiles_AsOfTheRequest() {
+            SaveSample(out var e);
+            string session = File.ReadAllText(SessionPath), mask = File.ReadAllText(MaskPath);
+            File.Delete(SessionPath);
+            File.Delete(MaskPath);
+
+            bool? wrote = null;
+            e.SaveInBackground(saveMasks: true, ok => wrote = ok, out bool recipeChangedOutside);
+            e.State.zones[0].name = "頼んだ後の編集";
+            e.Masks.Clear();
+            SaveQueue.Finish();
+
+            Assert.AreEqual(true, wrote, "書けたことが届いていない");
+            Assert.IsFalse(recipeChangedOutside);
+            Assert.IsFalse(SaveQueue.Busy);
+            Assert.AreEqual(session, File.ReadAllText(SessionPath));
+            Assert.AreEqual(mask, File.ReadAllText(MaskPath));
+        }
+
+        // 裏で書いている途中に開き直しても、古い中身を読まない(読む側が書き終わりを待つ)。
+        [Test]
+        public void Load_RightAfterABackgroundSave_ReadsTheNewContent() {
+            SaveSample(out var e);
+            for (int i = 0; i < 5; i++) {
+                e.State.zones[0].name = "版 " + i;
+                e.SaveInBackground(saveMasks: true, _ => { }, out _);
+            }
+            var again = Open();
+            again.LoadSessionFromFile();
+            Assert.AreEqual("版 4", again.State.zones[0].name);
+
+            // いつもの保存(閉じるとき)は、先に頼んだ書き込みの後に書く。
+            e.State.zones[0].name = "裏";
+            e.SaveInBackground(saveMasks: true, _ => { }, out _);
+            e.State.zones[0].name = "閉じるとき";
+            Assert.IsTrue(e.Save(saveMasks: true, out _));
+            again.LoadSessionFromFile();
+            Assert.AreEqual("閉じるとき", again.State.zones[0].name, "先に頼んだ古い中身が、後から上書きした");
+        }
+
+        // テクスチャが消えてファイルを退避した後に、裏の書き込みがファイルを作り直さない。
+        [Test]
+        public void RetiredFiles_AreNotBroughtBackByAPendingSave() {
+            SaveSample(out var e);
+            e.State.zones[0].name = "消える直前";
+            e.SaveInBackground(saveMasks: true, _ => { }, out _);
+            SessionFileStore.RetireSessionByGuid(_guid);
+            MaskFileStore.RetireMaskByGuid(_guid);
+            SaveQueue.Finish();
+            Assert.IsFalse(File.Exists(SessionPath), "退避したセッションのファイルが戻った");
+            Assert.IsFalse(File.Exists(MaskPath), "退避したマスクのファイルが戻った");
         }
 
         // 読めなかったファイルは、空の編集を保存しても消さない(一時的に読めなかっただけで、中身を失わないように)。

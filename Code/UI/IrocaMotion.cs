@@ -16,7 +16,17 @@ namespace Iroca {
         // ただし抑えるのは 1 回の動きで合わせて SpareMs まで。どのコマも遅いとき(CPU がふさがっているとき)に抑え続けると、動きが間延びする。
         private const float StepMs = 34f, SpareMs = 80f;
 
+        // 動きを進める間隔(秒)。UI Toolkit の schedule は約 10ms ごとで、60Hz の画面(16.7ms)では 1 コマに 1 回分と 2 回分が混ざり、
+        // 移動量が 18・7・11・7px のように行き来してがたついて見える。細かく進めれば、どのコマにも直前の位置が出る(2026-12-29)。
+        // 描くのが間に合わないときは、描き終わるたびに進む。
+        private const double TickSeconds = 0.004;
+
         private static readonly HashSet<IrocaTween> Active = new HashSet<IrocaTween>();
+        private static readonly List<IrocaTween> Stepping = new List<IrocaTween>();
+        private static double _due;
+
+        /// <summary>時計が回っているか(動いている部品が無い間は止める)。</summary>
+        internal static bool Ticking { get; private set; }
 
         /// <summary>どれかの動きの途中か。重い処理を動きの後へ回すために見る。</summary>
         public static bool AnyRunning {
@@ -27,13 +37,62 @@ namespace Iroca {
         }
 
         private readonly VisualElement _host;
-        private IVisualElementScheduledItem _tick;
         private Action<float> _step;
         private Action _done;
         private float _ms, _t, _spare;
         private double _last;
 
-        public IrocaTween(VisualElement host) => _host = host;
+        public IrocaTween(VisualElement host) {
+            _host = host;
+            // 途中でウィンドウから外れた動き(タブの切り替えなど)は、戻ったときに続ける。
+            host.RegisterCallback<AttachToPanelEvent>(_ => {
+                if (_step != null && !Active.Contains(this)) {
+                    _last = -1;
+                    Enter();
+                }
+            });
+        }
+
+        private void Enter() {
+            Active.Add(this);
+            UiMotion.Started((_ms + SpareMs) / 1000.0);
+            if (!Ticking) {
+                Ticking = true;
+                _due = EditorApplication.timeSinceStartup;
+                EditorApplication.update += TickNow;
+            }
+        }
+
+        private static void TickNow() => TickAt(EditorApplication.timeSinceStartup);
+
+        // internal はテストが時刻を進めて呼ぶため。
+        internal static void TickAt(double now) {
+            if (now < _due) {
+                return;
+            }
+            _due = now + TickSeconds;
+            Stepping.Clear();
+            Stepping.AddRange(Active);
+            foreach (var t in Stepping) {
+                if (t._host.panel == null) {
+                    Active.Remove(t);
+                    continue;
+                }
+                try {
+                    t.Tick(now);
+                } catch (Exception e) {
+                    // 毎回同じ所で落ち続けないように、その動きだけ止める。
+                    t.Stop();
+                    IrocaLog.Unexpected(e);
+                }
+            }
+            Stepping.Clear();
+            if (Active.Count == 0) {
+                Ticking = false;
+                EditorApplication.update -= TickNow;
+                UiMotion.Ended();
+            }
+        }
 
         public bool Running => _step != null;
 
@@ -43,21 +102,15 @@ namespace Iroca {
                 Finish();
                 return;
             }
-            Active.Add(this);
+            Enter();
             step(0f);
-            if (_tick == null) {
-                _tick = _host.schedule.Execute(Tick).Every(8);
-            } else {
-                _tick.Resume();
-            }
         }
 
-        private void Tick() {
+        private void Tick(double now) {
+            // 同じ回の中で、ほかの動きの終わりに止められた。
             if (_step == null) {
-                _tick.Pause();
                 return;
             }
-            double now = EditorApplication.timeSinceStartup;
             if (_last >= 0) {
                 float dt = (float)((now - _last) * 1000.0);
                 float cut = Mathf.Min(Mathf.Max(0f, dt - StepMs), _spare);
@@ -82,7 +135,9 @@ namespace Iroca {
         public void Stop() {
             _step = null;
             _done = null;
-            Active.Remove(this);
+            if (Active.Remove(this) && !AnyRunning) {
+                UiMotion.Ended();
+            }
         }
     }
 

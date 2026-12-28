@@ -187,6 +187,8 @@ IrocaWindow.CreateGUI()
 
 - 高さ・位置の動きは `IrocaMotion.cs`（`IrocaTween`・`RevealBox`・`FoldMotion`・`FloatFade`・`SegmentedBar`）を通す。USS の `transition` は、
   押した・乗せたときの色だけ。続けて押されても今の位置から動かし、終わりの状態は動きを飛ばしても同じになるようにする。
+- 位置を動かす時計に `schedule` を使わない。約 10ms ごとなので、60Hz の画面では 1 コマに進む量が行き来して、軽いのに「重い」と見える
+  （2026-12-29）。`IrocaTween` は `EditorApplication.update` で 4ms ごとに進める。高さを変えると、Unity は 1 回につき 2 回描く。
 - 動いている間は、重い計算を始めない・結果を画面に当てない（`PreviewPipeline` を待たせる）。1 コマでも止まると、動きが飛んで見える。
 - 浮かぶ部品は、出し入れのたびに作らず、消しもしない。画面の外に置いて「しまってある」印（`IrocaParts.Away`）を付ける。作り直しと
   `display` の切り替えは、出す瞬間に全部の配置を解き直すので引っかかる。しまってある間はキーボードのフォーカスも入らないようにする。

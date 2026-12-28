@@ -40,12 +40,31 @@ namespace Iroca {
         /// </para>
         /// </summary>
         public static bool SaveMask(string texturePath, MaskState state, bool lastLoadFailed = false) {
+            SaveQueue.Finish();
+            return PrepareSave(texturePath, state, lastLoadFailed)();
+        }
+
+        /// <summary>
+        /// <paramref name="state"/> をファイルへ書く処理を返す(決まりは <see cref="SaveMask"/> と同じ)。呼ぶのはメインスレッドだけ。
+        /// 返した処理は、どのスレッドで動かしてもよい(<see cref="SaveQueue"/>)ので、<paramref name="state"/> はこの後で書き換えない
+        /// (保存のたびに作る写しを渡す。<c>EditingSession.ToSaveState</c>)。
+        /// </summary>
+        internal static Func<bool> PrepareSave(string texturePath, MaskState state, bool lastLoadFailed) {
             string path = MaskFilePath(texturePath);
             if (string.IsNullOrEmpty(path)) {
-                return true;
+                return () => true;
             }
+            string dir = CacheDir;
+            bool empty = state == null || IsEmpty(state);
+            if (!empty) {
+                state.schemaVersion = MaskState.CurrentSchemaVersion;
+            }
+            return () => Write(path, dir, empty ? null : state, lastLoadFailed);
+        }
 
-            if (state == null || IsEmpty(state)) {
+        // state が null なら空のマスク(ファイルを消す)。
+        private static bool Write(string path, string dir, MaskState state, bool lastLoadFailed) {
+            if (state == null) {
                 if (File.Exists(path)) {
                     if (lastLoadFailed) {
                         IrocaLog.Warning(LogText.MaskKeptAfterLoadFailure(path));
@@ -57,7 +76,7 @@ namespace Iroca {
             }
 
             try {
-                Directory.CreateDirectory(CacheDir);
+                Directory.CreateDirectory(dir);
                 if (lastLoadFailed && File.Exists(path)) {
                     // 読めなかった既存データを上書きする前に退避する（失敗しても保存は続行）。
                     try {
@@ -65,7 +84,6 @@ namespace Iroca {
                         IrocaLog.Info(LogText.MaskBackedUp(path + ".bak"));
                     } catch (Exception ex) { IrocaLog.Warning(LogText.MaskBackupFailed(path), ex); }
                 }
-                state.schemaVersion = MaskState.CurrentSchemaVersion;
                 // 自動保存は編集のたびに来るが、マスクが変わっていなければファイルは同じ中身のまま(書かない)。
                 AtomicFile.WriteAllTextIfChanged(path, JsonUtility.ToJson(state));
                 return true;
@@ -83,6 +101,7 @@ namespace Iroca {
         /// </summary>
         public static MaskState LoadMask(string texturePath, out bool unreadable) {
             unreadable = false;
+            SaveQueue.Finish();
             Files.RestoreOrphanFor(texturePath);
             string path = MaskFilePath(texturePath);
             if (string.IsNullOrEmpty(path)) {
@@ -110,10 +129,16 @@ namespace Iroca {
         /// <summary>
         /// GUID 直接指定でマスクファイルを <c>.orphan</c> へ退避する(テクスチャ削除フックから。<see cref="CleanupOrphans"/> の説明)。
         /// </summary>
-        public static void RetireMaskByGuid(string guid) => Files.RetireByGuid(guid);
+        public static void RetireMaskByGuid(string guid) {
+            SaveQueue.Finish();
+            Files.RetireByGuid(guid);
+        }
 
         /// <summary><see cref="RetireMaskByGuid"/> を複数の GUID にまとめて(フォルダの列挙は 1 回)。</summary>
-        public static void RetireMasksByGuids(System.Collections.Generic.ICollection<string> guids) => Files.RetireByGuids(guids);
+        public static void RetireMasksByGuids(System.Collections.Generic.ICollection<string> guids) {
+            SaveQueue.Finish();
+            Files.RetireByGuids(guids);
+        }
 
         /// <summary>
         /// MaskCache を走査し、対応するテクスチャ（GUID）が見つからないファイルを整理する。
@@ -127,7 +152,10 @@ namespace Iroca {
         /// （<c>IrocaWindow.OnEnable</c>）ので、退避→復元は読み込み前に完了する。
         /// </para>
         /// </summary>
-        public static void CleanupOrphans() => Files.CleanupOrphans();
+        public static void CleanupOrphans() {
+            SaveQueue.Finish();
+            Files.CleanupOrphans();
+        }
 
         internal static bool IsEmpty(MaskState state) {
             if (state == null) {

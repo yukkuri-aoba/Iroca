@@ -81,12 +81,28 @@ namespace Iroca {
         /// </para>
         /// </summary>
         public static bool SaveSession(string texturePath, IrocaSessionState state, bool lastLoadFailed = false) {
+            SaveQueue.Finish();
+            return PrepareSave(texturePath, state, lastLoadFailed)();
+        }
+
+        /// <summary>
+        /// 今の中身を写し取り、それをファイルへ書く処理を返す(決まりは <see cref="SaveSession"/> と同じ)。呼ぶのはメインスレッドだけ。
+        /// 返した処理は、どのスレッドで動かしてもよい(<see cref="SaveQueue"/>)。
+        /// </summary>
+        internal static Func<bool> PrepareSave(string texturePath, IrocaSessionState state, bool lastLoadFailed) {
             string path = SessionFilePath(texturePath);
             if (string.IsNullOrEmpty(path)) {
-                return true;
+                return () => true;
             }
+            string dir = CacheDir;
+            // マスクは MaskFileStore が唯一の正。二重に保存しないよう、空にした写しを書く。
+            string json = IsEmpty(state) ? null : JsonUtility.ToJson(state.WithMasks(new MaskState()));
+            return () => Write(path, dir, json, lastLoadFailed);
+        }
 
-            if (IsEmpty(state)) {
+        // json が null なら空のセッション(ファイルを消す)。
+        private static bool Write(string path, string dir, string json, bool lastLoadFailed) {
+            if (json == null) {
                 if (File.Exists(path)) {
                     if (lastLoadFailed) {
                         IrocaLog.Warning(LogText.SessionKeptAfterLoadFailure(path));
@@ -96,13 +112,8 @@ namespace Iroca {
                 }
                 return true;
             }
-
-            // マスクは MaskFileStore が唯一の正。二重保存を避けるため、書き出しの間だけ
-            // maskState を空へ差し替える（Editor は単一スレッドのため一時的な差し替えで安全）。
-            var savedMask = state.maskState;
-            state.maskState = new MaskState();
             try {
-                Directory.CreateDirectory(CacheDir);
+                Directory.CreateDirectory(dir);
                 if (lastLoadFailed && File.Exists(path)) {
                     // 読めなかった既存データを上書きする前に退避する（失敗しても保存は続行）。
                     try {
@@ -111,13 +122,11 @@ namespace Iroca {
                     } catch (Exception ex) { IrocaLog.Warning(LogText.SessionBackupFailed(path), ex); }
                 }
                 // 中身が変わっていなければ書かない(自動保存はマスクだけ・何も変わらない編集でも来る)。
-                AtomicFile.WriteAllTextIfChanged(path, JsonUtility.ToJson(state));
+                AtomicFile.WriteAllTextIfChanged(path, json);
                 return true;
             } catch (Exception ex) {
                 IrocaLog.Warning(LogText.SessionSaveFailed(path), ex);
                 return false;
-            } finally {
-                state.maskState = savedMask;
             }
         }
 
@@ -130,6 +139,7 @@ namespace Iroca {
         /// </summary>
         public static IrocaSessionState LoadSession(string texturePath, out bool unreadable) {
             unreadable = false;
+            SaveQueue.Finish();
             Files.RestoreOrphanFor(texturePath);
             string path = SessionFilePath(texturePath);
             if (string.IsNullOrEmpty(path)) {
@@ -160,12 +170,14 @@ namespace Iroca {
         /// GUID 直接指定でセッションファイルを <c>.orphan</c> へ退避する(テクスチャ削除フックから。<see cref="CleanupOrphans"/> の説明)。
         /// </summary>
         public static void RetireSessionByGuid(string guid) {
+            SaveQueue.Finish();
             Files.RetireByGuid(guid);
             BoundRecipeFiles.RetireByGuid(guid);
         }
 
         /// <summary><see cref="RetireSessionByGuid"/> を複数の GUID にまとめて(フォルダの列挙はそれぞれ 1 回)。</summary>
         public static void RetireSessionsByGuids(System.Collections.Generic.ICollection<string> guids) {
+            SaveQueue.Finish();
             Files.RetireByGuids(guids);
             BoundRecipeFiles.RetireByGuids(guids);
         }
@@ -183,6 +195,7 @@ namespace Iroca {
         /// </para>
         /// </summary>
         public static void CleanupOrphans() {
+            SaveQueue.Finish();
             Files.CleanupOrphans();
             BoundRecipeFiles.CleanupOrphans();
         }

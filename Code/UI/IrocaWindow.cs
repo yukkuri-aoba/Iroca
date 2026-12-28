@@ -924,12 +924,25 @@ namespace Iroca {
             if (recipeChangedOutside) {
                 ScheduleRecipeReload();
             }
+            OnSaved(ok);
+            return ok;
+        }
+
+        // 保存の結果(書けなかった間だけ、ウィンドウに帯を出し、閉じる前に確かめる)。
+        private void OnSaved(bool ok) {
             if (ok == _lastSaveFailed) {
                 RequestRepaintIfAlive();
             }
             _lastSaveFailed = !ok;
             SyncUnsavedChangesWithSaveFailure();
-            return ok;
+        }
+
+        /// <summary>自動保存(<see cref="EditingSession.SaveInBackground"/>)。書けたかは後で <see cref="OnSaved"/> に届く。</summary>
+        internal void SaveSessionInBackground() {
+            Editing.SaveInBackground(saveMasks: _maskView != null, OnSaved, out bool recipeChangedOutside);
+            if (recipeChangedOutside) {
+                ScheduleRecipeReload();
+            }
         }
 
         /// <summary>

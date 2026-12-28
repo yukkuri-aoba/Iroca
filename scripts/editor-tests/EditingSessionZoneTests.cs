@@ -198,6 +198,35 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(autosave.IsPending, "やめた後の編集は見ない");
         }
 
+        // 部品が動いている・手が動いている間は待つ。ただし、落ち着かないままでも保存はする。
+        [Test]
+        public void Autosave_WaitsForTheWindowToSettle_ButNotForever() {
+            bool unsettled = true;
+            int saved = 0;
+            var autosave = new AutosaveSchedule(() => false, () => saved++, () => unsettled);
+            autosave.Start(_editing);
+            try {
+                _editing.NotifyChanged(EditChange.Content);
+                double due = EditorApplication.timeSinceStartup + 3.0;
+                autosave.TickAt(due);
+                Assert.AreEqual(0, saved, "動いている途中に保存した");
+                unsettled = false;
+                autosave.TickAt(due + 0.5);
+                Assert.AreEqual(1, saved, "落ち着いたのに保存しない");
+                Assert.IsFalse(autosave.IsPending);
+
+                unsettled = true;
+                _editing.NotifyChanged(EditChange.Content);
+                due = EditorApplication.timeSinceStartup + 3.0;
+                for (double t = 0; t < AutosaveSchedule.MaxUnsettledSeconds - 0.3; t += 0.2) {
+                    autosave.TickAt(due + t);
+                }
+                Assert.AreEqual(1, saved);
+                autosave.TickAt(due + AutosaveSchedule.MaxUnsettledSeconds + 0.2);
+                Assert.AreEqual(2, saved, "手を止めない限り、いつまでも保存しない");
+            } finally { autosave.Stop(); }
+        }
+
         [Test]
         public void ResetZoneTuning_KeepsChoicesAndIsUndoable() {
             Step(() => _editing.AddZone());

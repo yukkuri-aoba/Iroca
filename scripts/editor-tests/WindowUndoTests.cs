@@ -650,6 +650,28 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(_win.LastSaveFailed);
         }
 
+        // 自動保存はファイルへ裏で書くので、失敗は後から届く。届いたら同じように知らせる。
+        [Test]
+        public void AutosaveFailure_IsShownWhenTheResultArrives() {
+            AddZones("服");
+            string file = Path.Combine(SessionFileStore.CacheDir, _guid + ".iroca-session.json");
+            Directory.CreateDirectory(file);
+            try {
+                LogAssert.ignoreFailingMessages = true;
+                _win.SaveSessionInBackground();
+                SaveQueue.Finish();
+                Assert.IsTrue(_win.LastSaveFailed, "書けなかったことを知らせない");
+                Assert.IsTrue(_win.hasUnsavedChanges);
+            } finally {
+                LogAssert.ignoreFailingMessages = false;
+                Directory.Delete(file);
+            }
+            _win.SaveSessionInBackground();
+            SaveQueue.Finish();
+            Assert.IsFalse(_win.LastSaveFailed);
+            Assert.IsTrue(File.Exists(file));
+        }
+
         // 保存に失敗したままウィンドウの操作でテクスチャを切り替えるときは確かめる(再試行してまだ失敗ならもう一度聞く・やめたら切り替えない)。
         // 自動化・テストの入口(interactive なし)は確かめずに切り替える。
         [Test]

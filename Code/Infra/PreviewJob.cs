@@ -20,6 +20,8 @@ namespace Iroca {
         // 1 回の tick で処理する時間の目安。超えたら残りは次の tick へ回す。
         private const long TickBudgetMs = 20;
         private static readonly long TickBudgetTicks = TickBudgetMs * Stopwatch.Frequency / 1000;
+        // ウィンドウの部品が動いている間は 1 つずつにして、コマが抜けないようにする(UiMotion)。
+        private const long MovingBudgetTicks = 0;
 
         [InitializeOnLoadMethod]
         private static void Install() {
@@ -43,9 +45,10 @@ namespace Iroca {
                 return;
             }
             long start = Stopwatch.GetTimestamp();
+            long budget = UiMotion.Running ? MovingBudgetTicks : TickBudgetTicks;
             for (int n = Queue.Count; n > 0 && Queue.TryDequeue(out var action); n--) {
                 try { action(); } catch (Exception ex) { IrocaLog.Unexpected(ex); }
-                if (Stopwatch.GetTimestamp() - start > TickBudgetTicks) {
+                if (Stopwatch.GetTimestamp() - start > budget) {
                     break;
                 }
             }

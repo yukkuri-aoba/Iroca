@@ -69,6 +69,10 @@ namespace Iroca.SentisIntegration {
         }
 
         void Tick() {
+            // ウィンドウの部品が動いている間(0.2 秒ほど)は譲る。8 ミリ秒でも、描き直しと合わせると画面の 1 コマを越える。
+            if (UiMotion.Running) {
+                return;
+            }
             _ticks++;
             var sw = Stopwatch.StartNew();
             int budgetMs = InternalEditorUtility.isApplicationActive ? BudgetMs : BackgroundBudgetMs;
