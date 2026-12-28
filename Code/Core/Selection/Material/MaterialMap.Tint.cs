@@ -328,7 +328,7 @@ namespace Iroca {
         // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
         // 基準より暗くなく、彩度が基準以下)。白・灰に近い素材に限るのは、色のある淡い部品がぼけて接しているだけのとき、その部品へ広げないため。
         // F は、その領域が接する選んだ領域の色(接していなければ、伝ってきた元の F)。境で強さが 1 から続き、白に近づくほど 0 へ下がる。
-        // 余白(margin)へは広げない: 余白を伝って、離れた別の部品まで升になる。
+        // 余白(margin。余白を押したときも、余白の地)へは広げない: 余白を伝って、離れた別の部品まで升になる。
         // 選んだ部品とはっきりした輪郭で接する別の面へも広げない: 伝わったかたまり全体で、選んだ領域との境の過半がなだらかなときだけ升にする。JPEG のにじみのように、
         // 輪郭のどこか 1 辺がなだらかになっただけで、小さい領域を足がかりに、面全体が薄く染まるのを防ぐ。
         private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
@@ -371,7 +371,7 @@ namespace Iroca {
                     }
                 }
             });
-            bool Fits(int r, in Reference f) => (margin == null || !margin[r]) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.Light && Chroma(r) <= f.Chroma && OnLine(table, r, f.Red, f.Green, f.Blue, TintLineWidth);
+            bool Fits(int r, in Reference f) => (margin == null || !margin[r]) && !IsGround(r) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.Light && Chroma(r) <= f.Chroma && OnLine(table, r, f.Red, f.Green, f.Blue, TintLineWidth);
             // 並び(どの領域も 1 度しか入らない)。種は番号の昇順。
             int* queue = scratch.Int(n, clear: false);
             int head = 0, tail = 0;
@@ -493,7 +493,7 @@ namespace Iroca {
             return ground;
         }
 
-        // 布の色が白・灰の面(余白を含む)へ、元の絵では見えない差(1 階調以内)で消えている所。勾配の終わりは、その面と 1 つの領域になるので、面の領域を升にして、残った色の
+        // 布の色が白・灰の面へ、元の絵では見えない差(1 階調以内)で消えている所(余白の地との境は、AddRamps が受け持つ)。勾配の終わりは、その面と 1 つの領域になるので、面の領域を升にして、残った色の
         // 濃さだけ塗る(塗らないと、勾配の途中で塗りが切れて、その先に元の色が残る)。面のほかの辺が布とはっきりした輪郭で接していてもよい: 面の色そのものは割合 0 で変わらない。
         // 面は行き止まりで、面の先の部品へは伝わせない。
         private Tint AddUnseenFade(bool[] selected, Tint result, MaterialTrace trace) {
@@ -510,7 +510,7 @@ namespace Iroca {
                     continue;
                 }
                 (int cloth, int face, bool cell) = selected[a] || cellA ? (a, b, cellA) : (b, a, cellB);
-                if (!_neutralSub[SubOfRegion[face]] || _lab[face * 3] < _lab[cloth * 3]) {
+                if (!_neutralSub[SubOfRegion[face]] || _lab[face * 3] < _lab[cloth * 3] || IsGround(face)) {
                     continue;
                 }
                 double c = adjacency[k].UnseenContact, red = cell ? result.CellOf(cloth).R : table[cloth].R, green = cell ? result.CellOf(cloth).G : table[cloth].G, blue = cell ? result.CellOf(cloth).B : table[cloth].B;

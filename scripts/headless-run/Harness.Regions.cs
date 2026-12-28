@@ -108,8 +108,10 @@ namespace Iroca {
             return 0;
         }
 
-        // 背景の印の答え: 隣との差が 1 階調以内の画素を順に辿って面を求め、4 辺すべてに届く面に過半が入る領域を選ぶ(RegionMap.Background の作りとは別の求め方)。
-        private static unsafe bool[] BackgroundByPixels(Color32[] px, int w, int h, RegionMap map) {
+        // 背景の印の答え: 隣との差が 1 階調以内の画素を順に辿って面を求め、4 辺すべてに届く面の塗りつぶしの地に過半が入る領域を選ぶ(RegionMap.Background の作りとは別の求め方)。
+        // face は、地から続く先も含めた面に過半が入る領域(RegionMap.BackgroundFace)。
+        private static unsafe bool[] BackgroundByPixels(Color32[] px, int w, int h, RegionMap map, out bool[] face) {
+            face = null;
             var seen = new bool[px.Length];
             var stack = new Stack<int>();
             for (int s = 0; s < px.Length; s++) {
@@ -136,24 +138,27 @@ namespace Iroca {
                 if (sides != 15) {
                     continue;
                 }
-                if (DrawnToTheEdges(px, w, h, member)) {
+                if (DrawnToTheEdges(px, w, h, member, out int[] kind)) {
                     return null;
                 }
-                var count = new int[map.RegionCount + 1];
+                int[] inFace = new int[map.RegionCount + 1], onGround = new int[map.RegionCount + 1];
                 foreach (int i in member) {
-                    count[map.Labels[i]]++;
+                    inFace[map.Labels[i]]++;
+                    onGround[map.Labels[i]] += kind[i] == 2 ? 1 : 0;
                 }
                 var background = new bool[map.RegionCount + 1];
+                face = new bool[map.RegionCount + 1];
                 for (int r = 1; r <= map.RegionCount; r++) {
-                    background[r] = count[r] * 2 >= map.Regions[r].Area;
+                    face[r] = inFace[r] * 2 >= map.Regions[r].Area;
+                    background[r] = onGround[r] * 2 >= map.Regions[r].Area;
                 }
                 return background;
             }
             return null;
         }
 
-        // 4 辺に届く面が、余白ではなく端まで描いた部品か。いちばん多い色から 2 階調以内の画素(塗りつぶしの地)の輪郭の過半が、同じ面のほかの画素へ続く。
-        private static bool DrawnToTheEdges(Color32[] px, int w, int h, List<int> member) {
+        // 4 辺に届く面が、余白ではなく端まで描いた部品か。いちばん多い色から 2 階調以内の画素(塗りつぶしの地)の輪郭の過半が、同じ面のほかの画素へ続く。kind = 画素ごとの、地(2)・面のほかの所(1)・面の外(0)。
+        private static bool DrawnToTheEdges(Color32[] px, int w, int h, List<int> member, out int[] kind) {
             var pixels = new SortedDictionary<int, int>();
             foreach (int i in member) {
                 int color = px[i].r | (px[i].g << 8) | (px[i].b << 16);
@@ -161,7 +166,7 @@ namespace Iroca {
                 pixels[color] = n + 1;
             }
             int most = pixels.Values.Max(), ground = pixels.First(p => p.Value == most).Key;
-            var kind = new int[px.Length];
+            kind = new int[px.Length];
             foreach (int i in member) {
                 bool near = Math.Abs(px[i].r - (ground & 255)) <= 2 && Math.Abs(px[i].g - ((ground >> 8) & 255)) <= 2 && Math.Abs(px[i].b - (ground >> 16)) <= 2;
                 kind[i] = near ? 2 : 1;
@@ -433,7 +438,7 @@ namespace Iroca {
             }
 
             // 地図は並列の帯の分け方に依らず、背景の印は「1 階調以内でつながる画素の面のうち、4 辺すべてに届く面(端まで描いた部品を除く)」を画素から直に求めたものと同じ。
-            int backgrounds = 0;
+            int backgrounds = 0, trailing = 0;
             for (int seed = 0; seed < 6; seed++) {
                 const int RW = 150, RH = 200;
                 var rng = new System.Random(seed);
@@ -443,7 +448,9 @@ namespace Iroca {
                         int cell = ((x / 23) * 7 + (y / 17) * 5 + seed) % 6;
                         bool frame = x < 6 || y < 6 || x >= RW - 6 || y >= RH - 6;
                         int n = rng.Next(seed % 3 + 1);
-                        framed[y * RW + x] = frame || cell == 0 ? Rgb(120 + n, 121, 119) : Rgb(60 + cell * 12 + n, 90 + n, 40 + cell * 20);
+                        // 地の色の升のまん中は、余白から 1 階調ずつ暗くなる(余白とひと続きの面の、地から離れた所)
+                        int deep = frame || cell != 0 ? 0 : Math.Max(0, 7 - Math.Abs(x % 23 - 11) - Math.Abs(y % 17 - 8));
+                        framed[y * RW + x] = frame || cell == 0 ? Rgb(120 + n - deep, 121 - deep, 119 - deep) : Rgb(60 + cell * 12 + n, 90 + n, 40 + cell * 20);
                         if (!frame && rng.Next(60) == 0) {
                             framed[y * RW + x] = rng.Next(2) == 0 ? Rgb(rng.Next(256), rng.Next(256), 10) : new Color32(0, 0, 0, 0);
                         }
@@ -460,20 +467,24 @@ namespace Iroca {
                         sameMap = one.Labels[i] == many.Labels[i] && one.Mix[i] == many.Mix[i];
                     }
                     Check(sameMap, $"地図は並列の帯の数に依らない(種 {seed})");
-                    bool[] want = BackgroundByPixels(framed, RW, RH, one);
-                    bool sameBackground = true;
+                    bool[] want = BackgroundByPixels(framed, RW, RH, one, out bool[] wantFace);
+                    bool sameBackground = true, sameFace = true;
                     for (int r = 1; r <= one.RegionCount; r++) {
                         bool expected = want != null && want[r];
                         sameBackground &= (one.Background != null && one.Background[r]) == expected && (many.Background != null && many.Background[r]) == expected;
+                        bool inFace = wantFace != null && wantFace[r];
+                        sameFace &= (one.BackgroundFace != null && one.BackgroundFace[r]) == inFace && (many.BackgroundFace != null && many.BackgroundFace[r]) == inFace;
+                        trailing += inFace && !expected ? 1 : 0;
                     }
                     backgrounds += want != null ? 1 : 0;
                     Check(sameBackground, $"背景の印は、画素の面から直に求めたものと同じ(種 {seed}・背景 {(want != null ? "あり" : "なし")})");
+                    Check(sameFace, $"背景とひと続きの面の印は、画素の面から直に求めたものと同じ(種 {seed})");
                 } finally {
                     CoreParallelism.Override = saved;
                 }
             }
 
-            Check(backgrounds >= 3, $"上の場面の過半に背景がある({backgrounds} / 6)");
+            Check(backgrounds >= 3 && trailing > 0, $"上の場面の過半に背景があり、地から 1 階調ずつ続く先の領域もある({backgrounds} / 6・{trailing} 個)");
 
             // 根までの道が長い木を並列に平らにしても、どの番号も根を直に指すこと(ほかのスレッドの書き込みで、途中の先祖が残らない)。
             {

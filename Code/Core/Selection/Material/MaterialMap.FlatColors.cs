@@ -11,11 +11,14 @@ namespace Iroca {
         /// <summary>
         /// 1 つの色で平らに塗られた単位(そろえた面か部分で、いちばん広い領域が過半を占める物)の塗る・塗らないを、同じ色の平らな単位の、広い方にそろえる。離れた所にある
         /// 同じ色の部品の一方だけが、数画素のなだらかな接触やぼけた境を伝って入る・外れることがあるため。押した領域と、押した所のある単位の地と同じ色は、塗る側にそろえる。
-        /// 足すのは、押した素材(wanted。null なら問わない)の色だけ。塗った部品に過半を囲まれた単位は外さない(布の中の陰)。
+        /// 足すのは、押した素材(wanted。null なら問わない)の色だけ。余白とひと続きの面の中は、素材を決め直していないので(<see cref="SettleBesideMargin"/>)、縁が余白へにじんだだけの平らな布
+        /// (<see cref="IsClothOnMargin"/>)なら素材は問わない(面の外にある同じ色の布と、別の扱いにならない)。塗った部品に過半を囲まれた単位は外さない(布の中の陰)。
+        /// その布は、塗っていなくても、ほかの単位を外す側には数えない(素材を決め直していないだけで、塗らない証拠ではない。数えると、その広さに負けて、押した素材に入っている同じ色の布が外れる)。
+        /// 余白とほとんど同じ淡い所と、縁から中へ濃くなっていく陰は、ふつうに数える(余白と同じ白の布の陰などで、押した色とは違う白)。
         /// 余白とツヤ(glints)は、数えず、動かさない。余白は塗らないと決めてあるだけで、ツヤは囲まれ方で足した物なので、どちらも、その色を塗るかどうかの証拠にならない
-        /// (余白を数えると、余白と同じ白の布が、余白の広さに負けて外れる)。
+        /// (余白を数えると、余白と同じ白の布が、余白の広さに負けて外れる)。つまみで広げるときに足さない領域(skip。<see cref="SkipWhenWidening"/>)は、素材を理由には足さない。
         /// </summary>
-        internal void AgreeOnFlatColors(bool[] selected, bool[] glints, int[] clicked, int[] unit, MaterialTrace trace, bool[] wanted = null) {
+        internal void AgreeOnFlatColors(bool[] selected, bool[] glints, int[] clicked, int[] unit, MaterialTrace trace, bool[] wanted = null, bool[] skip = null) {
             RegionInfo* table = _regions.Regions;
             FlatPalette palette = Flats();
             int units = Faces.UnitCount;
@@ -29,8 +32,8 @@ namespace Iroca {
                     ground[u] = r;
                 }
             }
-            // 色ごとの、平らな単位の広さと、そのうち塗る単位の広さ。
-            long[] all = new long[palette.Count], painted = new long[palette.Count];
+            // 色ごとの、平らな単位の広さと、そのうち塗る単位の広さ。縁が余白へにじんだだけの、塗らない布(IsClothOnMargin)の広さは、分けて数える。
+            long[] all = new long[palette.Count], painted = new long[palette.Count], melted = new long[palette.Count];
             bool some = false, other = false;
             for (int u = 1; u <= units; u++) {
                 int r = ground[u];
@@ -39,7 +42,7 @@ namespace Iroca {
                     continue;
                 }
                 bool paint = 2 * on[u] >= area[u];
-                all[palette.ColorOfRegion[r]] += area[u];
+                (!paint && IsClothOnMargin(r) ? melted : all)[palette.ColorOfRegion[r]] += area[u];
                 painted[palette.ColorOfRegion[r]] += paint ? area[u] : 0;
                 some |= paint;
                 other |= !paint;
@@ -66,8 +69,9 @@ namespace Iroca {
                     continue;
                 }
                 int color = palette.ColorOfRegion[r];
-                bool now = 2 * on[u] >= area[u], paint = pressed[color] || 2 * palette.Sum(painted, color) >= palette.Sum(all, color);
-                if (now != paint && (!paint || wanted == null || IsWanted(wanted, r))) {
+                long whole = palette.Sum(all, color) + (IsClothOnMargin(r) ? palette.Sum(melted, color) : 0);
+                bool now = 2 * on[u] >= area[u], paint = pressed[color] || 2 * palette.Sum(painted, color) >= whole;
+                if (now != paint && (!paint || wanted == null || (IsWanted(wanted, r) && (skip == null || !skip[r])) || IsClothOnMargin(r))) {
                     turn[u] = (sbyte)(paint ? 1 : -1);
                 }
             }
@@ -98,6 +102,18 @@ namespace Iroca {
                     trace?.Drop(r, MaterialStage.SameColor, MaterialReason.FlatColorDropped);
                 }
             }
+        }
+
+        // 余白とひと続きの面の中の、余白の素材に入ったままの領域のうち、縁が余白へにじんだだけの平らな布か: 余白の地との差が、地の雑音と「同じ色」の幅を合わせた範囲を超え(それより近い色は、
+        // 余白と同じ白の布の、ごく淡い陰かもしれない)、領域自身の色の幅より大きい(陰のように、縁から中へ濃くなっていかない)。
+        private bool IsClothOnMargin(int r) {
+            if (_marginFace == null || !_marginFace[r] || SubOfRegion[r] != SubOfRegion[_marginGround]) {
+                return false;
+            }
+            RegionInfo own = _regions.Regions[r], ground = _regions.Regions[_marginGround];
+            float apart = Apart(own, ground);
+            (int low, int high, _) = Range(own, ground);
+            return apart > 2 * RegionMap.GroundNoise && apart > high - low;
         }
 
         // a が b より広いか。同じ広さなら、代表色で決める(領域の番号で決めると、画像の向きで答えが変わる)。

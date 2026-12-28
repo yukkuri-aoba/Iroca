@@ -77,8 +77,15 @@ namespace Iroca
         private readonly int[] _neighborContact;
         private readonly int[] _neighborSoft;
         private readonly long _visibleArea;
-        // 背景(余白)の領域の印(領域の番号で引く。背景が無ければ null)。統計(山・谷・まとめ直し)には使わない。つまみで広げるときの候補と分母から外すためだけ。
+        // 余白の塗りつぶしの地の領域の印(RegionMap.Background。領域の番号で引く。背景が無ければ null)。つまみで広げるときの候補と分母・白へ消える色の升・同じ色の部品をそろえる段から外し、
+        // 階調の途中の境(AddRamps)では、割合の動かない端にする。素材の分布から除くのは、下の _marginFace。
         private readonly bool[] _background;
+        // 背景とひと続きの面の領域の印(RegionMap.BackgroundFace。背景が無ければ null)。
+        private readonly bool[] _marginFace;
+        // 余白の地の、いちばん広い領域(無ければ 0)。
+        private int _marginGround;
+        // 面ごとの画素数(背景が無ければ null)。
+        private long[] _areaOfFace;
         // 余白と同じ素材に入っていたのを、布だけの分布で決め直した領域(SettleBesideMargin。無ければ null)。
         private bool[] _besideMargin;
 
@@ -96,6 +103,7 @@ namespace Iroca
         {
             _regions = regions;
             _background = background;
+            _marginFace = background != null ? regions.BackgroundFace ?? background : null;
             int n = regions.RegionCount;
             MaterialOfRegion = new int[n + 1];
             _lab = new double[(n + 1) * 3];
@@ -233,29 +241,35 @@ namespace Iroca
             _neutralSub = new bool[Count + 1];
             _shadeSub = new bool[Count + 1];
             MergeMaterials(planeA, planeB);
+            if (_marginFace != null) {
+                MeasureFaces();
+            }
         }
 
         // 余白は布ではないが、広いので、色の近い淡い布を自分の山へ引き寄せ、1 枚の布を 2 つの素材に割る。余白と同じ素材に入った布と、余白が無ければその素材に入る布は、
         // 余白の画素を除いた分布の山で決め直す: 領域の色から登った山の色が属する素材(明度は領域のまま)。ほかの布は動かさない。
         private void SettleBesideMargin(double[] hist, int[] peak, int[] cellOfRegion, Dictionary<int, (int first, List<int> cuts)> division) {
-            if (_background == null) {
+            if (_marginFace == null) {
                 return;
             }
             RegionInfo* table = _regions.Regions;
             int ground = 0;
             for (int r = 1; r < cellOfRegion.Length; r++) {
-                if (_background[r]) {
+                if (_marginFace[r]) {
                     hist[cellOfRegion[r]] -= table[r].Area;
-                    ground = ground == 0 || table[r].Area > table[ground].Area ? r : ground;
+                }
+                if (_background[r] && (ground == 0 || table[r].Area > table[ground].Area)) {
+                    ground = r;
                 }
             }
             var density = new double[hist.Length];
             Blur2D(hist, PlaneSide, PlaneSide, GaussianKernel(PlaneBandwidth / PlaneCell), new double[PlaneSide], density);
             var clothPeak = new int[hist.Length];
             ClimbToPeak(density, PlaneSide, PlaneSide, clothPeak);
+            _marginGround = ground;
             int margin = ground > 0 ? MaterialOfRegion[ground] : 0;
             for (int r = 1; r < cellOfRegion.Length; r++) {
-                if (_background[r] || !division.TryGetValue(peak[clothPeak[cellOfRegion[r]]], out var place)) {
+                if (_marginFace[r] || !division.TryGetValue(peak[clothPeak[cellOfRegion[r]]], out var place)) {
                     continue;
                 }
                 int settled = place.first + SegmentOf(place.cuts, LightBin(r));
@@ -268,6 +282,17 @@ namespace Iroca
                 }
             }
         }
+
+        // 面ごとの画素数を数える。
+        private void MeasureFaces() {
+            _areaOfFace = new long[Faces.Count + 1];
+            for (int r = 1; r < MaterialOfRegion.Length; r++) {
+                _areaOfFace[Faces.FaceOfRegion[r]] += _regions.Regions[r].Area;
+            }
+        }
+
+        // 面の画素の過半を占める領域か(布の地)。
+        private bool IsMostOfFace(int r) => _regions.Regions[r].Area >= RegionMap.MajorityShare * _areaOfFace[Faces.FaceOfRegion[r]];
 
         // 明度の谷のうち、両側が同じ面の中で続いている所(少ない方の画素の過半が、同じ面の中で反対側の同じ数の画素と一緒にある)を外す。
         // 輪郭の無い 1 枚の布の、明るい所と暗い所。regions は同じ色の山の領域。
@@ -300,7 +325,8 @@ namespace Iroca
         }
 
         // 素材をまとめる(素材の番号は根の番号のまま。飛び番になる)。まとめるのは次の 2 つ。
-        // (1) 白・灰・黒に近い素材と、なだらかにつながるその影。影にしては深すぎる暗さ(白いシャツと、ぼけて接する紺の布)はまとめない。
+        // (1) 白・灰・黒に近い素材と、なだらかにつながるその影。影にしては深すぎる暗さ(白いシャツと、ぼけて接する紺の布)はまとめない。余白は布の影ではないので、余白の側が暗い境は、なだらかでも、つながりに
+        //     数えない(数えると、縁が黒い余白へぼけた暗い布と、余白と、ほかの黒い部品が、1 つの素材になる)。
         // (2) 隣り合う、色のある素材の明暗(明度の谷で分けた、同じ色の山の組)。影は色の比を保ったまま暗くするので、色の平面での離れ方がぼかしの幅(見分けられる限り)に収まり、
         //     暗さが影の範囲(ShadeLightRatio)なら、同じ布の明るい所と暗い所。面の向きや重なりの影のように、境のはっきりした暗い所も入る。
         // 白・灰・黒に近い組は、違う布どうしでも色の比が同じ(白い布と黒い布)なので、(2) ではまとめない。
@@ -330,8 +356,10 @@ namespace Iroca
                 border[b] += e.Contact;
                 long key = (long)Math.Min(a, b) * m + Math.Max(a, b);
                 pairs.TryGetValue(key, out var v);
-                pairs[key] = (v.contact + e.Contact, v.soft + e.SoftContact);
+                pairs[key] = (v.contact + e.Contact, v.soft + (IsDarkMargin(e.A, e.B) || IsDarkMargin(e.B, e.A) ? 0.0 : e.SoftContact));
             }
+            // 領域 r が、余白とひと続きの面の中の、余白と同じ素材の所で、隣 beside より暗いか。
+            bool IsDarkMargin(int r, int beside) => _marginFace != null && _marginFace[r] && MaterialOfRegion[r] == MaterialOfRegion[_marginGround] && _lab[r * 3] < _lab[beside * 3];
             var weight = new double[m];
             var centerA = new double[m];
             var centerB = new double[m];

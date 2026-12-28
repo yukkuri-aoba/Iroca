@@ -85,18 +85,20 @@ namespace Iroca {
             return _regions.Labels[y * w + x];
         }
 
-        // 領域 home が余白なら home、余白へほとんどにじんだ細い縁(余白に接し、色が余白に近い、芯の無い領域)なら、その余白。どちらでもなければ 0。
-        private int MarginOf(int home) {
-            if (_background == null || _background[home]) {
-                return _background == null ? 0 : home;
+        // 領域 home が、余白か、余白へほとんどにじんだ縁かもしれないか: 余白とひと続きの面の中の、余白と同じ素材で、地の色に近い領域か、面の中の余白と同じ素材の領域に接し、色が近い、芯の無い領域。
+        // 面の中でも、余白と別の素材の所(余白へ消えるリボンの濃い所など)と、地の色から離れた所(白い布の、広くて濃い陰など)は、布。
+        private bool MayBeMargin(int home) {
+            bool Pale(int r) => _marginFace[r] && MaterialOfRegion[r] == MaterialOfRegion[_marginGround];
+            if (_marginFace == null || (Pale(home) && DistanceTo(home, _lab[_marginGround * 3], _lab[_marginGround * 3 + 1], _lab[_marginGround * 3 + 2]) <= AnchorNear)) {
+                return _marginFace != null;
             }
             for (int k = _neighborStart[home]; !_regions.Regions[home].HasCore && k < _neighborStart[home + 1]; k++) {
                 int nb = _neighbors[k];
-                if (_background[nb] && DistanceTo(nb, _lab[home * 3], _lab[home * 3 + 1], _lab[home * 3 + 2]) <= AnchorNear) {
-                    return nb;
+                if (Pale(nb) && DistanceTo(nb, _lab[home * 3], _lab[home * 3 + 1], _lab[home * 3 + 2]) <= AnchorNear) {
+                    return true;
                 }
             }
-            return 0;
+            return false;
         }
 
         /// <summary>ゾーンで押した領域: スポイトの位置の領域。位置が無ければ(色を数値で決めたゾーンなど)、スポイト色にいちばん近い領域。無ければ 0。</summary>
@@ -116,11 +118,10 @@ namespace Iroca {
         private int HomeRegionOfSample(UnityEngine.Color color, UnityEngine.Vector2 uv, int w, int h, out bool beside) {
             beside = false;
             int home = HomeRegionOfUv(uv, w, h);
-            int margin = MarginOf(home);
-            if (margin == 0) {
+            if (!MayBeMargin(home)) {
                 return home;
             }
-            RegionInfo ground = _regions.Regions[margin];
+            RegionInfo ground = _regions.Regions[_marginGround == 0 ? home : _marginGround];
             if (Math.Max(Math.Abs(color.r * 255f - ground.R), Math.Max(Math.Abs(color.g * 255f - ground.G), Math.Abs(color.b * 255f - ground.B))) <= RegionMap.BackgroundStep + 0.5f) {
                 return home;
             }
@@ -129,12 +130,13 @@ namespace Iroca {
             for (int yy = Math.Max(0, y - RegionMap.MixtureWindowRadius); yy <= Math.Min(h - 1, y + RegionMap.MixtureWindowRadius); yy++) {
                 for (int xx = Math.Max(0, x - RegionMap.MixtureWindowRadius); xx <= Math.Min(w - 1, x + RegionMap.MixtureWindowRadius); xx++) {
                     int near = _regions.Labels[yy * w + xx];
-                    if (near > 0 && near != home && !_background[near] && (part == 0 || _regions.Regions[near].Area > _regions.Regions[part].Area)) {
+                    if (near > 0 && near != home && !_marginFace[near] && (part == 0 || _regions.Regions[near].Area > _regions.Regions[part].Area)) {
                         part = near;
                     }
                 }
             }
-            beside = part > 0;
+            // 寄せた先(小さな片なら、その隣の広い領域)が、余白とひと続きの面の中なら、余白と同じ色の布のしわなので、寄せない。
+            beside = part > 0 && !_marginFace[AnchorRegion(part)];
             return beside ? part : home;
         }
 

@@ -165,7 +165,8 @@ namespace Iroca
 
         /// <summary>
         /// 背景(UV の余白)の領域の印(添字は領域の番号)。隣り合う画素の差が 8 bit の 1 階調以内(<see cref="BackgroundStep"/>)でつながる面のうち、画像の 4 辺すべてに届く面を背景とし、
-        /// その面の画素でできた領域を背景の領域とする(縁として割り当てられた少数の画素は面の外でもよい)。背景の面は、色が近くても、ほかの塊と 1 つの領域にしない。
+        /// その面の塗りつぶしの地(いちばん多い色から <see cref="GroundNoise"/> 以内)の画素でできた領域を背景の領域とする(縁として割り当てられた少数の画素は地の外でもよい)。
+        /// 地から 1 階調ずつ続く先は、余白へ消える布の端や、余白と同じ白の布の陰で、背景ではない(<see cref="BackgroundFace"/>)。背景の地は、色が近くても、ほかの塊と 1 つの領域にしない。
         /// 端まで描かれた部品(下地の色で塗りつぶした上に、ぼかして陰影を描いた面)も 4 辺に届く。塗りつぶしの地の輪郭の過半がなだらかに続く面は、部品とみて背景にしない(<see cref="IsDrawnSurface"/>)。
         /// 色のしきいは使わない。背景が無ければ(全部透明など)null。透明な塗りつぶしは領域に入らないので、もともと背景の外。
         /// 平らな 1 色の服が画像の端に届くテクスチャでは、その服も背景になりうる(画素だけでは余白と見分けられない)。
@@ -174,12 +175,18 @@ namespace Iroca
         public bool[] Background { get; private set; }
 
         /// <summary>
+        /// 背景とひと続きの面の領域の印: <see cref="Background"/> と、そこから 1 階調ずつ続く先。地の色からどれだけ離れても、元の絵では境が見えない。余白なのか、余白と同じ色の布なのかを
+        /// 画素だけでは見分けられないので、押した所の判定(余白を押したとみなすか)・素材の分布・再着色の統計は、こちらを余白とみる。背景が無ければ null。
+        /// </summary>
+        public bool[] BackgroundFace { get; private set; }
+
+        /// <summary>
         /// 透明(α = 0)な画素でできた領域の印(添字は領域の番号)。無ければ null。透明な所にも色が続くテクスチャだけにある(<see cref="ClearFill"/>)。見える画素とは、同じ色でも別の領域にする:
         /// 縁のにじみ止めに外へ延ばした色は、離れた部品どうしの間でつながることがあり、「連続領域」が、見えない所を通って別の部品へ渡ってしまう(MaterialMap.KeepConnected が見る)。
         /// </summary>
         public bool[] Clear { get; private set; }
 
-        // 同じ色の塊 flat のうち、背景の面に入るものの印を作る。edges は差が BackgroundStep の辺(塊の番号の組が count 個)。背景の面が無ければ null。
+        // 同じ色の塊 flat のうち、背景の面に入るものの印を作る(1 = 塗りつぶしの地、2 = 地から 1 階調ずつ続く先、0 = 面の外)。edges は差が BackgroundStep の辺(塊の番号の組が count 個)。背景の面が無ければ null。
         // 4 辺すべてに届く面だけが余白(枠のように画像全体へ広がる)。1 つの辺にしか届かない平らな布は、余白と見ない。左右をつなぐ面と上下をつなぐ面は必ず
         // 交わるので、4 辺すべてに届く面は多くても 1 つ。
         private static int* BackgroundFlats(int* labels, int w, int h, int flatCount, int* edges, long count, int* colorOf, int* area, WorkScratch scratch)
@@ -214,13 +221,22 @@ namespace Iroca
                     root[k] = root[k] == best ? 1 : 0;
                 }
             });
-            return IsDrawnSurface(labels, w, h, flatCount, root, colorOf, area) ? null : root;
+            if (IsDrawnSurface(labels, w, h, flatCount, root, colorOf, area, out int ground)) {
+                return null;
+            }
+            // 地の色の所(1)と、そこから 1 階調ずつ続く先(2)。
+            RowLoop.For(0, (flatCount + FlatChunk - 1) / FlatChunk, po, c => {
+                for (int k = c * FlatChunk, end = Math.Min(flatCount, k + FlatChunk); k < end; k++) {
+                    root[k] = root[k] == 0 ? 0 : PackedStep(colorOf[k], ground) <= GroundNoise ? 1 : 2;
+                }
+            });
+            return root;
         }
 
         // 4 辺に届く面 face が、余白ではなく、端まで描かれた部品か。面のいちばん多い色から GroundNoise 以内の画素を塗りつぶしの地とし、地の輪郭のうち、
-        // 同じ面のほかの画素へ続く所(ぼかして描いた陰影)が過半なら部品。余白の地は、部品の縁の見える境で終わる所が大半になる。
+        // 同じ面のほかの画素へ続く所(ぼかして描いた陰影)が過半なら部品。余白の地は、部品の縁の見える境で終わる所が大半になる。groundColor = 地の色(PackRgb)。
         // colorOf・area は、同じ色の塊ごとの色(PackRgb)と画素数。透明な画素と画像の端は輪郭に数えない。
-        private static bool IsDrawnSurface(int* labels, int w, int h, int flatCount, int* face, int* colorOf, int* area) {
+        private static bool IsDrawnSurface(int* labels, int w, int h, int flatCount, int* face, int* colorOf, int* area, out int groundColor) {
             var pixelsOfColor = new Dictionary<int, long>();
             RowLoop.For(0, (flatCount + FlatChunk - 1) / FlatChunk, CoreParallelism.Options(), () => new Dictionary<int, long>(), (c, local) => {
                 for (int k = c * FlatChunk, end = Math.Min(flatCount, k + FlatChunk); k < end; k++) {
@@ -247,6 +263,7 @@ namespace Iroca
                     most = kv.Value;
                 }
             }
+            groundColor = ground;
             if (pixelsOfColor.Count <= 1) {
                 return false;
             }
@@ -827,11 +844,13 @@ namespace Iroca
                 if (root != k) continue;
                 regionOf[k] = area[k] >= minArea ? ++regions : Pending;
             }
-            // 背景の塊は背景どうしでしかつながっていないので、根の印が領域の印になる。
+            // 背景の地・地から続く先の塊は、それぞれ同じ印どうしでしかつながっていないので、根の印が領域の印になる。
             for (int k = 0; background != null && k < flatCount; k++) {
                 if (background[k] != 0 && parent[k] == k && regionOf[k] > 0) {
                     Background ??= new bool[regions + 1];
-                    Background[regionOf[k]] = true;
+                    BackgroundFace ??= new bool[regions + 1];
+                    Background[regionOf[k]] = background[k] == 1;
+                    BackgroundFace[regionOf[k]] = true;
                 }
             }
             for (int k = 0; k < flatCount; k++) {
@@ -990,6 +1009,7 @@ namespace Iroca
             }
             RegionCount = regions;
             Background = Grown(Background, regions + 1);
+            BackgroundFace = Grown(BackgroundFace, regions + 1);
             Clear = Grown(Clear, regions + 1);
         }
 

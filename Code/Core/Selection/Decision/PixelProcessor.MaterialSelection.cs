@@ -208,7 +208,7 @@ namespace Iroca
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
                     MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, null, margin, pressed);
-                    made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin, glints);
+                    made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin != null ? Regions.BackgroundFace : null, glints);
                 }
                 lock (_choices) {
                     _choices.Insert(0, made);
@@ -325,10 +325,10 @@ namespace Iroca
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
             MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, trace, margin, scene.Materials.PressedRegion(zone, w, h)) : null;
-            return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin, glints) };
+            return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin != null ? scene.Regions.BackgroundFace : null, glints) };
         }
 
-        /// <summary>選んだ領域 selected・色移りの升 tint(null 可)・余白 margin(null 可)・ツヤとして足した領域 glints を、強さと再着色の段が読む形にする。升も数えない領域も無ければ null。</summary>
+        /// <summary>選んだ領域 selected・色移りの升 tint(null 可)・余白とひと続きの面 margin(<see cref="RegionMap.BackgroundFace"/>。余白を押したときと、余白が無い絵では null)・ツヤとして足した領域 glints を、強さと再着色の段が読む形にする。升も数えない領域も無ければ null。</summary>
         private static MaterialMap.RegionPaint BuildRegionPaint(ColorZone zone, bool[] selected, MaterialMap.Tint tint, bool[] margin, bool[] glints) {
             // 選んだ素材と同じ色の余白: 布と地続きのことがあり(白い余白に描いた白い布)、画素だけでは見分けられないので、塗る(MaterialStrengthRows)。
             // ただし広いので、基準色や部品ごとの明るさには数えない。ツヤとして足した領域も数えない(数の多い白い柄を足すと、押した地の色が基準から外れる)。
@@ -454,7 +454,7 @@ namespace Iroca
                 }
             }
             MaterialMap map = scene.Materials;
-            // 選んでいない余白(背景の面)には、クリックが余白の上でなければ、色移りの升を載せない。クリックの場所が無いゾーンは従来どおり。
+            // 選んでいない余白の地(RegionMap.Background)には、クリックが余白の上でなければ、色移りの升を載せない。クリックの場所が無いゾーンは従来どおり。
             bool[] backgroundSkip = zone.HasSampleUV ? map.BackgroundToSkip(zone, w, h) : null;
             int[] maskColOf = run.MaskColOf, maskRowBase = run.MaskRowBase;
             // 強さは除外を掛ける前のもの(除外を掛けるのは ApplyMaskContract)。シードから先を切る壁(下)だけは、ここで除外を読む。

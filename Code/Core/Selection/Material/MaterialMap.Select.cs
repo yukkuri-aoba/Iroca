@@ -79,7 +79,7 @@ namespace Iroca {
             var selected = (bool[])unwidened.Selected.Clone();
             bool[] skipBackground = BackgroundToSkip(zone, w, h);
             if (zone.tolerance > ToleranceStandard) {
-                WidenInMaterial(selected, zone, unwidened.Wanted, trace, skipBackground);
+                WidenInMaterial(selected, zone, unwidened.Wanted, trace, SkipWhenWidening(skipBackground, clicked));
                 AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace);
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
             } else if (zone.tolerance < ToleranceStandard) {
@@ -118,7 +118,7 @@ namespace Iroca {
             void Add(int region) {
                 if (region > 0) {
                     wanted[MaterialOfRegion[region]] = true;
-                    wanted[0] |= _background != null && _background[region];
+                    wanted[0] |= _marginFace != null && _marginFace[region] && MaterialOfRegion[region] == MaterialOfRegion[_marginGround];
                 }
             }
         }
@@ -135,8 +135,8 @@ namespace Iroca {
                 for (int k = 0; k < wantedAll.Length; k++) wantedAll[k] |= ladderExtra[k];
             }
             var selected = new bool[n + 1];
-            bool[] skipBackground = BackgroundToSkip(zone, w, h);
-            for (int r = 1; r <= n; r++) selected[r] = IsWanted(wanted, r) || (IsWanted(wantedAll, r) && (skipBackground == null || !skipBackground[r]));
+            bool[] skip = SkipWhenWidening(BackgroundToSkip(zone, w, h), wanted);
+            for (int r = 1; r <= n; r++) selected[r] = IsWanted(wanted, r) || (IsWanted(wantedAll, r) && (skip == null || !skip[r]));
             if (trace != null) {
                 int mine = MaterialOfColor(zone.sampleColor, zone.HasSampleUV, zone.sampleUV, w, h);
                 for (int r = 1; r <= n; r++) {
@@ -152,7 +152,7 @@ namespace Iroca {
                 ApplyTube(selected, zone.materialTube, trace);
                 KeepCoreAndSoftlyJoined(selected, zone.materialTube, trace, beforeTube);
                 if (ladderExtra != null) {
-                    for (int r = 1; r <= n; r++) if (ladderExtra[MaterialOfRegion[r]] && (skipBackground == null || !skipBackground[r])) selected[r] = true;
+                    for (int r = 1; r <= n; r++) if (ladderExtra[MaterialOfRegion[r]] && (skip == null || !skip[r])) selected[r] = true;
                 }
             }
             bool[] beforePattern = (bool[])selected.Clone();
@@ -165,7 +165,7 @@ namespace Iroca {
             }
             var beforeAlign = (bool[])selected.Clone();
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace, wantedAll);
-            AgreeOnFlatColors(selected, glints, ClickedRegions(zone, w, h), unit, trace, wantedAll);
+            AgreeOnFlatColors(selected, glints, ClickedRegions(zone, w, h), unit, trace, wantedAll, skip);
             AddSameColorLeftovers(selected, trace, glints);
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
@@ -450,7 +450,7 @@ namespace Iroca {
         private void KeepConnected(bool[] selected, int seed, bool[] margin, MaterialTrace trace = null)
         {
             bool[] clear = _regions.Clear;
-            if (margin != null && margin[seed]) {
+            if (margin != null && _marginFace[seed]) {
                 margin = null;
             }
             var reached = new bool[selected.Length];
@@ -565,10 +565,23 @@ namespace Iroca {
                 return null;
             }
             int home = SampleRegion(zone, w, h);
-            if (home > 0 && _background[home]) {
+            if (home > 0 && _marginFace[home]) {
                 return null;
             }
             return _background;
+        }
+
+        // つまみで広げるときに足さない領域の印(skipBackground が null なら null)。余白の地と、余白とひと続きの面の中の、押した素材(clicked)でない所。後の方は、余白と同じ白の布のしわかもしれず、
+        // 足すと、布の地を残してしわだけを塗る。
+        private bool[] SkipWhenWidening(bool[] skipBackground, bool[] clicked) {
+            if (skipBackground == null) {
+                return null;
+            }
+            var skip = (bool[])skipBackground.Clone();
+            for (int r = 1; r < skip.Length; r++) {
+                skip[r] |= _marginFace[r] && !IsWanted(clicked, r);
+            }
+            return skip;
         }
 
         // 色み (a, b) の、布の色み (clothA, clothB) と無彩を結ぶ線分からの距離。布の色に白い光が混ざった色は、この線分の上にある。

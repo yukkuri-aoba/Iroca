@@ -185,6 +185,12 @@ namespace Iroca {
             CheckEdgeOfOtherCloths(check);
             CheckPressBesideMargin(check);
             CheckUnseenFadeIntoWhite(check);
+            CheckFadeBesideWhiteCloth(check);
+            CheckPressFoldOnMargin(check);
+            CheckPressMeltedEdge(check);
+            CheckPressBesideOutline(check);
+            CheckSameClothMelted(check);
+            CheckMarginFades(check);
             CheckTwoWayRamp(check);
             CheckCloseColoredParts(check);
             CheckWeaveOfPaleCloth(check);
@@ -193,6 +199,12 @@ namespace Iroca {
             CheckVividNeighbor(check);
             CheckEdgeShare(check);
             CheckKnobReachesWhite(check);
+            CheckKnobSkipsFolds(check);
+            CheckSeamAboveFade(check);
+            CheckDarkClothOnBlackMargin(check);
+            CheckLightOnMarginColoredCloth(check);
+            CheckPressDeepShadeBesideOutline(check);
+            CheckFaintShadeOfPaintedColor(check);
             CheckWhiteBesideNavy(check);
             CheckNavyIsNotShade(check);
             CheckFlatColorsAgree(check);
@@ -1015,9 +1027,11 @@ namespace Iroca {
                     }
                     return picked;
                 }
-                MaterialMap.Tint through = map.TintRegions(Picked()), kept = map.TintRegions(Picked(), null, null, m.Background);
-                check(m.Background != null && m.Background[margin] && through != null && through.IsOn(margin) && through.IsOn(other), "余白へ消える色: 場面では、余白の印を渡さないと、余白と、その先の淡い部品まで升になる");
-                check(kept == null || (!kept.IsOn(margin) && !kept.IsOn(other)), "余白へ消える色: 余白も、余白を伝った先の部品も、升にしない");
+                MaterialMap.Tint through = MaterialMap.Build(m).TintRegions(Picked()), pressed = map.TintRegions(Picked()), kept = map.TintRegions(Picked(), null, null, m.Background);
+                check(m.Background != null && m.Background[margin] && through != null && through.IsOn(margin) && through.IsOn(other), "余白へ消える色: 場面では、余白の無い絵とみなすと、余白と、その先の淡い部品まで升になる");
+                foreach (MaterialMap.Tint tint in new[] { kept, pressed }) {
+                    check(tint == null || (!tint.IsOn(margin) && !tint.IsOn(other)), $"余白へ消える色: 余白も、余白を伝った先の部品も、升にしない(余白とひと続きの布を{(tint == kept ? "押していない" : "押した")}とき)");
+                }
             }
         }
 
@@ -1269,6 +1283,193 @@ namespace Iroca {
             check(margin.r == 255 && margin.g == 255 && margin.b == 255, $"見えない差で白へ消える布: 純白の余白は変えない({margin.r},{margin.g},{margin.b})");
         }
 
+        // 白い余白の上に、下の端が 1 階調ずつ余白へ消える水色のリボンと、淡い青の陰が余白から 1 階調ずつ続く白い服を、離して置く。リボンを黄色へ塗ったとき、白へ消える途中に水色が残らず、
+        // 余白を伝った先の服の陰(リボンの白い端とちょうど同じ色の、ごく淡い平らな所も)は変わらない(リボンの端も服の陰も、余白とひと続きの面に入る)。右端の暗い縞は、地を余白と見分けるための、輪郭のはっきりした部品。
+        private static unsafe void CheckFadeBesideWhiteCloth(Action<bool, string> check) {
+            const int W = 360, H = 320;
+            Color32 white = new Color32(255, 255, 255, 255), blue = new Color32(197, 227, 255, 255), shade = new Color32(232, 242, 252, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                int faint = Math.Min(Math.Min(x - 270, 319 - x), Math.Min(y - 200, 259 - y));      // 服のごく淡い陰(余白と 3 階調だけ違う、平らな所)
+                bool ribbon = x >= 40 && x < 100 && y >= 30 && y < 300;
+                float deep = Mathf.Clamp01(1f - Mathf.Sqrt((x - 220f) * (x - 220f) + (y - 160f) * (y - 160f)) / 90f);
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : ribbon ? Color32.Lerp(blue, white, Mathf.Clamp01((y - 90) / 180f))
+                    : faint >= 4 ? new Color32(252, 253, 255, 255) : faint >= 2 ? new Color32(253, 253, 255, 255) : faint >= 0 ? new Color32(254, 254, 255, 255) : Color32.Lerp(white, shade, deep);
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                int shadow = m.Labels[230 * W + 295];
+                check(m.Background != null && m.Background[m.Labels[2 * W + 2]] && !m.Background[shadow] && m.BackgroundFace[shadow], "余白へ消えるリボン: 場面では、白い地は余白で、服のごく淡い陰は、余白とひと続きの面の中");
+            }
+            ColorZone zone = PressAt(px, W, H, 70, 60);
+            zone.targetColor = new Color(254f / 255f, 226f / 255f, 140f / 255f);
+            Color32[] painted = PaintByMaterial(px, W, H, zone);
+            int left = 0, moved = 0;
+            for (int y = 32; y < 298; y++) {
+                Color32 was = px[y * W + 70], now = painted[y * W + 70];
+                left = was.b - was.r >= 6 ? Math.Max(left, now.b - now.r) : left;
+            }
+            for (int y = 60; y < 260; y++) {
+                for (int x = 125; x < 320; x++) {
+                    Color32 was = px[y * W + x], now = painted[y * W + x];
+                    moved = Math.Max(moved, Math.Max(Math.Abs(was.r - now.r), Math.Max(Math.Abs(was.g - now.g), Math.Abs(was.b - now.b))));
+                }
+            }
+            check(painted[60 * W + 70].b < 160 && left <= 2, $"余白へ消えるリボン: 白へ消える途中に元の水色が残らない(残った青み {left} 階調)");
+            check(moved <= 2, $"余白へ消えるリボン: 余白を伝った先の、白い服の淡い陰は変えない(変わった {moved} 階調)");
+            zone = PressAt(px, W, H, 70, 60);
+            zone.targetColor = new Color(0.16f, 0.16f, 0.17f);
+            painted = PaintByMaterial(px, W, H, zone);
+            int step = 0;
+            for (int y = 32; y < 297; y++) {
+                Color32 one = painted[y * W + 70], two = painted[(y + 1) * W + 70];
+                step = Math.Max(step, Math.Max(Math.Abs(one.r - two.r), Math.Max(Math.Abs(one.g - two.g), Math.Abs(one.b - two.b))));
+            }
+            check(painted[60 * W + 70].b < 80 && step <= 24, $"余白へ消えるリボン: 黒く塗っても、白へ消える端が切り立たない(隣との最大の段 {step} 階調)");
+        }
+
+        // 余白とほとんど同じ白(しわだけが 1 階調ずつ濃くなる)の布と、もっと広いクリーム色の布。しわの端の、余白より 3 階調だけ暗い画素を押したら、白い布の地も塗り(しわだけが帯になって残らない)、
+        // クリーム色の布は塗らない。
+        private static unsafe void CheckPressFoldOnMargin(Action<bool, string> check) {
+            const int W = 360, H = 320;
+            Color32 white = new Color32(255, 255, 255, 255), fold = new Color32(232, 226, 218, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                float deep = x >= 40 && x < 310 ? Mathf.Clamp01(1f - Math.Abs(y - 50) / 38f) : 0f;
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255)
+                    : x >= 20 && x < 310 && y >= 110 && y < 310 ? new Color32(247, 238, 223, 255) : Color32.Lerp(white, fold, deep);
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                check(m.Background != null && m.Background[m.Labels[2 * W + 2]], "余白と同じ白の布のしわの端を押す: 場面では、白い地は余白");
+            }
+            int press = 0;
+            while (px[press * W + 180].r != 252) {
+                press++;
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 180, press));
+            Color32 ground = painted[100 * W + 180], dark = painted[50 * W + 180], cream = painted[260 * W + 180];
+            check(ground.r < 200 && dark.r < 200, $"余白と同じ白の布のしわの端を押す: 地もしわも塗る(地 {ground.r},{ground.g},{ground.b}・しわ {dark.r},{dark.g},{dark.b})");
+            check(cream.r == 247 && cream.b == 223, $"余白と同じ白の布のしわの端を押す: 離れたクリーム色の布は塗らない({cream.r},{cream.g},{cream.b})");
+        }
+
+        // 白い余白の上に、縁だけが 1 階調ずつ白へにじんだクリーム色の布(左の辺だけ。ほかの辺ははっきりした輪郭)。にじんだ所のどの画素を押しても、すぐ隣が布なら布を塗り、余白は塗らない。
+        private static void CheckPressMeltedEdge(Action<bool, string> check) {
+            const int N = 160;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                byte melted = (byte)(255 - Mathf.Clamp(x - 45, 0, 4));
+                px[i] = y < 40 || y >= 120 || x >= 130 ? new Color32(255, 255, 255, 255) : x < 50 ? new Color32(melted, melted, melted, 255) : new Color32(236, 220, 200, 255);
+            }
+            foreach (int x in new[] { 48, 49 }) {
+                Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, x, 80));
+                check(painted[80 * N + 90].r != 236 && painted[10 * N + 10].r == 255, $"余白へにじんだ縁: {px[80 * N + x].r} の画素を押すと、余白でなく布を塗る(布 {painted[80 * N + 90].r}・余白 {painted[10 * N + 10].r})");
+            }
+        }
+
+        // 下の端が 1 階調ずつ白い余白へ消える水色のリボンの、横の辺に黒い輪郭線がある。輪郭線のすぐ隣の、リボンの濃い所(余白と見分けられないほど淡くはない所)のどこを押しても、
+        // リボンを塗り、輪郭線は塗らない。輪郭線の隣の 1 列は、線が少しにじんで暗い(芯の無い細い領域)。
+        private static void CheckPressBesideOutline(Action<bool, string> check) {
+            const int W = 240, H = 320;
+            Color32 white = new Color32(255, 255, 255, 255), blue = new Color32(172, 217, 254, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                bool rows = y >= 30 && y < 300;
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : rows && x >= 36 && x < 40 ? new Color32(20, 20, 24, 255)
+                    : rows && x >= 40 && x < 120 ? Color32.Lerp(x == 40 ? new Color32(164, 207, 242, 255) : blue, white, Mathf.Clamp01((y - 60) / 220f)) : white;
+            }
+            int missed = 0;
+            for (int y = 40; y < 160; y += 6) {
+                Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 40 + y / 6 % 2, y));
+                missed += painted[y * W + 80].r == px[y * W + 80].r || painted[y * W + 37].r != 20 ? 1 : 0;
+            }
+            check(missed == 0, $"余白へ消えるリボン: 輪郭線のすぐ隣を押しても、輪郭線でなくリボンを塗る(違った所 {missed})");
+        }
+
+        // 白い余白の上に、生成りの広い布と、同じ淡い生成り(1 階調の織り目つき)の布 2 枚を離して置く。淡い布の 1 枚は輪郭がはっきりしていて、もう 1 枚は縁が 1 階調ずつ余白へにじむ。
+        // 生成りの布を押して黒く塗ったとき、淡い布は 2 枚とも同じように塗る(縁のにじみ方だけで、同じ色の布の扱いを変えない)。にじむ方も、織り目がまだらにならず、にじんだ縁は切り立たない。
+        // にじみの幅と布の大きさを 2 倍にしても同じ。輪郭のはっきりした方がにじむ方より狭いときも、はっきりした方は塗る(にじむ方の広さに負けて外れない)。
+        private static unsafe void CheckSameClothMelted(Action<bool, string> check) {
+            foreach ((int scale, int right, string scene) in new[] { (1, 320, "1 倍"), (2, 320, "2 倍"), (1, 200, "にじむ方が広い") }) {
+                int n = 600 * scale;
+                Color32 white = new Color32(255, 255, 255, 255);
+                var px = new Color32[n * n];
+                for (int i = 0; i < px.Length; i++) {
+                    int x = i % n / scale, y = i / n / scale, weave = (i % n / 2 + i / n / 2) % 2;
+                    float inner = Math.Min(Math.Min(i % n - 340 * scale, 560 * scale - 1 - i % n), Math.Min(i / n - 320 * scale, 460 * scale - 1 - i / n)) / (11f * scale);
+                    var pale = new Color32((byte)(252 - weave), (byte)(249 - weave), (byte)(244 - weave), 255);
+                    px[i] = x >= 575 && x < 595 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x >= 50 && x < 550 && y >= 30 && y < 280 ? new Color32(247, 238, 226, 255)
+                        : x >= 30 && x < right && y >= 320 && y < 460 ? pale : Color32.Lerp(white, inner >= 1f ? pale : new Color32(252, 249, 244, 255), inner);
+                }
+                fixed (Color32* p = px) {
+                    using RegionMap m = RegionMap.Build(p, n, n, RegionMapSettings.Default);
+                    int inside = m.Labels[(390 * n + 450) * scale];
+                    check(m.Background != null && m.Background[m.Labels[2 * n + 2]] && !m.Background[inside] && m.BackgroundFace[inside] && m.Regions[inside].Area > 20000 * scale * scale, $"同じ色の布の縁のにじみ({scene}): 場面では、白い地は余白で、縁のにじむ布は、余白でなく、余白とひと続きの面の中");
+                }
+                ColorZone zone = PressAt(px, n, n, 300 * scale, 100 * scale);
+                zone.targetColor = new Color(0.16f, 0.16f, 0.17f);
+                Color32[] painted = PaintByMaterial(px, n, n, zone);
+                (int dark, int light) Tones(int x, int y) {
+                    int dark = 255, light = 0;
+                    for (int k = 0; k < 16; k++) {
+                        int g = painted[(y * scale + k / 4) * n + x * scale + k % 4 * 2].g;
+                        dark = Math.Min(dark, g);
+                        light = Math.Max(light, g);
+                    }
+                    return (dark, light);
+                }
+                var sharp = Tones(160, 390);
+                var melted = Tones(450, 390);
+                check(sharp.light < 120, $"同じ色の布の縁のにじみ({scene}): 縁がはっきりした布を塗る({sharp.dark}〜{sharp.light})");
+                if (right < 320) {
+                    continue;
+                }
+                check(Math.Abs(sharp.dark - melted.dark) <= 4 && Math.Abs(sharp.light - melted.light) <= 4, $"同じ色の布の縁のにじみ({scene}): 縁がはっきりした布 {sharp.dark}〜{sharp.light} と、縁が余白へにじむ布 {melted.dark}〜{melted.light} を同じように塗る");
+                int step = 0;
+                for (int x = 330 * scale; x < 360 * scale; x++) {
+                    step = Math.Max(step, Math.Abs(painted[390 * scale * n + x].g - painted[390 * scale * n + x + 1].g));
+                }
+                check(step <= 100, $"同じ色の布の縁のにじみ({scene}): にじんだ縁が切り立たない(隣との最大の段 {step} 階調)");
+            }
+        }
+
+        // 余白との境の薄め方。白い余白の上に、周りの全部が 1 階調ずつ余白へ消える淡い青の丸と、同じ青の広い布を置く。
+        // 青を黒く塗ったとき、丸のいちばん濃い所も、布と同じくらい濃く塗る(島全体を薄くしない)。
+        // 余白を押して黒く塗ったとき、丸の青い所へ続く境が切り立たない。
+        private static unsafe void CheckMarginFades(Action<bool, string> check) {
+            const int W = 460, H = 460;
+            Color32 white = new Color32(255, 255, 255, 255), blue = new Color32(235, 246, 255, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                float spot = Mathf.Clamp01((80f - Mathf.Sqrt((x - 110f) * (x - 110f) + (y - 110f) * (y - 110f))) / 20f);
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x >= 230 && x < 400 && y >= 40 && y < 200 ? blue
+                    : Color32.Lerp(white, blue, spot);
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                check(m.Background != null && m.Background[m.Labels[2 * W + 2]] && !m.Background[m.Labels[110 * W + 110]], "余白との境の薄め方: 場面では、白い地は余白で、丸は余白でない");
+            }
+            Color32[] Black(int x, int y) {
+                ColorZone zone = PressAt(px, W, H, x, y);
+                zone.targetColor = new Color(0.16f, 0.16f, 0.17f);
+                return PaintByMaterial(px, W, H, zone);
+            }
+            Color32[] painted = Black(315, 120);
+            check(painted[120 * W + 315].b < 80 && painted[110 * W + 110].b < 100, $"余白へ消える丸: いちばん濃い所は、同じ色の布と同じくらい濃く塗る(布 {painted[120 * W + 315].b}・丸 {painted[110 * W + 110].b})");
+            painted = Black(10, 225);
+            int step = 0;
+            for (int x = 20; x < 108; x++) {
+                Color32 one = painted[110 * W + x], two = painted[110 * W + x + 1];
+                step = Math.Max(step, Math.Max(Math.Abs(one.r - two.r), Math.Max(Math.Abs(one.g - two.g), Math.Abs(one.b - two.b))));
+            }
+            check(painted[225 * W + 10].b < 80 && step <= 40, $"余白を押す: 余白へ消える丸との境が切り立たない(隣との最大の段 {step} 階調)");
+        }
+
         // 色が横と縦の 2 方向に 1 階調ずつ変わる面(広い面が無く、どの色も 2 色を結ぶ線に乗らない)。塗り終えた所に、元に無い段(領域の形の階段)を作らない。
         private static void CheckTwoWayRamp(Action<bool, string> check) {
             const int N = 256;
@@ -1487,6 +1688,122 @@ namespace Iroca {
                 sel[cloth] = true;
                 map.AgreeOnFlatColors(sel, new bool[sel.Length], new[] { 0 }, map.Faces.FaceOfRegion, null);
                 check(sel[cloth] && sel[small] && !sel[margin], "余白は数えない: 余白と同じ白の布を、余白の広さで外さない(同じ白の狭い布は足し、余白は塗らない)");
+            }
+        }
+
+        // 黒い余白の上に、縁が数画素ぼけた暗い布と、縁取りのある黒い部品。布を押したら布だけを塗り、余白と、離れた黒い部品は塗らない(余白は布の影ではない)。
+        private static unsafe void CheckDarkClothOnBlackMargin(Action<bool, string> check) {
+            const int N = 420;
+            foreach (Color32 cloth in new[] { new Color32(60, 60, 70, 255), new Color32(30, 30, 36, 255), new Color32(45, 40, 40, 255) }) {
+                var px = new Color32[N * N];
+                for (int i = 0; i < px.Length; i++) {
+                    int x = i % N, y = i / N;
+                    float inner = Math.Min(Math.Min(x - 60, 249 - x), Math.Min(y - 60, 299 - y)) + 0.5f;
+                    bool box = x >= 300 && x < 390 && y >= 80 && y < 200, frame = box && (x < 304 || x >= 386 || y < 84 || y >= 196);
+                    px[i] = x >= 396 && x < 416 && y % 8 < 4 && y >= 8 ? new Color32(200, 90, 40, 255) : frame ? new Color32(150, 60, 60, 255) : box ? new Color32(0, 0, 0, 255)
+                        : Color32.Lerp(new Color32(0, 0, 0, 255), cloth, 1f / (1f + Mathf.Exp(-1.7f * inner / 3.5f)));
+                }
+                fixed (Color32* p = px) {
+                    using RegionMap m = RegionMap.Build(p, N, N, RegionMapSettings.Default);
+                    check(m.Background != null && m.Background[m.Labels[2 * N + 2]], $"黒い余白へぼけた暗い布({cloth.r}): 場面では、黒い地は余白");
+                }
+                Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, 155, 180));
+                check(painted[180 * N + 155].b != cloth.b && painted[10 * N + 10].b == 0 && painted[140 * N + 345].b == 0, $"黒い余白へぼけた暗い布({cloth.r}): 布だけを塗る(余白 {painted[10 * N + 10].b}・離れた黒い部品 {painted[140 * N + 345].b})");
+            }
+        }
+
+        // 余白と同じ紺の布に、はっきりした縁の、同じ色の明るい面(面の向きの違い)が載っている。明るい面を押したら、紺の所も同じ布として塗る(余白を影とみなさないのは、ぼけてつながる影の判定だけ)。
+        private static void CheckLightOnMarginColoredCloth(Action<bool, string> check) {
+            const int N = 360;
+            Color32 navy = new Color32(40, 50, 100, 255);
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                px[i] = x >= N - 28 && x < N - 6 && y % 8 < 4 && y >= 8 ? new Color32(200, 90, 40, 255) : x >= 80 && x < 240 && y >= 100 && y < 260 ? new Color32(70, 88, 175, 255) : navy;
+            }
+            Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, 160, 180));
+            check(painted[180 * N + 160].b != 175 && painted[40 * N + 160].b != 100, $"余白と同じ紺の布の明るい面を押す: 紺の所も塗る(明るい面 {painted[180 * N + 160].b}・紺 {painted[40 * N + 160].b})");
+        }
+
+        // 白い余白と同じ白の布の、1 階調ずつ濃くなった先の、広くて平らな陰に、黒い輪郭線がある。輪郭線のすぐ隣の陰を押したら、輪郭線でなく、陰と、余白と同じ白の布を塗る。
+        private static void CheckPressDeepShadeBesideOutline(Action<bool, string> check) {
+            const int N = 400;
+            var px = new Color32[N * N];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % N, y = i / N;
+                byte tone = (byte)(255 - Mathf.Clamp(Math.Min(Math.Min(x - 40, 340 - x), Math.Min(y - 40, 360 - y)) / 2, 0, 22));
+                px[i] = x >= N - 28 && x < N - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x >= 200 && x < 204 && y >= 120 && y < 280 ? new Color32(20, 20, 24, 255) : new Color32(tone, tone, tone, 255);
+            }
+            Color32[] painted = PaintByMaterial(px, N, N, PressAt(px, N, N, 205, 200));
+            check(painted[200 * N + 150].b != 233 && painted[200 * N + 201].b == 24, $"白い布の濃い陰の、輪郭線のすぐ隣を押す: 陰を塗り、輪郭線は塗らない(陰 {painted[200 * N + 150].b}・輪郭線 {painted[200 * N + 201].b})");
+        }
+
+        // 白い余白の上に、淡い青の布と、ほとんど白の小さな布、余白から 1 階調ずつ続く白い服の、それと同じ色の淡い陰。青を押して、小さな布も一緒に塗れたとき、服の陰は塗らない(白い服に、まだらな色が付かない)。
+        private static unsafe void CheckFaintShadeOfPaintedColor(Action<bool, string> check) {
+            const int W = 420, H = 320;
+            Color32 white = new Color32(255, 255, 255, 255), pale = new Color32(251, 253, 255, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W, shade = Math.Min(Math.Min(x - 300, 353 - x), Math.Min(y - 60, 113 - y));
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x >= 30 && x < 250 && y >= 30 && y < 200 ? new Color32(238, 247, 255, 255)
+                    : x >= 30 && x < 90 && y >= 230 && y < 290 ? pale : shade >= 0 ? new Color32((byte)(255 - Math.Min(4, shade / 2 + 1)), (byte)(255 - Math.Min(2, shade / 2 + 1)), 255, 255) : white;
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                int shadow = m.Labels[86 * W + 326];
+                check(m.Background != null && m.Background[m.Labels[2 * W + 2]] && !m.Background[shadow] && m.BackgroundFace[shadow], "塗った布と同じ色の、白い服の淡い陰: 場面では、陰は、余白でなく、余白とひと続きの面の中");
+            }
+            Color32[] painted = PaintByMaterial(px, W, H, PressAt(px, W, H, 140, 110));
+            check(painted[260 * W + 60].g != 253, $"塗った布と同じ色の、白い服の淡い陰: 場面では、同じ色の小さな布は塗られる({painted[260 * W + 60].g})");
+            check(painted[86 * W + 326].r == 251, $"塗った布と同じ色の、白い服の淡い陰: 陰は塗らない({painted[86 * W + 326].r})");
+        }
+
+        // 白い余白から水色へ、水色から青緑へと、1 階調ずつ続く帯。水色を押して黒く塗ったとき、余白から離れた青緑との境も、切り立たない(上下を反転しても)。
+        private static void CheckSeamAboveFade(Action<bool, string> check) {
+            const int W = 300, H = 560;
+            Color32 white = new Color32(255, 255, 255, 255), sky = new Color32(197, 227, 255, 255), teal = new Color32(172, 227, 235, 255);
+            foreach (bool flip in new[] { false, true }) {
+                var px = new Color32[W * H];
+                for (int i = 0; i < px.Length; i++) {
+                    int x = i % W, y = flip ? H - 1 - i / W : i / W;
+                    px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x < 40 || x >= 240 || y < 30 || y >= 530 ? white
+                        : y < 88 ? Color32.Lerp(white, sky, (y - 30) / 58f) : Color32.Lerp(sky, teal, Mathf.Clamp01((y - 288) / 25f));
+                }
+                int Row(int y) => flip ? H - 1 - y : y;
+                ColorZone zone = PressAt(px, W, H, 140, Row(190));
+                zone.targetColor = new Color(0.16f, 0.16f, 0.17f);
+                Color32[] painted = PaintByMaterial(px, W, H, zone);
+                int step = 0;
+                for (int y = 240; y < 360; y++) {
+                    Color32 one = painted[Row(y) * W + 140], two = painted[Row(y + 1) * W + 140];
+                    step = Math.Max(step, Math.Max(Math.Abs(one.r - two.r), Math.Max(Math.Abs(one.g - two.g), Math.Abs(one.b - two.b))));
+                }
+                check(painted[Row(190) * W + 140].b < 80 && step <= 24, $"余白へ消える帯の先の、別の色との境が切り立たない({(flip ? "上下反転" : "そのまま")}・隣との最大の段 {step} 階調)");
+            }
+        }
+
+        // 白い余白の上に、余白と同じ白の服(しわだけが 1 階調ずつ濃くなる)と、縁が数画素ぼけたクリーム色の布。クリーム色を押してつまみを上げると、余白の白の素材も足されるが、服のしわだけを選ばない
+        // (服の地は余白と見分けられず、白のまま残る)。離れた所に、しわと同じ灰色の、輪郭のはっきりした部品があっても同じ。
+        private static unsafe void CheckKnobSkipsFolds(Action<bool, string> check) {
+            const int W = 640, H = 360;
+            Color32 white = new Color32(255, 255, 255, 255), cream = new Color32(247, 238, 226, 255), fold = new Color32(238, 238, 238, 255);
+            var px = new Color32[W * H];
+            for (int i = 0; i < px.Length; i++) {
+                int x = i % W, y = i / W;
+                float deep = x >= 40 && x < 310 ? Mathf.Clamp01(1f - Math.Abs(y - 50) / 30f) : 0f, inner = Math.Min(Math.Min(x - 30, 309 - x), Math.Min(y - 120, 339 - y)) / 5f;
+                px[i] = x >= W - 28 && x < W - 6 && y % 8 < 4 && y >= 8 ? new Color32(60, 60, 60, 255) : x >= 340 && x < 600 && y >= 140 && y < 280 ? new Color32(245, 245, 245, 255)
+                    : inner > 0f ? Color32.Lerp(white, cream, inner) : Color32.Lerp(white, fold, deep);
+            }
+            fixed (Color32* p = px) {
+                using RegionMap m = RegionMap.Build(p, W, H, RegionMapSettings.Default);
+                var map = MaterialMap.Build(m, m.Background);
+                int home = m.Labels[230 * W + 170], dark = m.Labels[50 * W + 170], ground = m.Labels[2 * W + 2], gray = m.Labels[210 * W + 470];
+                ColorZone zone = PressAt(px, W, H, 170, 230);
+                MaterialMap.Unwidened held = null;
+                zone.tolerance = Mathf.Min(1f, ZonesJsonDefaults.Tolerance * 5f);
+                bool[] selected = map.SelectedRegions(zone, W, H, ref held);
+                check(m.Background != null && m.Background[ground] && !m.Background[dark] && m.BackgroundFace[dark] && held.Extra != null && held.Extra[map.MaterialOfRegion[dark]], "つまみと白い服のしわ: 場面では、しわは余白とひと続きの面の中で、つまみで余白の素材が足される");
+                check(selected[home] && selected[gray] && !selected[dark] && !selected[ground], "つまみと白い服のしわ: 服の地を残して、しわだけを選ばない");
             }
         }
 
