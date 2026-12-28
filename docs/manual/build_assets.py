@@ -140,9 +140,9 @@ SHOTS = [
     ("processing", "n_processing.png", (4, 474, 400, 832), None),
     ("mask-section", "n_mask_full.png", (4, 552, 400, 776), None),
     ("presets", "n_presets.png", (4, 556, 400, 772), None),
-    ("preview-compare", "n_split.png", (424, 70, 1400, 950), None),
-    ("preview-diff", "n_diff.png", (406, 70, 1025, 950), None),
-    ("preview-candidates", "n_candidates.png", (424, 70, 1400, 985), None),
+    ("preview-compare", "n_split.png", (424, 95, 1400, 950), None),
+    ("preview-diff", "n_diff.png", (406, 95, 1025, 950), None),
+    ("preview-candidates", "n_candidates.png", (424, 95, 1400, 985), None),
     ("preview-expand", "n_expand.png", None, 1100),
     ("mask-window", "n_brush.png", None, None),
     # 右クリックメニュー（動画の録画から切り出したコマ。メニューは別ウィンドウなので背面のままでは撮れない）
