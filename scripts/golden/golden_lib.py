@@ -199,6 +199,14 @@ def _csproj_unity_defaults() -> tuple[str, str, str]:
     return prop("UnityVersion"), prop("UnityManaged"), m.group(1).strip()
 
 
+def unity_dll() -> Path:
+    """Harness が参照する Unity CoreModule DLL の場所（既定値は Harness.csproj。環境変数 UnityVersion / UnityManaged で上書き可）。"""
+    default_version, managed_template, dll_rel = _csproj_unity_defaults()
+    version = os.environ.get("UnityVersion", default_version)
+    managed = os.environ.get("UnityManaged", managed_template.replace("$(UnityVersion)", version))
+    return Path(managed) / dll_rel.replace("\\", "/")
+
+
 def unity_dll_missing() -> str | None:
     """Harness が参照する Unity CoreModule DLL が無ければそのパスを返す（環境不備 = skip 対象）。
 
@@ -207,11 +215,7 @@ def unity_dll_missing() -> str | None:
     テスト側で区別できる — 過去に DLL 名の陳腐化で実 C# を走らせないまま
     テストが緑に見えるサイレント skip 事故が起きている。
     """
-    default_version, managed_template, dll_rel = _csproj_unity_defaults()
-    version = os.environ.get("UnityVersion", default_version)
-    managed = os.environ.get("UnityManaged",
-                             managed_template.replace("$(UnityVersion)", version))
-    dll = Path(managed) / dll_rel.replace("\\", "/")
+    dll = unity_dll()
     return None if dll.exists() else str(dll)
 
 
@@ -276,11 +280,15 @@ def _zone_json(z: dict) -> dict:
 
 def run_csharp(rgba: np.ndarray, z: dict, s: dict, work: Path, env: dict | None = None,
                selection: str | None = MATERIAL) -> np.ndarray:
-    """C# Harness を 1 ゾーン・除外なしで走らせ、出力 RGBA を返す。env は環境変数の追加分。selection は harness_env。"""
+    """C# Harness を 1 ゾーン・除外なしで走らせ、出力 RGBA を返す。env は環境変数の追加分。selection は harness_env。
+
+    rgba と戻り値は上の行から並ぶ配列（PNG と同じ）。製品は画素を下の行から並べて持つので、ハーネスへは上下を入れ替えて渡す。
+    2026-12-29 まではそのまま渡していて、上下対称の絵で Unity の出力と 4 画素違っていた（同点を走査の順で決める所が鏡写しになる）。
+    """
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     in_raw, mask_raw, out_raw, zj = work / "in.raw", work / "mask.raw", work / "out.raw", work / "z.json"
-    write_raw(in_raw, rgba)
+    write_raw(in_raw, np.flipud(rgba))
     write_raw(mask_raw, np.zeros(rgba.shape[:2], np.uint8))  # 全 0 = 除外なし
     zj.write_text(json.dumps({"zones": [_zone_json(z)], "settings": s}, ensure_ascii=False),
                   encoding="utf-8")
@@ -290,7 +298,7 @@ def run_csharp(rgba: np.ndarray, z: dict, s: dict, work: Path, env: dict | None 
         timeout=RUN_TIMEOUT_S, env=harness_env(selection, env))
     if r.returncode != 0:
         raise RuntimeError(f"Harness 実行失敗: {r.stderr}\n{r.stdout}")
-    return read_raw_rgba(out_raw)
+    return np.flipud(read_raw_rgba(out_raw))
 
 
 def output_hash(arr: np.ndarray) -> str:

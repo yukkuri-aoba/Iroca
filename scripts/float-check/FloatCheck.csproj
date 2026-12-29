@@ -1,0 +1,32 @@
+<!--
+  Code/Core の float の式が、途中の結果を丸めないまま次の演算・比較・引数・ローカル変数へ渡していないかの検査。
+  Unity 2022.3 の Mono は float の式の途中を倍精度のまま次へ渡し、.NET(テストのハーネス)は 1 演算ごとに float へ丸める。
+  同じソースでも、同点やしきい値ちょうどの判定が割れて、テストが見ている絵と利用者の絵が変わる。決まりと直し方は
+  docs/testing-architecture.md の「Unity とハーネスの計算を 1 ビットまでそろえる」。
+  解析は .NET SDK に入っている Roslyn で行う(パッケージの取得は要らない)。中間物は %TEMP%\iroca-float-check に置く。
+-->
+<Project>
+  <PropertyGroup>
+    <CheckScratch>$([System.IO.Path]::Combine($([System.IO.Path]::GetTempPath()), 'iroca-float-check'))</CheckScratch>
+    <BaseIntermediateOutputPath>$(CheckScratch)\obj\</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$(CheckScratch)\obj\</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Iroca.FloatCheck</RootNamespace>
+    <AssemblyName>FloatCheck</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(CheckScratch)\bin\</OutputPath>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="FloatCheck.cs" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

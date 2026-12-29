@@ -2,6 +2,7 @@
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEditor.Compilation;
 using UnityEngine;
@@ -41,9 +42,45 @@ namespace Iroca.EditorTests {
                     RuntimeParityProbe.RunDeep(deep, Path.Combine(outRoot, "deep_" + tag + ".txt"), info);
                     return;
                 }
-                RuntimeParityProbe.RunAll(cases, Path.Combine(outRoot, tag), info, msg => Debug.Log("[rt-parity] " + msg));
+                // コアを別にコンパイルした DLL(IROCA_RT_PARITY_ASSEMBLIES。; 区切り)があれば、それを読み込んで Mono の上で回す。
+                // 1 つなら突き合わせ(作業ツリーと違う版を測れる)、2 つ以上なら速さの交互の比較。
+                string assemblies = Environment.GetEnvironmentVariable("IROCA_RT_PARITY_ASSEMBLIES");
+                if (!string.IsNullOrEmpty(assemblies)) {
+                    RunAssemblies(assemblies.Split(';'), cases, Path.Combine(outRoot, tag), info);
+                    return;
+                }
+                RuntimeParityProbe.RunAll(cases, Path.Combine(outRoot, tag), info, msg => Debug.Log("[rt-parity] " + msg), Brief);
             } finally {
                 CoreParallelism.Override = saved;
+            }
+        }
+
+        // 出力のハッシュと自動調整の結果だけを書くか(件数を増やすとき)。
+        static bool Brief => Environment.GetEnvironmentVariable("IROCA_RT_PARITY_BRIEF") == "1";
+
+        static void RunAssemblies(string[] paths, string cases, string outDir, string info) {
+            Type Probe(string path) => System.Reflection.Assembly.LoadFrom(path).GetType("Iroca.EditorTests.RuntimeParityProbe", true);
+            const BindingFlags Statics = BindingFlags.Static | BindingFlags.NonPublic;
+            Action<string> log = msg => Debug.Log("[rt-parity] " + msg);
+            if (paths.Length == 1) {
+                Probe(paths[0]).GetMethod("RunAll", Statics).Invoke(null, new object[] { cases, outDir, info + " " + Path.GetFileName(paths[0]), log, Brief });
+                return;
+            }
+            int rounds = int.Parse(Environment.GetEnvironmentVariable("IROCA_RT_PARITY_ROUNDS") ?? "3");
+            var bench = Array.ConvertAll(paths, p => Probe(p).GetMethod("BenchCase", Statics));
+            Directory.CreateDirectory(outDir);
+            string file = Path.Combine(outDir, "bench.tsv");
+            File.WriteAllText(file, "case\tround\tversion\tstep\tms\thash\n");
+            foreach (string line in File.ReadAllLines(cases)) {
+                for (int round = 0; round < rounds; round++) {
+                    for (int k = 0; k < paths.Length; k++) {
+                        int v = round % 2 == 0 ? k : paths.Length - 1 - k;     // 順も入れ替える
+                        string rows = (string)bench[v].Invoke(null, new object[] { line });
+                        foreach (string row in rows.Split('\n')) {
+                            File.AppendAllText(file, $"{line.Split('\t')[1]}\t{round}\t{v}\t{row}\n");
+                        }
+                    }
+                }
             }
         }
     }

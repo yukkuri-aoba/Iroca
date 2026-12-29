@@ -19,13 +19,12 @@ namespace Iroca.EditorTests {
     /// 製品側の経路は <see cref="IrocaAutomation.RecolorWithZones"/>（ディスクの PNG を読み、
     /// ProcessPixelsArray を通して PNG を書く。ExportView と同じ手順）。
     ///
-    /// 判定は golden の CI と同じ許容（最大差 2・差のある画素 1% まで）。完全一致かどうかは
-    /// 結果レポート（IROCA_PARITY_REPORT が指すファイル）に件ごとに残す。
+    /// 判定は完全一致。コアの float の式は 1 演算ごとに (float) で丸めてあり（scripts/source_checks/test_float_rounding.py）、
+    /// 1 画素でも違えば、実物の絵では判定が割れて大きな違いになりうる。以前は最大差 2・1% まで許していて、2026-12-29 に
+    /// 実物の絵の 6,000 画素の違いが見つかるまで、4 件のわずかな違いを「許容の中」として通していた。
+    /// 件ごとの結果は、結果レポート（IROCA_PARITY_REPORT が指すファイル）にも残す。
     /// </summary>
     public class RuntimeParityTests {
-        private const int MaxAbsDiff = 2;
-        private const double MaxDiffFrac = 0.01;
-
         private static string Repo => Environment.GetEnvironmentVariable("IROCA_REPO");
         private static string GoldenDir => Path.Combine(Repo ?? "", "scripts", "golden");
 
@@ -102,10 +101,9 @@ namespace Iroca.EditorTests {
                     maxDiff = d;
                 }
             }
-            double frac = diffPx / (double)actual.Length;
             Report(reportName, maxDiff, diffPx, actual.Length);
-            Assert.IsTrue(maxDiff <= MaxAbsDiff && frac <= MaxDiffFrac,
-                $"{reportName}: Unity(Mono) とハーネス(net8) の出力が食い違います: 最大差 {maxDiff}、差のある画素 {diffPx}/{actual.Length} ({frac:P2})");
+            Assert.AreEqual(0, diffPx,
+                $"{reportName}: Unity(Mono) とハーネス(net8) の出力が食い違います: 最大差 {maxDiff}、差のある画素 {diffPx}/{actual.Length}");
         }
 
         private static Color32[] Decode(byte[] png, out int w, out int h) {

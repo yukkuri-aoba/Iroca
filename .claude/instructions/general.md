@@ -15,6 +15,7 @@
 - **1TBS** で書く。開き波かっこ `{` は行末に置き（名前空間・クラス・メソッドも同じ）、`} else {`・`} catch {`・`} finally {` のように閉じかっこと同じ行に続ける。
 - `if`・`else`・`for`・`foreach`・`while`・`do` の本体は、1 行でも波かっこで囲む（`if (x) return;` と書かない）。
 - 設定と確かめ方はリポジトリ直下の `.editorconfig`。
+- `Code/Core` と `Code/MaskSuggest/Ops` の float の式は、1 演算ごとに `(float)` で丸める（`(float)((float)(a * b) + c)`）。書かないと、Unity（Mono）とテスト（.NET）で判定が割れて、テストが見ている絵と利用者の絵が変わる。`Mathf.Lerp`・`Color.RGBToHSV`・`Color32.Lerp` の代わりに `FloatOps` を使う。`scripts/source_checks/test_float_rounding.py` が見つけ、`--fix` で書き足せる。
 
 ## UI 実装方針
 - 新しい操作要素（ボタン・スライダー・トグル・入力フィールドなど）には必ずツールチップを付け、操作の意味と効果が UI だけで伝わるようにする。既存要素の文言・レイアウトを変えるだけなら対象外。

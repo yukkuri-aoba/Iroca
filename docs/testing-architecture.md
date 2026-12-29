@@ -184,19 +184,52 @@ Unity は書き出すだけ（EditMode の `scripts/editor-tests/SamParityDumpTe
   デコーダを直に呼ぶ）、(3) 1 クリックの最終の提案（範囲・flood・ズームの有無・切り出しの矩形・切り出しの埋め込みと logits）、
   (4) 窓の 1 クリック目（`ZoneEdits` のスポイト → 塗り先 → `AutoTuneService` + 本物の推論 → 外す範囲を「ここは塗らない」へ →
   `PixelProcessor`）の調整後のゾーン・漏れの確かめ・外した範囲・塗った出力。サービスの内部は名前で読む（名前を変えたら直す）。
+- **選び方**: `--method`（既定は新しく作るゾーンの既定の material。classic は漏れの確かめまで比べる）。material の自動調整は画像を
+  正準の向きにそろえてから推論するので、下の「dec」の比べ方は classic の自動調整と提案だけでする。
 - **比べ方**: ハーネスを 2 つの世界で回す。「ort」= onnxruntime だけ（今の計測そのもの。`--sam-propose`・`oneshot.script` の
   スポイト → 塗り先 → 自動調整）、「dec」= 全体の埋め込みだけ Sentis のもの（`--sam-embedding`。デコーダ・切り出しは
   onnxruntime）。埋め込みの差（エンコーダ）と logits の差（デコーダ）を分け、前処理は Unity（Mono）が作ったエンコーダの入力を
   Python の onnxruntime に入れてハーネス（.NET）の埋め込みとビットで比べる。塗りの実行系（Mono ↔ .NET）の差は、Unity の調整後の
   ゾーンをハーネスで塗り直して Unity の出力と比べて分ける（対照: ハーネス自身の調整後のゾーンの塗り直しが `--script` の出力と一致）。
 - **合否の目安**: 最終の提案の IoU ≥ 0.99・flood とズームの判定と切り出しの矩形の一致・調整後の値の一致（差 ≤ 1e-5）・
-  外した範囲の一致。外れた件は report.md の表に「外れ」で出る（終了コードは Unity の失敗の数だけ。合否で落とさない）。
+  外した範囲の一致・塗った出力の完全一致。外れた件は report.md の表に「外れ」で出て、1 件でもあれば終了コードが 0 でなくなる。
 - 作業の置き場（埋め込み・logits・出力。19 テクスチャで数 GB）は相手の `%TEMP%\iroca-sam-parity\<label>` で、`run` の最後に消す。
 - 実測（2026-11-23、G83・Iris Xe。開発側 19 テクスチャ・提案 59 件・自動調整 36 件。993 秒のうち Unity 327 秒）: 前処理は 22/22 で
   ビット一致。全体の埋め込みの相対 L2 は中央値 2.6e-6・最大 6.6e-6（GPU・CPU とも）。最終の提案は 56/59 がビット一致・IoU の最小
   0.999988、flood・ズーム（8 件）・矩形の不一致 0。自動調整の調整後の値と外した範囲は 36/36 で一致。塗った出力は 10/36 だけ
   ビット一致だが、違いは全部が塗りの実行系（Mono ↔ .NET）の分で、推論の違いで変わった出力は 0。計測の数字は、この顔ぶれでは製品の
   推論の結果と同じ値になる。記録は dev_safe の `docs/sam-parity-2026-11-23.md`。
+
+### Unity とハーネスの計算を 1 ビットまでそろえる（2026-12-29〜）
+
+テスト・計測・視覚レビューはどれもハーネス（.NET）の出力を見る。製品は Unity（Mono）で動く。ソースは同じだが、Unity 2022.3 の
+Mono は float の式の途中を倍精度のまま次の演算へ渡し、.NET は 1 演算ごとに float へ丸める。色は整数なので、理屈の上で同点に
+なる比較・しきい値ちょうどの比較が多く、末尾の誤差が答えを決める所では、2 つの実行系が別の答えを出す。領域の地図のような上流で
+割れると、後の段の判定が続けて変わり、テストが見ている絵と利用者の絵が目に見えて違う。
+
+- **決まり**: `Code/Core` と `Code/MaskSuggest/Ops` の float の式は、1 演算ごとに `(float)` で丸める（明示の変換は Mono でも丸める。
+  .NET の結果は変わらない）。`Mathf.Lerp`・`Color.RGBToHSV`・`Color32.Lerp` のように中で演算を重ねる UnityEngine の関数は使わず、
+  `FloatOps` を使う。double の式は両方で同じなので、そのままでよい。
+- **見張り**は 4 つ。上ほど速く、いつも回る。
+
+| 見張り | 見る物 | いつ回るか |
+|---|---|---|
+| `scripts/source_checks/test_float_rounding.py`（`scripts/float-check`） | 丸めていない float の式が 0 件か（コンパイラの解析） | source_checks・CI |
+| `RuntimeParityTests`（EditMode） | golden の入力を製品の入口（`IrocaAutomation.RecolorWithZones`）で塗り、ハーネスと**完全一致**か。選び方は両方 | EditMode の全件 |
+| dev_safe の `scripts/runtime_parity.py` | 実物の 4K で、自動調整の計算と塗りが 1 ビットも違わないか。違えば、どの段・どの領域の判定で割れたかを出す | 選択・再着色の計算を大きく変えたとき・出荷の前 |
+| dev_safe の `scripts/sam_parity.py` | 本物の推論（Sentis）を通した、窓の 1 クリック目の結果が同じか（下の節） | 出荷の前・推論まわりを変えたとき |
+
+- 丸めていない式が見つかったら、`FloatCheck.dll … --fix Code/` が書き足す（`test_float_rounding.py` の冒頭）。
+- `runtime_parity.py` の回し方: `prepare --clicks p05,p25,p50,p75,p95,p99`（テスト用 PC。`--work` と `--fetch` で持ち帰る）→
+  `net --brief`・`unity --brief`（開発機）→ `compare --brief`。違う件が出たら、`--only <件>` で `--brief` なしに回すと、段ごとの値と
+  領域ごとの判定の表を比べる。`unity --core <ソースの置き場>` は、作業ツリーと違う版を Unity の中で回す。`bench` は、前後の版の速さを同じ
+  Unity の中で交互に測る（.NET の速さと Mono の速さは同じ向きに動くとは限らない）。
+- **新しい既定に替えたら、見張りも新しい既定を見ているかを確かめる。** 2026-12-26 に塗る範囲の選び方の既定を替えたとき、
+  `runtime_parity.py`・`sam_parity.py` は旧い選び方に固定したままで、3 日間、出荷する計算を見ていなかった。いまは `--method` の既定が
+  新しく作るゾーンの既定になっている。
+- **差を許容の中に入れて通さない。** `RuntimeParityTests` は「最大差 2・1% まで」を通していて、4 件が毎回わずかに違っていた。
+  値 1 の違いは、判定が割れうる所がある印だった（実物では、同じ原因で約 6,000 画素・最大 143 階調の違いになっていた）。
+- 経緯と実測は dev_safe の `docs/runtime-parity-2026-12-29.md`。
 
 ### ファジング（2026-11-28〜）
 
@@ -1590,19 +1623,9 @@ python tools/visual_review.py check --index         # （任意）今ステー�
 - build-check は `#if UNITY_EDITOR` 内を検査できない（Define 未解決のため常に除外）。
 - ハーネスは net8.0 + JIT で、製品の Unity 2022.3（Mono）と実行環境が異なる。
   golden ハッシュは toolchain 固定であり環境間比較には使えない。
-  その差は `scripts/editor-tests/RuntimeParityTests` が測る: golden の入力（`scripts/golden/cases/`）を
-  Unity 実機の製品経路（`IrocaAutomation.RecolorWithZones`）に通してハーネスの出力と比べる（塗る範囲の選び方は
-  新しい方と旧い方の両方）。
-  2026-09-24 時点で 25 件すべてバイト一致。`Code/Core` を大きく変えたら `Run-EditorTests.ps1` で再確認する。
-  2026-11-23 に、実物のテクスチャでは Mono（float の式を倍精度のまま次へ渡す）と .NET で値 1 の段差が出て、しきい値ちょうどの
-  判定が割れることも分かった（dev_safe の `docs/runtime-parity-2026-11-23.md`）。それを見張る golden のケースを 3 つ足した
-  （`real_cube_*`: 色の立方体を敷き詰めた絵を端数のあるゾーンの値で塗る。`mixband_tie_lightness`: 混色帯の判定がしきい値ちょうどに
-  並ぶ絵）。31 件中 30 件がバイト一致、`real_cube_chromatic_tuned` は値 1 の段差が 1 画素（許容の中。件数は parity.tsv に出る）。
-  実物の 4K で両者を突き合わせるのは dev_safe の `scripts/runtime_parity.py`。
-- **本物の推論（Sentis）とハーネスの推論（onnxruntime）の数値の差**は、2026-07 に 1 回突き合わせただけ（提案の IoU 0.998）。
-  ハーネスの数字は「onnxruntime の世界の数字」。2026-11-22 からテスト用 PC に Sentis 入りのホスト `Iroca_U2022` があり
-  （上の「EditMode もテスト用 PC で回せる」）、Sentis の推論そのものは合成の円で毎回確かめられるが、同じテクスチャ・同じクリックで
-  両者の出力を突き合わせる仕組みはまだ無い。計画は dev_safe の `docs/test-validity-audit-2026-11-20/stage3-design.md` の 8.3。
+  出力が 1 ビットも違わないことは、上の「Unity とハーネスの計算を 1 ビットまでそろえる」の決まりと検査で保つ。
+- **本物の推論（Sentis）とハーネスの推論（onnxruntime）は、別の実行系**。数値の差は 1e-4 ほどで、提案と自動調整の結果が同じに
+  なるかは「製品の推論（Sentis）とハーネスの推論（onnxruntime）の突き合わせ」で測る（普段の EditMode では回らない）。
   EditMode の自動調整のテストは偽の AI（`FakeMaskSuggestService`）で段の遷移を見るので、Sentis の後処理と数値は通らない。
 - **合成の契約テストが使う `fixtures.run_harness`（と `run_harness_many`・`run_harness_autotune`）は、上原点の配列をそのまま
   渡す**（製品から見て上下が鏡写し。座標を持つ入力も呼び手の配列の向きのまま）。合成の画像の性質を見る契約には効かないが、

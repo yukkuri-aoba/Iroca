@@ -91,6 +91,7 @@ scripts/headless-run/obj/
 scripts/headless-run/SamOpsFingerprint/bin/
 scripts/headless-run/SamOpsFingerprint/obj/
 !scripts/unit-run/UnitRun.csproj
+!scripts/float-check/FloatCheck.csproj
 scripts/unit-run/bin/
 scripts/unit-run/obj/
 .playwright-mcp

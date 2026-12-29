@@ -30,7 +30,10 @@ namespace Iroca.EditorTests {
     internal static unsafe class RuntimeParityProbe {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        internal static void RunAll(string casesFile, string outDir, string runtimeInfo, Action<string> log) {
+        /// <param name="brief">
+        /// 出力・選択の強さのハッシュと、自動調整の結果だけを書く(件数を増やして「1 ビットも違わないか」を見る。違った件だけ、段ごとの値を書く方で回し直す)。
+        /// </param>
+        internal static void RunAll(string casesFile, string outDir, string runtimeInfo, Action<string> log, bool brief) {
             Directory.CreateDirectory(outDir);
             var info = new StringBuilder();
             info.AppendLine("runtime\t" + runtimeInfo);
@@ -51,14 +54,18 @@ namespace Iroca.EditorTests {
                     continue;
                 }
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                RunCase(f[1], f[2], f[3], f[4] == "-" ? null : f[4], Path.Combine(outDir, f[1]));
+                string dir = Path.Combine(outDir, f[1]);
+                Directory.CreateDirectory(dir);
+                if (f.Length >= 7 && f[6] != "-") {
+                    File.WriteAllText(Path.Combine(dir, "tuned.txt"), Tune(f[2], f[6], f[5] == "-" ? null : f[5]));
+                }
+                RunCase(f[1], f[2], f[3], f[4] == "-" ? null : f[4], dir, brief);
                 log?.Invoke($"{f[1]}: {sw.Elapsed.TotalSeconds:F1} 秒");
             }
         }
 
         // ───────── 1 件 ─────────
-        static void RunCase(string id, string texRaw, string zoneFile, string excludeRaw, string dir) {
-            Directory.CreateDirectory(dir);
+        static void RunCase(string id, string texRaw, string zoneFile, string excludeRaw, string dir, bool brief) {
             var px = ReadRgba(texRaw, out int w, out int h);
             var zone = ReadZone(zoneFile);
             var masks = new MaskWorkspace();
@@ -77,14 +84,18 @@ namespace Iroca.EditorTests {
             var zones = new List<ColorZone> { zone };
             var lines = new List<string>();
             try {
-                // 診断のインターフェースあり(段ごとの強度)
-                var outDbg = (Color32[])px.Clone();
-                var cap = new StageCapture(dir, lines);
-                var snap = masks.ToSnapshot();
-                try {
-                    PixelProcessor.ProcessPixelsArray(outDbg, w, h, snap, zones, in settings, default, cap);
-                } finally {
-                    snap.Release();
+                MaskSnapshot snap;
+                Color32[] outDbg = null;
+                if (!brief) {
+                    // 診断のインターフェースあり(段ごとの強度)
+                    outDbg = (Color32[])px.Clone();
+                    var cap = new StageCapture(dir, lines);
+                    snap = masks.ToSnapshot();
+                    try {
+                        PixelProcessor.ProcessPixelsArray(outDbg, w, h, snap, zones, in settings, default, cap);
+                    } finally {
+                        snap.Release();
+                    }
                 }
                 // 診断のインターフェースなし(製品と同じ呼び方。出力はこちらを書く)
                 var outPx = (Color32[])px.Clone();
@@ -94,14 +105,19 @@ namespace Iroca.EditorTests {
                 } finally {
                     snap.Release();
                 }
-                WriteRgbaGz(Path.Combine(dir, "out.raw.gz"), outPx, w, h);
-                int dbgDiff = 0;
-                for (int i = 0; i < outPx.Length; i++) {
-                    if (outPx[i].r != outDbg[i].r || outPx[i].g != outDbg[i].g || outPx[i].b != outDbg[i].b || outPx[i].a != outDbg[i].a) {
-                        dbgDiff++;
-                    }
+                fixed (Color32* p = outPx) {
+                    lines.Add("hash_out\t" + Sha256((byte*)p, (long)outPx.Length * 4));
                 }
-                lines.Add($"nodebug_vs_debug_diff\t{dbgDiff}");
+                if (!brief) {
+                    WriteRgbaGz(Path.Combine(dir, "out.raw.gz"), outPx, w, h);
+                    int dbgDiff = 0;
+                    for (int i = 0; i < outPx.Length; i++) {
+                        if (outPx[i].r != outDbg[i].r || outPx[i].g != outDbg[i].g || outPx[i].b != outDbg[i].b || outPx[i].a != outDbg[i].a) {
+                            dbgDiff++;
+                        }
+                    }
+                    lines.Add($"nodebug_vs_debug_diff\t{dbgDiff}");
+                }
                 // 選択だけ(マスクの契約の後の最終の強度。再着色の段は走らない)
                 var sel = new float[w * h];
                 snap = masks.ToSnapshot();
@@ -114,14 +130,109 @@ namespace Iroca.EditorTests {
                 } finally {
                     snap.Release();
                 }
-                WriteFloatsGz(Path.Combine(dir, "selection.f32.gz"), sel, w, h);
-                lines.Add("selection\tselection.f32.gz");
+                fixed (float* s = sel) {
+                    lines.Add("hash_selection\t" + Sha256((byte*)s, (long)sel.Length * 4));
+                }
+                if (!brief) {
+                    WriteFloatsGz(Path.Combine(dir, "selection.f32.gz"), sel, w, h);
+                    lines.Add("selection\tselection.f32.gz");
+                }
                 lines.Add($"exclude_applied\t{excludeApplied}");
                 lines.Add($"zone_after_clamp\t{ZoneLine(zone)}");
             } finally {
                 masks.Clear();
                 File.WriteAllLines(Path.Combine(dir, "stages.txt"), lines);
             }
+        }
+
+        static string Sha256(byte* data, long length) {
+            using (var sha = System.Security.Cryptography.SHA256.Create()) {
+                using (var stream = new UnmanagedMemoryStream(data, length)) {
+                    return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+                }
+            }
+        }
+
+        // 提案を返さない提供元(証拠は先に渡し、漏れの確かめはしない)。
+        sealed class NoProposals : IProposalSource {
+            public AutoTuneProposal Propose(AutoTuneAsk ask, System.Threading.CancellationToken ct) => AutoTuneProposal.None;
+        }
+
+        /// <summary>自動調整の計算(AI の推論は含まない。同じ証拠を渡す)の結果。1 行 1 項目で、小数はビット列。</summary>
+        static string Tune(string texRaw, string zoneFile, string evidenceRaw) {
+            var px = ReadRgba(texRaw, out int w, out int h);
+            var zone = ReadZone(zoneFile);
+            var source = NativePixels.CopyOf(px, w, h);
+            try {
+                using (var flow = new AutoTuneFlow(zone.Clone(), source, null, 0, 0, RecolorSettings.Default, null, checkLeaks: false)) {
+                    var proposal = AutoTuneProposal.None;
+                    if (evidenceRaw != null) {
+                        var mask = ReadMask(evidenceRaw, out int ew, out int eh);
+                        proposal = new AutoTuneProposal(NativeBools.CopyOf(mask, ew, eh), ew, eh, false);
+                    }
+                    AutoTuneStep step;
+                    try {
+                        step = AutoTuneFlow.Drive(flow, flow.StartGiven(proposal), new NoProposals(), default);
+                    } finally {
+                        proposal.Mask?.Release();
+                    }
+                    if (step != AutoTuneStep.Done) {
+                        return $"failed\t{flow.Failure}\t{flow.Error}\n";
+                    }
+                    flow.Result.ApplyTo(zone);
+                    string List(int[] a) => a == null ? "-" : string.Join(",", a);
+                    return "values\t" + ZoneLine(zone) + "\n"
+                        + "sample\t" + Hex(zone.sampleColor.r) + " " + Hex(zone.sampleColor.g) + " " + Hex(zone.sampleColor.b) + "\n"
+                        + "extra\t" + string.Join(" ", zone.extraSamples.ConvertAll(c => Hex(c.r) + "," + Hex(c.g) + "," + Hex(c.b))) + "\n"
+                        + $"flags\t{zone.highlightRecovery} {zone.highlightBandExpand} {zone.applyHighlightWash} {zone.autoHighlightSample} {zone.autoRecolorAnchor} {zone.useFloodFill}\n"
+                        + "tube\t" + (zone.materialTube == null ? "-" : string.Join(",", Array.ConvertAll(zone.materialTube, Hex))) + "\n"
+                        + "seen\t" + List(zone.materialSeenColors) + "\nspread\t" + List(zone.materialSpreadColors) + "\n"
+                        + "diag\t" + flow.Result.evidenceDiag + "\n";
+                }
+            } finally {
+                source.Release();
+            }
+        }
+
+        /// <summary>
+        /// 速さの 1 回分: 最初の塗り(控えなし)→ 塗り先の色だけ変える 3 回 → 許容範囲を変える 2 回。1 行 1 手(手・ミリ秒・出力のハッシュ)。
+        /// </summary>
+        internal static string BenchCase(string caseLine) {
+            var f = caseLine.Split('\t');
+            var px = ReadRgba(f[2], out int w, out int h);
+            var zone = ReadZone(f[3]);
+            var masks = new MaskWorkspace();
+            masks.Reset(w, h);
+            var settings = RecolorSettings.Default;
+            var zones = new List<ColorZone> { zone };
+            var cache = new SelectionCache();
+            var target = zone.targetColor;
+            float tolerance = zone.tolerance;
+            var rows = new List<string>();
+            try {
+                for (int step = 0; step < 6; step++) {
+                    zone.targetColor = step >= 1 && step <= 3 ? new Color(target.g, target.b, target.r * (step * 0.25f + 0.25f), 1f) : target;
+                    zone.tolerance = step == 4 ? tolerance + 0.04f : step == 5 ? tolerance + 0.2f : tolerance;
+                    var output = (Color32[])px.Clone();
+                    var snapshot = masks.ToSnapshot();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    try {
+                        PixelProcessor.ProcessPixelsArray(output, w, h, snapshot, zones, in settings, selectionCache: cache);
+                    } finally {
+                        snapshot.Release();
+                    }
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    ulong hash = 14695981039346656037UL;
+                    foreach (var c in output) {
+                        hash = (hash ^ (uint)(c.r | (c.g << 8) | (c.b << 16) | (c.a << 24))) * 1099511628211UL;
+                    }
+                    rows.Add(new[] { "first", "color1", "color2", "color3", "tolerance", "wide" }[step] + "\t" + ms.ToString("F1", Inv) + "\t" + hash.ToString("x16", Inv));
+                }
+            } finally {
+                cache.Clear();
+                masks.Clear();
+            }
+            return string.Join("\n", rows);
         }
 
         // 範囲へ丸めた後の値(ProcessPixelsArray の冒頭がゾーンへ書き戻す)。両方の実行系で同じかを比べる。
@@ -175,7 +286,31 @@ namespace Iroca.EditorTests {
             public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) {
             }
 
+            // 素材の地図の、領域ごとの判定(領域の番号順)と、画素ごとの理由。どの判定が割れたかを比べる側が探せるように書く。
             public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
+                lock (this) {
+                    int seq = _seq++;
+                    if (trace.PixelReason != null) {
+                        string pixels = $"{seq:00}_Reasons.u8.gz";
+                        WriteBytesGz(Path.Combine(_dir, pixels), trace.PixelReason, trace.Width, trace.Height);
+                        _lines.Add($"reasons\tReasons\t{pixels}");
+                    }
+                    var sb = new StringBuilder("region\tarea\trgb\tmaterial\tsub\tenter\tdrop\tstage\treason\tlastStage\tlastReason\tflags\tvalue\tlimit\ttangential\n");
+                    for (int r = 1; r < trace.Count; r++) {
+                        string rgb = trace.Rgb != null ? $"{trace.Rgb[3 * r]},{trace.Rgb[3 * r + 1]},{trace.Rgb[3 * r + 2]}" : "-";
+                        sb.Append(r).Append('\t').Append(trace.Area != null ? trace.Area[r] : -1).Append('\t').Append(rgb)
+                          .Append('\t').Append(trace.Material != null ? trace.Material[r] : -1)
+                          .Append('\t').Append(trace.SubMaterial != null ? trace.SubMaterial[r] : -1)
+                          .Append('\t').Append((MaterialStage)trace.EnterStage[r]).Append('\t').Append((MaterialStage)trace.DropStage[r])
+                          .Append('\t').Append((MaterialStage)trace.ReasonStage[r]).Append('\t').Append((MaterialReason)trace.Reason[r])
+                          .Append('\t').Append((MaterialStage)trace.LastStage[r]).Append('\t').Append((MaterialReason)trace.LastReason[r])
+                          .Append('\t').Append(trace.Flags[r]).Append('\t').Append(Hex(trace.Value[r])).Append('\t').Append(Hex(trace.Limit[r]))
+                          .Append('\t').Append(Hex(trace.Tangential[r])).Append('\n');
+                    }
+                    string table = $"{seq:00}_Regions.tsv";
+                    File.WriteAllText(Path.Combine(_dir, table), sb.ToString());
+                    _lines.Add($"regions\tRegions\t{table}");
+                }
             }
         }
 
@@ -202,6 +337,10 @@ namespace Iroca.EditorTests {
                     case "autoHighlightSample": zone.autoHighlightSample = f[1] == "1"; break;
                     case "autoRecolorAnchor": zone.autoRecolorAnchor = f[1] == "1"; break;
                     case "useFloodFill": zone.useFloodFill = f[1] == "1"; break;
+                    case "selectionMethod": zone.selectionMethod = SelectionDefaults.Parse(f[1]); break;
+                    case "materialTube": zone.materialTube = Array.ConvertAll(f[1].Split(','), F); break;
+                    case "materialSeenColors": zone.materialSeenColors = Ints(f[1]); break;
+                    case "materialSpreadColors": zone.materialSpreadColors = Ints(f[1]); break;
                     default: {
                             var fi = typeof(ColorZone).GetField(k);
                             if (fi == null || fi.FieldType != typeof(float)) {
@@ -215,6 +354,8 @@ namespace Iroca.EditorTests {
             zone.EnsureId();
             return zone;
         }
+
+        static int[] Ints(string text) => text.Length == 0 ? new int[0] : Array.ConvertAll(text.Split(','), t => int.Parse(t, Inv));
 
         static Color Col(string[] f) => new Color(F(f[1]), F(f[2]), F(f[3]), 1f);
 
@@ -812,7 +953,16 @@ namespace Iroca.EditorTests {
         }
 
         static bool[] ReadMask(string path, out int w, out int h) {
-            var data = File.ReadAllBytes(path);
+            byte[] data;
+            if (path.EndsWith(".gz", StringComparison.Ordinal)) {
+                using (var gz = new GZipStream(File.OpenRead(path), CompressionMode.Decompress))
+                using (var all = new MemoryStream()) {
+                    gz.CopyTo(all);
+                    data = all.ToArray();
+                }
+            } else {
+                data = File.ReadAllBytes(path);
+            }
             w = BitConverter.ToInt32(data, 0);
             h = BitConverter.ToInt32(data, 4);
             var m = new bool[w * h];

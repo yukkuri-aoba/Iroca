@@ -41,6 +41,7 @@ namespace Iroca.EditorTests {
     public class SamParityDumpTests {
         const string OutEnv = "IROCA_SAM_PARITY_OUT";
         const string CasesEnv = "IROCA_SAM_PARITY_CASES";
+        const string MethodEnv = "IROCA_SAM_PARITY_METHOD";
         const double StepTimeoutSeconds = 900;
         const BindingFlags Instance = BindingFlags.NonPublic | BindingFlags.Instance;
         const BindingFlags Statics = BindingFlags.NonPublic | BindingFlags.Static;
@@ -279,8 +280,9 @@ namespace Iroca.EditorTests {
             };
             // ウィンドウの 1 クリック目と同じ部品(ハーネスの --script の eyedropper → target → autotune と同じ)。
             var zone = ZoneEdits.NewZone("Zone 1");
-            // この突き合わせは漏れの確かめの提案まで比べるので、それを回す旧い選択を名指しする。
-            zone.selectionMethod = SelectionMethod.Classic;
+            // 選び方は、比べる側が IROCA_SAM_PARITY_METHOD で名指しする。無ければ新しく作るゾーンの既定(出荷する計算)。以前は旧い選び方に
+            // 固定していて、既定が替わった後、出荷する計算を比べていなかった。漏れの確かめまで比べるのは "classic" のとき。
+            zone.selectionMethod = SelectionDefaults.Parse(Environment.GetEnvironmentVariable(MethodEnv));
             var uv = new Vector2(c.u, c.v);
             ZoneEdits.SetNewSample(zone, ZoneEdits.SampleColorAt(px, c.u, c.v), uv);
             var target = c.target != null && c.target.Length == 3 ? new Color(c.target[0], c.target[1], c.target[2], 1f) : Color.white;
@@ -408,6 +410,10 @@ namespace Iroca.EditorTests {
                 ["useFloodFill"] = z.useFloodFill,
                 ["seedUV"] = z.seedUV.x >= 0f ? new[] { z.seedUV.x, z.seedUV.y } : null,
                 ["sampleUV"] = z.HasSampleUV ? new[] { z.sampleUV.x, z.sampleUV.y } : null,
+                ["selectionMethod"] = SelectionDefaults.NameOf(z.selectionMethod),
+                ["materialTube"] = z.materialTube,
+                ["materialSeenColors"] = z.materialSeenColors,
+                ["materialSpreadColors"] = z.materialSpreadColors,
             };
         }
 

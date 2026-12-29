@@ -150,7 +150,9 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
     `test_recolor_strength_writes.py` が見張る）。
 - 時間計測とデバッグ記録は、段の境目で呼ぶ観察者にする。既定は何もしない。
 - 画素を回すループの中は、生の `T*` のローカル変数のまま書く。インターフェース・仮想呼び出し・`Span`・構造体の
-  インデクサは使わない（Mono の Debug 最適化で 2〜4 倍遅かった。KernelBench）。段の入口で引数の構造体をローカルへ
+  インデクサは使わない（Mono の Debug 最適化で 2〜4 倍遅かった。KernelBench）。float の式は 1 演算ごとに `(float)` で丸める
+  （Unity の Mono は途中を倍精度のまま渡すので、丸めないとテストの実行系と判定が割れる。`docs/testing-architecture.md` の
+  「Unity とハーネスの計算を 1 ビットまでそろえる」。`scripts/source_checks/test_float_rounding.py` が検査する）。段の入口で引数の構造体をローカルへ
   展開する。
 - 定数は `docs/algorithm-constants.md` の台帳に種類と根拠を書く（`test_algorithm_constants.py` が Core と
   `MaskSuggest/Ops` のサブフォルダまで見る）。
