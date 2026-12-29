@@ -129,20 +129,20 @@ SHOTS_SRC = ROOT / "dev_safe" / "manual_shots"
 SHOTS_OUT = ROOT / "docs" / "manual" / "img" / "ui"
 SHOTS = [
     # (出力名, 原板, クロップ or None=全体, 出力幅 or None=原寸)
-    # n_* は 2026-12-28 に、0.5.0 の新しいウィンドウを dev_safe/scripts/manual_clips/shots_050.py で撮った物（ウィンドウ 820pt 幅、
+    # n_* は 2026-12-29 に、0.5.0 の新しいウィンドウを dev_safe/scripts/manual_clips/shots_050.py で撮った物（ウィンドウ 820pt 幅、
     # 横に広い物は 1120pt 幅・pixelsPerPoint 1.25。被写体は HAOLAN スニーカー、スポイトはトゲの明るい青、変更先は純赤）。
     ("qs-1", "n_empty.png", (0, 0, 1025, 430), None),
-    ("zone-card", "n_window.png", (4, 72, 400, 427), None),
-    ("nd-section", "n_registered.png", (0, 936, 1025, 1051), None),
-    ("export-section", "n_board.png", (0, 725, 1025, 1051), None),
+    ("zone-card", "n_window.png", (4, 92, 400, 427), None),
+    ("nd-section", "n_registered.png", (0, 944, 1025, 1051), None),
+    ("export-section", "n_board.png", (0, 745, 1025, 1051), None),
     # 詳細設定と加工設定は、以前のバージョンで作ったゾーンの表示（出る欄がいちばん多い）。
-    ("zone-detail", "n_detail.png", (4, 81, 400, 962), None),
-    ("processing", "n_processing.png", (4, 474, 400, 832), None),
-    ("mask-section", "n_mask_full.png", (4, 552, 400, 776), None),
-    ("presets", "n_presets.png", (4, 556, 400, 772), None),
-    ("preview-compare", "n_split.png", (424, 95, 1400, 950), None),
-    ("preview-diff", "n_diff.png", (406, 95, 1025, 950), None),
-    ("preview-candidates", "n_candidates.png", (424, 95, 1400, 985), None),
+    ("zone-detail", "n_detail.png", (4, 64, 392, 1108), None),
+    ("processing", "n_processing.png", (4, 426, 400, 851), None),
+    ("mask-section", "n_mask_full.png", (4, 508, 400, 706), None),
+    ("presets", "n_presets.png", (4, 514, 400, 709), None),
+    ("preview-compare", "n_split.png", (433, 92, 1400, 950), None),
+    ("preview-diff", "n_diff.png", (406, 92, 1025, 945), None),
+    ("preview-candidates", "n_candidates.png", (433, 92, 1400, 981), None),
     ("preview-expand", "n_expand.png", None, 1100),
     ("mask-window", "n_brush.png", None, None),
     # 右クリックメニュー（動画の録画から切り出したコマ。メニューは別ウィンドウなので背面のままでは撮れない）
