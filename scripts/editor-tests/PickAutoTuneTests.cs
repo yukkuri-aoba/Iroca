@@ -279,6 +279,10 @@ namespace Iroca.EditorTests {
 
         private System.Collections.Generic.List<ColorZone> Zones => _win.Session.zones;
 
+        // 「次の手順」の行の文。
+        private string NextStep() => (string)typeof(IrocaWindow).GetMethod("NextStepHint",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(_win, new object[] { null });
+
         private int Excluded(string zoneId) {
             var layer = _win.Editing.Masks.Layer(false, zoneId);
             if (layer == null) {
@@ -330,9 +334,11 @@ namespace Iroca.EditorTests {
             Assert.IsTrue(_win.IsJobBlockingUI, "自動調整を待っていない: " + _win.RunningAutoTune?.Failure);
             Assert.IsTrue(_win.PickAutoTunePending);
             Assert.AreEqual(0, Zones.Count, "待っている間にゾーンを足した(塗った)");
+            Assert.AreEqual(Localization.NextStepTuningPick, NextStep(), "待っている間も「スポイトで…を押して」のまま");
 
             var run = DriveAndApply();
             Assert.AreEqual(1, Zones.Count, "ゾーンができない");
+            Assert.AreNotEqual(Localization.NextStepTuningPick, NextStep(), "終わっても待ちの案内のまま");
             var zone = Zones[0];
             string id = zone.id;
             Assert.AreEqual(method, zone.selectionMethod, "作ったゾーンの選び方");
@@ -431,6 +437,32 @@ namespace Iroca.EditorTests {
             Assert.IsFalse(AiSuggestBroker.HasLive, "AI への要求が残った");
             _win.TickAutoTune();
             Assert.AreEqual(0, Zones.Count, "取り消したのにゾーンができた");
+        }
+
+        // 待っている間の Esc: 塗らずにやめ、Undo の記録も増やさない(次の Ctrl+Z は、クリックの前の編集だけを戻す)。構えているブラシがあれば
+        // 1 回目はそれだけ。いろかのウィンドウの外の Esc では止めない。
+        [Test]
+        public void EscapeWhileWaiting_LeavesNoZoneAndKeepsTheUndoHistory() {
+            Undo.IncrementCurrentGroup();
+            _win.Editing.AddZone();
+            Undo.IncrementCurrentGroup();
+            _win.AddZoneByEyedropper(ColorAt(LeakScene.ClickX, LeakScene.ClickY), LeakScene.ClickUv);
+            Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: 待っている");
+            _win._maskView.ActivateBrush(erase: false);
+
+            _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: true);
+            Assert.IsFalse(_win._maskView.maskPaintActive, "1 回目でブラシが切れない");
+            Assert.IsTrue(_win.PickAutoTunePending, "1 回目で自動調整の待ちまで止めた");
+            _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: false);
+            Assert.IsTrue(_win.PickAutoTunePending, "いろかのウィンドウの外の Esc で待ちを止めた");
+
+            _win.ClearModesOnEscape(EventType.KeyDown, KeyCode.Escape, irocaFocused: true);
+            Assert.IsFalse(_win.IsJobBlockingUI, "Esc で待ちが止まらない");
+            Assert.IsFalse(_win.PickAutoTunePending);
+            Assert.IsFalse(AiSuggestBroker.HasLive, "AI への要求が残った");
+            Assert.AreEqual(1, Zones.Count, "塗らずにやめたのに、ゾーンの数が変わった");
+            Undo.PerformUndo();
+            Assert.AreEqual(0, Zones.Count, "クリックの前の編集が、1 回の Undo で戻らない");
         }
 
         // 待っている間の進み具合のボタン「調整せずに塗る」: 待ちを止め、クリックした色で許容範囲の初期値で塗る(Undo 1 回で消える)。

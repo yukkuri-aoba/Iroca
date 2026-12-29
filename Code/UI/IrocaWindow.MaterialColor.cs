@@ -27,6 +27,14 @@ namespace Iroca {
         // 見つけたマテリアルの値を読み直す間隔(インスペクタで色を変えたのを追う)。どちらもウィンドウを描いているときだけ。
         private const double MaterialColorRescanSeconds = 2.0;
         private const double MaterialColorRereadSeconds = 0.5;
+        // 動きの途中・入力の直後に、時間で決まる読み直しを待たせる長さの上限(前に読んでから)。マウスを動かし続けていても、案内が古いまま
+        // にならないように。
+        private const double MaterialColorMaxWaitSeconds = 3.0;
+
+        // 部品が動いている途中か、マウスやキーを使った直後(ズームの途中など)で、読み直しを待たせるか。読み直しは 1 コマを長くする。
+        // readAt を 0 に戻した所(影の色の切り替えを押したなど)では待たない。
+        private bool HoldsRereads(double now, double readAt) => now - readAt < MaterialColorMaxWaitSeconds
+            && (IrocaTween.AnyRunning || now - _lastInputAt < InputRestSeconds);
         private const string MaterialColorDismissedKeyPrefix = IrocaPrefs.MaterialColorDismissedPrefix;
 
         /// <summary>プレビューの「アバターの色」に使う読み取り結果。マテリアルが見つからなければ null。</summary>
@@ -101,8 +109,8 @@ namespace Iroca {
             bool retarget = tex != _materialColorsFor || scene != _materialColorsScene
                             || !ReferenceEquals(targets, _materialColorTargets);
             // 時間で決まる探し直し・読み直しは、マウスを押していない(スライダーのドラッグ中でない)ときだけ。
-            // シーンの走査と素材の読み直しがドラッグ中の 1 フレームを止める。素材の値はドラッグでは変わらない。
-            bool idle = !PointerHeld;
+            // シーンの走査と素材の読み直しがドラッグ中の 1 フレームを止める。素材の値はドラッグでは変わらない。動きの途中・入力の直後も待つ。
+            bool idle = !PointerHeld && !HoldsRereads(now, _materialColorsReadAt);
             List<MaterialColorSettings.Report> reports;
             // シーンで見つけていたら、Renderer が変わったかもしれないという通知(SceneRendererChanges)が来たときだけ
             // 探し直す(通知が続いても間隔はあける)。
@@ -387,10 +395,12 @@ namespace Iroca {
             // シーンの全「Iroca Recolor」を探すので、マウスを押している間(スライダーのドラッグ中)は読み直さない。
             // 塗る所が替わっていても待つ: 確定段は押したままでも手を止めると届き、その場で読み直すと、つまんでいる途中に案内と切り替えが
             // 出入りして欄ごとずれた。離したときの写し直し(PollShellVersion)が、記録との違いから 1 回だけ読み直す。
-            // 押していなければ、読み取り結果・塗る所が替わったとき(マテリアルを読み直した・確定段が届いた)は間隔を待たない。
+            // 押していなければ、読み取り結果・塗る所が替わったとき(マテリアルを読み直した・確定段が届いた)は間隔を待たない
+            // (動きの途中・入力の直後だけは、済むまで待つ)。
             bool sameTexture = ReferenceEquals(source, _shadowStateFor);
             bool sameInput = ReferenceEquals(groups, _shadowStateGroups) && ReferenceEquals(shares, _shadowStateShares);
-            if (sameTexture && (PointerHeld || (sameInput && now - _shadowMismatchReadAt < MaterialColorRereadSeconds))) {
+            if (sameTexture && (PointerHeld || HoldsRereads(now, _shadowMismatchReadAt)
+                                || (sameInput && now - _shadowMismatchReadAt < MaterialColorRereadSeconds))) {
                 // 読み直さない間に消されたマテリアルは、案内にも切り替えにも使わない。
                 _shadowEligible?.RemoveAll(m => m == null);
                 _shadowMismatch?.RemoveAll(m => m == null);

@@ -18,7 +18,7 @@ namespace Iroca {
         // MaskPaintView(RebuildDetailOverlay)が作り、PreviewView.Draw が詳細の上に描く。
         // ブラシは両方の重ね表示へ直接書くので、詳細の再生成を待たずに塗った所が見える。
         [System.NonSerialized] public Texture2D detailPreviewTexture;
-        // 「元を表示」を押している間と差分表示の間だけ持つ、変更前の切り出し(detailPreviewTexture と同じ範囲・寸法)。
+        // 変更前も描く見せ方(「元を表示」・差分・前後比較)の間だけ持つ、変更前の切り出し(detailPreviewTexture と同じ範囲・寸法)。
         // 差分はこの切り出しと変更後の切り出しから GPU で描く(PreviewDiffDrawer)。どちらも終わったら手放す
         // (EnsureDetailRaw / ReleaseDetailRaw)ので、拡大中の VRAM が増えるのはその間だけ。
         [System.NonSerialized] public Texture2D detailRawTexture;
@@ -37,6 +37,7 @@ namespace Iroca {
         [System.NonSerialized] private readonly DetailTileCache _afterTiles = new DetailTileCache();
         [System.NonSerialized] private readonly DetailTileCache _beforeTiles = new DetailTileCache();
         internal DetailTileCache AfterTiles => _afterTiles;
+        internal DetailTileCache BeforeTiles => _beforeTiles;
         // 先読みが走っているか(テストがキャッシュの枚数を数える前に終わりを待つ)。
         internal bool IsPrefetching => _prefetchJob.IsRunning;
 
@@ -176,7 +177,7 @@ namespace Iroca {
             // タイルを並べた変更後(Mono のヒープの外。結果が参照を 1 つ持つ)と、その要求。
             public NativePixels Processed;
             public DetailTileRange Range;
-            // 変更前の切り出し(Processed と同じ範囲・寸法)。差分表示中に作り始めたときだけ(それ以外は null)。
+            // 変更前の切り出し(Processed と同じ範囲・寸法)。変更前も描く見せ方の間に作り始めたときだけ(それ以外は null)。
             // 切り出しと同じジョブで作り、同じフレームに反映する(差分はこの 2 枚から描くので、範囲が食い違わない)。
             public NativePixels Raw;
             public DetailTileRange RawRange;
@@ -292,10 +293,11 @@ namespace Iroca {
             var grid = DetailTileGrid.For(w, h, pxPerSrc);
             var range = DetailTileRange.Covering(grid, x0, y0, x1, y1, p.DetailOutputVersion);
             var rawRange = range.WithVersion(p.DetailSourceVersion);
-            // 差分表示と前後比較の間は、変更前の切り出しも一緒に作る(差分は変更後と変更前の切り出しから描き、前後比較は
-            // 左に並べる)。以前は差分表示だけで、前後比較では、拡大してパンするたびに変更前を描画の途中(メインスレッド)で
-            // 組み立てていた。切り替えた直後の切り出しと「元を表示」の変更前は、描くときに EnsureDetailRaw が同じ範囲で作る。
-            bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode || _host.Preview.splitMode;
+            // 変更前も描く見せ方(差分・前後比較・「元を表示」)の間は、変更前の切り出しも一緒に作る。作らないと、拡大してパンする
+            // たびに変更前を描画の途中(メインスレッド)で組み立てることになる。見せ方を切り替えた直後の 1 回だけは、描くときに
+            // EnsureDetailRaw が同じ範囲で作る。
+            bool needRaw = _host.Preview.diffMode || _host.Preview.comparisonMode || _host.Preview.splitMode
+                || _host.Preview.originalMode;
             if (_hasShown && _shown.Equals(range) && detailPreviewTexture != null
                 && (!needRaw || (_hasRawShown && _rawShown.Equals(rawRange) && detailRawTexture != null))) {
                 return false;
@@ -305,9 +307,9 @@ namespace Iroca {
             // 後から作ったタイルはキャッシュに入らない)。
             _prefetchJob.Cancel();
             _afterTiles.Retarget(grid, range.Version);
-            if (needRaw) {
-                _beforeTiles.Retarget(grid, rawRange.Version);
-            }
+            // 変更前は、いま描かなくても合わせる(前の倍率・前の原本のタイルはもう使わないのに、拡大をやめるまで残っていた。同じ倍率の
+            // 分は残るので、見せ方を切り替えたときに作り直さない)。
+            _beforeTiles.Retarget(grid, rawRange.Version);
             // 範囲と先読みの 1 周(SchedulePrefetch)の分をキャッシュできるように。
             int tilesWanted = (range.C1 - range.C0 + 2) * (range.R1 - range.R0 + 2);
             _afterTiles.EnsureCapacity(tilesWanted);
@@ -476,7 +478,7 @@ namespace Iroca {
             PreviewRenderer.UploadPixels(ref detailPreviewTexture, result.Processed);
             detailPreviewTexture.filterMode = DetailFilterMode(detailPreviewTexture.width, detailCropW);
 
-            // 差分表示中に作り始めた切り出しは、同じ範囲の変更前の切り出しも持ってくる(切り出しと同じジョブで作って
+            // 変更前も描く見せ方の間に作り始めた切り出しは、同じ範囲の変更前の切り出しも持ってくる(切り出しと同じジョブで作って
             // あり、ここで同時に差し替える)。「元を表示」と同じテクスチャに置き、EnsureDetailRaw は同じ範囲なら作り直さない。
             // 持っていない結果のときは何もしない(範囲が変われば、要るときに EnsureDetailRaw が作り直す)。
             if (result.Raw != null) {
@@ -510,7 +512,7 @@ namespace Iroca {
         /// <summary>
         /// 「元を表示」・差分表示用の変更前の切り出しを、今の切り出し(detailPreviewTexture)と同じタイルの並びで
         /// 拡大表示の変更前の土台(PreviewPipeline.DetailSource)から作る。同じ並び・同じ土台のものがあれば作り直さない。
-        /// 切り出しが無い・土台の寸法が合わないときは false。見えている範囲だけなので、押した最初のフレームに
+        /// 切り出しが無い・土台の寸法が合わないときは false。見えている範囲だけなので、切り替えた最初のフレームは
         /// メインスレッドで作る(縮めたタイルはキャッシュを使う)。
         /// </summary>
         public bool EnsureDetailRaw() {

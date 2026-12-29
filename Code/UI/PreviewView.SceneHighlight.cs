@@ -101,8 +101,6 @@ namespace Iroca {
         private const double SceneFillHoldSeconds = 1.0;
         private const double SceneFillFadeSeconds = 1.0;
         private const float SceneFillAlpha = 0.45f;
-        // 塗りを薄めている間の描き直しの間隔(30 回/秒)。
-        private const double SceneFadeFrameSeconds = 1.0 / 30.0;
         // クリック位置の輪(画面上の大きさで固定。4K の全体表示では 1 テクセルが見えないため)。
         private const float SceneRingRadius = 9f;
         // 拡大中にクリック位置へ寄せるとき、枠の端からこの割合より内側に見えていれば動かさない。
@@ -277,6 +275,15 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// 出してから <paramref name="age"/> 秒たった島の塗りの濃さ(0 = 消えた)。<paramref name="wait"/> は、濃さが変わり始めるまでの秒数
+        /// (0 = もう薄め始めている)。
+        /// </summary>
+        internal static float SceneFillAlphaAt(double age, out double wait) {
+            wait = System.Math.Max(0.0, SceneFillHoldSeconds - age);
+            return SceneFillAlpha * (1f - Mathf.Clamp01((float)((age - SceneFillHoldSeconds) / SceneFillFadeSeconds)));
+        }
+
+        /// <summary>
         /// Scene でクリックした場所を重ねる: 島の塗り(しばらくして消える)・島の輪郭・クリック位置の輪。
         /// 線は Handles、塗りは GUI.DrawTexture で描くので、プレビュー枠の外へははみ出さない(IMGUI のクリップに従う)。
         /// </summary>
@@ -290,8 +297,7 @@ namespace Iroca {
             var local = new Rect(0f, 0f, previewRect.width, previewRect.height);
 
             double age = EditorApplication.timeSinceStartup - h.shownAt;
-            float fade = (float)((age - SceneFillHoldSeconds) / SceneFillFadeSeconds);
-            float fillAlpha = SceneFillAlpha * (1f - Mathf.Clamp01(fade));
+            float fillAlpha = SceneFillAlphaAt(age, out double wait);
             if (fillAlpha > 0f && previewTexture != null) {
                 var fillTex = SceneFillTexture(h, previewTexture.width, previewTexture.height);
                 if (fillTex != null) {
@@ -300,10 +306,14 @@ namespace Iroca {
                     GUI.DrawTexture(local, fillTex, ScaleMode.StretchToFill, true);
                     GUI.color = prevColor;
                 }
-                // 薄めている間は描き直しを続ける(エディタは要求が無いと再描画しない)。以前は毎フレーム本体・別ウィンドウ・
-                // マスク編集のウィンドウをすべて描き直していた。変わるのはプレビューの塗りの濃さだけなので、30 回/秒の予約で
-                // プレビューを描いているウィンドウだけを描く(予約は IrocaWindow.TickRepaintWatch が RequestPreviewRepaint で処理する)。
-                _host.RequestRepaintAfter(SceneFadeFrameSeconds);
+                // 濃さが変わらない間は、薄め始める時刻に 1 回だけ描き直す。薄めている 1 秒は、描くたびに次のコマを頼む(時刻の予約では
+                // 描き直しの間にエディタが眠り、段々に消えて見えた)。変わるのはプレビューの塗りの濃さだけなので、プレビューを描いている
+                // ウィンドウだけを描く。
+                if (wait > 0) {
+                    _host.RequestRepaintAfter(wait);
+                } else {
+                    _host.RequestPreviewRepaint();
+                }
             } else if (_sceneFillTexture != null) {
                 ReleaseSceneFill(); // 消し終わったら手放す
             }

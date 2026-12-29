@@ -262,6 +262,7 @@ namespace Iroca {
             // 手放す。閉じる・リロードの前に呼ばれるので、ここで返せば OS へ戻る。開き直したら Initialize が作り直し、
             // Draw が読み直す。
             _pipeline?.Suspend();
+            EndPick();
             // テクスチャ・拡大表示・差分のマテリアル・見た目も手放す。次に描くときに作り直す。
             _renderer?.Release();
             ClearSceneHighlight();
@@ -298,6 +299,10 @@ namespace Iroca {
             GUI.BeginClip(Frame);
             DrawFrame();
             GUI.EndClip();
+            // 離した知らせを受ける所が無かった(読み直しの間・ジョブで操作を止めている間は、枠の入力を受けない)。
+            if (_pick.Active && Event.current.rawType == EventType.MouseUp && Event.current.button == 0) {
+                EndPick();
+            }
             if (Event.current.type == EventType.Repaint) {
                 unchecked { _headerStamp++; }
             }
@@ -370,7 +375,10 @@ namespace Iroca {
             if (!HasFrameForCurrentTexture) {
                 // 初回生成中(開いた直後)はまだ見出しに操作とモードの行が無いので、生成状態だけ単独の 1 行で表示する。別のテクスチャへ
                 // 切り替えたときは見出しを出したままで、文はそのモードの行に出る(2 か所に出さない)。
-                if (!_headerShowsControls) {
+                // 作れなかったときは、絵の代わりに対処まで出す(枠が空のままだと、待てば出るのか分からない)。
+                if (_pipeline != null && _pipeline.GenerationFailed) {
+                    DrawMessage(Localization.PreviewFailed + "\n" + Localization.PreviewFailedHelp);
+                } else if (!_headerShowsControls) {
                     DrawMessage(CurrentGeneratingLabel());
                 }
                 return;
@@ -521,7 +529,6 @@ namespace Iroca {
                 StopGlide();
             }
             HandlePreviewGlobalInput(maxZoom);
-            HandleSplitInput(activePreviewRect);
 
             // スポイト・シード指定とマスクペイントは排他。ペイントに入ったら解除する(武装は IrocaWindow.ArmEyedropper がブラシを切る)。
             if (maskView.maskPaintActive) {
@@ -539,6 +546,11 @@ namespace Iroca {
             // 念のためスポイトを優先する。
             bool seedPickArmed = !string.IsNullOrEmpty(_host.SeedPickZoneId)
                                  && !maskView.maskPaintActive && !eyedropperArmed;
+
+            HandleSplitInput(activePreviewRect, picking: eyedropperArmed || seedPickArmed, painting: maskView.maskPaintActive);
+            // スポイト・シード指定で押してから離すまで(離したときに決める)。ID は武装の有無に依らず発行する。
+            _pickControlId = GUIUtility.GetControlID(FocusType.Passive);
+            HandlePressedPick(overflowsFrame, srcW, srcH);
 
             // スポイトの見本・ブラシのカーソルをマウスに付いて動かす(押していないときも)。
             // スポイトは前後比較の変更前(左)でも取れるので、見本は両方の画像の上で付いて動かす。
@@ -572,18 +584,16 @@ namespace Iroca {
             }
 
             // パンは「画像が枠に収まっていない」とき常に許可する(はみ出しの判定は枠の大きさを決めたところで済ませてある)。
-            //
-            // 呼ぶのはツール群より後: 同じ枠にカーソル矩形を出すものがあっても、後勝ちの
-            // AddCursorRect でパンのカーソルが見える。
+            // 収まっているときも呼ぶ(掴んだまま縮めたときに、離した知らせを受けるため)。
             //
             // 中ボタンドラッグと Alt+左ドラッグはどのツールとも衝突しないので、**どのモードでも**
             // パンできる。以前は塗る/消す中に左ドラッグがブラシへ取られ、拡大して塗っていると
             // 表示を動かす手段が無かった（2026-09-11 の UX 見直し）。
-            // 素の左ドラッグは、ブラシ・スポイト・シード指定が使っていないときだけパンに充てる。
-            if (overflowsFrame) {
-                bool leftDragPans = !maskView.maskPaintActive && !eyedropperArmed && !seedPickArmed;
-                HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect, beforeLeftDragPans: !eyedropperArmed);
-            }
+            // 素の左ドラッグは、ブラシ・スポイト・シード指定が使っていないときだけここで受ける
+            // (スポイト・シード指定の間のドラッグは DragPick が動かす)。
+            bool leftDragPans = !maskView.maskPaintActive && !eyedropperArmed && !seedPickArmed;
+            HandlePreviewPanInput(activePreviewRect, leftDragPans, beforePanRect, beforeLeftDragPans: !eyedropperArmed,
+                canPan: overflowsFrame);
         }
 
         /// <summary>
@@ -633,7 +643,10 @@ namespace Iroca {
             if (!ReferenceEquals(_shownFor, shownFor)) {
                 if (!ReferenceEquals(_shownFor, null)) {
                     // 別のテクスチャへ切り替えた後の最初の結果。前のテクスチャで拡大していた倍率と位置は引き継がない
-                    // (比較・差分のモードは見方の好みなので残す)。
+                    // (比較・差分のモードは見方の好みなので残す。「元を表示」は、残すと色替えが効いていないように見えるので戻す)。
+                    if (originalMode) {
+                        SetMode(PreviewMode.Result);
+                    }
                     previewZoom = 1f;
                     _pan = Vector2.zero;
                     _zoomScrollPending = 0f;
@@ -691,7 +704,8 @@ namespace Iroca {
             // バックグラウンドで完了したオーバーレイ Color32[] を先に Texture2D へ適用する。
             maskView.ApplyPendingOverlay();
             maskView.ApplyPendingDetailOverlay();
-            // ブラシが直接書いたオーバーレイを、描く直前に 1 回だけ GPU へ上げる(ドラッグのイベントごとには上げない)。
+            // ブラシが直接書いた拡大表示用のオーバーレイを、描く直前に 1 回だけ GPU へ上げる(ドラッグのイベントごとには上げない)。
+            // 全体用は、画面に出るときに描く側(PreviewRenderer)が上げる。
             if (Event.current.type == EventType.Repaint) {
                 maskView.FlushOverlayDirect();
             }
@@ -743,6 +757,9 @@ namespace Iroca {
             string generatingLabel;
             if (_loadingAtLayout) {
                 generatingLabel = Localization.PreviewLoadingSource;
+            } else if (_pipeline != null && _pipeline.GenerationFailed) {
+                // 作り直している間も、成功するまで出しておく(ドラッグ中に「生成中」と入れ替わって点滅しないように)。
+                generatingLabel = Localization.PreviewFailed;
             } else if (IsGenerating) {
                 generatingLabel = Localization.GeneratingPreview;
             } else if (DetailView.detailJob.IsRunning || (_pipeline != null && _pipeline.BuildingDetailBases)) {
@@ -763,7 +780,7 @@ namespace Iroca {
         internal string HeaderStatusText() {
             string label = CurrentGeneratingLabel();
             string shown = _statusDelay.Update(string.IsNullOrWhiteSpace(label) ? null : label,
-                immediate: !HasFrameForCurrentTexture, EditorApplication.timeSinceStartup, out double wait);
+                immediate: !HasFrameForCurrentTexture || label == Localization.PreviewFailed, EditorApplication.timeSinceStartup, out double wait);
             if (wait > 0) {
                 // 見出しへ写すのはプレビューを描いた後なので、出す(消す)時刻に描き直しを頼む(走っている間の見回りは 0.25 秒ごとで、
                 // 任せると出るのが遅れる)。
@@ -980,10 +997,22 @@ namespace Iroca {
             } else if (seed) {
                 mode = Localization.PreviewModeSeed;
             } else if (ai) {
-                mode = Localization.PreviewModeAi;
+                mode = AiWaitText(MaskSuggestBridge.Service);
             }
             return mode != null ? mode + Localization.PreviewModeEscHint : null;
         }
+
+        /// <summary>
+        /// AI 提案の待ちの文。画像の解析の間(Unity を起動した後の最初は長い)は、進みを添える。進みは 5% 刻み(文が変わるたびに
+        /// 見出しを並べ直すので、細かく変えない)。進みがまだ分からない間は添えない。
+        /// </summary>
+        internal static string AiWaitText(IMaskSuggestService svc) {
+            int percent = svc != null && svc.Phase == MaskSuggestPhase.Encoding ? AiProgressPercent(svc.Progress) : 0;
+            return percent > 0 ? string.Format(Localization.PreviewModeAiProgressFormat, percent) : Localization.PreviewModeAi;
+        }
+
+        /// <summary>進み(0〜1)を 5% 刻みの % へ切り捨てる。</summary>
+        internal static int AiProgressPercent(float progress) => Mathf.FloorToInt(Mathf.Clamp01(progress) * 20f + 1e-3f) * 5;
 
         // ── 拡大したときの補間(表示だけの設定) ─────────────────────────
         // オフ(既定): 等倍以上に拡大したら 1 画素ずつ四角く見せる(画素単位で確かめる)。

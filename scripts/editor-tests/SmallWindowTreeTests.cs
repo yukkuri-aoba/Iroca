@@ -148,8 +148,21 @@ namespace Iroca.EditorTests {
             mv.ToggleBrushTool(erase: true);
             Assert.IsFalse(mv.maskPaintActive);
 
+            // 塗った所が無い間はクリアを押せず、理由が出る。塗ると押せる。
+            var clear = Q<Button>(root, "iroca-brush-clear");
+            Assert.IsFalse(clear.enabledSelf, "塗った所が無いのにクリアが押せる");
+            StringAssert.EndsWith("\n" + Localization.ClearMaskDisabledEmpty, clear.tooltip);
+            mv.EnsureMasks();
+            _win.Editing.Masks.WritableLayer(true, zone.id).Set(1, true);
+            brush.RefreshPalette();
+            Assert.IsTrue(clear.enabledSelf, "塗ったのにクリアが押せない");
+            StringAssert.EndsWith("\n" + Localization.ClearMaskTooltip, clear.tooltip);
+
             // クリアは Undo 1 回分で、描画の外から呼んでも例外にならない。
             Assert.DoesNotThrow(() => mv.ClearActiveMaskWithUndo());
+            Assert.IsFalse(mv.ActiveMaskHasPixels, "クリアしたのに残っている");
+            brush.RefreshPalette();
+            Assert.IsFalse(clear.enabledSelf, "消した後もクリアが押せる");
 
             // AI 提案の欄は、Sentis が載っているときだけ出る。
             var ai = Q<VisualElement>(root, "iroca-brush-ai");

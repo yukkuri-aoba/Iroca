@@ -125,9 +125,11 @@ namespace Iroca {
                 Session = carried;
                 Editing.NotifyChanged(EditChange.Replaced);
             }
-            // 前のテクスチャのゾーン番号を引き継がない(別のゾーンを指してしまう)。先頭のゾーンを直す対象にする。
-            _maskView.ResetActiveTarget();
+            // そのテクスチャで直していたゾーンへ戻る。覚えは id で探すので、前のテクスチャのゾーン番号は引き継がない
+            // (初めて開くテクスチャや、覚えたゾーンが無ければ先頭)。
+            _maskView.RestoreTargetOf(SourceTexture);
             RememberLastEditedTexture();
+            ReleaseSourceIfNone();
             Repaint();
             return true;
         }
@@ -467,9 +469,19 @@ namespace Iroca {
 
         // ───────────── 登録 ─────────────
 
+        // テストが NDMF の無いプロジェクトを装う(null = 実際の状態)。
+        internal static NdmfSupportState? NdmfStateForTests;
+
         /// <summary>「アバターに非破壊で登録」。登録先を決め、レシピを作るか更新し、コンポーネントを付ける。</summary>
         internal void RegisterToAvatar() {
             if (SourceTexture == null) {
+                return;
+            }
+            // NDMF が無いと登録しても色は変わらず、アップロードも止まる。何もせずに理由と直し方を出す。
+            var ndmf = NdmfStateForTests ?? NdmfSupport.State;
+            if (ndmf != NdmfSupportState.Supported) {
+                EditorUtility.DisplayDialog(Localization.RegisterNonDestructive,
+                    Localization.NdmfUnavailable(ndmf), Localization.OK);
                 return;
             }
             // 登録できるかの確かめ・登録先・使うレシピは RegistrationService.Prepare が決める(自動化と同じ順・同じ判断)。
@@ -477,7 +489,7 @@ namespace Iroca {
             // 使うレシピ: 結び付いているもの → 登録先に既にあるこのテクスチャのレシピ(登録し直し = 更新)
             // → このテクスチャのレシピがプロジェクトにちょうど 1 つならそれ → 新しく作る。ほかのアバターが使うレシピも
             // 流用する(確認画面で知らせる。確認できない自動化は流用しない)。
-            var selected = Selection.activeGameObject;
+            var selected = RecipeRegistration.SelectionToRegister(SourceTexture, Selection.activeGameObject);
             var prep = RegistrationService.Prepare(SourceTexture, selected, BoundRecipe,
                 hasEnabledZones: RecolorInput.CountEnabled(Session?.zones) > 0,
                 playing: EditorApplication.isPlayingOrWillChangePlaymode, shareWithOtherAvatars: true);
@@ -508,7 +520,8 @@ namespace Iroca {
             }
 
             var plan = RegistrationService.Describe(target, SourceTexture, recipe);
-            string message = RegisterMessage(plan, recipeLabel, RegistrationOverwritesRecipe(recipe));
+            string message = RegisterMessage(plan, recipeLabel, RegistrationOverwritesRecipe(recipe),
+                boundToWindow: recipe != null && recipe == BoundRecipe);
             // 0 = 登録、1 = キャンセル(閉じたときも)、2 = 共有のマテリアルは戻さずに登録。
             int choice = plan.shared.Count > 0
                 ? EditorUtility.DisplayDialogComplex(Localization.RegisterNonDestructive, message,
@@ -589,9 +602,11 @@ namespace Iroca {
         /// 戻すのは .mat そのものなので、登録先の外で同じマテリアルを使っている所も元の色に戻る。開いているシーンで
         /// 数えて知らせ、それらは戻さずに登録することもできるようにする。
         /// <paramref name="overwritesRecipe"/> は流用するレシピの中身をウィンドウの内容で置き換えるとき(<see cref="RegistrationOverwritesRecipe"/>)。
+        /// <paramref name="boundToWindow"/> は使うレシピがウィンドウに結び付いているとき(ウィンドウの編集がそのまま入る)。
         /// internal は WindowUndoTests が確認画面を出さずに文を見るため。
         /// </summary>
-        internal static string RegisterMessage(RegistrationService.Plan plan, string recipeLabel, bool overwritesRecipe) {
+        internal static string RegisterMessage(RegistrationService.Plan plan, string recipeLabel, bool overwritesRecipe,
+            bool boundToWindow = false) {
             string texture = plan.source.name;
             // 冒頭の「マテリアルは変わりません」は、戻すマテリアルがあるときは正しくない。
             var message = string.Format(plan.switchable > 0 ? Localization.RegisterConfirmSwitchFormat : Localization.RegisterConfirmFormat,
@@ -616,7 +631,16 @@ namespace Iroca {
             if (plan.components >= 2) {
                 message += "\n\n" + string.Format(Localization.RegisterMergeFormat, plan.components);
             } else if (plan.components == 1) {
-                message += "\n\n" + Localization.RegisterAddToExisting;
+                // もう付いているレシピは足されないので、「足します」とは言わない。
+                var attached = plan.target.GetComponent<IrocaRecolor>();
+                if (plan.recipe != null && attached.recipes != null && attached.recipes.Contains(plan.recipe)) {
+                    message += "\n\n" + Localization.RegisterAlreadyAttached;
+                    if (boundToWindow && !overwritesRecipe) {
+                        message += "\n" + Localization.RegisterEditsAlreadyApply;
+                    }
+                } else {
+                    message += "\n\n" + Localization.RegisterAddToExisting;
+                }
             }
             if (plan.replaced != null) {
                 message += "\n\n" + string.Format(Localization.RegisterReplaceFormat, texture, AssetDatabase.GetAssetPath(plan.replaced));

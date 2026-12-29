@@ -14,6 +14,8 @@ namespace Iroca {
         Masks,
         /// <summary>編集状態をまるごと差し替えた・書き戻した(読み込み・リセット・Undo/Redo・プリセット・レシピの読み直し)。</summary>
         Replaced,
+        /// <summary>ゾーンの名前だけ(絵にもマスクにも効かない。保存はする)。</summary>
+        Label,
     }
 
     /// <summary>

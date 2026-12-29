@@ -94,21 +94,93 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// PaintMask のオーバーレイ直接書き込みを GPU へ反映する。描く直前(PreviewView.TickMaskOverlay の Repaint)に呼び、
+        /// PaintMask の拡大表示用オーバーレイへの直接書き込みを GPU へ反映する。描く直前(PreviewView.TickMaskOverlay の Repaint)に呼び、
         /// 1 フレームに何回ドラッグのイベントが来ても Apply は 1 回にする(以前はイベントごとに全面を上げていた。2048² で 16MB)。
         /// 書いたテクスチャを覚えておき、その後に作り直された(破棄された)ものは上げない。
+        /// 全体用は、描くときに <see cref="FlushWholeOverlayDirect"/> が上げる。
         /// </summary>
-        public void FlushOverlayDirect() {
-            var detail = _detailOverlayDirectPending;
-            _detailOverlayDirectPending = null;
-            if (detail != null) {
-                detail.Apply(false);
-            }
-            var tex = _overlayDirectPendingApply;
-            _overlayDirectPendingApply = null;
+        public void FlushOverlayDirect() => ApplyPendingWrite(ref _detailOverlayDirectPending);
+
+        /// <summary>
+        /// 全体用オーバーレイへの直接書き込みを GPU へ反映する。全体用を画面に描く直前(PreviewRenderer)に呼ぶ。拡大して塗っている間は
+        /// 切り出しが見えている範囲を覆っていて全体用は画面に出ないので、呼ばれるまで上げずに持っておく(最大 2048² = 16MB を
+        /// 描くたびに上げていて、線がカーソルに遅れやすかった)。描く側が呼ぶので、見えるときに上げ忘れることは無い。
+        /// </summary>
+        public void FlushWholeOverlayDirect() {
+            ApplyPendingWrite(ref _commonOverlayDirectPending);
+            ApplyPendingWrite(ref _zoneOverlayDirectPending);
+        }
+
+        /// <summary>全体用オーバーレイ(共通かゾーンか)に、まだ GPU へ上げていない直接書き込みがあるか(テストが見る)。</summary>
+        internal bool WholeOverlayDirectPending(bool common)
+            => (common ? _commonOverlayDirectPending : _zoneOverlayDirectPending) != null;
+
+        private static void ApplyPendingWrite(ref Texture2D pending) {
+            var tex = pending;
+            pending = null;
             if (tex != null) {
                 tex.Apply(false);
             }
+        }
+
+        /// <summary>
+        /// 編集対象の層と同じテクスチャへ描く層(共通なら共通、ゾーンなら全ゾーンの除外・含める)が 1 つでもあるか。
+        /// 無ければ、そのテクスチャの正しい中身は全部透明(<see cref="CollectOverlayLayers"/> と同じ層を見る)。
+        /// </summary>
+        private bool ActiveOverlayHasLayers() {
+            var zones = _host.Session.zones;
+            if (IsCommonTarget(zones)) {
+                return Workspace.Common != null;
+            }
+            foreach (var zone in zones) {
+                if (zone != null && !string.IsNullOrEmpty(zone.id)
+                    && (Workspace.Layer(false, zone.id) != null || Workspace.Layer(true, zone.id) != null)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// まだ層が無いところへ塗り始めるときに、直接書く先を透明で用意する。層が無いとテクスチャも無いので、作り直しが届くまでの
+        /// 数コマに塗った分がどこにも書かれず、塗り始めが離すまで途切れて見えていた。
+        /// 走っている・届いている作り直しは「層が無い」ときのもので、後から当てると塗った所が一瞬消えるので捨てる(ストロークの
+        /// 終わりに作り直す)。一度も作り直していない(寸法が決まっていない)なら何もせず、作り直しに任せる。
+        /// </summary>
+        private void PrepareBlankOverlays() {
+            if (overlayBuiltW <= 0 || overlayBuiltH <= 0) {
+                return;
+            }
+            _overlayJob.Cancel();
+            _detailOverlayJob.Cancel();
+            ClearPendingOverlays();
+
+            bool common = IsCommonTarget(_host.Session.zones);
+            ref var whole = ref (common ? ref maskOverlayTexture : ref zoneMaskOverlayTexture);
+            TextureSlot.Resize(ref whole, overlayBuiltW, overlayBuiltH, FilterMode.Point);
+            ClearTexels(whole);
+            if (common) {
+                _commonOverlayDirectPending = whole;
+            } else {
+                _zoneOverlayDirectPending = whole;
+            }
+
+            var a = _detailApplied;
+            if (a.cw <= 0 || a.ch <= 0) {
+                return;
+            }
+            ref var detail = ref (common ? ref detailMaskOverlayTexture : ref detailZoneOverlayTexture);
+            TextureSlot.Resize(ref detail, a.outW, a.outH, DetailOverlayFilter(a.outW, a.cw));
+            detail.filterMode = DetailOverlayFilter(a.outW, a.cw);
+            ClearTexels(detail);
+            _detailOverlayDirectPending = detail;
+        }
+
+        // テクスチャの中身を全部透明にする(新しいテクスチャの中身は決まっていない)。上げる(Apply)のは呼び出し側。
+        private static unsafe void ClearTexels(Texture2D tex) {
+            var data = tex.GetPixelData<Color32>(0);
+            Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemClear(
+                Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafePtr(data), (long)data.Length * sizeof(Color32));
         }
 
         // バックグラウンドで生成したオーバーレイの画素(Mono のヒープの外。最大 2048² で 16MB × 2 枚を、マスクを変えるたびに作る)を
@@ -364,6 +436,8 @@ namespace Iroca {
             }
             var r = _pendingOverlayResult.Value;
             _pendingOverlayResult = null;
+            // 2 枚とも中身を入れ替えて上げる(か手放す)ので、前の直接書き込みを上げる必要は無くなる。
+            _commonOverlayDirectPending = _zoneOverlayDirectPending = null;
 
             if (r.hasCommon) {
                 // Point: マスクは「入っている / いない」の二値なので、拡大時に中間アルファを
@@ -554,9 +628,9 @@ namespace Iroca {
             }
             var p = _pendingDetailOverlay.Value;
             _pendingDetailOverlay = null;
+            _detailOverlayDirectPending = null;
             var r = p.overlay;
-            // 縮小して描いた(出力が元画像の範囲より小さい)ときは Bilinear、等倍以上は Point(詳細プレビューと同じ)。
-            var filter = r.width < p.range.cw ? FilterMode.Bilinear : FilterMode.Point;
+            var filter = DetailOverlayFilter(r.width, p.range.cw);
             if (r.hasCommon) {
                 TextureSlot.Resize(ref detailMaskOverlayTexture, r.width, r.height, filter);
                 detailMaskOverlayTexture.filterMode = filter;
@@ -573,6 +647,9 @@ namespace Iroca {
             }
             _detailApplied = p.range;
         }
+
+        // 縮小して描いた(出力が元画像の範囲より小さい)ときは Bilinear、等倍以上は Point(詳細プレビューと同じ)。
+        private static FilterMode DetailOverlayFilter(int outW, int cropW) => outW < cropW ? FilterMode.Bilinear : FilterMode.Point;
 
         /// <summary>拡大表示用オーバーレイが、この範囲(詳細プレビューのいまの範囲)で描かれているか。</summary>
         public bool DetailOverlayMatches(int srcW, int srcH, int x0, int y0, int cw, int ch, int outW, int outH)

@@ -325,7 +325,7 @@ namespace Iroca {
             double now = EditorApplication.timeSinceStartup;
             bool blocking = IsJobBlockingUI;
             if (_shellVersion == _uiStateVersion && _shellBlocking == blocking) {
-                if (now >= _sectionsPollAt) {
+                if (now >= _sectionsPollAt && !HiddenFromView) {
                     RefreshSections();
                 } else {
                     PollPreviewHeader();
@@ -340,6 +340,11 @@ namespace Iroca {
             _previewGui.MarkDirtyRepaint();
             _jobGui.MarkDirtyRepaint();
         }
+
+        // 裏のタブにあって、プレビューの別ウィンドウも見えていないか。一定の間隔の写し直し(マテリアルとシーンの読み直しを含む)だけを休む。
+        // 裏のタブの要素は Unity がパネルから外す。見えている印(_windowShown)は再読み込みで消え、縦並びでは立て直すきっかけが無いので使わない。
+        // 休む間は次に写す時刻を進めないので、表に戻った次の更新で写し直す。
+        private bool HiddenFromView => rootVisualElement.panel == null && !IrocaPreviewWindow.IsShown;
 
         // UI Toolkit の欄へ状態を写す(前と同じなら触らない)。internal はテストが呼ぶため。
         internal void RefreshSections() {
@@ -411,7 +416,7 @@ namespace Iroca {
 
         // プレビューの枠。大きさと、ウィンドウの中での位置を PreviewView に渡して描く。
         private void DrawPreviewColumnGUI() {
-            BeginShellGUI();
+            BeginShellGUI(previewOnly: true);
             var r = _previewGui.contentRect;
             if (float.IsNaN(r.width) || float.IsNaN(r.height) || r.width <= 1f || r.height <= 1f) {
                 return;

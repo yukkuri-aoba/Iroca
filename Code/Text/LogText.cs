@@ -208,6 +208,8 @@ namespace Iroca {
 
         public static string ExportFailed => Ja ? "書き出しに失敗しました。" : "The export failed.";
 
+        public static string PreviewFailed => Ja ? "プレビューを作れませんでした。" : "The preview could not be updated.";
+
         public static string AutoTuneFailed => Ja ? "自動調整に失敗しました。" : "Auto-tune failed.";
 
         // ───────────── ウィンドウ ─────────────

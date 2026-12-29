@@ -34,10 +34,12 @@ namespace Iroca {
         private readonly Label _mode, _hint, _sceneOtherLabel, _generating, _solo;
         private readonly Button _sceneOpen;
         private readonly Image _generatingIcon;
+        // 生成中の印と、プレビューを作れなかったときの印(Unity の Console の警告)。
+        private readonly Texture _busyIcon, _failedIcon;
 
         // 生成状態の文言の先頭の記号(IMGUI の書体にはあるが、UI Toolkit の書体 Inter と代わりの書体には無い)。ここでは記号を外し、
         // Unity の「更新」のアイコンを前に置く。
-        private const string GeneratingGlyph = "⟳";
+        internal const string GeneratingGlyph = "⟳";
 
         // ズームの表示の文言(値か言語が変わったときだけ作り直す)。
         private int _zoomPercent = -1;
@@ -120,7 +122,9 @@ namespace Iroca {
             _modeRow.Add(spacer);
             _generatingIcon = new Image { name = "iroca-preview-header-generating-icon" };
             _generatingIcon.AddToClassList(UssClass + "__generating-icon");
-            _generatingIcon.image = EditorGUIUtility.IconContent("Refresh").image;
+            _busyIcon = EditorGUIUtility.IconContent("Refresh").image;
+            _failedIcon = EditorGUIUtility.IconContent("console.warnicon.sml").image;
+            _generatingIcon.image = _busyIcon;
             _modeRow.Add(_generatingIcon);
             _generating = MiniLabel("iroca-preview-header-generating");
             _generating.AddToClassList(UssClass + "__status");
@@ -343,6 +347,15 @@ namespace Iroca {
 
             string generating = view.HeaderStatusText();
             NoticeView.SetDisplay(_generatingIcon, generating != null);
+            // 作れなかったときは、対処をツールチップに出す(この行には短い文しか入らない)。
+            bool failed = generating == Localization.PreviewFailed;
+            var icon = failed ? _failedIcon : _busyIcon;
+            if (_generatingIcon.image != icon) {
+                _generatingIcon.image = icon;
+            }
+            string help = failed ? Localization.PreviewFailedHelp : "";
+            ZoneCard.SetTooltip(_generatingIcon, help);
+            ZoneCard.SetTooltip(_generating, help);
             if (generating != null && generating.StartsWith(GeneratingGlyph, StringComparison.Ordinal)) {
                 generating = generating.Substring(GeneratingGlyph.Length).TrimStart();
             }

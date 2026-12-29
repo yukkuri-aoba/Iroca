@@ -76,6 +76,28 @@ namespace Iroca {
         internal static void DismissBannerForSession() => SessionState.SetBool(BannerDismissedKey, true);
 
         /// <summary>
+        /// 導入のダイアログを出し、本人が導入を始めたら案内の帯を戻す(<see cref="RestoreBanner"/>)。戻り値 = 導入を始めたか。
+        /// </summary>
+        internal static bool PromptSetup() {
+            if (!MaskSuggestSetupPrompt.PromptIfNeeded()) {
+                return false;
+            }
+            RestoreBanner();
+            return true;
+        }
+
+        /// <summary>
+        /// 「閉じる」「今後表示しない」で消した案内の帯を戻す。導入の進み・失敗・次の手順(Sentis の後のモデルのダウンロード)を出すのは
+        /// この帯だけなので、消したまま導入を始めると、途中で止まっても気づけない。準備が済めば帯は出ない。
+        /// </summary>
+        internal static void RestoreBanner() {
+            SessionState.SetBool(BannerDismissedKey, false);
+            if (BannerHidden) {
+                BannerHidden = false;
+            }
+        }
+
+        /// <summary>
         /// 手で置いたモデルを検出する(上部を写すたびに、導入の案内を出すかを決める前に呼ぶ)。見るのはファイルがあるかだけで、読み込みは
         /// 使うときまでしない。以前は読み込んでいたので、ウィンドウが見えているだけで、コンパイルや Play の開始のたびに進捗バーが出て
         /// 一瞬止まっていた。

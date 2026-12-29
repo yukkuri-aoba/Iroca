@@ -214,9 +214,9 @@ namespace Iroca {
             var phase = svc != null ? svc.Phase : MaskSuggestPhase.NoModel;
             int pending = svc != null ? svc.PendingClickCount : 0;
             if (phase == _drawnPhase && pending == _drawnPending) {
-                // 状態も待ちの数も同じ = 埋め込みの計算の進みだけが変わった。進みの棒を描くのはマスク編集ウィンドウだけで、本体と
-                // プレビューは描き直しても見た目が変わらない(計算の間、全面の描き直しを繰り返すだけになる)。本体の状態の版だけを
-                // 進めると、マスク編集ウィンドウが自分の監視(約 10 回/秒)で気づいて、自分だけを描き直す。
+                // 状態も待ちの数も同じ = 埋め込みの計算の進みだけが変わった。進みが出るのはマスク編集ウィンドウの棒と
+                // プレビューの見出しの文(PreviewView.AiWaitText)なので、全ウィンドウの描き直しは頼まない。本体の状態の版だけを
+                // 進めると、見出しは殻の見回りが写し、マスク編集ウィンドウは自分の監視(約 10 回/秒)で気づいて描き直す。
                 _host.BumpUiState();
                 return;
             }
@@ -312,6 +312,11 @@ namespace Iroca {
                     && narrowing.reason == PaintHereNarrowing.Reason.Minority) {
                     message += "\n" + Localization.NotifyPaintHereNearColorOnly;
                 }
+                // 背景まで広がったかもしれない(マスク編集ウィンドウの注意書きは、閉じていると見えない)。色で絞ったときは、広がった
+                // 範囲をそのまま足していないので出さない。
+                if (ok && result.changed > 0 && proposal.floodWarning && !narrowing.Narrowed) {
+                    message += "\n" + Localization.NotifyAiSuggestSpread;
+                }
                 _host?.ShowNotification(new GUIContent(message));
                 if (MaskSuggestPerf.Enabled) {
                     MaskSuggestPerf.Log(
@@ -358,12 +363,15 @@ namespace Iroca {
         /// <summary>
         /// Unity Undo/Redo 実行時: ユーザーは巻き戻し中なので、処理待ち・処理中のクリックを
         /// まとめて破棄する(進行中の 1 件は完走後にサービス側が提案を捨てる)。
+        /// 戻り値 = 破棄した件数。知らせるのは呼び出し側(同じ Undo のほかの知らせを上書きしないように)。
         /// </summary>
-        public void OnUndoRedoPerformed() {
-            if (_pending.Count > 0) {
+        public int OnUndoRedoPerformed() {
+            int dropped = _pending.Count;
+            if (dropped > 0) {
                 ClearQueues();
             }
             ForgetLastClick();
+            return dropped;
         }
 
         /// <summary>

@@ -41,9 +41,12 @@ namespace Iroca {
         private int _appearanceDetailRawBuilt = -1;
         private string _appearanceDetailRawFor;
         // 表示用テクスチャ(全体・切り出し)を差し替えるたびに進める番号と、見た目を作ったときの番号・設定。
-        private int _previewVersion, _detailVersion;
-        private int _appearancePreviewBuilt = -1, _appearanceDetailBuilt = -1;
-        private string _appearancePreviewFor, _appearanceDetailFor;
+        private int _previewVersion, _rawVersion, _detailVersion;
+        private int _appearancePreviewBuilt = -1, _appearanceRawBuilt = -1, _appearanceDetailBuilt = -1;
+        private string _appearancePreviewFor, _appearanceRawFor, _appearanceDetailFor;
+        // Raw へ最後に上げた画素(同じものかを比べるだけ。参照は足さず、中身も読まない)。変更前の画素は作った後に書き換えないので、
+        // 同じものなら上げ直さない。
+        private NativePixels _uploadedRaw;
         // このフレームで見た目を使うか(ボタンが出ていてオン)と、使うマテリアルの設定(TickAppearance で受け取る)。
         private bool _appearanceActive;
         private MaterialColorSettings.Report _report;
@@ -71,7 +74,12 @@ namespace Iroca {
         /// <summary>計算の側から受け取った結果(表示寸法の変更後・変更前)をテクスチャへ上げ、画素の参照を返す。</summary>
         internal void UploadFrame(PreviewFrame frame) {
             UploadPixels(ref Preview, frame.Processed);
-            UploadPixels(ref Raw, frame.Raw);
+            // 色のドラッグ中、変更前は同じ画素が届き続ける。上げ直すと「アバターの色」の見た目も毎コマ作り直すことになる。
+            if (Raw == null || !ReferenceEquals(_uploadedRaw, frame.Raw)) {
+                UploadPixels(ref Raw, frame.Raw);
+                _uploadedRaw = frame.Raw;
+                _rawVersion++;
+            }
             frame.Release();
             _previewVersion++;
         }
@@ -134,11 +142,13 @@ namespace Iroca {
 
             if (Preview != null && (_appearancePreviewBuilt != _previewVersion || _appearancePreviewFor != sig)) {
                 _appearance.Render(report, Preview, ref _appearancePreview);
-                if (Raw != null) {
-                    _appearance.Render(report, Raw, ref _appearanceRaw);
-                }
                 _appearancePreviewBuilt = _previewVersion;
                 _appearancePreviewFor = sig;
+            }
+            if (Raw != null && (_appearanceRawBuilt != _rawVersion || _appearanceRawFor != sig)) {
+                _appearance.Render(report, Raw, ref _appearanceRaw);
+                _appearanceRawBuilt = _rawVersion;
+                _appearanceRawFor = sig;
             }
 
             var detail = Detail.detailPreviewTexture;
@@ -233,8 +243,8 @@ namespace Iroca {
             TextureSlot.Release(ref _appearanceDetailRaw);
             _appearanceDetailRawBuilt = -1;
             _appearanceDetailRawFor = null;
-            _appearancePreviewBuilt = _appearanceDetailBuilt = -1;
-            _appearancePreviewFor = _appearanceDetailFor = null;
+            _appearancePreviewBuilt = _appearanceRawBuilt = _appearanceDetailBuilt = -1;
+            _appearancePreviewFor = _appearanceRawFor = _appearanceDetailFor = null;
         }
 
         // ── 描く ─────────────────────────────────────────────
@@ -313,10 +323,31 @@ namespace Iroca {
         /// </summary>
         internal void DrawMasks(Rect rect, in DetailPlacement d, MaskPaintView mv) {
             if (d.Allowed && ShownDetail != null && DetailOverlayMatches(mv, d)) {
-                DrawMaskOverlaysWithDetail(rect, Detail.ComputeDetailScreenRect(rect, d.W, d.H), mv);
+                var detailRect = Detail.ComputeDetailScreenRect(rect, d.W, d.H);
+                // 塗った分の全体用を上げるのは、全体用が画面に出るときだけ(MaskPaintView.FlushWholeOverlayDirect)。いま描く矩形で
+                // 決めるので、動かした・ズームしたその描画で上がる。
+                if (Event.current.type == EventType.Repaint
+                    && (_host == null || SeenOutside(rect, detailRect, _host.Preview.Frame))) {
+                    mv.FlushWholeOverlayDirect();
+                }
+                DrawMaskOverlaysWithDetail(rect, detailRect, mv);
             } else {
                 DrawMaskOverlays(rect, mv);
             }
+        }
+
+        /// <summary>
+        /// 画像の矩形 full のうち枠 view の中に見えている部分に、切り出しの矩形 detail の外があるか。画像の端まで覆う切り出しは、
+        /// 端の座標が計算の誤差だけずれるので、画素に出ない幅(0.01pt)は見ない。
+        /// </summary>
+        internal static bool SeenOutside(Rect full, Rect detail, Rect view) {
+            const float eps = 0.01f;
+            float x0 = Mathf.Max(full.xMin, view.xMin), x1 = Mathf.Min(full.xMax, view.xMax);
+            float y0 = Mathf.Max(full.yMin, view.yMin), y1 = Mathf.Min(full.yMax, view.yMax);
+            if (x1 <= x0 || y1 <= y0) {
+                return false;
+            }
+            return detail.xMin > x0 + eps || detail.xMax < x1 - eps || detail.yMin > y0 + eps || detail.yMax < y1 - eps;
         }
 
         // 拡大表示用のマスクの重ね表示が、今の切り出しと同じ範囲・寸法か。
@@ -331,6 +362,9 @@ namespace Iroca {
         /// (通常表示・比較モードの変更後・拡大中の詳細クロップの上で共通)。
         /// </summary>
         private static void DrawMaskOverlays(Rect r, MaskPaintView mv) {
+            if (Event.current.type == EventType.Repaint) {
+                mv.FlushWholeOverlayDirect();
+            }
             if (mv.maskOverlayTexture != null) {
                 GUI.DrawTexture(r, mv.maskOverlayTexture, ScaleMode.StretchToFill, true);
             }
@@ -389,6 +423,7 @@ namespace Iroca {
             // 旧テクスチャのクロップが新テクスチャ上に重なって見えるのを防ぐ
             // （詳細ジョブのキャンセルと表示テクスチャの解放を含む）。
             Detail.InvalidateDisplay();
+            _uploadedRaw = null;
             // 見た目の画像も旧テクスチャのもの。
             ReleaseAppearance();
         }
@@ -401,6 +436,7 @@ namespace Iroca {
             Detail.Suspend();
             TextureSlot.Release(ref Preview);
             TextureSlot.Release(ref Raw);
+            _uploadedRaw = null;
             _diff?.Dispose();
             ReleaseAppearance();
         }

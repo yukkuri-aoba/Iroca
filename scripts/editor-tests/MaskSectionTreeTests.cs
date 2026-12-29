@@ -284,6 +284,19 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(DisplayStyle.None, setup.style.display.value, "「閉じる」の後も導入の案内が出ている");
         }
 
+        // 「閉じる」「今後表示しない」で消した後でも、本人が導入を始めたら案内の帯が戻る(進み・失敗・次の手順はこの帯にしか出ない)。
+        [Test]
+        public void AiSetupBanner_ComesBackWhenTheUserStartsTheSetup() {
+            MaskSuggestBridge.Service = null;
+            MaskSuggestSection.DismissBannerForSession();
+            MaskSuggestSection.BannerHidden = true;
+            Assert.IsFalse(MaskSuggestSection.SetupBannerShown, "テストの前提: 帯を消してある");
+            MaskSuggestSection.RestoreBanner();
+            Assert.IsTrue(MaskSuggestSection.SetupBannerShown, "導入を始めても帯が戻らない");
+            _win.RefreshSections();
+            Assert.AreEqual(DisplayStyle.Flex, Q<AiSetupView>(_win.rootVisualElement, "iroca-ai-setup").style.display.value);
+        }
+
         // 表示の言語を切り替えると、見出し・メッシュの行の文言が付け直される。
         [Test]
         public void LanguageSwitch_RetextsTheSection() {

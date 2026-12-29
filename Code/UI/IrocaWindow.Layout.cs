@@ -77,12 +77,13 @@ namespace Iroca {
         /// 殻の欄(IMGUIContainer)の描画の先頭で毎回呼ぶ。以前の OnGUI の先頭で行っていたこと(どの欄の描画が先に来ても同じ結果になる。
         /// テクスチャの切り替えは Layout のときだけ行うので、ある欄の Layout と、同じ欄の続くイベントの間には入らない)。
         /// </summary>
-        private void BeginShellGUI() {
+        /// <param name="previewOnly">プレビューの欄か(<see cref="PreviewMayChangeState"/>)。</param>
+        private void BeginShellGUI(bool previewOnly = false) {
             // 描かれている = 見えている(Scene のクリックを見る条件。IrocaWindow.SceneClick)。
             _windowShown = true;
             _maskView?.RememberActiveTarget();
             // 入力があったら、UI の版を進める(殻と別ウィンドウが描き直す。DrawStamp)。
-            if (MayChangeState(Event.current.type)) {
+            if (previewOnly ? PreviewMayChangeState(Event.current.type) : MayChangeState(Event.current.type)) {
                 BumpUiState();
             }
             TrackDeferredPreview(this);
@@ -111,6 +112,14 @@ namespace Iroca {
                 SetSoloZone(null);
             }
         }
+
+        /// <summary>
+        /// プレビューの上の入力のうち、UI の版を進めるもの。ドラッグとスクロール(画像を動かす・拡大する・見比べの線・塗っている途中)は
+        /// 除く: 変わるのは画像の中だけで、それぞれが <see cref="RequestPreviewRepaint"/> で描き直す。版を進めると、1 コマごとに
+        /// 全部の欄を写し直していた。離したとき(MouseUp)は進める。
+        /// </summary>
+        internal static bool PreviewMayChangeState(EventType t) =>
+            MayChangeState(t) && t != EventType.MouseDrag && t != EventType.ScrollWheel;
 
         // ジョブオーバーレイ 1 行（DrawJobProgressRow）の進捗バーとキャンセルボタンの高さ。
         internal const float JobProgressBarHeight = 18f;
@@ -372,6 +381,16 @@ namespace Iroca {
         /// 文に入れるゾーン名は短く切る（長い名前で何行にも折り返さないように）。切ったときだけ、全文を <paramref name="full"/> に返す。
         /// </summary>
         private string NextStepHint(out string full) {
+            string hint = NextStepHintCore(out full);
+            // スポイトのクリックの自動調整を待つ間は、まだゾーンが無い。前の案内のままだと、クリックが効かなかったように見える。
+            if (hint != null && _pickTune?.newZone != null) {
+                full = null;
+                return Localization.NextStepTuningPick;
+            }
+            return hint;
+        }
+
+        private string NextStepHintCore(out string full) {
             full = null;
             if (!StepTextureDone) {
                 return null;               // テクスチャ欄の HelpBox が案内済み
@@ -391,7 +410,8 @@ namespace Iroca {
                 string name = string.IsNullOrEmpty(z.name) ? Localization.UnnamedZone : z.name;
                 string format = !z.HasSampleColor ? Localization.NextStepPickColorFormat
                     : !z.HasTargetColor ? Localization.NextStepPickTargetFormat
-                    : !IsUntunedNewZone(z) ? null
+                    // AI が無い間は自動調整を勧めない(押しても導入の案内になるだけで、この行がいつまでも残る)。
+                    : !IsUntunedNewZone(z) || !MaskSuggestSection.ToolReady ? null
                     : z.UsesMaterialSelection ? Localization.NextStepAutoTuneMaterialFormat
                     : Localization.NextStepAutoTuneFormat;
                 if (format == null) {

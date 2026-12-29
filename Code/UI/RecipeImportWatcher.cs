@@ -38,6 +38,9 @@ namespace Iroca {
                 if (anyDeletedAsset) {
                     w.OnAssetFilesDeleted();
                 }
+                if (deletedAssets.Length > 0) {
+                    w.OnAssetsDeleted();
+                }
                 w.OnSourceAssetImported(importedAssets);
             }
         }

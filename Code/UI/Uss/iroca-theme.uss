@@ -158,3 +158,7 @@
 .iroca-theme--keys .unity-button:focus { border-width: 1px; border-color: var(--iroca-ink); }
 .iroca-theme--keys .iroca-switch:focus > .unity-toggle__input > .iroca-switch__box, .iroca-theme--keys .iroca-check:focus > .unity-toggle__input > .iroca-check__box { border-color: var(--iroca-ink); }
 .iroca-theme--keys .iroca-fold__head:focus > .unity-toggle__input > .iroca-fold__mark { color: var(--iroca-ink); }
+.iroca-theme--keys .iroca-slider:focus .iroca-slider__knob { border-width: 2px; border-color: var(--iroca-accent); }
+.iroca-theme--keys .iroca-zone-row:focus { border-color: var(--iroca-ink); }
+/* 枠の分だけ外へ広げて、中身の位置を動かさない(見出しの高さは 28)。 */
+.iroca-theme--keys .iroca-zone-card__header:focus { height: 30px; margin: -1px; border-width: 1px; border-radius: var(--iroca-radius-small); border-color: var(--iroca-ink); }

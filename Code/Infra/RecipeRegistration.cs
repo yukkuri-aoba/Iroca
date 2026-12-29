@@ -55,6 +55,21 @@ namespace Iroca {
         }
 
         /// <summary>
+        /// ウィンドウの「アバターに登録」で、選んでいる物を登録先として使うか。カメラ・ライト・空の物・アバターの外の物をたまたま選んで
+        /// いただけなら null(自動で決める)。自動で決まらないときと、プレハブの編集画面の中の物は、選んだまま返す(断る理由の文に名前を出す)。
+        /// Renderer のある物は、今このテクスチャを使っていなくても選んだまま: Modular Avatar の差し替えやアニメーションで切り替えた先で
+        /// だけ使うことがあり、別のアバターへ替えてはいけない(使っている所が見つからないことは、確認の文が知らせる)。
+        /// </summary>
+        internal static GameObject SelectionToRegister(Texture2D texture, GameObject selected) {
+            if (selected == null || IsInPrefabStage(selected)) {
+                return selected;
+            }
+            bool works = IsSceneObject(selected) && IsInsideAvatar(selected.transform)
+                && selected.GetComponentInChildren<Renderer>(true) != null;
+            return works || SuggestTarget(texture, null) == null ? selected : null;
+        }
+
+        /// <summary>
         /// <paramref name="t"/> かその親がアバターのルート(VRChat の Avatar Descriptor が付いた物)か。
         /// VRChat SDK の無いプロジェクトではアバターを見分けられないので、常に true(従来どおり)。
         /// </summary>

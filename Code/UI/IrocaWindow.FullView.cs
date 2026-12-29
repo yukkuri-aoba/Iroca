@@ -29,6 +29,13 @@ namespace Iroca {
         [System.NonSerialized] private VisualElement _viewStatus;
         [System.NonSerialized] private Label _viewMode;
         [System.NonSerialized] private Button _viewSolo;
+        // 生成中・読み込み中の文(見出しが隠れる「広げる」の間だけ)。
+        [System.NonSerialized] private VisualElement _viewBusy;
+        [System.NonSerialized] private Label _viewBusyText;
+        [System.NonSerialized] private bool _busy;
+        // 設定の板の一覧で最後に見せたゾーンと、見えるところまで寄せる途中の行。
+        [System.NonSerialized] private ZoneCard _rowShownFor;
+        [System.NonSerialized] private ZoneRow _rowToShow;
         [System.NonSerialized] private FloatFade[] _floating;
         [System.NonSerialized] private IrocaTween _dim;
         [System.NonSerialized] private float _floatingOpacity = 1f;
@@ -82,14 +89,19 @@ namespace Iroca {
             _viewSolo = new Button(() => ToggleZoneSolo(SoloZone)) { name = "iroca-view-solo" };
             _viewStatus = IrocaParts.Div("iroca-float iroca-view__status", _viewMode, _viewSolo);
             NoticeView.SetDisplay(_viewStatus, false);
-            _view = IrocaParts.Div("iroca-view", _previewGui, dock, _zonePanel, _viewStatus);
+            // 知らせるだけなので、下の画像へのクリックやドラッグを通す。
+            _viewBusyText = new Label { name = "iroca-view-busy", pickingMode = PickingMode.Ignore };
+            _viewBusyText.AddToClassList("iroca-view__busy-text");
+            _viewBusy = IrocaParts.Div("iroca-float iroca-view__busy", _viewBusyText);
+            _viewBusy.pickingMode = PickingMode.Ignore;
+            _view = IrocaParts.Div("iroca-view", _previewGui, dock, _zonePanel, _viewStatus, _viewBusy);
             _candidates = new CandidateStrip(this);
             _front = IrocaParts.Div("iroca-front", _view, _candidates);
             _front.name = "iroca-front";
             _floating = new[] { new FloatFade(_tools, new Vector2(8f, 0f)), new FloatFade(_zonePanel, new Vector2(-8f, 0f)) };
             _dim = new IrocaTween(_view);
             _floatingOpacity = 1f;
-            foreach (var e in new[] { _tools, _zonePanel, _view, _viewStatus }) {
+            foreach (var e in new[] { _tools, _zonePanel, _view, _viewStatus, _viewBusy }) {
                 e.RegisterCallback<GeometryChangedEvent>(_ => CoverPreview());
             }
             return _front;
@@ -131,6 +143,8 @@ namespace Iroca {
             rows.AddToClassList("iroca-zone-panel__rows");
             _zoneRowHost = rows;
             _zoneRows.Clear();
+            _rowShownFor = null;
+            _rowToShow = null;
             _zonePanelFields = new RevealBox("iroca-zone-panel__fields");
             _zonePanelBody = _zonePanelFields.Body;
             // ゾーンが 1 つも無い間の始め方(設定の列と同じボタン)。無いと、広げたままでは色を選び始められない。
@@ -154,7 +168,7 @@ namespace Iroca {
         /// する(薄く現すと、画面のほとんどが一瞬空になる)。
         /// </summary>
         internal void SetPreviewExpanded(bool on) {
-            if (on == previewExpanded || (on && !DrawsPreviewInWindow)) {
+            if (on == previewExpanded || (on && (!DrawsPreviewInWindow || SourceTexture == null))) {
                 return;
             }
             _previewView.Glide();
@@ -233,6 +247,32 @@ namespace Iroca {
             if (changed) {
                 _previewGui.MarkDirtyRepaint();
             }
+            PlaceBusy(w, h, below);
+        }
+
+        // 生成中の文を出し入れする。板・知らせ・道具のどれにも重ならない場所が無ければ出さない。
+        private void PlaceBusy(float w, float h, bool below) {
+            var size = _viewBusy.layout.size;
+            Vector2 at = default;
+            bool shown = previewExpanded && _busy && size.x > 0f && size.y > 0f
+                && BusyPlace(new Vector2(w, h), _zonePanel.layout.xMax, _tools.layout, below, size, out at);
+            if (shown) {
+                _viewBusy.style.left = at.x;
+                _viewBusy.style.top = at.y;
+            }
+            ZoneCard.SetClass(_viewBusy, "iroca-view__busy--shown", shown);
+        }
+
+        /// <summary>
+        /// 生成中の文を置く左上の点: 設定の板(とその下の知らせ)の右・道具の左(道具が下にあれば上)の、下の真ん中。入らなければ false。
+        /// 板の高さは中身で変わるので、板の下は使わない(板の列は丸ごと避ける)。internal はテストが見るため。
+        /// </summary>
+        internal static bool BusyPlace(Vector2 view, float panelRight, Rect tools, bool toolsBelow, Vector2 size, out Vector2 at) {
+            float left = panelRight + StatusGap;
+            float right = toolsBelow ? view.x - FloatMargin : tools.xMin - StatusGap;
+            float bottom = toolsBelow ? tools.yMin - StatusGap : view.y - FloatMargin;
+            at = new Vector2(Mathf.Floor((left + right - size.x) * 0.5f), Mathf.Floor(bottom - size.y));
+            return size.x <= right - left && at.y >= FloatMargin;
         }
 
         /// <summary>見比べの線をつかんだ・離した(<see cref="PreviewView"/> から)。つかんでいる間は、浮かぶ板を薄くして下の画像を見せる。</summary>
@@ -260,21 +300,35 @@ namespace Iroca {
             if (_front == null || _previewView == null) {
                 return;
             }
-            if (previewExpanded && !DrawsPreviewInWindow) {
-                // 別ウィンドウへ切り出した・ウィンドウを小さくして、本体にプレビューを描かなくなった。
+            if (previewExpanded && (!DrawsPreviewInWindow || SourceTexture == null)) {
+                // 別ウィンドウへ切り出した・ウィンドウを小さくして、本体にプレビューを描かなくなった。または、テクスチャが無くなった
+                // (Undo・Project での削除。広げたままだと、テクスチャを選ぶ欄が隠れている)。
                 previewExpanded = false;
                 ApplyExpanded(animate: false);
                 return;
             }
             _candidates.Refresh(animate: !_placingFront);
             RefreshViewStatus();
+            RefreshBusy();
             if (!previewExpanded) {
+                PlaceBusy(0f, 0f, false);
+                _rowShownFor = null;
+                _rowToShow = null;
                 ReturnLentBodies();
                 return;
             }
             RefreshTools();
             RefreshZonePanel();
             CoverPreview();
+        }
+
+        // 生成中・読み込み中の文(見出しに出すものと同じ。短い計算では出さない)。
+        private void RefreshBusy() {
+            string text = previewExpanded ? _previewView.HeaderStatusText() : null;
+            _busy = text != null;
+            if (text != null) {
+                ZoneCard.SetText(_viewBusyText, text.Replace(PreviewHeader.GeneratingGlyph, "").Trim());
+            }
         }
 
         private void RefreshViewStatus() {
@@ -331,9 +385,11 @@ namespace Iroca {
                 _zoneRowHost.Clear();
                 foreach (var card in cards) {
                     var row = new ZoneRow(this, card, OnZoneRowPressed);
+                    row.RegisterCallback<GeometryChangedEvent>(_ => ShowCurrentRow());
                     _zoneRows.Add(row);
                     _zoneRowHost.Add(row);
                 }
+                _rowShownFor = null;
             }
             NoticeView.SetDisplay(_zonePanelStart, cards.Count == 0);
             ZoneListSection.RefreshAddColor(this, _zonePanelStart);
@@ -343,6 +399,12 @@ namespace Iroca {
             for (int i = 0; i < _zoneRows.Count; i++) {
                 _zoneRows[i].Refresh(cards[i] == shown, open);
             }
+            // 直しているゾーンが替わったとき(と広げた直後)だけ、その行を見せる。いつも見せると、手でスクロールした位置が戻る。
+            if (shown != _rowShownFor) {
+                _rowShownFor = shown;
+                _rowToShow = shown != null ? _zoneRows[current] : null;
+            }
+            ShowCurrentRow();
             foreach (var card in cards) {
                 if (card != shown) {
                     card.LendBody(null);
@@ -351,6 +413,22 @@ namespace Iroca {
             shown?.LendBody(_zonePanelBody);
             DropOrphanBodies(shown?.Body);
             _zonePanelFields.Set(open, !_placingFront);
+        }
+
+        // 見せる行を、見えるところまで寄せる。並べ直しが済むまでは効かないので、寄せ終わるまで、行の配置と次の写し直しのたびに試す。
+        private void ShowCurrentRow() {
+            var row = _rowToShow;
+            var rows = (ScrollView)_zoneRowHost;
+            float h = rows.contentViewport.layout.height;
+            if (row == null || row.parent != rows.contentContainer || !(row.layout.height > 0f) || !(h > 0f)) {
+                return;
+            }
+            rows.ScrollTo(row);
+            float top = row.layout.yMin - rows.scrollOffset.y;
+            // 一覧が行より低いときは、これ以上は寄せられない。
+            if ((top >= -1f && top + row.layout.height <= h + 1f) || h < row.layout.height) {
+                _rowToShow = null;
+            }
         }
 
         private void ReturnLentBodies() {

@@ -238,7 +238,7 @@ namespace Iroca {
                 return;
             }
             // ここでの操作(ペイント・スポイトなど)を、本体ともう 1 つの別ウィンドウ(マスク編集)に知らせる。
-            if (IrocaWindow.MayChangeState(Event.current.type)) {
+            if (IrocaWindow.PreviewMayChangeState(Event.current.type)) {
                 host.BumpUiState();
             }
             // Play 中のリロード直後に待たせているプレビューは、このウィンドウが操作されても始める。

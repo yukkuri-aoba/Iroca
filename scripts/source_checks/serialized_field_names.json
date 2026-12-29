@@ -53,11 +53,18 @@
       "_selectedZoneId"
     ],
     "ExportView": [
+      "_exportNames",
       "_lastError",
       "_lastSavedAssetPath",
+      "_nameDefault",
+      "_nameGuid",
       "inheritImportSettings",
       "newFileName",
       "saveAsNewFile"
+    ],
+    "ExportView.ExportName": [
+      "guid",
+      "name"
     ],
     "IrocaAutomation.ChangeRequest": [
       "at",
@@ -380,9 +387,6 @@
       "editIncludeLayer",
       "maskFoldout"
     ],
-    "RecipeStore.ZonesOnly": [
-      "zones"
-    ],
     "MaskPatchEntry": [
       "include",
       "maskBase64",
@@ -413,10 +417,12 @@
       "appearanceMode",
       "comparisonMode",
       "diffMode",
-      "originalMode",
       "previewZoom",
       "split",
       "splitMode"
+    ],
+    "RecipeStore.ZonesOnly": [
+      "zones"
     ],
     "ReproDump.MetaDto": [
       "assetPath",

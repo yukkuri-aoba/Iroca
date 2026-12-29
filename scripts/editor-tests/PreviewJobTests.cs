@@ -107,6 +107,26 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 失敗の受け取り手(onError)が無いジョブの例外は Console に出す。続けて失敗しても 1 回だけで、成功した後の失敗はまた出す
+        // (余分に出れば、テストの記録の検査が落とす)。
+        [Test]
+        public void UnhandledFailure_IsLoggedOnceUntilTheNextSuccess() {
+            using (var job = new PreviewJob<int>()) {
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, new System.Text.RegularExpressions.Regex("boom-1"));
+                job.Schedule(t => throw new InvalidOperationException("boom-1"), r => { });
+                PumpUntil(() => !job.IsRunning);
+                job.Schedule(t => throw new InvalidOperationException("boom-2"), r => { });
+                PumpUntil(() => !job.IsRunning);
+
+                int applied = 0;
+                job.Schedule(t => 7, r => applied = r);
+                PumpUntil(() => applied != 0);
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, new System.Text.RegularExpressions.Regex("boom-3"));
+                job.Schedule(t => throw new InvalidOperationException("boom-3"), r => { });
+                PumpUntil(() => !job.IsRunning);
+            }
+        }
+
         // 後始末(cleanup)は、計算した・始まる前に取り消された・例外で終わった、のどれでも 1 回ずつ走る
         // (ジョブが読むために足した NativePixels の参照を返す所なので、取りこぼすと Mono のヒープの外に残る)。
         // 計算は済んだが apply しなかった結果は discard に渡る。

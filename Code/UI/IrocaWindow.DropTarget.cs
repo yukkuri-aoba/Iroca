@@ -5,13 +5,14 @@ using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Iroca {
-    // ウィンドウ全体へのドラッグ＆ドロップ。テクスチャ（Texture2D）を落とせばそのテクスチャを開き、アバターの FBX・Prefab・
+    // ウィンドウ全体へのドラッグ＆ドロップ。テクスチャ（Texture2D）を落とせばそのテクスチャを、マテリアルを落とせばその
+    // メインテクスチャを開き、アバターの FBX・Prefab・
     // シーンのオブジェクト（GameObject）を落とせばメッシュ欄で選んだときと同じにメッシュとして使う（欄の上に正確に
     // 落とさなくてよい）。両方一緒に落とされたら、テクスチャを開いてからメッシュを使う。
     //
     // メッシュの FBX・Prefab は、プロジェクトのアセットのまま読む（MeshUvLocator.FromObject）。シーンへ一時的に置く
     // ことはしないので、ウィンドウを閉じても後に残るものは無い。使えるものが落とされていなければ何も横取りしない
-    // （ほかの欄のドロップはそのまま働く）。
+    // （ほかの欄のドロップはそのまま働く）。プロジェクトの外の画像ファイルは開けないので、入れ方を知らせる。
     public partial class IrocaWindow {
         // テクスチャを開いた後に使うメッシュ（テクスチャの切り替えは次の Layout で行うので、その後へ回す）。
         [System.NonSerialized] private GameObject _pendingDropMesh;
@@ -25,25 +26,54 @@ namespace Iroca {
             root.RegisterCallback<DragPerformEvent>(OnDropPerform, TrickleDown.TrickleDown);
         }
 
-        /// <summary>落とされた物から、開くテクスチャとメッシュにする物を選ぶ（無ければ null）。テクスチャはプロジェクトのアセットだけ。</summary>
+        /// <summary>落とされた物から、開くテクスチャとメッシュにする物を選ぶ（無ければ null）。テクスチャはプロジェクトのアセットだけ。
+        /// マテリアルは、メインテクスチャを開く（テクスチャも一緒に落とされたら、そちらを優先する）。</summary>
         internal static void ClassifyDrop(Object[] dropped, out Texture2D texture, out GameObject mesh) {
             texture = null;
             mesh = null;
             if (dropped == null) {
                 return;
             }
+            Texture2D ofMaterial = null;
             foreach (var o in dropped) {
                 if (texture == null && o is Texture2D t && EditorUtility.IsPersistent(t)) {
                     texture = t;
                 } else if (mesh == null && o is GameObject go) {
                     mesh = go;
+                } else if (ofMaterial == null && o is Material mat) {
+                    ofMaterial = MeshUvLocator.EditableSourceOf(MeshUvLocator.MainTexture(mat));
                 }
             }
+            // メッシュと一緒に落とされたマテリアル(FBX とその中身をまとめて選んだときなど)では、テクスチャを切り替えない。
+            if (texture == null && mesh == null) {
+                texture = ofMaterial;
+            }
+        }
+
+        // Unity が読む画像の拡張子（プロジェクトへ入れれば開けるもの）。
+        private static readonly string[] s_droppedImageExtensions =
+            { ".png", ".jpg", ".jpeg", ".tga", ".psd", ".tif", ".tiff", ".bmp", ".gif", ".exr", ".hdr" };
+
+        /// <summary>エクスプローラーなど、Unity の外から画像ファイルだけが落とされたか（アセットを落としたときは <paramref name="dropped"/> がある）。</summary>
+        internal static bool IsExternalImage(Object[] dropped, string[] paths) {
+            if ((dropped != null && dropped.Length > 0) || paths == null || paths.Length == 0) {
+                return false;
+            }
+            foreach (var path in paths) {
+                bool image = false;
+                foreach (var ext in s_droppedImageExtensions) {
+                    image |= path != null && path.EndsWith(ext, System.StringComparison.OrdinalIgnoreCase);
+                }
+                if (!image) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private void OnDropUpdated(DragUpdatedEvent e) {
             ClassifyDrop(DragAndDrop.objectReferences, out var texture, out var mesh);
-            if (texture == null && mesh == null) {
+            if (texture == null && mesh == null && !IsExternalImage(DragAndDrop.objectReferences, DragAndDrop.paths)) {
                 return;
             }
             DragAndDrop.visualMode = IsJobBlockingUI ? DragAndDropVisualMode.Rejected : DragAndDropVisualMode.Copy;
@@ -52,7 +82,9 @@ namespace Iroca {
 
         private void OnDropPerform(DragPerformEvent e) {
             ClassifyDrop(DragAndDrop.objectReferences, out var texture, out var mesh);
-            if (texture == null && mesh == null) {
+            bool external = texture == null && mesh == null
+                && IsExternalImage(DragAndDrop.objectReferences, DragAndDrop.paths);
+            if (texture == null && mesh == null && !external) {
                 return;
             }
             e.StopPropagation();
@@ -60,6 +92,10 @@ namespace Iroca {
                 return;
             }
             DragAndDrop.AcceptDrag();
+            if (external) {
+                ShowNotification(new GUIContent(Localization.DropExternalImage));
+                return;
+            }
             HandleDrop(texture, mesh);
         }
 

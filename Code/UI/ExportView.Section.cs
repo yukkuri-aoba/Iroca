@@ -106,6 +106,9 @@ namespace Iroca {
             _boardFade.Set(open, animate: true);
         }
 
+        /// <summary>書き出しの設定を開いているか。</summary>
+        internal bool BoardOpen => _boardOpen;
+
         /// <summary>書き出しの設定を閉じる。</summary>
         internal void CloseBoard() => SetBoardOpen(false);
 
@@ -249,9 +252,11 @@ namespace Iroca {
             // 縦並び(狭いウィンドウ)では、長い字のボタンを短い字にする(英語の全文が入らない)。
             bool compact = !_host.IsSideBySideLayout;
             string register = compact ? Localization.RegisterNonDestructiveShort : Localization.RegisterNonDestructive;
-            string registerTip = register != Localization.RegisterNonDestructive
-                ? Localization.RegisterNonDestructive + "\n" + Localization.RegisterNonDestructiveTooltip
-                : Localization.RegisterNonDestructiveTooltip;
+            // NDMF が無いときも押せる: 使えない理由と直し方を出す(RegisterToAvatar)。
+            string registerTip = RegisterFirst ? Localization.RegisterNonDestructiveTooltip : NdmfUnavailableText;
+            if (register != Localization.RegisterNonDestructive) {
+                registerTip = Localization.RegisterNonDestructive + "\n" + registerTip;
+            }
             // ソロ表示はプレビュー専用で、保存すると全ゾーンが適用される。「見えているもの＝保存されるもの」でないことを、保存のボタンの
             // 字とツールチップで示す(案内の枠を出し入れすると、ソロを押すたびに欄の高さとプレビューの倍率が変わり、前後を見比べられない)。
             bool solo = _host.SoloZone != null;
@@ -261,8 +266,7 @@ namespace Iroca {
                 : Localization.ApplyAndSaveTooltip;
 
             SetText(_register, register);
-            // NDMF が無いときも押せる: 使えない理由と直し方を出す(RegisterToAvatar)。
-            SetTooltip(_register, Tip(RegisterFirst ? registerTip : NdmfUnavailableText));
+            SetTooltip(_register, Tip(registerTip));
             SetText(_export, Localization.ExportAsTexture);
             SetTooltip(_export, Tip(Localization.ExportAsTextureTooltip));
             // 開いている間は枠だけで示す(塗ると、隣の主のボタンと見分けが付かない)。
@@ -373,7 +377,8 @@ namespace Iroca {
             }
             _host.RefreshShadowMatchToggle(_shadowMatchToggle, _blockedReason);
             // 以前書き出した画像をマテリアルに差していると非破壊が効かないので、登録で戻せることを知らせる。
-            int exportUsers = ExportUsersCount();
+            // NDMF が無ければ登録できないので、勧めない。
+            int exportUsers = RegisterFirst ? ExportUsersCount() : 0;
             NoticeView.SetDisplay(_exportUsersHint, exportUsers > 0);
             if (exportUsers > 0) {
                 string text = JapaneseWrap.Apply(string.Format(Localization.ExportUsersHintFormat, exportUsers));

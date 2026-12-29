@@ -37,6 +37,11 @@ namespace Iroca {
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {
                     Host._maskView?.SetFoldout(e.newValue);
+                    if (e.newValue) {
+                        // 畳んでいる間は写していないので、開く動きが高さを測る前に、中身を今のものにする。
+                        _mesh.SearchNow();
+                        Refresh();
+                    }
                 }
             });
             Add(_foldout);

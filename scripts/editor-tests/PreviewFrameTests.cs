@@ -135,6 +135,68 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 変更前が前と同じ画素なら(色のドラッグ中)、上げ直さず、「アバターの色」の見た目も作り直さない。替わったら・設定が
+        // 変わったら・手放した後は作り直す。
+        [Test]
+        public void UploadFrame_SkipsTheSameBeforePixels() {
+            var renderer = new PreviewRenderer();
+            var before = NativePixels.CopyOf(TestAssets.Solid(4, 4, new Color32(200, 100, 50, 255)), 4, 4);
+            var other = NativePixels.CopyOf(TestAssets.Solid(4, 4, new Color32(20, 30, 40, 255)), 4, 4);
+            var after = NativePixels.CopyOf(TestAssets.Solid(4, 4, new Color32(10, 200, 90, 255)), 4, 4);
+            var after2 = NativePixels.CopyOf(TestAssets.Solid(4, 4, new Color32(90, 10, 200, 255)), 4, 4);
+            var mark = new Color32(1, 2, 3, 255);
+            void Upload(NativePixels processed, NativePixels raw)
+                => renderer.UploadFrame(new PreviewFrame { Processed = processed.AddRef(), Raw = raw.AddRef(), Width = 4, Height = 4 });
+            MaterialColorSettings.Report Tint(float r, string signature) => new MaterialColorSettings.Report {
+                family = MaterialColorSettings.Family.Generic,
+                slot = MaterialColorSettings.Slot.Main,
+                tint = new Color(r, 1f, 1f),
+                effects = MaterialColorSettings.Effect.Tint,
+                signature = signature,
+            };
+            try {
+                Upload(after, before);
+                renderer.TickAppearance(Tint(0.5f, "a"), true);
+                Mark(renderer.Raw, mark);
+                Mark((Texture2D)renderer.ShownRaw, mark);
+                var shownAfter = ((Texture2D)renderer.ShownPreview).GetPixels32()[0];
+
+                Upload(after2, before);
+                renderer.TickAppearance(Tint(0.5f, "a"), true);
+                Assert.AreEqual(mark, renderer.Raw.GetPixels32()[0], "同じ変更前を上げ直した");
+                Assert.AreEqual(mark, ((Texture2D)renderer.ShownRaw).GetPixels32()[0], "同じ変更前の見た目を作り直した");
+                Assert.AreNotEqual(shownAfter, ((Texture2D)renderer.ShownPreview).GetPixels32()[0], "変更後の見た目が替わらない");
+
+                Upload(after2, other);
+                renderer.TickAppearance(Tint(0.5f, "a"), true);
+                Assert.AreEqual(new Color32(20, 30, 40, 255), renderer.Raw.GetPixels32()[0], "替わった変更前を上げていない");
+                Assert.AreNotEqual(mark, ((Texture2D)renderer.ShownRaw).GetPixels32()[0], "替わった変更前の見た目が古い");
+
+                Mark((Texture2D)renderer.ShownRaw, mark);
+                renderer.TickAppearance(Tint(0.8f, "b"), true);
+                Assert.AreNotEqual(mark, ((Texture2D)renderer.ShownRaw).GetPixels32()[0], "設定が変わったのに変更前の見た目が古い");
+
+                renderer.Release();
+                Assert.IsTrue(renderer.Raw == null);
+                Upload(after2, other);
+                Assert.IsNotNull(renderer.Raw, "手放した後に上げ直さない");
+                Assert.AreEqual(new Color32(20, 30, 40, 255), renderer.Raw.GetPixels32()[0]);
+            } finally {
+                renderer.Dispose();
+                before.Release();
+                other.Release();
+                after.Release();
+                after2.Release();
+            }
+        }
+
+        private static void Mark(Texture2D tex, Color32 color) {
+            var px = tex.GetPixels32();
+            px[0] = color;
+            tex.SetPixels32(px);
+            tex.Apply(false);
+        }
+
         [Test]
         public void Frames_AreReturned_WhenNotTakenAndAfterClosing() {
             long before = IrocaNativeMemory.LiveBytesOf(NativeUsage.Pixels);

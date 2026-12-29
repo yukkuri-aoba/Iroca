@@ -118,8 +118,12 @@ namespace Iroca {
         /// <param name="beforeLeftDragPans">
         /// 前後比較の変更前の画像で、素の左ドラッグをパンに使ってよいか。スポイトは変更前でも取れるので、その間は false。
         /// </param>
-        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect = default,
-            bool beforeLeftDragPans = true) {
+        /// <param name="canPan">
+        /// 新しく掴めるか(画像が枠からはみ出しているか)。false でも毎回呼ぶ: 掴んだままホイールで全体表示まで縮めると、
+        /// 離した知らせを受ける所が無くなり、hotControl が残って以降のクリックが効かなくなる。
+        /// </param>
+        private void HandlePreviewPanInput(Rect previewRect, bool leftDragPans, Rect beforeRect,
+            bool beforeLeftDragPans, bool canPan) {
             Event e = Event.current;
             if (e == null) {
                 return;
@@ -133,7 +137,8 @@ namespace Iroca {
 
             switch (e.GetTypeForControl(controlId)) {
                 case EventType.MouseDown:
-                    if ((isInRect && IsPanButton(e, leftDragPans)) || (isInBefore && IsPanButton(e, beforeLeftDragPans))) {
+                    if (canPan && ((isInRect && IsPanButton(e, leftDragPans))
+                                   || (isInBefore && IsPanButton(e, beforeLeftDragPans)))) {
                         GUIUtility.hotControl = controlId;
                         e.Use();
                     }
@@ -158,14 +163,30 @@ namespace Iroca {
                 case EventType.Repaint:
                     // 「掴めるカーソル」を出すのは素の左ドラッグがパンのときだけ。中ボタン・
                     // Alt は補助操作なので、ブラシのカーソル表示を上書きしない。
-                    if (isInRect && leftDragPans) {
-                        EditorGUIUtility.AddCursorRect(MainPane, MouseCursor.Pan);
+                    // マウスが外にある間も足しておく: 道具なしの間は、画像へ入っただけでは描き直さない。
+                    if (canPan && leftDragPans) {
+                        AddPanCursor(previewRect, MainPane, isInRect);
                     }
-                    if (isInBefore && beforeLeftDragPans) {
-                        EditorGUIUtility.AddCursorRect(LeftPane, MouseCursor.Pan);
+                    if (canPan && beforeLeftDragPans && beforeRect.width > 0f) {
+                        AddPanCursor(beforeRect, LeftPane, isInBefore);
                     }
                     break;
             }
+        }
+
+        // 掴めるカーソルを、画像の見えている所に出す。マウスが上に無い間は、浮かぶ道具が覆う所を除く(道具の上で手のカーソルにしない)。
+        private void AddPanCursor(Rect image, Rect pane, bool mouseOver) {
+            var area = Intersect(image, pane);
+            if (!mouseOver) {
+                area = Intersect(area, Rect.MinMaxRect(_cover.x, _cover.y, _frameSize.x - _cover.z, _frameSize.y - _cover.w));
+            }
+            AddCursorAroundSplit(area, image, MouseCursor.Pan);
+        }
+
+        // 2 つの矩形の重なり(重ならなければ大きさ 0)。
+        internal static Rect Intersect(Rect a, Rect b) {
+            float x = Mathf.Max(a.xMin, b.xMin), y = Mathf.Max(a.yMin, b.yMin);
+            return new Rect(x, y, Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - x), Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - y));
         }
 
         /// <summary>
@@ -185,6 +206,171 @@ namespace Iroca {
             return leftDragPans;
         }
 
+        // ── 押して離すまでの 1 回のクリック(スポイト・シード指定) ───────────────────
+        // 押した瞬間には決めず、離したときに「押した位置」で決める。拡大中に左ドラッグで動かそうとしただけで、狙っていない色が
+        // 取られて自動調整まで走っていた。
+
+        /// <summary>画像を 1 回クリックして位置を決める道具。</summary>
+        internal enum PickTool { Eyedropper, Seed }
+
+        /// <summary>押してからこれ(pt)より動いたら移動とみなす。タッチパッドのクリックで少しずれても色を取れる大きさ。</summary>
+        internal const float PickMoveThreshold = 6f;
+
+        private struct PressedPick {
+            public bool Active;
+            // 移動に切り替わったか(離しても決めない)。
+            public bool Panning;
+            // 押したとき Unity が前面にあったか(背面のまま操作する自動の確認では、前面でないことを理由にやめない)。
+            public bool AppWasActive;
+            public PickTool Tool;
+            public string ZoneId;
+            public Texture2D Texture;
+            public Vector2 Mouse, Uv;
+            public int HotId;
+        }
+
+        [System.NonSerialized] private PressedPick _pick;
+        // 押している間の hotControl に使う ID。武装の有無に依らず毎回発行する(HandleFrameInput)。
+        [System.NonSerialized] private int _pickControlId;
+
+        /// <summary>スポイト・シード指定で押している途中か。</summary>
+        internal bool PickPressed => _pick.Active;
+
+        // その道具で武装しているゾーンの id(武装していなければ null)。
+        private string ArmedZoneId(PickTool tool) {
+            if (_host._maskView.maskPaintActive) {
+                return null;
+            }
+            string id = tool == PickTool.Eyedropper ? _host.EyedropperZoneId : _host.SeedPickZoneId;
+            return string.IsNullOrEmpty(id) ? null : id;
+        }
+
+        // 押したときの武装とテクスチャのままか(Esc・ブラシへの切り替え・テクスチャの切り替えで変わる)。
+        private bool PickStillArmed() {
+            return _host != null && ReferenceEquals(_pick.Texture, _host.SourceTexture)
+                && ArmedZoneId(_pick.Tool) == _pick.ZoneId;
+        }
+
+        /// <summary>押した。位置を覚え、離すまでマウスを掴む。</summary>
+        internal void BeginPick(PickTool tool, Vector2 uv, Vector2 mouse, int hotId) {
+            EndPick();
+            GUIUtility.hotControl = hotId;
+            _pick = new PressedPick {
+                Active = true, Tool = tool, ZoneId = ArmedZoneId(tool), Texture = _host.SourceTexture, Uv = uv, Mouse = mouse,
+                HotId = hotId, AppWasActive = UnityEditorInternal.InternalEditorUtility.isApplicationActive,
+            };
+            EditorApplication.update += WatchPick;
+        }
+
+        /// <summary>
+        /// 押したまま動いた。画像が枠からはみ出していて、しきい値を超えたら移動に切り替える。収まっているときは動かせないので、
+        /// どれだけ動いても離したら決める。
+        /// </summary>
+        internal void DragPick(Vector2 mouse, Vector2 delta, bool canPan) {
+            if (_pick.Panning) {
+                PanBy(delta);
+            } else if (canPan && (mouse - _pick.Mouse).sqrMagnitude > PickMoveThreshold * PickMoveThreshold) {
+                // しきい値までの分も動かし、掴んだ点をカーソルに合わせる。動かせない向き(片側だけはみ出している・もう端)なら、少しずれた
+                // クリックのままとする(色も取れず画像も動かない、にしない)。
+                _pick.Panning = PanBy(mouse - _pick.Mouse);
+            }
+        }
+
+        /// <summary>離した。移動していなければ、押した位置で決めて武装を解く。決めたら true。</summary>
+        internal bool ReleasePick(int srcW, int srcH) {
+            var pick = _pick;
+            bool take = pick.Active && !pick.Panning && PickStillArmed();
+            // 決めると武装が解けるので、先にマウスを放す。
+            EndPick();
+            if (!take) {
+                return false;
+            }
+            return pick.Tool == PickTool.Eyedropper ? TakeEyedropperSample(pick.Uv, srcW, srcH) : TakeSeed(pick.Uv);
+        }
+
+        /// <summary>押している途中をやめ、マウスを放す(決めない)。押していなければ何もしない。</summary>
+        internal void EndPick() {
+            if (!_pick.Active) {
+                return;
+            }
+            if (GUIUtility.hotControl == _pick.HotId) {
+                GUIUtility.hotControl = 0;
+            }
+            _pick = default;
+            EditorApplication.update -= WatchPick;
+        }
+
+        // 押している間だけ、エディタの更新ごとに見る。武装が解けた・Unity が背面へ回った・ジョブが始まったときは、離した知らせを受ける所が
+        // 無くなる(このビューが描かれないこともある)。残った hotControl は以降のマウス入力を止めるので、ここで必ず放す。
+        internal void WatchPick() {
+            if (!_pick.Active) {
+                EditorApplication.update -= WatchPick;
+                return;
+            }
+            bool leftApp = _pick.AppWasActive && !UnityEditorInternal.InternalEditorUtility.isApplicationActive;
+            if (GUIUtility.hotControl == _pick.HotId && PickStillArmed() && !leftApp && !_host.IsJobBlockingUI) {
+                return;
+            }
+            EndPick();
+            if (_host != null) {
+                _host.RequestPreviewRepaint();
+            }
+        }
+
+        /// <summary>押している間の入力。道具の入力より先に呼ぶ(離したら武装が解ける)。</summary>
+        private void HandlePressedPick(bool overflowsFrame, int srcW, int srcH) {
+            if (!_pick.Active) {
+                return;
+            }
+            if (GUIUtility.hotControl != _pick.HotId || !PickStillArmed()) {
+                EndPick();
+                return;
+            }
+            var e = Event.current;
+            switch (e.GetTypeForControl(_pick.HotId)) {
+                case EventType.MouseDown:
+                    // 押している途中の右・中ボタンはやめる合図。左なら、離した知らせを受け取れなかった前の回を閉じ、この後の道具の入力が
+                    // 押し直しとして受ける。
+                    EndPick();
+                    if (e.button != 0) {
+                        e.Use();
+                        _host.RequestPreviewRepaint();
+                    }
+                    break;
+
+                case EventType.MouseDrag:
+                    DragPick(e.mousePosition, e.delta, overflowsFrame);
+                    e.Use();
+                    _host.RequestPreviewRepaint();
+                    break;
+
+                case EventType.MouseMove:
+                    // ボタンを押していない移動が来た = 離した知らせを受け取れなかった。
+                    EndPick();
+                    _host.RequestPreviewRepaint();
+                    break;
+
+                case EventType.MouseUp:
+                    if (e.button == 0) {
+                        ReleasePick(srcW, srcH);
+                        _host.RequestRepaint();
+                    }
+                    e.Use();
+                    break;
+
+                case EventType.Repaint:
+                    if (_pick.Panning) {
+                        EditorGUIUtility.AddCursorRect(Frame, MouseCursor.Pan);
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// ブラシで塗り始める押下か。Alt+左はパンに譲る。Mac の Control+クリックは右クリックなので塗らない(メニューと一緒に 1 点塗らない)。
+        /// </summary>
+        internal static bool IsPaintPress(Event e, bool isMac) => e.button == 0 && !e.alt && !(isMac && e.control);
+
         private void HandlePreviewPaintInput(Rect previewRect) {
             Event e = Event.current;
             if (e == null) {
@@ -199,7 +385,7 @@ namespace Iroca {
                 case EventType.MouseDown:
                     // Alt+左ドラッグはパンに譲る（塗っている最中でも表示を動かせるように）。
                     // 譲らないと、後段のパン処理へイベントが届く前にここで塗ってしまう。
-                    if (e.button == 0 && isInRect && !e.alt) {
+                    if (isInRect && IsPaintPress(e, ShortcutText.IsMac)) {
                         // マウスを離したイベントを受け取れなかった前のストロークが残っていれば、混ぜずに閉じる。
                         maskView.FinishStroke();
                         maskView.ForgetLastAiClick();
@@ -235,7 +421,8 @@ namespace Iroca {
                 case EventType.Repaint:
                     // 押す前(マウスを乗せただけ)も出す。塗り始める前に、どこまで塗るかを確かめられるように。
                     // マウスに付いて動くのは HandleHoverRepaint が描き直しを頼むから。
-                    if (isInRect) {
+                    // 見比べの線の札の上では出さない(押すと線をつかむ)。塗っている途中なら札の上も塗れるので出す。
+                    if (isInRect && (maskView.isPainting || !OverSplitTag(previewRect, e.mousePosition))) {
                         // 実際に塗られる円の直径は、全体表示で (2*brushSize+1) 格子セル。拡大するとその倍率だけ
                         // 小さく塗る(MaskPaintView.BrushRadiusPx)ので、画面上の大きさは拡大率に関係なく一定:
                         // 1 セルの画面上のサイズ(EffectiveZoom)÷ 拡大率(previewZoom)。
@@ -338,18 +525,14 @@ namespace Iroca {
                     if (accept) {
                         // 変わるときだけ、書く前に Undo へ記録する（EditingSession.SetFloodFillSeed）。
                         var newSeed = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
-                        _host.Editing.SetFloodFillSeed(targetZone, newSeed);
                         if (armed) {
-                            // 一発で武装解除（同じ位置を選び直したときも解除する）。
-                            // ★ここで hotControl を取ってはいけない★。武装が解けた次のイベントでは
-                            // このハンドラが呼ばれないことがあり（AI 提案が武装していると呼ばれない）、
-                            // MouseUp で解放できずに残る。残った hotControl は以降のマウス入力を
-                            // すべて Ignore に落とすため、ウィンドウが固まったように見える。
-                            // クリック 1 回で完結する操作なのでマウスを掴み続ける必要もない。
-                            _host.SeedPickZoneId = null;
+                            // 離したときに決める(TakeSeed)。controlId は掴まない: 武装が解けた後もこのハンドラが
+                            // 呼ばれるとは限らず、MouseUp で解放できずに残りうる。
+                            BeginPick(PickTool.Seed, newSeed, e.mousePosition, _pickControlId);
                         } else {
                             // Shift+クリック経路は武装が続く＝次のイベントでも必ずここへ来るので、
                             // 従来どおり掴んで MouseUp で解放する。
+                            _host.Editing.SetFloodFillSeed(targetZone, newSeed);
                             GUIUtility.hotControl = controlId;
                         }
                         // 値が変わらなくてもイベントは消費する。消さないと後段のパンが
@@ -367,15 +550,27 @@ namespace Iroca {
                     break;
 
                 case EventType.Repaint:
-                    if (hasFloodFill && isInRect && (armed || e.shift)) {
-                        EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
+                    // 武装中はマウスが外にある間も足しておく(画像へ入っただけでは描き直さない)。
+                    if (hasFloodFill && !_pick.Panning && (armed || (isInRect && e.shift))) {
+                        EditorGUIUtility.AddCursorRect(Intersect(previewRect, MainPane), MouseCursor.Link);
                     }
                     break;
             }
         }
 
+        // シード指定のクリックで決める。一発で武装解除(同じ位置を選び直したときも解除する)。
+        private bool TakeSeed(Vector2 uv) {
+            var zone = _host.FindZoneById(_host.SeedPickZoneId);
+            if (!ZoneEdits.AcceptsFloodFillSeed(zone)) {
+                return false;
+            }
+            _host.Editing.SetFloodFillSeed(zone, uv);
+            _host.SeedPickZoneId = null;
+            return true;
+        }
+
         // プレビュー上のクリックで、武装中ゾーンのサンプルカラーを実テクスチャ画素から取得する。
-        // 一発取得したら自動で武装解除する（one-shot）。マスクペイント中は呼ばれない。
+        // 一発取得したら自動で武装解除する（one-shot）。取るのは離したとき（TakeEyedropperSample）。マスクペイント中は呼ばれない。
         // 前後比較のときは変更前(左。beforeRect)の画像でも取れる。取るのは元のテクスチャの色なので、変更前の上で選ぶ方が自然。
         private void HandleEyedropperInput(Rect previewRect, int srcW, int srcH, Rect beforeRect = default) {
             Event e = Event.current;
@@ -395,53 +590,54 @@ namespace Iroca {
                     // 素のクリックのみ受ける（修飾キー付きは別操作なので拾わない）。
                     if (e.button == 0 && isInRect && !e.shift && !e.control && !e.alt) {
                         var uv = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
-                        if (SampleTrueSourceColor(uv.x, uv.y, srcW, srcH, out Color picked)) {
-                            if (_host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId) {
-                                // ゾーンがまだ無いときの開始操作: ゾーンを作ってこの色を入れる。
-                                // ゾーンリストの変更はこのイベントの後で適用する（遅延ミューテーション。本体が裏のタブでも作る）。
-                                // 編集の合図はそのときに出る(EditingSession.AddZoneFromSample)。
-                                _host.RequestNewZoneFromSample(picked, uv);
-                            } else {
-                                // 武装ゾーンは id で解決する（並べ替え・削除で index がずれても正しいゾーンに入る）。
-                                // 手で調整していないゾーンなら、設定に従って自動調整し直す(IrocaWindow.ApplyEyedropperSample)。
-                                var zone = _host.FindZoneById(_host.EyedropperZoneId);
-                                if (zone != null) {
-                                    _host.ApplyEyedropperSample(zone, picked, uv);
-                                }
-                            }
-                            // one-shot: 取得したら武装解除。
-                            // ★hotControl は取らない★。武装解除後は次のイベントでこのハンドラが
-                            // 呼ばれないため、MouseUp で解放できずに残る。残った hotControl は以降の
-                            // マウス入力を Ignore に落とす。これまでは、呼ばれなくなったぶん後続の
-                            // ハンドラへ同じ ID が回り、そちらの MouseUp が偶然解放していただけで、
-                            // 呼び出し順を変えると壊れる作りだった（2026-09-11）。
-                            // クリック 1 回で完結する操作なのでマウスを掴む必要もない。
-                            _host.EyedropperZoneId = null;
+                        if (SampleTrueSourceColor(uv.x, uv.y, srcW, srcH, out _)) {
+                            BeginPick(PickTool.Eyedropper, uv, e.mousePosition, _pickControlId);
                             e.Use();
-                            _host.RequestRepaint();
+                            _host.RequestPreviewRepaint();
                         }
                     }
                     break;
 
-                case EventType.MouseUp:
-                    if (GUIUtility.hotControl == controlId) {
-                        GUIUtility.hotControl = 0;
-                        e.Use();
-                    }
-                    break;
-
                 case EventType.Repaint:
-                    if (isInRect) {
+                    // 押している間は、離したら取れる色(押した位置の色)を見せる。画像を動かしている間は出さない。
+                    if (_pick.Active ? !_pick.Panning : isInRect) {
                         EditorGUIUtility.AddCursorRect(previewRect, MouseCursor.Link);
                         // クリックしたら取れる色の見本。スポイトは 1 画素だけを取るので、縁のなじませた画素や
                         // 線の上をクリックすると狙いと違う色になる。押す前に確かめられるようにする。
-                        var hoverUv = PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
+                        var hoverUv = _pick.Active ? _pick.Uv : PreviewCoords.ScreenToUv(e.mousePosition, previewRect);
                         if (SampleTrueSourceColor(hoverUv.x, hoverUv.y, srcW, srcH, out Color hover)) {
                             DrawEyedropperSwatch(e.mousePosition, hover);
                         }
                     }
                     break;
             }
+        }
+
+        // スポイトのクリックで、その位置の色を取る。取れたら武装を解いて true。
+        private bool TakeEyedropperSample(Vector2 uv, int srcW, int srcH) {
+            if (!SampleTrueSourceColor(uv.x, uv.y, srcW, srcH, out Color picked)) {
+                return false;
+            }
+            // 「元を表示」のままだと、色を取っても絵が変わらず、効いていないように見える。ほかの見せ方は結果も見えているので替えない。
+            if (Mode == PreviewMode.Original) {
+                SetMode(PreviewMode.Result);
+            }
+            if (_host.EyedropperZoneId == IrocaWindow.NewZoneEyedropperId) {
+                // ゾーンがまだ無いときの開始操作: ゾーンを作ってこの色を入れる。
+                // ゾーンリストの変更はこのイベントの後で適用する（遅延ミューテーション。本体が裏のタブでも作る）。
+                // 編集の合図はそのときに出る(EditingSession.AddZoneFromSample)。
+                _host.RequestNewZoneFromSample(picked, uv);
+            } else {
+                // 武装ゾーンは id で解決する（並べ替え・削除で index がずれても正しいゾーンに入る）。
+                // 手で調整していないゾーンなら、設定に従って自動調整し直す(IrocaWindow.ApplyEyedropperSample)。
+                var zone = _host.FindZoneById(_host.EyedropperZoneId);
+                if (zone != null) {
+                    _host.ApplyEyedropperSample(zone, picked, uv);
+                }
+            }
+            // one-shot: 取得したら武装解除。
+            _host.EyedropperZoneId = null;
+            return true;
         }
 
         // スポイトの見本の大きさと、カーソルからの離れ(画面 px)。
@@ -532,7 +728,8 @@ namespace Iroca {
             if (e == null) {
                 return;
             }
-            if (e.type == EventType.MouseMove) {
+            // ドラッグも見る: 塗り・移動のどちらでもないドラッグ(右ボタンなど)の間も、輪と見本をマウスに付けて動かす。
+            if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag) {
                 bool inside = OverMain(previewRect, e.mousePosition) || OverBefore(beforeRect, e.mousePosition);
                 if (inside || _hoverInside) {
                     _host.RequestPreviewRepaint();

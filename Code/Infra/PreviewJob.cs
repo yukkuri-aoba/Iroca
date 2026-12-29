@@ -84,7 +84,10 @@ namespace Iroca {
         private int _generation;
         // 最後に投げた計算。次の計算はこれの後ろにつなぐ(メインスレッドからしか触らない)。
         private Task _last = Task.CompletedTask;
+        // 受け取り手の無い失敗を Console に出したか(次に成功するまで 1 回だけ。ドラッグ中は何度も計算するので、毎回出すとあふれる)。
+        private bool _failureLogged;
 
+        /// <param name="onError">計算の例外を、メインスレッドで渡す。null なら Console に出す(どこにも出ずに消えないように)。</param>
         /// <param name="cleanup">
         /// 計算の後(取り消されて計算しなかったときも)、計算したスレッドで必ず 1 回呼ぶ。ジョブが読むために足した
         /// 参照(<see cref="NativePixels.AddRef"/>)を返す所。
@@ -124,6 +127,7 @@ namespace Iroca {
                     haveResult = false;   // ここから先の後始末は Post した側がする
                     PreviewJobMainThread.Post(() => {
                         if (TryComplete(myGen)) {
+                            _failureLogged = false;
                             apply(r);
                         } else {
                             discard?.Invoke(r);
@@ -140,8 +144,14 @@ namespace Iroca {
                     });
                 } catch (Exception ex) {
                     PreviewJobMainThread.Post(() => {
-                        if (TryComplete(myGen)) {
-                            onError?.Invoke(ex);
+                        if (!TryComplete(myGen)) {
+                            return;
+                        }
+                        if (onError != null) {
+                            onError(ex);
+                        } else if (!_failureLogged) {
+                            _failureLogged = true;
+                            IrocaLog.Unexpected(ex);
                         }
                     });
                 } finally {

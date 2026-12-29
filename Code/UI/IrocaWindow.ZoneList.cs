@@ -32,10 +32,11 @@ namespace Iroca {
             }
             var zone = zones[index];
             int group = Undo.GetCurrentGroup();
-            SetZoneTargetFromField(zone, color);
-            if (!zones[index].enabled) {
-                WriteZone(zones[index], z => z.enabled = true);
+            // 先にオンにする(後だと、オフのゾーンの知らせが出る)。
+            if (!zone.enabled) {
+                WriteZone(zone, z => z.enabled = true);
             }
+            SetZoneTargetFromField(zone, color);
             Undo.CollapseUndoOperations(group);
         }
 
@@ -45,7 +46,11 @@ namespace Iroca {
         // 足さず(手数を増やさない)、最後に触ったゾーン(作った・カードのどこかを押した。スポイトや自動調整も
         // カードのボタンから始まる)へ追従させる。どれかはカードの枠で示す(ゾーンが 2 つ以上のとき。ZoneCard)。
         internal void SetCurrentZoneIndex(int index) {
-            if (_maskView == null || index < 0 || index >= zones.Count || _maskView.activeMaskTarget == index) {
+            if (_maskView == null || index < 0 || index >= zones.Count) {
+                return;
+            }
+            LeaveSoloFor(index);
+            if (_maskView.activeMaskTarget == index) {
                 return;
             }
             _maskView.activeMaskTarget = index;
@@ -57,6 +62,17 @@ namespace Iroca {
                     _maskView.ActiveTargetName(), _maskView.ActiveLayerName())));
             }
             RequestRepaint();
+        }
+
+        /// <summary>
+        /// 直すゾーンを <paramref name="index"/> へ移すとき、別のゾーンのソロ表示をやめる(残すと、移った先で何を直しても絵が
+        /// 変わらない)。全ゾーン共通(-1)へ移るときと、Undo で直すゾーンが追従するときは、やめない。
+        /// </summary>
+        internal void LeaveSoloFor(int index) {
+            if (string.IsNullOrEmpty(SoloZoneId) || index < 0 || index >= zones.Count || zones[index]?.id == SoloZoneId) {
+                return;
+            }
+            SetSoloZone(null);
         }
 
         /// <summary>
@@ -181,17 +197,21 @@ namespace Iroca {
 
         /// <summary>
         /// ゾーンの値を書く。書く前に文書の Undo を記録し(同じ押下の中の続けた書き込みは 1 手にまとまる)、編集を知らせる。
-        /// 有効・名前・スライダー・トグルはここを通す。許容範囲は <see cref="SetZoneTolerance"/>、色は Set*FromField。
+        /// 有効・スライダー・トグルはここを通す。名前は <see cref="RenameZone"/>、許容範囲は <see cref="SetZoneTolerance"/>、
+        /// 色は Set*FromField。
         /// </summary>
-        internal void WriteZone(ColorZone zone, System.Action<ColorZone> apply) {
+        internal void WriteZone(ColorZone zone, System.Action<ColorZone> apply, EditChange kind = EditChange.Content) {
             if (zone == null || IsJobBlockingUI) {
                 return;
             }
             Undo.RecordObject(UndoTarget, Localization.UndoEdit);
             apply(zone);
-            Editing.NotifyChanged(EditChange.Content);
+            Editing.NotifyChanged(kind);
             RequestRepaint();
         }
+
+        /// <summary>ゾーンの名前を書く。絵に効かないので、色替えを計算し直さない知らせ方をする。</summary>
+        internal void RenameZone(ColorZone zone, string name) => WriteZone(zone, z => z.name = name, EditChange.Label);
 
         /// <summary>
         /// 許容範囲を手で動かした。自動調整が入れた照合の上限距離を外す(SetToleranceManually)。Undo を記録してから書くので、
@@ -233,8 +253,26 @@ namespace Iroca {
             Undo.RecordObject(UndoTarget, Localization.UndoEdit);
             if (ZoneEdits.SetTargetFromField(zone, color)) {
                 Editing.NotifyChanged(EditChange.Content);
+                if (!zone.enabled) {
+                    NotifyDisabledZoneEdited();
+                }
             }
             RequestRepaint();
+        }
+
+        // オフのゾーンの色を最後に変えた時刻と、続けて変えているとみなす間隔。
+        [System.NonSerialized] private double _disabledZoneEditedAt = double.NegativeInfinity;
+        private const double DisabledZoneNoteGapSeconds = 5.0;
+
+        // オフのゾーンの色を変えた: 見た目が変わらない理由を知らせる。色のウィンドウでドラッグしている間は 1 回だけ(出し直し続けると、
+        // 画像の真ん中が知らせで隠れたままになる)。
+        private void NotifyDisabledZoneEdited() {
+            double now = EditorApplication.timeSinceStartup;
+            bool goingOn = now - _disabledZoneEditedAt < DisabledZoneNoteGapSeconds;
+            _disabledZoneEditedAt = now;
+            if (!goingOn) {
+                ShowNotification(new GUIContent(Localization.NotifyZoneDisabledHint));
+            }
         }
 
         // ───────────── 使用中の欄(畳むカードの切り替え) ─────────────

@@ -53,11 +53,12 @@ namespace Iroca {
         [System.NonSerialized] public int overlayBuiltW, overlayBuiltH;
 
         // ペイント中のオーバーレイ直接書き込み管理。
-        // _overlayDirectPendingApply: 中身へ直接書いて Apply 待ちの全体用オーバーレイ(無ければ null)。Apply は描く直前に
-        // 1 フレーム 1 回にまとめる(FlushOverlayDirect。ドラッグのイベントが 1 フレームに何回来ても 1 回)。
+        // _commonOverlayDirectPending・_zoneOverlayDirectPending: 中身へ直接書いて Apply 待ちの全体用オーバーレイ(無ければ null)。
+        // Apply は全体用を画面に描く直前にまとめる(FlushWholeOverlayDirect)。拡大して塗っている間は残り続けることがあり、
+        // その間に編集対象を替えて塗れるので、共通とゾーンを別に覚える。
         // _strokeHadDirectOverlayWrite: このストロークで直接書き込みに成功したか。成功後は
         // 進行中の非同期再構築結果を適用しない(clone 時点より新しいスタンプが一瞬消えるため)。
-        [System.NonSerialized] private Texture2D _overlayDirectPendingApply;
+        [System.NonSerialized] private Texture2D _commonOverlayDirectPending, _zoneOverlayDirectPending;
         [System.NonSerialized] private bool _strokeHadDirectOverlayWrite;
 
         [System.NonSerialized] public bool isPainting;
@@ -236,6 +237,7 @@ namespace Iroca {
             var zones = _host.Session.zones;
             int count = zones != null ? zones.Count : 0;
             target = Mathf.Clamp(target, -1, count - 1);
+            _host.LeaveSoloFor(target);
             if (target == activeMaskTarget) {
                 return;
             }
@@ -292,11 +294,27 @@ namespace Iroca {
         /// </summary>
         internal void ForgetLastAiClick() => SuggestControllerIfCreated?.ForgetLastClick();
 
+        /// <summary>「対象 × 種類」で決まる 1 枚に、塗った所が 1 画素でもあるか(無ければ「消す」は押せない)。</summary>
+        internal bool ActiveMaskHasPixels {
+            get {
+                var zones = _host?.Session?.zones;
+                if (IsCommonTarget(zones)) {
+                    return !editIncludeLayer && Workspace.Common is NativeBitMask common && common.Any();
+                }
+                string id = zones[activeMaskTarget]?.id;
+                return !string.IsNullOrEmpty(id) && Workspace.Layer(editIncludeLayer, id) is NativeBitMask layer && layer.Any();
+            }
+        }
+
         /// <summary>
-        /// 「対象 × 種類」で決まる 1 枚だけを消す(Undo の 1 手)。
+        /// 「対象 × 種類」で決まる 1 枚だけを消す(Undo の 1 手)。塗った所が無ければ何もしない。
         /// </summary>
         internal void ClearActiveMaskWithUndo() {
             EnforceLayerConsistency();
+            // 消すものが無ければ、何も変わらない「元に戻す」を積まない。
+            if (!ActiveMaskHasPixels) {
+                return;
+            }
             ForgetLastAiClick();
             _host.Editing.RecordMaskEdit(Localization.UndoClearMask);
             ClearActiveMask();
@@ -775,12 +793,17 @@ namespace Iroca {
         /// 1 画素を読むので、円の縁が 1 セル程度ずれて見えることがある。
         /// </summary>
         public unsafe void PaintMask(Vector2 uvPos, float radiusPx) {
+            // 層を作る前に見る(作った後は、2 回目のスタンプからと同じく「層がある」)。
+            bool firstPaint = !brushEraseMode && !ActiveOverlayHasLayers();
             var target = ActiveLayerForWrite();
             if (target == null) {
                 return;
             }
             if (maskWidth <= 0 || maskHeight <= 0) {
                 return;
+            }
+            if (firstPaint) {
+                PrepareBlankOverlays();
             }
 
             float cx = uvPos.x * maskWidth, cy = uvPos.y * maskHeight;
@@ -808,7 +831,11 @@ namespace Iroca {
             StampDetailOverlay(cx, cy, radiusPx, c);
 
             if (direct) {
-                _overlayDirectPendingApply = overlayTex;
+                if (ReferenceEquals(overlayTex, maskOverlayTexture)) {
+                    _commonOverlayDirectPending = overlayTex;
+                } else {
+                    _zoneOverlayDirectPending = overlayTex;
+                }
                 _strokeHadDirectOverlayWrite = true;
             } else {
                 maskDirty = true;
@@ -962,7 +989,7 @@ namespace Iroca {
             TextureSlot.Release(ref detailZoneOverlayTexture);
             isPainting = false;
             _maskStrokeStarted = false;
-            _overlayDirectPendingApply = null;
+            _commonOverlayDirectPending = _zoneOverlayDirectPending = null;
             _strokeHadDirectOverlayWrite = false;
             lastPaintUV = NoLastPaintUV;
             TextureSlot.Release(ref maskOverlayTexture);

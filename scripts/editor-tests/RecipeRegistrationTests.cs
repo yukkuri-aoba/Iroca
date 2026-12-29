@@ -503,6 +503,42 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // カメラや空の物をたまたま選んでいただけなら、自動で決まる登録先を使う(断ったり、色の変わらない登録を勧めたりしない)。
+        [Test]
+        public void SelectionToRegister_IgnoresAnObjectWithNothingToPaint() {
+            var assets = TestAssets.Create();
+            try {
+                var px = TestAssets.Solid(4, 4, new Color32(200, 40, 40, 255));
+                var src = AssetDatabase.LoadAssetAtPath<Texture2D>(assets.WritePng("costume", px, 4, 4));
+                var unused = AssetDatabase.LoadAssetAtPath<Texture2D>(assets.WritePng("unused", px, 4, 4));
+                var mat = new Material(Shader.Find("Standard")) { mainTexture = src };
+                AssetDatabase.CreateAsset(mat, assets.Folder + "/costume.mat");
+                var avatar = AvatarRoot("avatar");
+                var mesh = Track(new GameObject("mesh"));
+                mesh.transform.SetParent(avatar.transform, false);
+                mesh.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                var hat = Track(new GameObject("hat"));
+                hat.transform.SetParent(avatar.transform, false);
+                var camera = Track(new GameObject("camera"));
+                // このテクスチャを今は使っていない衣装(差し替えた先でだけ使うことがある)。
+                var outfit = Track(new GameObject("outfit"));
+                outfit.transform.SetParent(avatar.transform, false);
+                outfit.AddComponent<MeshRenderer>();
+
+                Assert.IsNull(RecipeRegistration.SelectionToRegister(src, null));
+                Assert.IsNull(RecipeRegistration.SelectionToRegister(src, camera), "アバターの外の物を選んでいるだけで断る");
+                Assert.IsNull(RecipeRegistration.SelectionToRegister(src, hat), "塗る物の無い空の物を登録先にする");
+                Assert.AreSame(outfit, RecipeRegistration.SelectionToRegister(src, outfit), "選んだ衣装を外して、別の物へ登録しようとした");
+                // 使っている物・その親は、選んだまま。
+                Assert.AreSame(mesh, RecipeRegistration.SelectionToRegister(src, mesh));
+                Assert.AreSame(avatar, RecipeRegistration.SelectionToRegister(src, avatar));
+                // 自動でも決まらないなら、選んだまま(理由の文に名前を出す)。
+                Assert.AreSame(hat, RecipeRegistration.SelectionToRegister(unused, hat));
+            } finally {
+                assets.Dispose();
+            }
+        }
+
         [Test]
         public void SuggestTarget_DoesNotPickAParentOutsideTheAvatars() {
             // 同じ衣装を着た 2 体を空のオブジェクトの下にまとめていると、共通の親はアバターの外になる。そこに付けると、

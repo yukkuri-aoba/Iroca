@@ -110,6 +110,30 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(4f, view.previewZoom, "やり直しでもズームは動かない");
         }
 
+        // 塗った所の無いマスクのクリアは、何も戻さない「元に戻す」を積まない。
+        [Test]
+        public void ClearingAnEmptyMask_AddsNoUndoStep() {
+            AddZones("服");
+            var masks = _win._maskView;
+            Stroke(5);
+            masks.activeMaskTarget = 0;
+            masks.ClearActiveMaskWithUndo();
+            Undo.IncrementCurrentGroup();
+
+            Undo.PerformUndo();
+            Assert.IsFalse(_win.Editing.Masks.Common != null && _win.Editing.Masks.Common.Get(5), "空のクリアが「元に戻す」の 1 手になった");
+            Undo.PerformRedo();
+            Undo.IncrementCurrentGroup();
+
+            // 塗った所があるマスクのクリアは、今までどおり 1 手。
+            masks.activeMaskTarget = -1;
+            masks.ClearActiveMaskWithUndo();
+            Undo.IncrementCurrentGroup();
+            Assert.IsFalse(masks.ActiveMaskHasPixels, "消えていない");
+            Undo.PerformUndo();
+            Assert.IsTrue(_win.Editing.Masks.Common.Get(5), "クリアが戻らない");
+        }
+
         // 塗っている途中に Esc でブラシが切れると、マウスを離す処理へ来なくなる。ストロークはそこで閉じる
         // (閉じないと、塗っている途中のままで自動保存が止まり、Undo が次のストロークとまとまる)。
         [Test]
@@ -802,6 +826,78 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // ウィンドウに出ている通知の文(空白と折り返しを除く)。
+        private string NotificationShown() {
+            var field = typeof(EditorWindow).GetField("m_Notification",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assume.That(field, Is.Not.Null, "この Unity では通知の文を読めない");
+            return NoSpaces((field.GetValue(_win) as GUIContent)?.text);
+        }
+
+        private static string NoSpaces(string s) => System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\s", "");
+
+        // AI を待っている間の Undo は待ちを捨てる。何も知らせないと、後の右クリックがなぜ塗られないのか分からない。
+        [Test]
+        public void Undo_WhileWaitingForAi_TellsThatTheWaitWasDropped() {
+            var saved = MaskSuggestBridge.Service;
+            MaskSuggestBridge.Service = new FakeMaskSuggestService();
+            AiSuggestBroker.EnsureSubscribed();
+            try {
+                AddZones("服");
+                var ctl = _win._maskView.SuggestController;
+                var dest = new MaskPaintView.MaskDestination(null, MaskRegionOp.DontPaintHere);
+                Assert.IsTrue(ctl.RequestProposal(0.2f, 0.2f, dest, null, "k"));
+                Assert.IsTrue(ctl.RequestProposal(0.8f, 0.8f, dest, null, "k"));
+                Undo.PerformUndo();
+                Assert.AreEqual(0, _win.Session.zones.Count, "テストの前提: 編集が戻った");
+                Assert.AreEqual(0, ctl.PendingClicks.Count, "待ちが残っている");
+                Assert.AreEqual(NoSpaces(string.Format(Localization.NotifyAiSuggestDroppedFormat, 2)), NotificationShown());
+            } finally {
+                MaskSuggestBridge.Service = saved;
+                AiSuggestBroker.EnsureSubscribed();
+            }
+        }
+
+        // AI の範囲が背景まで広がったかもしれないときは、右クリックの結果の通知にも出す(マスク編集ウィンドウは閉じている)。
+        [Test]
+        public void SpreadProposal_IsMentionedInTheNotification() {
+            var saved = MaskSuggestBridge.Service;
+            var svc = new FakeMaskSuggestService();
+            MaskSuggestBridge.Service = svc;
+            AiSuggestBroker.EnsureSubscribed();
+            try {
+                var ctl = _win._maskView.SuggestController;
+                var dest = new MaskPaintView.MaskDestination(null, MaskRegionOp.DontPaintHere);
+                string spread = NoSpaces(Localization.NotifyAiSuggestSpread);
+                for (int i = 0; i < 2; i++) {
+                    bool flood = i == 1;
+                    var px = new bool[W * H];
+                    px[i] = true;
+                    Assert.IsTrue(ctl.RequestProposal(0.5f, 0.5f, dest, null, "k"));
+                    svc.Finish(new MaskSuggestProposal { mask = NativeBools.CopyOf(px, W, H), width = W, height = H, floodWarning = flood });
+                    Assert.IsTrue(_win.Editing.Masks.Common.Get(i), "テストの前提: 提案がマスクに入る");
+                    Assert.AreEqual(flood, NotificationShown().Contains(spread), flood ? "広がりの案内が出ない" : "広がっていないのに案内が出た");
+                }
+            } finally {
+                MaskSuggestBridge.Service = saved;
+                AiSuggestBroker.EnsureSubscribed();
+            }
+        }
+
+        // 右クリックの「ブラシで直す…」は、メニューの見出しのゾーンを塗り先にする。もう無いゾーンなら塗り先を変えない。
+        [Test]
+        public void FixWithBrush_TargetsTheZoneOfTheMenu() {
+            AddZones("服", "靴");
+            var masks = _win._maskView;
+            masks.SelectMaskTarget(1);
+            _win.Preview.SelectTargetById(masks, _win.Session.zones[0].id);
+            Assert.AreEqual(0, masks.activeMaskTarget, "見出しのゾーンが塗り先にならない");
+            _win.Preview.SelectTargetById(masks, "no-such-zone");
+            Assert.AreEqual(0, masks.activeMaskTarget, "無いゾーンで塗り先が変わった");
+            _win.Preview.SelectTargetById(masks, null);
+            Assert.AreEqual(-1, masks.activeMaskTarget, "全ゾーン共通にならない");
+        }
+
         // Esc をエディタ全体で受ける差し込み先(公開されていない EditorApplication.globalEventHandler)が、この Unity のバージョンにある。
         // 無くなった・型が変わったバージョンでは差し込まない(プレビューのウィンドウにフォーカスがあるときだけ働く)ので、ここで気づけるようにする。
         [Test]
@@ -1055,7 +1151,9 @@ namespace Iroca.EditorTests {
             string id = zone.id;
             _win.RunAutoTune(zone);
             Assert.IsTrue(_win.IsJobBlockingUI, "テストの前提: 自動調整が走っている");
-            for (int i = 0; i < 600 && _win.IsJobBlockingUI; i++) {
+            // 更新の回数でなく時間で待つ(結果が届くとエディタを起こすので、更新の来る速さは決まっていない)。
+            double limit = EditorApplication.timeSinceStartup + 60;
+            while (_win.IsJobBlockingUI && EditorApplication.timeSinceStartup < limit) {
                 yield return null;
             }
             Assert.IsFalse(_win.IsJobBlockingUI, "自動調整が終わらない");
@@ -1073,7 +1171,8 @@ namespace Iroca.EditorTests {
             var second = _win.Session.zones[1];
             id = second.id;
             _win.RunAutoTune(second);
-            for (int i = 0; i < 600 && _win.IsJobBlockingUI; i++) {
+            limit = EditorApplication.timeSinceStartup + 60;
+            while (_win.IsJobBlockingUI && EditorApplication.timeSinceStartup < limit) {
                 yield return null;
             }
             Assert.IsTrue(_win.TryGetAutoTuneInput(id, out _), "テストの前提: 入力が残る");

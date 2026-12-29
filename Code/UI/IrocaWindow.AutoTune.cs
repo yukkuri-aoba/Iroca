@@ -27,6 +27,8 @@ namespace Iroca {
             // スポイトで取った色と位置。
             public Color picked;
             public Vector2 uv;
+            // 塗っても見た目が変わらない理由(完了・調整なしの知らせの後に足す。無ければ null)。
+            public string note;
         }
 
         [System.NonSerialized] private PickTune _pickTune;
@@ -224,14 +226,57 @@ namespace Iroca {
         /// オンで AI が使えれば自動調整を始め(ゾーンは結果が届いてから足す)、そうでなければすぐにゾーンを足す。
         /// </summary>
         internal void AddZoneByEyedropper(Color picked, Vector2 uv) {
-            if (StartPickAutoTune(null, picked, uv)) {
+            // 新しいゾーンは一覧の下に入る。もう塗っているゾーンがあれば、足す前に調べて知らせる。
+            string note = PaintedAboveNote(_previewView?.PaintingZoneAt(uv, ignoreSolo: true)) ?? DontPaintNote(null, uv);
+            if (StartPickAutoTune(null, picked, uv, ref note)) {
                 RequestRepaint();
                 return;
             }
             SetCurrentZoneIndex(Editing.AddZoneFromSample(picked, uv));
             ShowCurrentZoneCard();
+            if (note != null) {
+                ShowNotification(new GUIContent(note));
+            }
             // 別ウィンドウ(プレビュー・マスク編集)も描き直す(新しいゾーンの見本・カーソル)。
             RequestRepaint();
+        }
+
+        /// <summary>
+        /// クリックした所をもう塗っているゾーン <paramref name="painting"/> があるときの知らせ(無い・変更先をまだ決めていないなら null)。
+        /// internal はテストが見るため。
+        /// </summary>
+        internal static string PaintedAboveNote(ColorZone painting, string format = null) {
+            if (painting == null || !painting.HasTargetColor) {
+                return null;
+            }
+            string name = string.IsNullOrEmpty(painting.name) ? Localization.UnnamedZone : painting.name;
+            return string.Format(format ?? Localization.PickPaintedAboveFormat, ShortZoneName(name));
+        }
+
+        // 取り直した所を、一覧で上にあるゾーンが塗っているときの知らせ(無ければ null)。
+        private string RepaintedBelowNote(ColorZone zone, Vector2 uv) {
+            var painting = _previewView?.PaintingZoneAt(uv, ignoreSolo: true);
+            return painting != null && painting != zone && Session.zones.IndexOf(painting) < Session.zones.IndexOf(zone)
+                ? PaintedAboveNote(painting, Localization.RepickPaintedAboveFormat) : null;
+        }
+
+        // オフのゾーンを直したときの知らせ(オンなら null)。
+        private static string DisabledNote(ColorZone zone) => zone.enabled ? null : Localization.NotifyZoneDisabledHint;
+
+        // クリックした所が「塗らない」(右クリック・ブラシ・前の自動調整が書いたもの)なら、塗られない理由の知らせ。マスクは変えない(自分で
+        // 外した所かもしれない)。zoneId = 取り直すゾーン(新しいゾーンなら null。まだ自分のマスクは無いので、全ゾーン共通だけを見る)。
+        private string DontPaintNote(string zoneId, Vector2 uv) {
+            var masks = _maskView != null ? _maskView.Workspace : null;
+            if (masks == null || !masks.HasLayers || masks.Width <= 0 || masks.Height <= 0) {
+                return null;
+            }
+            PreviewCoords.UvToPixel(uv.x, uv.y, masks.Width, masks.Height, out int x, out int y);
+            int at = y * masks.Width + x;
+            bool Marked(NativeBitMask layer) => layer != null && layer.Get(at);
+            if (Marked(masks.Common)) {
+                return Localization.NotifyCommonOverlap;
+            }
+            return !string.IsNullOrEmpty(zoneId) && Marked(masks.Layer(false, zoneId)) ? Localization.PickOnDontPaint : null;
         }
 
         /// <summary>
@@ -243,18 +288,23 @@ namespace Iroca {
             if (zone == null) {
                 return;
             }
+            string note = DisabledNote(zone) ?? DontPaintNote(zone.id, uv) ?? RepaintedBelowNote(zone, uv);
             bool changes = ZoneEdits.SampleColorChanges(zone, picked) || zone.sampleUV != uv;
             if (changes && zone.mode == SelectionMode.ColorPick && ZoneParamsUntouchedByUser(zone)
-                && StartPickAutoTune(zone, picked, uv)) {
+                && StartPickAutoTune(zone, picked, uv, ref note)) {
                 RequestRepaint();
                 return;
             }
             Editing.ApplySample(zone, picked, uv);
+            if (note != null) {
+                ShowNotification(new GUIContent(note));
+            }
         }
 
         // スポイトのクリックの自動調整を始める。始めたら true(結果は TickAutoTune が当てる)。設定がオフ・ほかの自動調整が
         // 走っている・始められなかったときは false で、呼び出し側が自動調整しないときと同じに塗る(始められなかった理由は知らせる)。
-        private bool StartPickAutoTune(ColorZone existing, Color picked, Vector2 uv) {
+        // note = 知らせの後に足す文。ここで知らせたら null にする(呼び出し側が続けて出すと、前の知らせが消える)。
+        private bool StartPickAutoTune(ColorZone existing, Color picked, Vector2 uv, ref string note) {
             if (!AutoTuneOnPick || _autoTune != null || SourceTexture == null) {
                 return false;
             }
@@ -262,9 +312,14 @@ namespace Iroca {
             // AI(Sentis とモデル)が無ければ待たない。知らせは Unity を開いている間に 1 回だけ(AI を入れない人のクリックの
             // たびに出さない。導入はウィンドウの上の案内と右クリックの「AI を導入する…」から)。
             if (!MaskSuggestBridge.Available || !MaskSuggestSection.ToolReady) {
-                if (!PickNeedsAiNotified) {
+                if (AiSetupInProgress) {
+                    // 導入の途中。1 回だけの知らせ(導入の仕方)は使い切らない。
+                    NotifyPickWithoutTune(Localization.AutoTuneAiPreparing, repick, note);
+                    note = null;
+                } else if (!PickNeedsAiNotified) {
                     PickNeedsAiNotified = true;
-                    NotifyPickWithoutTune(Localization.PickAutoTuneNeedsAi, repick);
+                    NotifyPickWithoutTune(Localization.PickAutoTuneNeedsAi, repick, note);
+                    note = null;
                 }
                 return false;
             }
@@ -282,7 +337,8 @@ namespace Iroca {
 
             PrepareAutoTunePixels(out NativePixels pixels, out bool trueSource);
             if (pixels == null) {
-                NotifyPickWithoutTune(Localization.TextureReadError, repick);
+                NotifyPickWithoutTune(Localization.TextureReadError, repick, note);
+                note = null;
                 return false;
             }
             try {
@@ -292,7 +348,8 @@ namespace Iroca {
                 var run = AutoTuneService.Start(tuneZone, pixels, key, excluded, mw, mh,
                     RecolorSettings.From(Session), BuildMaskSnapshot(), keepSelection: handoff != null);
                 if (run.Status == AutoTuneService.Status.Failed) {
-                    NotifyPickWithoutTune(PickSkipReason(run), repick);
+                    NotifyPickWithoutTune(PickSkipReason(run), repick, note);
+                    note = null;
                     return false;
                 }
                 _autoTune = run;
@@ -303,6 +360,7 @@ namespace Iroca {
                     zoneId = repick ? existing.id : null,
                     picked = picked,
                     uv = uv,
+                    note = note,
                 };
                 _autoTuneShownPct = -1;
                 EditorApplication.update -= TickAutoTune;
@@ -370,7 +428,7 @@ namespace Iroca {
                 lines?.Release();
             }
             HandOverAutoTuneSelection(run);
-            RecordAppliedAutoTune(run, zone, leakApplied, leakResult, linesChanged);
+            RecordAppliedAutoTune(run, zone, leakApplied, leakResult, linesChanged, pick.note);
             if (index >= 0) {
                 SetCurrentZoneIndex(index);
                 ShowCurrentZoneCard();
@@ -388,7 +446,7 @@ namespace Iroca {
                 IrocaLog.Error(LogText.AutoTuneFailed, ex, SourceTexture);
             }
             bool repick = PaintPickAsIs(pick);
-            NotifyPickWithoutTune(PickSkipReason(run), repick);
+            NotifyPickWithoutTune(PickSkipReason(run), repick, pick.note);
             RequestRepaint();
         }
 
@@ -405,7 +463,7 @@ namespace Iroca {
                 return;
             }
             bool repick = PaintPickAsIs(pick);
-            ShowNotification(new GUIContent(PickPaintedText(repick)));
+            ShowNotification(new GUIContent(WithNote(PickPaintedText(repick), pick.note)));
             RequestRepaint();
         }
 
@@ -428,11 +486,14 @@ namespace Iroca {
             return repick;
         }
 
+        // AI の導入(パッケージの追加・モデルのダウンロード)の途中か。右クリックの「AI を導入する…」も、この間は押せない。
+        internal static bool AiSetupInProgress => MaskSuggestInstall.InProgress || MaskSuggestModelDownload.InProgress;
+
         // 自動調整できなかった理由(知らせの 1 行目)。「自動調整」ボタンの知らせと同じ文言を使う。
         private static string PickSkipReason(AutoTuneService.Run run) {
             switch (run.Failure) {
                 case AutoTuneService.Failure.AiUnavailable:
-                    return Localization.AutoTuneNeedsAi;
+                    return AiSetupInProgress ? Localization.AutoTuneAiPreparing : Localization.AutoTuneNeedsAi;
                 case AutoTuneService.Failure.AiError:
                     return string.Format(Localization.AutoTuneAiError, run.FailureDetail);
                 case AutoTuneService.Failure.SourceNotShared:
@@ -446,9 +507,11 @@ namespace Iroca {
             }
         }
 
-        private void NotifyPickWithoutTune(string reason, bool repick) {
-            ShowNotification(new GUIContent(reason + "\n" + PickPaintedText(repick)));
+        private void NotifyPickWithoutTune(string reason, bool repick, string note) {
+            ShowNotification(new GUIContent(WithNote(reason + "\n" + PickPaintedText(repick), note)));
         }
+
+        private static string WithNote(string text, string note) => note == null ? text : text + "\n" + note;
 
         // 自動調整せずに塗ったことの知らせ(新しいゾーンは許容範囲の初期値)。
         private static string PickPaintedText(bool repick) => repick
@@ -625,7 +688,7 @@ namespace Iroca {
                 lines?.Release();
             }
             HandOverAutoTuneSelection(run);
-            RecordAppliedAutoTune(run, targetZone, leakApplied, leakResult, linesChanged);
+            RecordAppliedAutoTune(run, targetZone, leakApplied, leakResult, linesChanged, DisabledNote(targetZone));
         }
 
         // 漏れの確かめの外す範囲と含める範囲を、マスクの寸法にする(無ければ null。呼び出し側が Release)。含める範囲は、外す範囲を
@@ -662,9 +725,9 @@ namespace Iroca {
         }
 
         // 当てた後の記録と知らせ(「自動調整」ボタンとスポイトのクリックで共通): 入力と由来をゾーンの id で覚え、編集を知らせ、
-        // 完了を知らせる。
+        // 完了を知らせる。note = 完了の後に足す文(null = 足さない)。
         private void RecordAppliedAutoTune(AutoTuneService.Run run, ColorZone targetZone, bool leakApplied,
-            MaskRegionEditResult leakResult, int linesChanged) {
+            MaskRegionEditResult leakResult, int linesChanged, string note) {
             (_autoTuneInputs ??= new Dictionary<string, AutoTuneService.Input>())[targetZone.id] = run.ToInput();
             Editing.NotifyChanged(EditChange.Content);
             (_autoTuneProvenance ??= new Dictionary<string, string>())[targetZone.id] = run.Provenance;
@@ -675,8 +738,8 @@ namespace Iroca {
                 MaskSuggestPerf.Log($"自動調整の漏れの確かめ: {run.LeakDiag}");
             }
             int excluded = leakApplied && leakResult.changed > 0 ? run.LeakExcludedParts : 0;
-            var done = new GUIContent(AutoTuneDoneMessage(run.UsedEvidence, excluded, linesChanged > 0));
-            if (excluded > 0 || linesChanged > 0) {
+            var done = new GUIContent(WithNote(AutoTuneDoneMessage(run.UsedEvidence, excluded, linesChanged > 0), note));
+            if (excluded > 0 || linesChanged > 0 || note != null) {
                 ShowNotification(done);
             } else {
                 ShowNotification(done, AutoTuneDoneSeconds);
@@ -706,9 +769,11 @@ namespace Iroca {
         private void NotifyAutoTuneFailure(AutoTuneService.Run run) {
             switch (run.Failure) {
                 case AutoTuneService.Failure.AiUnavailable:
-                    // AI が無ければ中止して導入を案内する。
-                    ShowNotification(new GUIContent(Localization.AutoTuneNeedsAi));
-                    MaskSuggestSetupPrompt.PromptIfNeeded();
+                    // AI が無ければ中止して導入を案内する(導入の途中なら、終わるのを待ってもらう)。
+                    ShowNotification(new GUIContent(AiSetupInProgress ? Localization.AutoTuneAiPreparing : Localization.AutoTuneNeedsAi));
+                    if (MaskSuggestSection.PromptSetup()) {
+                        RequestRepaint();
+                    }
                     break;
                 case AutoTuneService.Failure.AiError:
                     ShowNotification(new GUIContent(string.Format(Localization.AutoTuneAiError, run.FailureDetail)));

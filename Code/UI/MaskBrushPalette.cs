@@ -346,8 +346,13 @@ namespace Iroca {
             string clearLayer = mv.ActiveLayerName(), clearTarget = mv.ActiveTargetName();
             SetText(_clear, string.Format(Localization.ClearMaskTargetFormat,
                 mv.ActiveTargetIsCommon ? Localization.MaskTargetCommonShort : clearTarget, clearLayer));
+            // 塗った所が無いときは押せない(押しても何も変わらない)。理由と使い方をツールチップに出す。
+            bool canClear = mv.ActiveMaskHasPixels;
             SetTooltip(_clear, string.Format(Localization.ClearMaskTargetFormat, clearTarget, clearLayer)
-                + "\n" + Localization.ClearMaskTooltip);
+                + "\n" + (canClear ? Localization.ClearMaskTooltip : Localization.ClearMaskDisabledEmpty));
+            if (_clear.enabledSelf != canClear) {
+                _clear.SetEnabled(canClear);
+            }
             SetHelp(_hint, (mv.maskPaintActive ? Localization.MaskHint : Localization.MaskHintPaintOff)
                 + "\n" + Localization.MaskHintContextMenu);
         }

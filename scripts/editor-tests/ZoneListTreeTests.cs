@@ -616,5 +616,148 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(before, _win.Session.zones[1].targetColor, "取り消しで色が戻らない");
             Assert.IsFalse(_win.Session.zones[1].enabled, "取り消しで有効・無効が戻らない");
         }
+
+        // ソロ表示のまま別のゾーンへ移ると、何を直しても絵が変わらなかった。移ったらやめる。同じゾーンと、全ゾーン共通では続ける。
+        [Test]
+        public void MovingToAnotherZone_LeavesSolo() {
+            AddZones("服", "靴");
+            var zones = _win.Session.zones;
+            var card = Card(0);
+            card.Pressed(card);
+            _win.ToggleZoneSolo(zones[0]);
+            card.Pressed(card);
+            Assert.AreEqual(zones[0].id, _win.SoloZoneId, "同じゾーンを押しただけでソロが終わった");
+            _win._maskView.SelectMaskTarget(-1);
+            Assert.AreEqual(zones[0].id, _win.SoloZoneId, "全ゾーン共通を選んだだけでソロが終わった");
+
+            card = Card(1);
+            card.Pressed(card);
+            Assert.IsNull(_win.SoloZone, "別のゾーンのカードを押しても、前のゾーンのソロが残る");
+
+            // 別のゾーンの「ソロ」を直に押すと、そのゾーンのソロになる(押した所でカードが先に選ばれる)。
+            _win.ToggleZoneSolo(zones[1]);
+            card = Card(0);
+            card.Pressed(Q<Button>(card, "iroca-zone-solo"));
+            _win.ToggleZoneSolo(zones[0]);
+            Assert.AreEqual(zones[0].id, _win.SoloZoneId);
+
+            _win._maskView.SelectMaskTarget(1);
+            Assert.IsNull(_win.SoloZone, "マスク編集の対象を替えても、前のゾーンのソロが残る");
+
+            _win.ToggleZoneSolo(zones[1]);
+            _win.AddEmptyZoneFromCard();
+            Assert.IsNull(_win.SoloZone, "ゾーンを足しても、前のゾーンのソロが残る");
+        }
+
+        // 名前は絵に効かないので、色替えを計算し直さない。自動保存はする。取り消しで戻る。
+        [Test]
+        public void Rename_SavesWithoutRecoloring() {
+            const BindingFlags bf = BindingFlags.Instance | BindingFlags.NonPublic;
+            AddZones("服");
+            var pipeline = _win.Preview.Pipeline;
+            var dirty = pipeline.GetType().GetField("_dirty", bf);
+            var autosave = typeof(IrocaWindow).GetField("_autosave", bf).GetValue(_win);
+            var due = typeof(AutosaveSchedule).GetField("_due", bf);
+            Assert.IsNotNull(dirty, "テストの前提: 作り直しの印");
+            Assert.IsNotNull(due, "テストの前提: 自動保存の予定");
+            dirty.SetValue(pipeline, false);
+            due.SetValue(autosave, 0.0);
+            _win._maskView.maskDirty = false;
+
+            Undo.IncrementCurrentGroup();
+            _win.RenameZone(_win.Session.zones[0], "スカート");
+            Assert.AreEqual("スカート", _win.Session.zones[0].name);
+            Assert.IsFalse(pipeline.Dirty, "名前を変えただけで色替えを計算し直す");
+            Assert.IsFalse(_win._maskView.maskDirty, "名前を変えただけでマスクの重ね表示を作り直す");
+            Assert.IsTrue(((AutosaveSchedule)autosave).IsPending, "名前の変更を保存しない");
+            Undo.PerformUndo();
+            Assert.AreEqual("服", _win.Session.zones[0].name, "取り消しで名前が戻らない");
+
+            dirty.SetValue(pipeline, false);
+            _win.WriteZone(_win.Session.zones[0], z => z.valueBlend = 0.5f);
+            Assert.IsTrue(pipeline.Dirty, "絵に効く編集で計算し直さない");
+        }
+
+        // 畳んだカードは、見出しに Tab で止まり、Enter・Space で開く。スイッチの上のキーと、開いているカードでは何もしない。
+        [Test]
+        public void CollapsedCard_OpensWithTheKeyboard() {
+            AddZones("服", "靴");
+            _win.SetCurrentZoneIndex(1);
+            var card = Card(0);
+            Assert.IsFalse(card.Header.focusable, "開いているカードの見出しに Tab で止まる");
+            Assert.IsFalse(card.KeyPressed(card.Header, KeyCode.Return), "開いているカードで Enter を取った");
+
+            card.Refresh(card.Zone, collapsed: true, current: false);
+            Assert.IsTrue(card.Collapsed, "テストの前提: 畳んだ");
+            Assert.IsTrue(card.Header.focusable, "畳んだカードの見出しに Tab で止まらない");
+            Assert.IsFalse(card.KeyPressed(Q<Toggle>(card, "iroca-zone-enabled"), KeyCode.Space), "スイッチの上の Space を取った");
+            Assert.IsFalse(card.KeyPressed(card.Header, KeyCode.A));
+            Assert.AreEqual(1, _win.CurrentZoneIndex);
+            Assert.IsTrue(card.KeyPressed(card.Header, KeyCode.Return));
+            Assert.AreEqual(0, _win.CurrentZoneIndex, "Enter で直すゾーンが替わらない");
+
+            card.Refresh(card.Zone, collapsed: false, current: true);
+            Assert.IsFalse(card.Header.focusable, "開いた後も見出しに Tab で止まる");
+        }
+
+        // オフのゾーンの変更先を選んでも、勝手にオンにはせず、見た目が変わらない理由を知らせる。
+        [Test]
+        public void EditingTheColorOfADisabledZone_TellsWhyNothingChanges() {
+            var field = typeof(EditorWindow).GetField("m_Notification", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assume.That(field, Is.Not.Null, "この Unity では知らせの文を読めない");
+            // 知らせの文は、ウィンドウの幅に合わせて改行が入る。
+            string Told() => (field.GetValue(_win) as GUIContent)?.text?.Replace("\n", "");
+            AddZones("服");
+            var zone = _win.Session.zones[0];
+            field.SetValue(_win, null);
+            _win.SetZoneTargetFromField(zone, Color.blue);
+            Assert.AreNotEqual(Localization.NotifyZoneDisabledHint, Told(), "オンのゾーンで知らせた");
+
+            zone.enabled = false;
+            _win.SetZoneTargetFromField(zone, Color.green);
+            Assert.AreEqual(Localization.NotifyZoneDisabledHint, Told(), "オフのゾーンで何も知らせない");
+            Assert.IsFalse(zone.enabled, "勝手にオンにした");
+
+            // 色のウィンドウでドラッグしている間、出し直し続けない(画像の真ん中が隠れたままになる)。
+            field.SetValue(_win, null);
+            _win.SetZoneTargetFromField(zone, Color.yellow);
+            Assert.AreNotEqual(Localization.NotifyZoneDisabledHint, Told(), "続けて変えるたびに知らせを出し直した");
+        }
+
+        // 「塗らない」にした所をスポイトで取り直しても塗られない。理由を知らせ、マスクは変えない。
+        [Test]
+        public void RepickingAnExcludedSpot_TellsWhyItStaysUnpainted() {
+            AddZones("服", "靴");
+            var note = typeof(IrocaWindow).GetMethod("DontPaintNote", BindingFlags.Instance | BindingFlags.NonPublic);
+            string Told(string zoneId, Vector2 uv) => (string)note.Invoke(_win, new object[] { zoneId, uv });
+            string id = _win.Session.zones[0].id;
+            var spot = new Vector2(0.25f, 0.25f);
+            Assert.IsNull(Told(id, spot), "マスクが無いのに知らせた");
+
+            var masks = _win._maskView;
+            masks.activeMaskTarget = 0;
+            masks.editIncludeLayer = false;
+            masks.EnsureMasks();
+            masks.PaintMask(spot, 1f);
+            Assert.AreEqual(Localization.PickOnDontPaint, Told(id, spot));
+            Assert.IsNull(Told(_win.Session.zones[1].id, spot), "別のゾーンのマスクで知らせた");
+            Assert.IsNull(Told(null, spot), "新しいゾーンに、ほかのゾーンのマスクで知らせた");
+            Assert.IsNull(Told(id, new Vector2(0.9f, 0.9f)), "マスクの外で知らせた");
+
+            masks.activeMaskTarget = -1;
+            masks.PaintMask(spot, 1f);
+            Assert.AreEqual(Localization.NotifyCommonOverlap, Told(null, spot), "共通の「塗らない」を知らせない");
+        }
+
+        // もう塗ってある所に色を足したときの知らせ。まだ変更先を決めていないゾーンは、見た目を変えていないので数えない。
+        [Test]
+        public void PaintedAboveNote_NamesTheZoneThatAlreadyPaintsThere() {
+            Assert.IsNull(IrocaWindow.PaintedAboveNote(null));
+            var zone = new ColorZone { name = "服", sampleColor = Color.red };
+            Assert.IsFalse(zone.HasTargetColor, "テストの前提: 変更先が未選択");
+            Assert.IsNull(IrocaWindow.PaintedAboveNote(zone));
+            zone.targetColor = Color.blue;
+            Assert.AreEqual(string.Format(Localization.PickPaintedAboveFormat, "服"), IrocaWindow.PaintedAboveNote(zone));
+        }
     }
 }

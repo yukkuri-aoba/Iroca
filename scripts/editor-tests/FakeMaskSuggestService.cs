@@ -27,7 +27,8 @@ namespace Iroca.EditorTests {
         }
 
         public MaskSuggestPhase Phase => phase;
-        public float Progress => 0f;
+        public float progress;
+        public float Progress => progress;
         public string ErrorMessage => phase == MaskSuggestPhase.Error ? "boom" : null;
         public bool ErrorIsModelFile => false;
         public bool UsesCpuBackend => false;

@@ -265,6 +265,35 @@ namespace Iroca.EditorTests {
         public void ComparisonMode_CropBringsTheSameBeforeCropAsEnsureDetailRaw()
             => AssertCropBringsTheSameBeforeCrop(preview => preview.comparisonMode = true);
 
+        // 「元を表示」も同じ(切り替えたままにできる見せ方なので、拡大してパンするたびに描画の途中で組み立てていた)。
+        [Test]
+        public void OriginalMode_CropBringsTheSameBeforeCropAsEnsureDetailRaw()
+            => AssertCropBringsTheSameBeforeCrop(preview => preview.originalMode = true);
+
+        // 変更前を見せなくなった後に倍率を変えたら、もう使わない前の倍率の変更前のタイルを手放す。同じ倍率の間は残す
+        // (「元を表示」を何度も切り替えるとき、描画の途中で作り直さない)。
+        [Test]
+        public void BeforeTiles_OfTheOldZoom_AreReleasedWhenNotShown() {
+            PreviewView.DetailFullResolution = true;   // 土台は 64×64
+            OpenWindow();
+            var preview = _win.Preview;
+            RunFullStage(preview);
+            DetailTileGrid.TileTexels = 4;
+            var dv = preview.DetailView;
+            preview.originalMode = true;
+            Show(dv, 8, 8, 32, 32);
+            Assert.Greater(dv.BeforeTiles.Count, 0, "前提: 変更前のタイルがある");
+
+            preview.originalMode = false;
+            dv.ReleaseDetailRaw();
+            int held = dv.BeforeTiles.Count;
+            Show(dv, 16, 16, 40, 40);
+            Assert.AreEqual(held, dv.BeforeTiles.Count, "同じ倍率なのに手放した");
+
+            Assert.IsTrue(dv.ScheduleRange(16, 16, 40, 40, 0.25f), "切り出しを予約しない");
+            Assert.AreEqual(0, dv.BeforeTiles.Count, "前の倍率の変更前のタイルが残っている");
+        }
+
         private void AssertCropBringsTheSameBeforeCrop(System.Action<PreviewView> setMode) {
             PreviewView.DetailFullResolution = false;
             OpenWindow();

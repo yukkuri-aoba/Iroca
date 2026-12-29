@@ -155,7 +155,9 @@ namespace Iroca {
             if (_columnLabelWidth <= 0f) {
                 return;
             }
-            float w = RowLabelWidth(_columnLabelWidth, RoomForLabel(), TextLabelWidth());
+            // 足りていれば文字の幅は答えに効かないので、測らない(ドラッグの間は毎コマ、放っておいても 0.25 秒ごとに来る)。
+            float room = RoomForLabel();
+            float w = room >= _columnLabelWidth ? _columnLabelWidth : RowLabelWidth(_columnLabelWidth, room, TextLabelWidth());
             if (Mathf.Approximately(w, _appliedLabelWidth)) {
                 return;
             }
@@ -209,6 +211,16 @@ namespace Iroca {
             _statusHeld = searching;
             float h = _status.layout.height;
             _status.style.minHeight = searching && h > 0f ? new StyleLength(h) : new StyleLength(StyleKeyword.Null);
+        }
+
+        /// <summary>
+        /// まだメッシュを探していなければ、その場で探す(マスク欄を開く動きの前に呼ぶ)。後から探すと、開き終わった後に状態の文の行数が
+        /// 変わり、下の欄が動く。
+        /// </summary>
+        internal void SearchNow() {
+            try {
+                _ = _maskView.MeshParts?.Found;
+            } catch (System.Exception ex) { IrocaLog.Unexpected(ex); }
         }
 
         /// <summary>状態を写す(マスク欄を開いている間だけ呼ぶ。前と同じなら触らない)。</summary>

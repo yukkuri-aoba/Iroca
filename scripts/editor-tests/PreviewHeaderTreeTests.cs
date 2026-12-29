@@ -310,6 +310,61 @@ namespace Iroca.EditorTests {
                 "絵が無い読み込み中の文がモードの行に出ない");
         }
 
+        // 色替えの途中で例外を投げる記録(プレビューの計算を失敗させる)。
+        private sealed class ThrowingCapture : IDebugCapture {
+            private static System.Exception Boom() => new System.OutOfMemoryException("boom-preview");
+            public void BeginCapture(int width, int height) => throw Boom();
+            public void RecordStage(string zoneId, string stageName, float[] strength, int width, int height) => throw Boom();
+            public void RecordDecontamination(string zoneId, bool[] aaMask, int width, int height) => throw Boom();
+            public void RecordRecolorBranches(string zoneId, byte[] branchMap, int width, int height) => throw Boom();
+            public void RecordMatchReasons(string zoneId, byte[] reasons, int width, int height) => throw Boom();
+            public void RecordMaterialTrace(string zoneId, MaterialTrace trace) => throw Boom();
+        }
+
+        private void GenerateAndWait() {
+            View.GeneratePreviewAsync();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (View.IsGenerating) {
+                Assert.Less(watch.Elapsed.TotalSeconds, 60, "プレビューが終わらない");
+                PreviewJobMainThread.Drain();
+                System.Threading.Thread.Sleep(2);
+            }
+        }
+
+        // プレビューの計算が失敗したら、見出しに短い文、ツールチップに対処を出す。Console には続けて失敗しても 1 回だけ出し、
+        // 次に作れたら文が消える。
+        [Test]
+        public void FailedPreview_IsShownUntilTheNextSuccess() {
+            var zone = new ColorZone {
+                name = "red", sampleColor = new Color(200 / 255f, 50 / 255f, 50 / 255f), sampleColorSet = true,
+                targetColor = new Color(0.1f, 0.6f, 0.6f), targetColorSet = true, tolerance = 0.25f,
+            };
+            zone.EnsureId();
+            _win.Session.zones.Clear();
+            _win.Session.zones.Add(zone);
+            var factoryBefore = DebugCaptureHooks.Factory;
+            try {
+                DebugCaptureHooks.Factory = () => new ThrowingCapture();
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("boom-preview"));
+                GenerateAndWait();
+                PretendDrawn();
+                _win.RefreshSections();
+                var label = Q<Label>(Header, "iroca-preview-header-generating");
+                Assert.AreEqual(Localization.PreviewFailed, label.text, "失敗が見出しに出ない");
+                Assert.AreEqual(Localization.PreviewFailedHelp, label.tooltip, "対処がツールチップに無い");
+
+                // 2 回目の失敗は Console に出さない(出れば記録の検査で落ちる)。
+                GenerateAndWait();
+                Assert.AreEqual(Localization.PreviewFailed, View.CurrentGeneratingLabel());
+
+                DebugCaptureHooks.Factory = null;
+                GenerateAndWait();
+                Assert.AreNotEqual(Localization.PreviewFailed, View.CurrentGeneratingLabel(), "作れた後も失敗の文が残る");
+            } finally {
+                DebugCaptureHooks.Factory = factoryBefore;
+            }
+        }
+
         // ズームの表示の幅は、いちばん大きい倍率の文字に合わせて固定する(桁が変わっても見出しの折り返しが変わらない)。
         [UnityTest]
         public IEnumerator ZoomLabel_KeepsItsWidthWhileZooming() {

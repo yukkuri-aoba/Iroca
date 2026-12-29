@@ -117,8 +117,9 @@ namespace Iroca {
 
         /// <summary>
         /// Esc キーの受け口。プレビュー上のクリックの意味を変える一時モード（スポイト・シード指定・マスクブラシ）があれば、
-        /// それだけを解除する。どれも無いときだけ、AI 提案の推論待ちを取り消す（<paramref name="cancelAiWait"/> が true のとき。
-        /// ブラシを抜けるつもりの Esc 1 回で、見えていない待ちまで消さない）。
+        /// それだけを解除する。どれも無いときだけ、自動調整の待ち、それも無ければ AI 提案の推論待ちを取り消す
+        /// （<paramref name="cancelAiWait"/> が true のとき。ブラシを抜けるつもりの Esc 1 回で、見えていない待ちまで消さない）。
+        /// 自動調整の待ちの間は、まだ何も Undo に記録していないので、Ctrl+Z では 1 つ前の編集まで戻ってしまう。
         /// 戻り値 true = 実際に何かを解除した（呼び出し側がイベントを消費してよい）。
         /// </summary>
         internal bool ClearPreviewInteractionModes(bool cancelAiWait = true) {
@@ -126,6 +127,11 @@ namespace Iroca {
             if (!string.IsNullOrEmpty(_eyedropperZoneId)) { _eyedropperZoneId = null; any = true; }
             if (!string.IsNullOrEmpty(_seedPickZoneId)) { _seedPickZoneId = null; any = true; }
             if (_maskView != null && _maskView.maskPaintActive) { _maskView.DeactivateBrush(); any = true; }
+            if (!any && cancelAiWait && _autoTune != null) {
+                // スポイトのクリックの待ちなら、クリックごと無かったことになる(塗らない)。
+                CancelAutoTune();
+                any = true;
+            }
             if (!any && cancelAiWait && _maskView != null) {
                 var ctl = _maskView.SuggestControllerIfCreated;
                 if (ctl != null && ctl.CancelPending()) {
@@ -198,7 +204,7 @@ namespace Iroca {
                     if (e.keyCode == KeyCode.LeftControl || e.keyCode == KeyCode.RightControl) {
                         NoteCtrlKey(e.rawType);
                     }
-                    ClearModesOnEscape(e.rawType, e.keyCode, IrocaWindowFocused());
+                    ClearModesOnEscape(e.rawType, e.keyCode, IrocaWindowFocused(), EditorWindow.focusedWindow == this);
                 }
             } catch (System.Exception ex) {
                 IrocaLog.Unexpected(ex);
@@ -231,8 +237,9 @@ namespace Iroca {
         }
 
         // internal はテストが直接呼ぶため(テストの中では Event.current を作れない)。irocaFocused = いろかのウィンドウにフォーカスがある
-        // (AI の待ちを取り消してよい)。
-        internal void ClearModesOnEscape(EventType type, KeyCode key, bool irocaFocused = false) {
+        // (自動調整・AI の待ちを取り消してよい)。mainFocused = そのうち本体にある(書き出しの板と「広げる」は本体の表示なので、別ウィンドウの
+        // Esc では動かさない)。1 回の Esc で 1 つだけ、手前にあるものから: 書き出しの板 → 構えている物 → 待ち → 「広げる」。
+        internal void ClearModesOnEscape(EventType type, KeyCode key, bool irocaFocused = false, bool mainFocused = false) {
             if (type != EventType.KeyDown || key != KeyCode.Escape) {
                 return;
             }
@@ -241,7 +248,17 @@ namespace Iroca {
             if (EditorGUIUtility.editingTextField || UitkTextInputFocused(EditorWindow.focusedWindow)) {
                 return;
             }
-            ClearPreviewInteractionModes(cancelAiWait: irocaFocused);
+            if (mainFocused && _exportView != null && _exportView.BoardOpen) {
+                _exportView.CloseBoard();
+                return;
+            }
+            if (ClearPreviewInteractionModes(cancelAiWait: irocaFocused)) {
+                return;
+            }
+            // 何かをつまんでいる途中の Esc はその操作へのもの。書き出しの間は「戻す」のボタンと同じく動かさない。
+            if (mainFocused && previewExpanded && !PointerHeld && !IsJobBlockingUI) {
+                SetPreviewExpanded(false);
+            }
         }
 
         // 入力のフォーカスの末端(数値欄なら中の文字の要素)。FocusController.focusedElement は欄をまとめた要素(SliderInt など)に
@@ -499,6 +516,34 @@ namespace Iroca {
             _previewView?.InvalidateSourceCache();
             MarkPreviewDirty();
             Repaint();
+        }
+
+        /// <summary>
+        /// テクスチャが無くなった(外した・Undo で「なし」へ戻った・Project で消した)なら、前のテクスチャから作った画素・色の表・UV の地図と、
+        /// AI のサービスが持つ原本の参照を手放す。描く側はテクスチャが無いと何もせずに戻るので、ここで手放さないとウィンドウを閉じるまで
+        /// 残る(4K で 200MB ほど)。マスクと編集内容には触らない(Undo で戻る)。テクスチャがある間は何もしない
+        /// (別のテクスチャへ替えるときに作業配列まで返すと、次の最初のクリックが遅くなる)。
+        /// </summary>
+        internal void ReleaseSourceIfNone() {
+            // Project で消したテクスチャは参照が残るので、Unity の == で見る。
+            if (SourceTexture != null) {
+                return;
+            }
+            _maskView?.SuggestControllerIfCreated?.OnSourceChangedOrClosing();
+            _previewView?.InvalidateSourceCache();
+            _maskView?.MeshParts?.ReleaseMap();
+            NativeMemoryLifecycle.ReleaseWhenIdle();
+        }
+
+        /// <summary>
+        /// Project で何かが消された。開いているテクスチャだったら、持っている画素を手放す。ほかの物の削除でも毎回呼ばれるので、画素を
+        /// 持っているときだけ動く。
+        /// </summary>
+        internal void OnAssetsDeleted() {
+            if (SourceTexture == null && Editing.Sources.Pixels != null) {
+                ReleaseSourceIfNone();
+                RequestRepaint();
+            }
         }
 
         // internal は WindowOutputParityTests が書き出しを直接始めるため(保存される名前は変わらない)。
@@ -761,6 +806,8 @@ namespace Iroca {
         private void CancelExportBeforeReload() => _exportView?.CancelForReload();
 
         private void OnUndoRedoPerformed() {
+            // 戻った値へのスイッチなどの移り変わりが終わるまで起こしておく(メニューから戻したときは、ウィンドウに入力が来ない)。
+            UiAwake.Keep(rootVisualElement, PressMotionSeconds);
             bool restored = Doc.ConsumeRestored();
             bool textureChanged = restored && SourceTexture != _editedTexture;
             if (textureChanged) {
@@ -789,7 +836,8 @@ namespace Iroca {
             AbortAutoTuneForEditChange();
             // 文書のマスクの版の番号が Undo で戻ったら、編集中のマスクをその版へ戻してオーバーレイ・プレビューを更新させる。
             if (_maskView != null) {
-                if (!Editing.RestoreMasksAfterUndo()) {
+                bool masksTooOld = !Editing.RestoreMasksAfterUndo();
+                if (masksTooOld) {
                     ShowNotification(new GUIContent(Localization.NotifyMaskUndoTooOld));
                     // テクスチャも戻ったのにマスクが残ると、次の保存で別のテクスチャのマスクを書き込む。保存済みのマスクを読む。
                     if (textureChanged) {
@@ -805,7 +853,10 @@ namespace Iroca {
                 // ゾーンの並びが戻っても、いま直しているゾーンを指し続ける(番号は Undo で巻き戻らない)。
                 _maskView.FollowActiveTargetAfterUndo();
                 // 保留中の AI 提案は Undo 前の状態に対する提案なので重ねない
-                _maskView.SuggestControllerIfCreated?.OnUndoRedoPerformed();
+                int dropped = _maskView.SuggestControllerIfCreated?.OnUndoRedoPerformed() ?? 0;
+                if (dropped > 0 && !masksTooOld) {
+                    ShowNotification(new GUIContent(string.Format(Localization.NotifyAiSuggestDroppedFormat, dropped)));
+                }
             }
             if (textureChanged) {
                 AfterTextureRestoredByUndo();
@@ -834,6 +885,7 @@ namespace Iroca {
             // AI 提案の途中の要求は前のテクスチャのもの。
             _maskView?.SuggestControllerIfCreated?.OnSourceChangedOrClosing();
             RememberLastEditedTexture();
+            ReleaseSourceIfNone();
         }
 
         /// <summary>
@@ -937,9 +989,18 @@ namespace Iroca {
             SyncUnsavedChangesWithSaveFailure();
         }
 
-        /// <summary>自動保存(<see cref="EditingSession.SaveInBackground"/>)。書けたかは後で <see cref="OnSaved"/> に届く。</summary>
+        // 自動保存の結果。「広げる」の間は保存の失敗の帯が隠れているので、失敗し始めたときに 1 回だけ知らせる。
+        private void OnSavedInBackground(bool ok) {
+            bool startedFailing = !ok && !_lastSaveFailed;
+            OnSaved(ok);
+            if (startedFailing && this != null && previewExpanded) {
+                ShowNotification(new GUIContent(Localization.EditSaveFailed));
+            }
+        }
+
+        /// <summary>自動保存(<see cref="EditingSession.SaveInBackground"/>)。書けたかは後で <see cref="OnSavedInBackground"/> に届く。</summary>
         internal void SaveSessionInBackground() {
-            Editing.SaveInBackground(saveMasks: _maskView != null, OnSaved, out bool recipeChangedOutside);
+            Editing.SaveInBackground(saveMasks: _maskView != null, OnSavedInBackground, out bool recipeChangedOutside);
             if (recipeChangedOutside) {
                 ScheduleRecipeReload();
             }

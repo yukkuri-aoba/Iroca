@@ -189,14 +189,58 @@ namespace Iroca.EditorTests {
         public void NextStepRow_AutoTuneTextFollowsTheSelectionMethod() {
             var zone = AddZone("服", done: true);
             zone.tolerance = EditingSession.NewZoneInitialTolerance;
-            foreach (var (method, format) in new[] {
-                (SelectionMethod.Material, Localization.NextStepAutoTuneMaterialFormat),
-                (SelectionMethod.Classic, Localization.NextStepAutoTuneFormat),
-            }) {
-                zone.selectionMethod = method;
-                _win.RefreshSections();
-                Assert.AreEqual(string.Format(format, zone.name), WrappedText.Plain(Q<Label>("iroca-next-step").text), method.ToString());
+            var saved = MaskSuggestBridge.Service;
+            try {
+                // 自動調整を勧めるのは AI が使えるときだけなので、偽物の AI を置く。
+                MaskSuggestBridge.Service = new FakeMaskSuggestService();
+                foreach (var (method, format) in new[] {
+                    (SelectionMethod.Material, Localization.NextStepAutoTuneMaterialFormat),
+                    (SelectionMethod.Classic, Localization.NextStepAutoTuneFormat),
+                }) {
+                    zone.selectionMethod = method;
+                    _win.RefreshSections();
+                    Assert.AreEqual(string.Format(format, zone.name), WrappedText.Plain(Q<Label>("iroca-next-step").text), method.ToString());
+                }
+            } finally {
+                MaskSuggestBridge.Service = saved;
             }
+        }
+
+        // AI が無い間は自動調整を勧めない(押しても導入の案内になるだけで、行がいつまでも残った)。色を決める所までの案内は出す。
+        [TestCase(true, TestName = "NextStepRow_WithoutAi_DoesNotSuggestAutoTune(NoSentis)")]
+        [TestCase(false, TestName = "NextStepRow_WithoutAi_DoesNotSuggestAutoTune(NoModel)")]
+        public void NextStepRow_WithoutAi_DoesNotSuggestAutoTune(bool noSentis) {
+            var zone = AddZone("服", done: true);
+            zone.tolerance = EditingSession.NewZoneInitialTolerance;
+            Assert.IsTrue(_win.IsUntunedNewZone(zone), "テストの前提: 自動調整をしていないゾーン");
+            var saved = MaskSuggestBridge.Service;
+            try {
+                MaskSuggestBridge.Service = noSentis ? null : new FakeMaskSuggestService { phase = MaskSuggestPhase.NoModel };
+                _win.RefreshSections();
+                // 前に案内を出していれば、文だけを隠して行の場所は空けておく。
+                var row = Q<Label>("iroca-next-step");
+                Assert.IsTrue(row.style.display == DisplayStyle.None || row.style.visibility == Visibility.Hidden,
+                    "AI が無いのに自動調整を勧めた: " + row.text);
+                AddZone("靴", done: false);
+                _win.RefreshSections();
+                Assert.AreEqual(string.Format(Localization.NextStepPickTargetFormat, "靴"),
+                    WrappedText.Plain(Q<Label>("iroca-next-step").text), "変更先を選ぶ案内まで消えた");
+            } finally {
+                MaskSuggestBridge.Service = saved;
+            }
+        }
+
+        // プレビューの上のドラッグとスクロールは画像の中だけを変えるので、全部の欄を写し直さない(UI の版を進めない)。
+        // 押す・離す・キーは進める。設定の欄の IMGUI が見る判定(MayChangeState)は変えない。
+        [Test]
+        public void PreviewDragAndScroll_DoNotAdvanceTheUiVersion() {
+            foreach (var t in new[] { EventType.MouseDrag, EventType.ScrollWheel, EventType.Repaint, EventType.Layout, EventType.MouseMove }) {
+                Assert.IsFalse(IrocaWindow.PreviewMayChangeState(t), t.ToString());
+            }
+            foreach (var t in new[] { EventType.MouseDown, EventType.MouseUp, EventType.KeyDown, EventType.ContextClick }) {
+                Assert.IsTrue(IrocaWindow.PreviewMayChangeState(t), t.ToString());
+            }
+            Assert.IsTrue(IrocaWindow.MayChangeState(EventType.MouseDrag) && IrocaWindow.MayChangeState(EventType.ScrollWheel));
         }
 
         // ソロの入切で書き出し欄の要素を出し入れしない(欄の高さが変わると、見比べているプレビューの倍率が変わる)。全部のゾーンを

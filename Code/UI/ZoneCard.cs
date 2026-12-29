@@ -45,6 +45,7 @@ namespace Iroca {
         private float _appliedLabelWidth = -1f;
 
         private bool _collapsed;
+        private bool _openedByKey;   // キーで開くところ(SetHeaderFocusable)
         private readonly IrocaTween _fold;
         private float _foldK = 1f;   // 本文の開き具合(0 = 畳んだ、1 = 開いた)
 
@@ -66,6 +67,12 @@ namespace Iroca {
             // ── 見出しの行 ──
             _header = Row(UssClass + "__header");
             _header.name = "iroca-zone-header";
+            // 畳んだカードは、見出しに Tab で止まり、Enter・Space でも開ける(「広げる」のゾーンの行と同じ)。
+            _header.RegisterCallback<KeyDownEvent>(e => {
+                if (KeyPressed(e.target as VisualElement, e.keyCode)) {
+                    e.StopPropagation();
+                }
+            });
             // つかむ印: 掴んでリストを並べ替える＝優先度を変える(マニピュレータは欄が付ける)。
             _handle = new VisualElement { name = "iroca-zone-handle" };
             _handle.Add(new IrocaIcon("hand"));
@@ -90,7 +97,7 @@ namespace Iroca {
             _name.AddToClassList(UssClass + "__when-open");
             _name.RegisterValueChangedCallback(e => {
                 if (e.target == _name) {
-                    Host.WriteZone(Zone, z => z.name = e.newValue);
+                    Host.RenameZone(Zone, e.newValue);
                 }
             });
             _header.Add(_name);
@@ -526,9 +533,23 @@ namespace Iroca {
             if (_collapsed != collapsed) {
                 _collapsed = collapsed;
                 EnableInClassList(UssClass + "--collapsed", collapsed);
+                SetHeaderFocusable(collapsed);
                 Fold(animate);
             }
             SetClass(this, UssClass + "--current", current);
+        }
+
+        // 見出しに Tab で止まるのは畳んでいる間だけ(開いたカードは中の欄に止まる)。キーで開いたら、フォーカスを見出しから有効の
+        // スイッチへ移す(名前の欄へ移すと、続けて打ったキーが名前に入る)。マウスで開いたときは外すだけ。
+        private void SetHeaderFocusable(bool on) {
+            bool focused = !on && _header.focusController?.focusedElement == _header;
+            if (focused && _openedByKey) {
+                _enabled.Focus();
+            } else if (focused) {
+                _header.Blur();
+            }
+            _openedByKey = false;
+            _header.focusable = on;
         }
 
         // 開閉の長さ。1 枚が開くとき別の 1 枚が畳まれるので、高さに関わらず同じにする(違えると、下の物が行き来する)。
@@ -625,6 +646,19 @@ namespace Iroca {
             if (Pressed(e.target as VisualElement)) {
                 _section.BeginPress();
             }
+        }
+
+        /// <summary>
+        /// 見出しでキーを押した。畳んだカードの見出しそのものにフォーカスがあるときの Enter・Space だけ、カードを押したのと同じにする
+        /// (スイッチの上の Space は、スイッチだけを切り替える)。internal はテストも呼ぶため。戻り値 = 使ったキーか。
+        /// </summary>
+        internal bool KeyPressed(VisualElement target, KeyCode key) {
+            if (target != _header || !_collapsed
+                || (key != KeyCode.Return && key != KeyCode.KeypadEnter && key != KeyCode.Space)) {
+                return false;
+            }
+            _openedByKey = Pressed(_header);
+            return true;
         }
 
         /// <summary>

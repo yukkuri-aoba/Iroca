@@ -132,6 +132,10 @@
 .iroca-zone-panel__start { height: 32px; }
 .iroca-view__status { left: 12px; width: 300px; padding: 7px 11px; }
 .iroca-view__mode { margin: 0; padding: 0; color: var(--iroca-ink); white-space: normal; }
+/* 「広げる」の間の「生成中」。場所は PlaceBusy が決める。出していない間も大きさを測れるように、display は消さない。 */
+.iroca-view__busy { left: 0; top: 0; padding: 5px 11px; visibility: hidden; }
+.iroca-view__busy--shown { visibility: visible; }
+.iroca-view__busy-text { margin: 0; padding: 0; color: var(--iroca-ink); white-space: nowrap; }
 .iroca-gap-top { margin-top: 8px; }
 .iroca-zone-panel__rows { flex-shrink: 0; flex-grow: 0; max-height: 156px; }
 

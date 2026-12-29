@@ -156,6 +156,21 @@ namespace Iroca {
         /// <summary>概要段・確定段のどちらかが走っている(テストが終わりを待つのにも使う)。</summary>
         internal bool IsGenerating => _proxyJob.IsRunning || _previewJob.IsRunning;
 
+        /// <summary>
+        /// 概要段か確定段の計算が失敗したまま、絵が新しくなっていない(メモリ不足など)。確定段が成功するか、原本を替えるまで立てておく
+        /// (次の計算を始めたときに下ろすと、ドラッグ中は失敗のたびに文が点滅する)。
+        /// </summary>
+        internal bool GenerationFailed { get; private set; }
+
+        // 計算が例外で終わった。Console に出すのは、続けて失敗しても 1 回だけ。
+        private void NoteGenerationFailed(Exception e) {
+            if (!GenerationFailed) {
+                GenerationFailed = true;
+                IrocaLog.Error(LogText.PreviewFailed, e);
+            }
+            _host.RequestRepaint();
+        }
+
         // 拡大表示に映す寸法の原本・出力を縮めるジョブ(EnsureDetailBases)。縮めるだけで作業配列のプールは借りない。
         // 結果が参照を 1 つずつ持つ(受け取った側が引き取り、受け取らなければ discard で返す)。
         private readonly PreviewJob<DetailBasesResult> _detailBasesJob = new PreviewJob<DetailBasesResult>();
@@ -854,6 +869,7 @@ namespace Iroca {
         /// ソースの差し替え(<see cref="InvalidateSourceCache"/>)と停止(<see cref="Suspend"/>)の共通部分。
         /// </summary>
         private void CancelJobsAndDropPending() {
+            GenerationFailed = false;
             _proxyJob.Cancel();
             _previewJob.Cancel();
             DropCandidates();
@@ -1290,6 +1306,7 @@ namespace Iroca {
                         jobMasks?.Release();
                     }
                 },
+                onError: NoteGenerationFailed,
                 cleanup: () => {
                     src?.Release();
                     cachedProxy?.Release();
@@ -1418,6 +1435,7 @@ namespace Iroca {
                     }
                 },
                 apply: result => {
+                    GenerationFailed = false;
                     marks.Applied = PreviewLatencyCycle.Now;
                     // AI 提案コミットの E2E 計測(アーム中のみ 1 回ログ)。実際の画面反映は
                     // 次フレームの表示の反映だが、差は 1 フレームなので近似で計上。
@@ -1472,6 +1490,7 @@ namespace Iroca {
                     // ここまでが受け取りのメインスレッドの処理(シーンへの反映・デバッグの記録の公開)。
                     marks.ApplyEnd = PreviewLatencyCycle.Now;
                 },
+                onError: NoteGenerationFailed,
                 cleanup: () => {
                     src.Release();
                     rawCached?.Release();

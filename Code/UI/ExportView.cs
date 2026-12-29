@@ -17,6 +17,18 @@ namespace Iroca {
         public string newFileName = "";
         public bool inheritImportSettings = true;
 
+        // 手で変えたファイル名は、テクスチャごとに覚える(切り替えや開き直しで既定に戻ると、書き直したつもりの名前と
+        // 別の PNG が増え、アバターの色が変わらない)。ウィンドウに保存される分だけで、ファイルは増やさない。
+        [System.Serializable]
+        private struct ExportName {
+            public string guid;
+            public string name;
+        }
+        [SerializeField] private List<ExportName> _exportNames = new List<ExportName>();
+        // newFileName の持ち主と、そのときの既定の名前(元のファイル名が後で変わっても、古い既定を手で付けた名前と取り違えない)。
+        [SerializeField] private string _nameGuid;
+        [SerializeField] private string _nameDefault;
+
         [System.NonSerialized] private IrocaWindow _host;
 
         // シーンで「このテクスチャを書き出した画像」を使っているマテリアルの数(非破壊へ移る案内に使う)。
@@ -123,8 +135,36 @@ namespace Iroca {
             EditorGUIUtility.PingObject(asset);
         }
 
+        /// <summary>
+        /// 編集するテクスチャの書き出しの名前を入れる(呼ぶときは、ウィンドウのテクスチャがもう替わっている)。
+        /// そのテクスチャで手で変えた名前があればそれを、無ければ既定の名前にする。
+        /// </summary>
         public void SetSourceTextureBaseName(string baseNameWithoutExtension) {
-            newFileName = baseNameWithoutExtension + PathUtils.RecoloredSuffix;
+            RememberName();
+            var texture = _host != null ? _host.SourceTexture : null;
+            _nameGuid = texture != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(texture)) : null;
+            _nameDefault = baseNameWithoutExtension + PathUtils.RecoloredSuffix;
+            int i = NameIndex(_nameGuid);
+            newFileName = i >= 0 ? _exportNames[i].name : _nameDefault;
+        }
+
+        // いまの名前を持ち主のものとして覚える。既定と同じ名前・空は覚えない。
+        private void RememberName() {
+            if (string.IsNullOrEmpty(_nameGuid)) {
+                return;
+            }
+            int i = NameIndex(_nameGuid);
+            if (i >= 0) {
+                _exportNames.RemoveAt(i);
+            }
+            if (!string.IsNullOrEmpty(newFileName) && newFileName != _nameDefault) {
+                _exportNames.Add(new ExportName { guid = _nameGuid, name = newFileName });
+            }
+        }
+
+        private int NameIndex(string guid) {
+            _exportNames ??= new List<ExportName>();
+            return string.IsNullOrEmpty(guid) ? -1 : _exportNames.FindIndex(n => n.guid == guid);
         }
 
         // 新規ファイルの名前を作り替える(拡張子を外す・使えない文字を直す・空なら既定の名前)ときの、保存される名前。そのままなら null。
@@ -316,13 +356,6 @@ namespace Iroca {
                 texH = shared.Height;
             }
 
-            if (source == ExportPipeline.SourceKind.ImportedTexture) {
-                // 取り込み済みテクスチャは maxTextureSize の縮小・圧縮を受けている。出力が原本と
-                // 同じ解像度・画質になるとは限らないので、書き出す前に知らせる。
-                IrocaLog.Warning(Localization.ExportFromImportedTexture(texW, texH), context: sourceTexture);
-                _host?.ShowNotification(new GUIContent(Localization.ExportFromImportedTexture(texW, texH)));
-            }
-
             var session = _host.Session;
             // リスト先頭のゾーンほど先に処理され、重なった領域を占有する。
             // ゾーンは Clone してから BG へ渡す(プレビュー系と同じ防御コピー)。書き出し中も
@@ -401,6 +434,9 @@ namespace Iroca {
                     // 書き込みは権限不足・ディスクフル等で普通に失敗し得るので、ここで受けて
                     // BG 失敗時と同じ経路へ流す。放置すると失敗が UI に一切出ない。
                     try {
+                        // 書く前に出力先が無かったか(同じ名前への書き直しは、もうマテリアルに差してあることがある)。
+                        bool isNewFile = !File.Exists(payload.outputPath)
+                            && !ExportPipeline.IsSameFile(payload.outputPath, payload.srcPath);
                         // 書き込みはアトミック(上書きする先が元テクスチャそのものであり得るため)。
                         string relativePath = ExportService.WriteAndImport(
                             payload.outputPath, payload.png, payload.srcPath, payload.inheritImportSettings);
@@ -424,10 +460,15 @@ namespace Iroca {
                             relativePath != null ? AssetDatabase.LoadMainAssetAtPath(relativePath) : null);
                         // 非モーダル通知: ファイル名とかかった時間だけをウィンドウ右下に短時間表示。詳細パスは Console。
                         // 時間は一般向けの唯一の計測の表示(プレビューの ms は開発用の PerfView にだけ出す)。
-                        string done = Localization.ExportCompleteWithTime(Path.GetFileName(payload.outputPath), seconds);
-                        if (soloAtStart) {
-                            done += "\n" + Localization.ExportCompleteSolo;
+                        // 取り込み済みテクスチャは maxTextureSize の縮小・圧縮を受けている。出力が原本と同じ解像度・画質に
+                        // なるとは限らないので、書けた後の知らせに残す(始める前に出すと、完了の知らせに消される)。
+                        string imported = null;
+                        if (source == ExportPipeline.SourceKind.ImportedTexture) {
+                            imported = Localization.ExportFromImportedTexture(texW, texH);
+                            IrocaLog.Warning(imported, context: sourceTexture);
                         }
+                        string done = ExportDoneMessage(Path.GetFileName(payload.outputPath), seconds, imported,
+                            isNewFile && relativePath != null, soloAtStart);
                         _host?.ShowNotification(new GUIContent(done));
                     } catch (System.Exception ex) {
                         ReportExportFailure(ex);
@@ -469,6 +510,25 @@ namespace Iroca {
             _exportTask = BackgroundProgress.Track(
                 Localization.ProgressExportName, Path.GetFileName(outputPath),
                 () => _exportProgress.Value, () => _exportJob.IsRunning, () => _exportJob.Cancel());
+        }
+
+        /// <summary>
+        /// 書き出しの完了の知らせ。<paramref name="imported"/> は取り込み済みテクスチャから作ったときの注意(無ければ null)、
+        /// <paramref name="newAsset"/> は元と別の画像が Assets の中に新しくできたとき(アバターに使うには差し替えが要る)。
+        /// internal は ExportRegisterUxTests が確かめるため。
+        /// </summary>
+        internal static string ExportDoneMessage(string fileName, double seconds, string imported, bool newAsset, bool solo) {
+            string done = Localization.ExportCompleteWithTime(fileName, seconds);
+            if (imported != null) {
+                done += "\n" + imported;
+            }
+            if (newAsset) {
+                done += "\n" + Localization.ExportAssignHint;
+            }
+            if (solo) {
+                done += "\n" + Localization.ExportCompleteSolo;
+            }
+            return done;
         }
 
         /// <summary>
@@ -563,10 +623,17 @@ namespace Iroca {
             }
 
             float pct = _exportProgress.Value;
-            string label = $"{Localization.ApplyAndSave}  {Mathf.RoundToInt(pct * 100f)}%";
+            string label = ProgressLabel(pct);
             if (IrocaWindow.DrawJobProgressRow(pct, label)) {
                 _exportJob.Cancel();
             }
+        }
+
+        // 色替えの間は途中の進みが分からず割合が止まるので、何をしているかを添える(止まったと思わせない)。
+        // 0.10 と 0.80 は、ジョブが色替えの前と後で報告する値。
+        internal static string ProgressLabel(float progress) {
+            string stage = progress >= 0.10f && progress < 0.80f ? "  " + Localization.ExportStageRecoloring : "";
+            return $"{Localization.ApplyAndSave}{stage}  {Mathf.RoundToInt(progress * 100f)}%";
         }
     }
 }

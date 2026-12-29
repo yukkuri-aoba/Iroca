@@ -58,6 +58,11 @@ namespace Iroca {
         }
 
         private void OnEditChanged(EditChange kind) {
+            // 名前だけの変更では、色替えを計算し直さない(1 文字打つたびに最初から走っていた)。表示だけを写し直す。
+            if (kind == EditChange.Label) {
+                BumpUiState();
+                return;
+            }
             // マスクが変わった・まるごと差し替わったなら、重ね表示も作り直す。
             if (kind != EditChange.Content && _maskView != null) {
                 _maskView.maskDirty = true;

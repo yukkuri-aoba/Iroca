@@ -138,12 +138,18 @@ namespace Iroca {
             if (!aiReady) {
                 // AI(Sentis かモデル)が無い: 導入のダイアログへ行ける項目にする(ウィンドウの上の案内を閉じた・今後表示しないに
                 // した人も、ここから導入できる)。導入・ダウンロードの途中は押せない。
-                if (MaskSuggestInstall.InProgress || MaskSuggestModelDownload.InProgress) {
+                if (IrocaWindow.AiSetupInProgress) {
                     menu.AddDisabledItem(new GUIContent(Localization.CtxAiSetupInProgress));
                 } else {
                     menu.AddItem(new GUIContent(Localization.CtxAiSetup, Localization.CtxAiSetupTooltip), false,
-                        () => MaskSuggestSetupPrompt.PromptIfNeeded());
+                        () => {
+                            if (MaskSuggestSection.PromptSetup()) {
+                                _host.RequestRepaint();
+                            }
+                        });
                 }
+                // AI が無くてもはみ出しは直せるので、ブラシへの入口を出す(AI が使えるときは出さない)。
+                menu.AddItem(new GUIContent(Localization.CtxFixWithBrush), false, () => OpenBrushFor(maskView, targetZoneId));
             } else {
                 // メニューを読んでいる間に画像の解析を先行させる(準備済みなら no-op)。
                 if (EnsureTrueSource(_host.SourceTexture) && TrueSourceW > 0) {
@@ -233,8 +239,9 @@ namespace Iroca {
         /// クリックした場所をいま塗っているゾーン(無ければ null)。表示中のプレビューを作った選択(PreviewPipeline.Selection)を
         /// 上のゾーンから順に見る(規則は MaskRegionEdit.PaintingZoneAt)。ソロ表示中は、見えているそのゾーンだけを見る。
         /// 選択がまだ無いゾーン(作り直しの途中など)は塗っていないものとして扱う。
+        /// <paramref name="ignoreSolo"/> = ソロ表示中でも全部のゾーンを見る(スポイトでゾーンを足すと、ソロは終わる)。
         /// </summary>
-        private ColorZone PaintingZoneAt(Vector2 uv) {
+        internal ColorZone PaintingZoneAt(Vector2 uv, bool ignoreSolo = false) {
             var zones = _host.Session?.zones;
             var selection = _pipeline?.Selection;
             if (zones == null || zones.Count == 0 || selection == null) {
@@ -252,7 +259,7 @@ namespace Iroca {
             var indices = MaskRegionEdit.PaintedProbeIndices(uv.x, uv.y, w, h);
             int n = indices.Length;
 
-            var solo = _host.SoloZone;
+            var solo = ignoreSolo ? null : _host.SoloZone;
             var strengths = new float[zones.Count][];
             for (int k = 0; k < zones.Count; k++) {
                 var z = zones[k];
@@ -298,6 +305,21 @@ namespace Iroca {
             return PaintHereNarrowing.Narrow(proposal, TrueSource, uv.x, uv.y, dest.op, sizeAuto, read, out owned, out outcome);
         }
 
+        // 「ブラシで直す…」: メニューの見出しのゾーン(null = 全ゾーン共通)を塗り先にして、マスク編集ウィンドウを開く。塗り先を
+        // 合わせないと、右クリックした所を塗っているゾーンとは別のゾーンのマスクに塗ってしまう。
+        internal void OpenBrushFor(MaskPaintView maskView, string zoneId) {
+            SelectTargetById(maskView, zoneId);
+            maskView.OpenEditor();
+        }
+
+        // メニューを開いている間にそのゾーンが消えていたら、塗り先は変えない。
+        internal void SelectTargetById(MaskPaintView maskView, string zoneId) {
+            int index = zoneId == null ? -1 : _host.Session.zones.FindIndex(z => z != null && z.id == zoneId);
+            if (zoneId == null || index >= 0) {
+                maskView.SelectMaskTarget(index);
+            }
+        }
+
         // 直すゾーンの切り替え(各ゾーン / 全ゾーン共通)。パレットの対象プルダウンと同じ activeMaskTarget を書き換える。
         private void AddTargetSwitchItems(GenericMenu menu, MaskPaintView maskView) {
             var zones = _host.Session?.zones;
@@ -310,6 +332,7 @@ namespace Iroca {
                 string name = string.IsNullOrEmpty(zones[i]?.name) ? Localization.UnnamedZone : zones[i].name;
                 // 同名ゾーンがあってもメニュー項目が潰れないよう番号を付ける
                 menu.AddItem(new GUIContent(root + ZoneItem(i, name)), maskView.activeMaskTarget == i, () => {
+                    _host.LeaveSoloFor(index);
                     maskView.activeMaskTarget = index;
                     maskView.maskDirty = true;
                     _host.RequestRepaint();

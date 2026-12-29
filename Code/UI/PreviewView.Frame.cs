@@ -27,7 +27,8 @@ namespace Iroca {
 
         // comparisonMode(横並び)と diffMode は前からある保存名。どちらでもなく下の 2 つも無ければ結果だけ。
         public bool splitMode;
-        public bool originalMode;
+        // 開き直し・再読み込みの後へ持ち越さない(元の画像が出たままだと、色替えが消えたように見える)。
+        [System.NonSerialized] public bool originalMode;
         /// <summary>前後比較の線の位置(画像の見えている幅の中の割合)。</summary>
         public float split = 0.5f;
 
@@ -92,7 +93,7 @@ namespace Iroca {
             return true;
         }
 
-        private Rect Frame => new Rect(Vector2.zero, _frameSize);
+        internal Rect Frame => new Rect(Vector2.zero, _frameSize);
 
         // 横並びは、右の道具の分を除いた幅を半分ずつ使う。
         private float LeftPaneWidth => SideNow ? Mathf.Floor((_frameSize.x - _cover.z) * 0.5f) : 0f;
@@ -160,7 +161,7 @@ namespace Iroca {
         }
 
         /// <summary>画像をずらす(動ける範囲の端の先へは動かさない)。動いたら true。</summary>
-        private bool PanBy(Vector2 by) {
+        internal bool PanBy(Vector2 by) {
             var pan = _pan + by;
             ImageRect(previewZoom, ref pan);
             if ((pan - _pan).sqrMagnitude < 1e-4f) {
@@ -281,11 +282,49 @@ namespace Iroca {
         private Rect SplitHit(Rect image) => Rect.MinMaxRect(SplitX(image) - SplitHitHalf, Mathf.Max(image.y, 0f),
             SplitX(image) + SplitHitHalf, Mathf.Min(image.yMax, _frameSize.y));
 
-        /// <summary>線の入力。ほかの道具より先に受ける(線の上では、塗る・パンより線を動かす)。</summary>
-        private void HandleSplitInput(Rect image) {
+        // 見比べの線の札の上か(ブラシの輪を出さない所)。
+        private bool OverSplitTag(Rect image, Vector2 mouse) => SplitNow && SplitTag(image).Contains(mouse);
+
+        /// <summary>
+        /// 線と札のどこでつかめるか。スポイト・シード指定の間は、どちらもクリックを取らない(見本を出したまま取れない所を作らない)。
+        /// ブラシの間は札だけ(線をまたいで塗れるように)。
+        /// </summary>
+        internal static bool SplitTakesPress(bool onTag, bool onLine, bool picking, bool painting) =>
+            !picking && (onTag || (onLine && !painting));
+
+        /// <summary><paramref name="area"/> にカーソルを足す。線と札の当たりは除く(重ねると、どちらのカーソルになるかが足す順で決まる)。</summary>
+        private void AddCursorAroundSplit(Rect area, Rect image, MouseCursor cursor) {
+            if (!SplitNow) {
+                AddCursor(area, cursor);
+                return;
+            }
+            Rect tag = SplitTag(image), line = SplitHit(image);
+            AddCursorBeside(area, area.yMin, tag.yMin, line, cursor);
+            AddCursorBeside(area, tag.yMin, tag.yMax, tag, cursor);
+            AddCursorBeside(area, tag.yMax, area.yMax, line, cursor);
+        }
+
+        // area の top〜bottom の帯のうち、hole の左右。
+        private static void AddCursorBeside(Rect area, float top, float bottom, Rect hole, MouseCursor cursor) {
+            float h = Mathf.Max(0f, bottom - top);
+            AddCursor(Intersect(area, new Rect(area.xMin, top, Mathf.Max(0f, hole.xMin - area.xMin), h)), cursor);
+            AddCursor(Intersect(area, new Rect(hole.xMax, top, Mathf.Max(0f, area.xMax - hole.xMax), h)), cursor);
+        }
+
+        private static void AddCursor(Rect r, MouseCursor cursor) {
+            if (r.width > 0f && r.height > 0f) {
+                EditorGUIUtility.AddCursorRect(r, cursor);
+            }
+        }
+
+        /// <summary>線の入力。ほかの道具より先に受ける(つかめる所は <see cref="SplitTakesPress"/>)。</summary>
+        /// <param name="picking">スポイトかシード指定で、画像のクリックを待っているか。</param>
+        /// <param name="painting">ブラシの間か。</param>
+        private void HandleSplitInput(Rect image, bool picking, bool painting) {
             var e = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive);
-            bool over = SplitNow && (SplitTag(image).Contains(e.mousePosition) || SplitHit(image).Contains(e.mousePosition));
+            bool over = SplitNow && SplitTakesPress(SplitTag(image).Contains(e.mousePosition),
+                SplitHit(image).Contains(e.mousePosition), picking, painting);
             switch (e.GetTypeForControl(id)) {
                 case EventType.MouseDown:
                     if (over && e.button == 0 && !e.alt) {
@@ -315,8 +354,10 @@ namespace Iroca {
                     if (HoldingSplit && GUIUtility.hotControl != id) {
                         EndSplitHold();
                     }
-                    if (SplitNow) {
+                    if (SplitNow && SplitTakesPress(false, true, picking, painting)) {
                         EditorGUIUtility.AddCursorRect(SplitHit(image), MouseCursor.ResizeHorizontal);
+                    }
+                    if (SplitNow && SplitTakesPress(true, false, picking, painting)) {
                         EditorGUIUtility.AddCursorRect(SplitTag(image), MouseCursor.ResizeHorizontal);
                     }
                     break;
