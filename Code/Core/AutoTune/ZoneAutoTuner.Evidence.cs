@@ -296,7 +296,7 @@ namespace Iroca {
                 // 従来の導出は正規化した色(normalizedSample。正規化しなければクリックの色)の彩度で有彩・無彩を分け、
                 // 照合は適用後のサンプル(同じ色)で分ける。
                 Color tuned = fallback.hasNormalizedSample ? fallback.normalizedSample : zone.sampleColor;
-                Color.RGBToHSV(tuned, out _, out float tunedS, out _);
+                FloatOps.RgbToHsv(tuned, out _, out float tunedS, out _);
                 fallback.evidenceDiag = fallbackDiag
                     + GrayModeDiag(IsChromaSample(tunedS), tuned, fallback.chromaThreshold);
             }
@@ -311,7 +311,7 @@ namespace Iroca {
         /// 2026-11-10 の計測(回帰の 33 被写体 × クリック 6 か所 = 198 件、従来の導出へ落ちた 29 件を含む)では 0 件。
         /// </summary>
         private static string GrayModeDiag(bool tuneChromatic, Color matcherSample, float chromaThreshold) {
-            Color.RGBToHSV(matcherSample, out _, out float s, out float v);
+            FloatOps.RgbToHsv(matcherSample, out _, out float s, out float v);
             bool matchGray = ColorZone.IsGrayModeSample(s, v, chromaThreshold);
             return $" tuneChroma={(tuneChromatic ? 1 : 0)} matchGray={(matchGray ? 1 : 0)}";
         }
@@ -394,7 +394,7 @@ namespace Iroca {
             bool snapped = false;
             // 色味の乗ったグレーのクリック(有彩素材のツヤ・陰かもしれない)。ここまでの手順で証拠が使えなかった
             // ときだけ、元のクリックを有彩の手順で寄せ直す(Normalize.cs の NormTintedChromaticPopFrac を参照)。
-            Color.RGBToHSV(zone.sampleColor, out _, out float clickSat, out _);
+            FloatOps.RgbToHsv(zone.sampleColor, out _, out float clickSat, out _);
             bool tintedClick = clickSat > ColorZone.ChromaGateActivateSat && IsAchromaSample(clickSat);
             bool tintRetry = false;
             bool firstOnFringe = false;   // 元のクリック(1 周目)の素材がセグメントの裾か
@@ -411,12 +411,12 @@ namespace Iroca {
                         points: evPoints, pointCount: evPointCount)) {
                     rep = normalized;
                 }
-                Color.RGBToHSV(rep, out repH, out repS, out repV);
+                FloatOps.RgbToHsv(rep, out repH, out repS, out repV);
 
                 // ── 証拠ドメイン = 芯のうち地色と同じ陰影ランプ(汚染判定と後段の被覆確認に使う) ──
                 domain = BuildEvidenceDomain(hsv, coreList, repH, repS, repV,
                     out sheenCount, out hlCandidates, out domLoBin, out domHiBin);
-                materialFrac = (domain.Count + sheenCount) / (float)coreList.Count;
+                materialFrac = (float)((domain.Count + sheenCount) / (float)coreList.Count);
                 chromatic = IsChromaSample(repS);
                 contaminated = materialFrac
                     < (chromatic ? EvMinMaterialFracChromatic : EvMinMaterialFrac);
@@ -556,10 +556,10 @@ namespace Iroca {
                 int selGlobalN = GlobalSelected(aZone, result, hsv, pixels, width, height,
                     excluded, maskW, maskH);
                 // 溢れ判定: 全画面で増えた選択量 vs クリック島で新たに覆えた量 × パーツ多重度
-                float gainDomain = (covN - cov) * domain.Count;
-                float multiplicity = Mathf.Max(1f, selGlobal / Mathf.Max(1f, cov * domain.Count));
-                bool bleeds = (selGlobalN - selGlobal) > EvBleedK * multiplicity * gainDomain;
-                if (covN - cov < EvCoverGainMin || bleeds) {
+                float gainDomain = (float)((float)(covN - cov) * domain.Count);
+                float multiplicity = Mathf.Max(1f, (float)(selGlobal / Mathf.Max(1f, (float)(cov * domain.Count))));
+                bool bleeds = (selGlobalN - selGlobal) > (float)((float)(EvBleedK * multiplicity) * gainDomain);
+                if ((float)(covN - cov) < EvCoverGainMin || bleeds) {
                     // 足しても覆えない(ゲート棄却/異物)か、別素材へ溢れる → 元に戻して打ち切り
                     result.autoSamples = samplesPrev;
                     result.tolerance = tolPrev;
@@ -568,7 +568,7 @@ namespace Iroca {
                 }
                 if (result.tolerance > tolPrev) {
                     tolRaise++;
-                    tolRaiseMax = Mathf.Max(tolRaiseMax, result.tolerance - tolPrev);
+                    tolRaiseMax = Mathf.Max(tolRaiseMax, (float)(result.tolerance - tolPrev));
                 }
                 cov = covN;
                 selGlobal = selGlobalN;
@@ -607,7 +607,7 @@ namespace Iroca {
                     result.matchCutoff = cutTol;
                 } else {
                     // 穴埋めの緩和マッチ(許容範囲 × (1 + 余白))が、切り落とした色のまとまりへ届かないようにする。
-                    result.holeFillMargin = Mathf.Min(result.holeFillMargin, cutFillReach / cutTol - 1f);
+                    result.holeFillMargin = Mathf.Min(result.holeFillMargin, (float)((float)(cutFillReach / cutTol) - 1f));
                     result.tolerance = cutTol;
                 }
             }
@@ -640,16 +640,16 @@ namespace Iroca {
             // 適用は連結成分単位(PixelProcessor.ApplyConnectedComponentMask)なので、マッチャーの
             // 閉ループ検証(BuildSimZone)や被覆確認(DomainCoverage)には影響しない。
             if (chromatic && domLoBin > 0 && domHiBin >= domLoBin) {
-                float loV = domLoBin / (float)AutoToneValueBins;
-                float hiV = (domHiBin + 1) / (float)AutoToneValueBins;
-                float floor = loV - (hiV - loV) * EvShadowFloorMarginFrac;
+                float loV = (float)(domLoBin / (float)AutoToneValueBins);
+                float hiV = (float)((domHiBin + 1) / (float)AutoToneValueBins);
+                float floor = (float)(loV - (float)((float)(hiV - loV) * EvShadowFloorMarginFrac));
                 result.shadowValueFloor = floor >= ShadowValueFloorMin ? floor : 0f;
             }
 
             // ── 5. 彩度天井: 証拠ドメインの彩度包絡(P95)が自動の天井を超えるときだけ、余白つきで上書き ──
             if (domain.Count >= MinNearSampleCount) {
                 float envelope = DomainSaturationPercentile(hsv, domain, EvChromaCeilPercentile);
-                float envelopeCeil = envelope / (1f - EvChromaCeilHeadroomFrac);
+                float envelopeCeil = (float)(envelope / (1f - EvChromaCeilHeadroomFrac));
                 if (!chromatic && envelope > ColorZone.EffectiveChromaCeiling(repS, 0f)) {
                     result.chromaCeiling = Mathf.Min(1f, envelopeCeil);
                 }
@@ -664,10 +664,10 @@ namespace Iroca {
                 // ── 5c. 別パーツの色相幅(有彩のみ): 証拠ドメインの色相のずれの包絡 ÷ 余白、下限 ForeignGateMin ──
                 // 色相の基準(hueRef)は、適用後にゾーンのサンプルになる色(正規化が採用されれば地色、されなければクリック色)。
                 if (chromatic) {
-                    Color.RGBToHSV(hueRef, out float gateH, out _, out _);
+                    FloatOps.RgbToHsv(hueRef, out float gateH, out _, out _);
                     float hueEnvelope = DomainHueDistancePercentile(hsv, domain, gateH, EvChromaCeilPercentile);
                     result.partHueBand = Mathf.Max(ForeignGateMin,
-                        hueEnvelope / (1f - EvChromaCeilHeadroomFrac));
+                        (float)(hueEnvelope / (1f - EvChromaCeilHeadroomFrac)));
                 }
             }
         }
@@ -759,9 +759,9 @@ namespace Iroca {
             hlCandidates = 0;
             loBinOut = hiBinOut = -1;
             bool chromatic = IsChromaSample(repS);
-            float sheenSatCap = repS * EvSheenSatFrac;
-            float sheenValMin = repV + EvSheenValMargin;
-            float satFloor = repS * AutoToneSatFrac;
+            float sheenSatCap = (float)(repS * EvSheenSatFrac);
+            float sheenValMin = (float)(repV + EvSheenValMargin);
+            float satFloor = (float)(repS * AutoToneSatFrac);
             const int VB = AutoToneValueBins;
             var vHist = new int[VB];
             var pass = new List<GridPt>(core.Count);
@@ -785,7 +785,7 @@ namespace Iroca {
                         continue;
                     }
                 }
-                vHist[Mathf.Clamp((int)(pV * VB), 0, VB - 1)]++;
+                vHist[Mathf.Clamp((int)(float)(pV * VB), 0, VB - 1)]++;
                 pass.Add(p);
             }
             if (pass.Count == 0) {
@@ -801,7 +801,7 @@ namespace Iroca {
             hiBinOut = hiBin;
             var domain = new List<GridPt>(pass.Count);
             foreach (var p in pass) {
-                int vb = Mathf.Clamp((int)(hsv.v[p.gi] * VB), 0, VB - 1);
+                int vb = Mathf.Clamp((int)(float)(hsv.v[p.gi] * VB), 0, VB - 1);
                 if (vb >= loBin && vb <= hiBin) {
                     domain.Add(p);
                 }
@@ -870,13 +870,13 @@ namespace Iroca {
         // c が「p と無彩色(白・灰・黒)の混色」で説明できるか。無彩色を混ぜても灰色軸からのずれ(彩り)は
         // 向きを変えずに 0〜1 倍へ縮むだけなので、c の彩りを p の彩りの 0〜1 倍で近似した残差を見る。
         private static bool IsNeutralMixOf(Color c, Color p) {
-            float cm = (c.r + c.g + c.b) / 3f, pm = (p.r + p.g + p.b) / 3f;
-            float cr = c.r - cm, cg = c.g - cm, cb = c.b - cm;
-            float pr = p.r - pm, pg = p.g - pm, pb = p.b - pm;
-            float pp = pr * pr + pg * pg + pb * pb;
-            float a = pp > 0f ? Mathf.Clamp01((cr * pr + cg * pg + cb * pb) / pp) : 0f;
-            float er = cr - a * pr, eg = cg - a * pg, eb = cb - a * pb;
-            return Mathf.Sqrt(er * er + eg * eg + eb * eb) * ColorZone.InvSqrt3 < NormMinShift;
+            float cm = (float)((float)((float)(c.r + c.g) + c.b) / 3f), pm = (float)((float)((float)(p.r + p.g) + p.b) / 3f);
+            float cr = (float)(c.r - cm), cg = (float)(c.g - cm), cb = (float)(c.b - cm);
+            float pr = (float)(p.r - pm), pg = (float)(p.g - pm), pb = (float)(p.b - pm);
+            float pp = (float)((float)((float)(pr * pr) + (float)(pg * pg)) + (float)(pb * pb));
+            float a = pp > 0f ? Mathf.Clamp01((float)((float)((float)((float)(cr * pr) + (float)(cg * pg)) + (float)(cb * pb)) / pp)) : 0f;
+            float er = (float)(cr - (float)(a * pr)), eg = (float)(cg - (float)(a * pg)), eb = (float)(cb - (float)(a * pb));
+            return (float)(Mathf.Sqrt((float)((float)((float)(er * er) + (float)(eg * eg)) + (float)(eb * eb))) * ColorZone.InvSqrt3) < NormMinShift;
         }
 
         // 証拠ドメインの彩度分布の指定パーセンタイル(彩度天井の導出用)。
@@ -884,10 +884,10 @@ namespace Iroca {
             const int SB = 256;
             var bins = new int[SB];
             foreach (var p in domain) {
-                bins[Mathf.Clamp((int)(hsv.s[p.gi] * SB), 0, SB - 1)]++;
+                bins[Mathf.Clamp((int)(float)(hsv.s[p.gi] * SB), 0, SB - 1)]++;
             }
-            int b = Histogram.FirstBinReaching(bins, SB, Mathf.CeilToInt(domain.Count * pct));
-            return b >= 0 ? (b + 1) / (float)SB : 1f;
+            int b = Histogram.FirstBinReaching(bins, SB, Mathf.CeilToInt((float)(domain.Count * pct)));
+            return b >= 0 ? (float)((b + 1) / (float)SB) : 1f;
         }
 
         // 証拠ドメインの「基準の色相からのずれ」の指定パーセンタイル(別パーツの色相幅の導出用)。
@@ -895,10 +895,10 @@ namespace Iroca {
             const int HB = 512;   // 色相距離 0..0.5 を 512 分割(1 bin ≈ 0.35°)
             var bins = new int[HB];
             foreach (var p in domain) {
-                bins[Mathf.Clamp((int)(HueDistance(hsv.h[p.gi], refH) * 2f * HB), 0, HB - 1)]++;
+                bins[Mathf.Clamp((int)(float)((float)(HueDistance(hsv.h[p.gi], refH) * 2f) * HB), 0, HB - 1)]++;
             }
-            int b = Histogram.FirstBinReaching(bins, HB, Mathf.CeilToInt(domain.Count * pct));
-            return b >= 0 ? (b + 1) / (2f * HB) : 0.5f;
+            int b = Histogram.FirstBinReaching(bins, HB, Mathf.CeilToInt((float)(domain.Count * pct)));
+            return b >= 0 ? (float)((b + 1) / (2f * HB)) : 0.5f;
         }
 
         // 導出パラメータ(result)を実マッチャーに通し、証拠ドメインのうち選択される(strength > 0)
@@ -934,7 +934,7 @@ namespace Iroca {
             });
             hsv.ReturnColorMemo(memo);
             int sel = SumCounts(counts);
-            return sel / (float)domain.Count;
+            return (float)(sel / (float)domain.Count);
         }
 
         // 証拠ドメインの被覆(DomainCoverage)を導出値と同じに保てる最小の tolerance を二分探索し、
@@ -948,11 +948,11 @@ namespace Iroca {
                 return derived;
             }
             float covNow = knownCoverage ?? DomainCoverage(aZone, result, hsv, pixels, w, h, domain);
-            float need = covNow - EvCoverGainMin;
+            float need = (float)(covNow - EvCoverGainMin);
             var trial = result;
             float lo = 0f, hi = derived;
             for (int i = 0; i < EvTolBisectSteps; i++) {
-                float mid = 0.5f * (lo + hi);
+                float mid = (float)(0.5f * (float)(lo + hi));
                 trial.tolerance = mid;
                 if (DomainCoverage(aZone, trial, hsv, pixels, w, h, domain) >= need) {
                     hi = mid;
@@ -960,7 +960,7 @@ namespace Iroca {
                     lo = mid;
                 }
             }
-            return Mathf.Min(derived, Mathf.Max(floor, hi * EvTolHeadroom));
+            return Mathf.Min(derived, Mathf.Max(floor, (float)(hi * EvTolHeadroom)));
         }
 
         // 覆えていない証拠ドメイン画素(selected[i] が偽。DomainCoverage が残したフラグ)のうち、最も多い V 帯の
@@ -982,7 +982,7 @@ namespace Iroca {
                 // 色は照合へ渡すのと同じ作り方(Selects の col)。
                 Color32 c = pixels[p.y * w + p.x];
                 var col = new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f);
-                int vb = Mathf.Clamp((int)(hsv.v[p.gi] * VB), 0, VB - 1);
+                int vb = Mathf.Clamp((int)(float)(hsv.v[p.gi] * VB), 0, VB - 1);
                 cnt[vb]++; sumR[vb] += col.r; sumG[vb] += col.g; sumB[vb] += col.b;
             }
             int best = -1, bestCnt = 0;
@@ -991,7 +991,7 @@ namespace Iroca {
             }
             rep = primary;
             // 下限 1 は空の帯よけ(ドメインは EvMinDomainPixels 以上あるので、比の側が普段は数百〜千を超える)。
-            int minCnt = Mathf.Max(1, Mathf.RoundToInt(domain.Count * EvUncoveredBinMinFrac));
+            int minCnt = Mathf.Max(1, Mathf.RoundToInt((float)(domain.Count * EvUncoveredBinMinFrac)));
             if (best < 0 || bestCnt < minCnt) {
                 return false;
             }

@@ -136,10 +136,10 @@ namespace Iroca {
         /// ビット同一である根拠は両者の d の一致なので、式はここ 1 か所にだけ置く。
         /// </summary>
         internal static int BandHalfWidth(int w, int h) =>
-            Mathf.Max(2, Mathf.CeilToInt(Mathf.Max(w, h) / (float)SamMaskPostprocess.LowRes * 0.75f));
+            Mathf.Max(2, Mathf.CeilToInt((float)((float)(Mathf.Max(w, h) / (float)SamMaskPostprocess.LowRes) * 0.75f)));
 
         /// <summary>ExtendFringe が境界から房を育てる最大距離(解像度比例。4096² で 50)。</summary>
-        static int FringeReach(int w, int h, int d) => Mathf.Max(d, Mathf.RoundToInt(Mathf.Max(w, h) / 82f));
+        static int FringeReach(int w, int h, int d) => Mathf.Max(d, Mathf.RoundToInt((float)(Mathf.Max(w, h) / 82f)));
 
         /// <summary>PeelThinSpill が読み書きする矩形の、マスクの外接矩形からの余白(足す探索の届く距離と地色の窓)。</summary>
         static int PeelRectMargin(int d) => GrowReachCells * d + (MaxWindowRadius + 1) * d + 1;

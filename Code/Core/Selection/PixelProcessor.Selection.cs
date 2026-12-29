@@ -55,7 +55,7 @@ namespace Iroca {
                 color = default;
                 return false;
             }
-            float inv = 1f / (255f * n);
+            float inv = (float)(1f / (float)(255f * n));
             color = new Color(sr * inv, sg * inv, sb * inv, c.a / 255f);
             return true;
         }
@@ -70,7 +70,7 @@ namespace Iroca {
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static bool QuantSmoothMayApply(Color32 c, float tolerance) {
             int vmax = Math.Max(c.r, Math.Max(c.g, c.b));
-            return !(vmax * tolerance >= 1f);
+            return !((float)(vmax * tolerance) >= 1f);
         }
 
         /// <summary>
@@ -453,7 +453,7 @@ namespace Iroca {
                 return;
             }
 
-            float satFloor = Mathf.Min(sS * ColorZone.ChromaGateFloorFrac, ColorZone.ChromaGateFloorCap);
+            float satFloor = Mathf.Min((float)(sS * ColorZone.ChromaGateFloorFrac), ColorZone.ChromaGateFloorCap);
             float sr = sampleColor.r, sg = sampleColor.g, sb = sampleColor.b;
 
             int len = w * h;
@@ -500,8 +500,8 @@ namespace Iroca {
                             continue;
                         }
                         Color32 c = pixels[i];
-                        float dr = c.r / 255f - sr, dg = c.g / 255f - sg, db = c.b / 255f - sb;
-                        float rgbDist = Mathf.Sqrt(dr * dr + dg * dg + db * db) * ColorZone.InvSqrt3;
+                        float dr = (float)((float)(c.r / 255f) - sr), dg = (float)((float)(c.g / 255f) - sg), db = (float)((float)(c.b / 255f) - sb);
+                        float rgbDist = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * ColorZone.InvSqrt3);
                         if (rgbDist > tolerance) {
                             continue;   // ゲート以外の理由で外れていた画素
                         }
@@ -694,7 +694,7 @@ namespace Iroca {
             if (boxMaxX < 0) { boxMinX = 0; boxMinY = 0; boxMaxX = w - 1; boxMaxY = h - 1; }
 
             float sH, sS, sV;
-            Color.RGBToHSV(sampleColor, out sH, out sS, out sV);
+            FloatOps.RgbToHsv(sampleColor, out sH, out sS, out sV);
             float rcSampR = sampleColor.r, rcSampG = sampleColor.g, rcSampB = sampleColor.b;
 
             var recoverPo = CoreParallelism.Options(ct);
@@ -712,7 +712,7 @@ namespace Iroca {
                 float rpR = 0f, rpG = 0f, rpB = 0f;
                 if (originalPixels != null) {
                     Color32 rop = originalPixels[idx];
-                    rpR = rop.r / 255f; rpG = rop.g / 255f; rpB = rop.b / 255f;
+                    rpR = (float)(rop.r / 255f); rpG = (float)(rop.g / 255f); rpB = (float)(rop.b / 255f);
                 }
                 return GetRelaxedMatchStrengthWithinCutoff(
                     pixH[HsvSlot(pixIdx, idx)], pixS[HsvSlot(pixIdx, idx)], pixV[HsvSlot(pixIdx, idx)],
@@ -853,50 +853,50 @@ namespace Iroca {
                 // 拾い、再着色色が対象の元領域を超えてはみ出していた。RGB 距離なら主経路と同じく
                 // 色の遠い隣接色(距離>tol)を拒否し、対象自身の AA 縁(地色寄りの混色)だけを回復する。
                 // 暗サンプルでは Lerp で pS へ収束=従来同等。
-                float dr = pR - sR, dg = pG - sG, db = pB - sB;
-                float rgbDist = Mathf.Sqrt(dr * dr + dg * dg + db * db) * ColorZone.InvSqrt3;
-                float darknessFactor = Mathf.Clamp01((ColorZone.GrayModeDarkSampleValue - sV) / ColorZone.GrayModeDarkSampleValue);
-                float effectiveDist = Mathf.Lerp(rgbDist, pS, darknessFactor);
+                float dr = (float)(pR - sR), dg = (float)(pG - sG), db = (float)(pB - sB);
+                float rgbDist = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * ColorZone.InvSqrt3);
+                float darknessFactor = Mathf.Clamp01((float)((float)(ColorZone.GrayModeDarkSampleValue - sV) / ColorZone.GrayModeDarkSampleValue));
+                float effectiveDist = FloatOps.Lerp(rgbDist, pS, darknessFactor);
                 // 輝度盲対策: 純黒サンプルで純白まで距離0マッチするのを防ぐ。ヘッドルーム超えの
                 // 明るさに輝度超過ペナルティを加える。定数は ColorZone.MatchOneSample のグレーモードと共有するが、
                 // 主は暗いサンプルにだけ掛け、ここはどのサンプルにも掛ける(上の説明)。
-                float lumExcess = Mathf.Max(0f, (pV - sV) - ColorZone.GrayHighlightHeadroom);
-                effectiveDist += lumExcess * ColorZone.GrayLumExcessWeight;
+                float lumExcess = Mathf.Max(0f, (float)((float)(pV - sV) - ColorZone.GrayHighlightHeadroom));
+                effectiveDist = (float)(effectiveDist + (float)(lumExcess * ColorZone.GrayLumExcessWeight));
                 // 彩度整合ゲート(主経路 MatchOneSample と共有ヘルパー)。サンプルが微小な tint を
                 // 持つとき、それより著しく中性寄りの候補(純白 UV 背景等)を距離加算でソフト排除する。
                 // 明るい tint 付きサンプル(生成りの布地など)では値距離だと純白(pV≈sV)が一致するため、
                 // ここでも必要。
-                effectiveDist += ColorZone.GrayChromaGatePenalty(sS, sV, pS, tolerance);
+                effectiveDist = (float)(effectiveDist + ColorZone.GrayChromaGatePenalty(sS, sV, pS, tolerance));
                 // 彩度天井ゲート(主経路 GetColorMatchScores のグレーモードと同期): 無彩/微 tint
                 // 素材の彩度包絡を超える高彩度画素(染められた別素材)に距離を加算する。
                 // 穴埋め/境界回復が主経路で弾かれた別素材を復元してしまわないよう同じゲートを課す。
                 {
-                    float ceilWeight = Mathf.Clamp01(sV / ColorZone.GrayModeDarkSampleValue);
+                    float ceilWeight = Mathf.Clamp01((float)(sV / ColorZone.GrayModeDarkSampleValue));
                     float satCeil = ColorZone.EffectiveChromaCeiling(sS, chromaCeiling);
-                    float overS = Mathf.Clamp01((pS - satCeil) / Mathf.Max(satCeil, 1e-4f));
-                    effectiveDist += overS * ColorZone.ChromaCeilPenalty * tolerance * ceilWeight;
+                    float overS = Mathf.Clamp01((float)((float)(pS - satCeil) / Mathf.Max(satCeil, 1e-4f)));
+                    effectiveDist = (float)(effectiveDist + (float)((float)((float)(overS * ColorZone.ChromaCeilPenalty) * tolerance) * ceilWeight));
                 }
                 if (effectiveDist >= tolerance) {
                     return 0f;
                 }
-                float sr = tolerance * edgeSoftness;
-                float hr = tolerance - sr;
+                float sr = (float)(tolerance * edgeSoftness);
+                float hr = (float)(tolerance - sr);
                 if (sr < 0.0001f || effectiveDist <= hr) {
                     return 1f;
                 }
-                return 1f - (effectiveDist - hr) / sr;
+                return (float)(1f - (float)((float)(effectiveDist - hr) / sr));
             }
 
-            float hDist = Mathf.Abs(pH - sH);
+            float hDist = Mathf.Abs((float)(pH - sH));
             if (hDist > 0.5f) {
-                hDist = 1f - hDist;
+                hDist = (float)(1f - hDist);
             }
 
             // 境界ピクセルはAAブレンディングから低下した彩度を持つと予想される
-            float sDist = Mathf.Abs(pS - sS);
-            float vDist = Mathf.Abs(pV - sV);
-            float sRatio = (sS > 0.01f) ? Mathf.Clamp01(pS / sS) : 1f;
-            float dist = hDist + sDist * satDistWeight + vDist * valueWeight * (1f - sRatio);
+            float sDist = Mathf.Abs((float)(pS - sS));
+            float vDist = Mathf.Abs((float)(pV - sV));
+            float sRatio = (sS > 0.01f) ? Mathf.Clamp01((float)(pS / sS)) : 1f;
+            float dist = (float)((float)(hDist + (float)(sDist * satDistWeight)) + (float)((float)(vDist * valueWeight) * (float)(1f - sRatio)));
 
             // 低彩度サンプル(白/灰)では HSV 距離が hue 支配になり、同色相だが彩度だけが大きく違う別色
             // (オフホワイトの地の隣にある鮮やかな布地など)を弾けず、境界回復が別色を周囲へ大量にスピル
@@ -905,9 +905,9 @@ namespace Iroca {
             // dist = lerp(rgbDist, hsvDist, chromaConfidence)。主はいつも混ぜるが、ここは cc が 0.999 未満のときだけ
             // (有彩サンプルは cc≈1 で HSV 距離のまま)。
             if (chromaConfidence < 0.999f) {
-                float dr = pR - sR, dg = pG - sG, db = pB - sB;
-                float rgbDist = Mathf.Sqrt(dr * dr + dg * dg + db * db) * ColorZone.InvSqrt3;
-                dist = rgbDist * (1f - chromaConfidence) + dist * chromaConfidence;
+                float dr = (float)(pR - sR), dg = (float)(pG - sG), db = (float)(pB - sB);
+                float rgbDist = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * ColorZone.InvSqrt3);
+                dist = (float)((float)(rgbDist * (float)(1f - chromaConfidence)) + (float)(dist * chromaConfidence));
             }
 
             // シャドウ（暗い色）の境界距離許容は廃止（プライマリ CalculateHybridDistance と同期）。
@@ -918,8 +918,8 @@ namespace Iroca {
                 return 0f;
             }
 
-            float softRange = tolerance * edgeSoftness;
-            float hardRange = tolerance - softRange;
+            float softRange = (float)(tolerance * edgeSoftness);
+            float hardRange = (float)(tolerance - softRange);
 
             float strength;
             if (softRange < 0.0001f) {
@@ -927,7 +927,7 @@ namespace Iroca {
             } else if (dist <= hardRange) {
                 strength = 1f;
             } else {
-                strength = 1f - (dist - hardRange) / softRange;
+                strength = (float)(1f - (float)((float)(dist - hardRange) / softRange));
             }
 
             return strength;

@@ -88,7 +88,7 @@ namespace Iroca {
             public bool Narrowed => reason != Reason.None;
 
             /// <summary>まだ塗れていない画素のうち、押した所の色に近い画素の割合(塗れていない画素が無ければ 1)。</summary>
-            public float NearFraction => unpainted > 0 ? unpaintedNear / (float)unpainted : 1f;
+            public float NearFraction => unpainted > 0 ? (float)(unpaintedNear / (float)unpainted) : 1f;
 
             /// <summary>
             /// 絞った結果、色の近い所はもう全部塗れていて、足す所が無い(ウィンドウは「色の違う所は足していない」と知らせる)。
@@ -121,8 +121,8 @@ namespace Iroca {
             }
             outcome.clickPainted = MaskRegionEdit.ZonePaintsAt(probeStrength, probe.Length);
             // 押した画素(AI 提案のクリックと同じ丸め。SamProposalSteps.Stage1)
-            int cx = System.Math.Min(System.Math.Max((int)(u * w), 0), w - 1);
-            int cy = System.Math.Min(System.Math.Max((int)(v * h), 0), h - 1);
+            int cx = System.Math.Min(System.Math.Max((int)(float)(u * w), 0), w - 1);
+            int cy = System.Math.Min(System.Math.Max((int)(float)(v * h), 0), h - 1);
             var near = region.Clone();
             try {
                 int dropped = KeepNearClickColor(near.Ptr, px.Ptr, w, h, cx, cy, ct);
@@ -303,8 +303,8 @@ namespace Iroca {
                     }
                     var c = px[x];
                     OkLab.RgbToOklab(c.r, c.g, c.b, out float L, out float a, out float b);
-                    float dL = L - rL, da = a - ra, db = b - rb;
-                    if (dL * dL * invL2 + (da * da + db * db) * invC2 > 1f) {
+                    float dL = (float)(L - rL), da = (float)(a - ra), db = (float)(b - rb);
+                    if ((float)((float)((float)(dL * dL) * invL2) + (float)((float)((float)(da * da) + (float)(db * db)) * invC2)) > 1f) {
                         row[x] = false;
                         n++;
                     }

@@ -110,7 +110,7 @@ namespace Iroca
             RegionInfo* table = regions.Regions;
             for (int r = 1; r <= n; r++)
             {
-                OkLab.RgbToOklab(table[r].R / 255f, table[r].G / 255f, table[r].B / 255f, out float L, out float a, out float b);
+                OkLab.RgbToOklab((float)(table[r].R / 255f), (float)(table[r].G / 255f), (float)(table[r].B / 255f), out float L, out float a, out float b);
                 _lab[r * 3] = L;
                 _lab[r * 3 + 1] = a;
                 _lab[r * 3 + 2] = b;
@@ -292,7 +292,7 @@ namespace Iroca
         }
 
         // 面の画素の過半を占める領域か(布の地)。
-        private bool IsMostOfFace(int r) => _regions.Regions[r].Area >= RegionMap.MajorityShare * _areaOfFace[Faces.FaceOfRegion[r]];
+        private bool IsMostOfFace(int r) => _regions.Regions[r].Area >= (float)(RegionMap.MajorityShare * _areaOfFace[Faces.FaceOfRegion[r]]);
 
         // 明度の谷のうち、両側が同じ面の中で続いている所(少ない方の画素の過半が、同じ面の中で反対側の同じ数の画素と一緒にある)を外す。
         // 輪郭の無い 1 枚の布の、明るい所と暗い所。regions は同じ色の山の領域。

@@ -64,7 +64,7 @@ namespace Iroca {
 
             var decontamPo = CoreParallelism.Options(ct);
             int winSide = 2 * radius + 1;
-            float interiorBgDensityMin = Mathf.Max(1f, winSide * winSide * DecontamInteriorBgFrac);
+            float interiorBgDensityMin = Mathf.Max(1f, (float)(winSide * winSide * DecontamInteriorBgFrac));
             // α 分解の対象(0<strength<しきい)は選択の縁の細い帯であることが多い。その数を先に数え、
             // 候補の窓を直接足す方が安ければそうする(矩形全体の窓和 ×4 と作業配列 5 本を払わない)。
             // 足す値は 0..255 の整数(と個数)で、窓和は最大 (2·12+1)²·255 < 2^24 なので、どちらの経路で数えても
@@ -104,17 +104,17 @@ namespace Iroca {
                 return;
             }
             EdgePaint* items = paints.Items;
-            float tR = targetColor.r * 255f;
-            float tG = targetColor.g * 255f;
-            float tB = targetColor.b * 255f;
+            float tR = (float)(targetColor.r * 255f);
+            float tG = (float)(targetColor.g * 255f);
+            float tB = (float)(targetColor.b * 255f);
             ForEachPaletteChunk(count, po, (k0, k1) => {
                 for (int k = k0; k < k1; k++) {
                     EdgePaint e = items[k];
                     float alpha = e.Alpha;
-                    float oneMinusAlpha = 1f - alpha;
-                    float resR = alpha * tR + oneMinusAlpha * e.BR;
-                    float resG = alpha * tG + oneMinusAlpha * e.BG;
-                    float resB = alpha * tB + oneMinusAlpha * e.BB;
+                    float oneMinusAlpha = (float)(1f - alpha);
+                    float resR = (float)((float)(alpha * tR) + (float)(oneMinusAlpha * e.BR));
+                    float resG = (float)((float)(alpha * tG) + (float)(oneMinusAlpha * e.BG));
+                    float resB = (float)((float)(alpha * tB) + (float)(oneMinusAlpha * e.BB));
                     aaMask[e.Index] = true;
                     decontaminatedPixels[e.Index] = new Color32(
                         (byte)Mathf.Clamp(Mathf.RoundToInt(resR), 0, 255),
@@ -140,7 +140,7 @@ namespace Iroca {
         // 素材かを合成の段まで運ぶため(点検 再着色-2 の準備。画素数の大きさのバッファを増やさない)。
         // 混色帯(MixtureBand)が同じバッファに書く色の a は従来どおり元の α。
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static byte DecontamCoverageByte(float alpha) => (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * 255f), 0, 255);
+        private static byte DecontamCoverageByte(float alpha) => (byte)Mathf.Clamp(Mathf.RoundToInt((float)(alpha * 255f)), 0, 255);
 
         /// <summary>
         /// α 分解の縁(デコンタミ・無彩のフチ消し)が前景に塗る色 T_eff(点検 D-16)。
@@ -157,9 +157,9 @@ namespace Iroca {
             private readonly float _sL, _sV;
 
             internal EdgeForeground(Color sampleColor) {
-                _sR = (byte)Mathf.Clamp(Mathf.RoundToInt(sampleColor.r * 255f), 0, 255);
-                _sG = (byte)Mathf.Clamp(Mathf.RoundToInt(sampleColor.g * 255f), 0, 255);
-                _sB = (byte)Mathf.Clamp(Mathf.RoundToInt(sampleColor.b * 255f), 0, 255);
+                _sR = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(sampleColor.r * 255f)), 0, 255);
+                _sG = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(sampleColor.g * 255f)), 0, 255);
+                _sB = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(sampleColor.b * 255f)), 0, 255);
                 OkLab.RgbToOklab(_sR, _sG, _sB, out _sL, out _, out _);
                 _sV = Mathf.Max(_sR, Mathf.Max(_sG, _sB)) / 255f;   // Color.RGBToHSV の V と同じ(画素の pixV と同じ量)
             }
@@ -208,9 +208,9 @@ namespace Iroca {
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
             int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, PaintPixels interiorMix = default, bool shares = false) {
-            float sR = sampleColor.r * 255f;
-            float sG = sampleColor.g * 255f;
-            float sB = sampleColor.b * 255f;
+            float sR = (float)(sampleColor.r * 255f);
+            float sG = (float)(sampleColor.g * 255f);
+            float sB = (float)(sampleColor.b * 255f);
             // 縁を分解しない(solidifyOnly)ときは並びを持たない(塊を作らない)。
             Func<PaintListBuilder<EdgePaint>.Chunk> newChunk = paints != null ? paints.NewChunk : (() => null);
             RowLoop.For(boxMinY, boxMaxY + 1, po, newChunk, (y, chunk) => {
@@ -301,7 +301,7 @@ namespace Iroca {
                     count += strength[j] <= 0f ? 1 : 0;
                 }
             }
-            return count >= RegionMap.MajorityShare * ((x1 - x0 + 1) * (y1 - y0 + 1));
+            return count >= (float)(RegionMap.MajorityShare * ((x1 - x0 + 1) * (y1 - y0 + 1)));
         }
 
         /// <summary>
@@ -317,14 +317,14 @@ namespace Iroca {
         private static void DecomposeAaPixel(int i, int sumR, int sumG, int sumB, float density,
             Color32* originalPixels, float* strength, PaintListBuilder<EdgePaint>.Chunk chunk,
             float sR, float sG, float sB) {
-            float bR = sumR / density;
-            float bG = sumG / density;
-            float bB = sumB / density;
+            float bR = (float)(sumR / density);
+            float bG = (float)(sumG / density);
+            float bB = (float)(sumB / density);
 
-            float dirR = sR - bR;
-            float dirG = sG - bG;
-            float dirB = sB - bB;
-            float dirSq = dirR * dirR + dirG * dirG + dirB * dirB;
+            float dirR = (float)(sR - bR);
+            float dirG = (float)(sG - bG);
+            float dirB = (float)(sB - bB);
+            float dirSq = (float)((float)((float)(dirR * dirR) + (float)(dirG * dirG)) + (float)(dirB * dirB));
             if (dirSq < DecontamDegenEps) {
                 return; // sample ≈ BG → α が定義できない
             }
@@ -333,8 +333,8 @@ namespace Iroca {
             float pG = originalPixels[i].g;
             float pB = originalPixels[i].b;
 
-            float dot = (pR - bR) * dirR + (pG - bG) * dirG + (pB - bB) * dirB;
-            float alpha = dot / dirSq;
+            float dot = (float)((float)((float)((float)(pR - bR) * dirR) + (float)((float)(pG - bG) * dirG)) + (float)((float)(pB - bB) * dirB));
+            float alpha = (float)(dot / dirSq);
             bool beyondSample = alpha > 1f;
             if (alpha < 0f) {
                 alpha = 0f;
@@ -343,10 +343,10 @@ namespace Iroca {
             }
 
             // BG–sample 線分から大きく外れる色は、α 分解の前提が成り立たないためスキップする。
-            float projR = bR + alpha * dirR;
-            float projG = bG + alpha * dirG;
-            float projB = bB + alpha * dirB;
-            float distSq = (pR - projR) * (pR - projR) + (pG - projG) * (pG - projG) + (pB - projB) * (pB - projB);
+            float projR = (float)(bR + (float)(alpha * dirR));
+            float projG = (float)(bG + (float)(alpha * dirG));
+            float projB = (float)(bB + (float)(alpha * dirB));
+            float distSq = (float)((float)((float)((float)(pR - projR) * (float)(pR - projR)) + (float)((float)(pG - projG) * (float)(pG - projG))) + (float)((float)(pB - projB) * (float)(pB - projB)));
             if (distSq > DecontamLineDistSqMax) {
                 return; // 許容誤差。各チャンネル約31のズレまで許容
             }
@@ -381,9 +381,9 @@ namespace Iroca {
             float interiorThreshold, float interiorBgDensityMin,
             PaintListBuilder<EdgePaint> paints, bool* maskExcluded,
             int boxMinX, int boxMinY, int boxMaxX, int boxMaxY, bool solidifyOnly, ParallelOptions po, PaintPixels interiorMix = default, bool shares = false) {
-            float sR = sampleColor.r * 255f;
-            float sG = sampleColor.g * 255f;
-            float sB = sampleColor.b * 255f;
+            float sR = (float)(sampleColor.r * 255f);
+            float sG = (float)(sampleColor.g * 255f);
+            float sB = (float)(sampleColor.b * 255f);
             // 列の和を持つ範囲 = 横の窓が読む列(矩形 ± radius を画像の端で切る)。
             int cx0 = Mathf.Max(0, boxMinX - radius), cx1 = Mathf.Min(w - 1, boxMaxX + radius);
             int span = cx1 - cx0 + 1;
@@ -522,7 +522,7 @@ namespace Iroca {
             int w, int h, Color sampleColor,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct = default,
             bool* maskExcluded = null, bool* claimedFlag = null) {
-            float sR = sampleColor.r * 255f, sG = sampleColor.g * 255f, sB = sampleColor.b * 255f;
+            float sR = (float)(sampleColor.r * 255f), sG = (float)(sampleColor.g * 255f), sB = (float)(sampleColor.b * 255f);
             int x0 = Mathf.Max(0, bbMinX - AchromaFringeMatchRadius);
             int x1 = Mathf.Min(w - 1, bbMaxX + AchromaFringeMatchRadius);
             int y0 = Mathf.Max(0, bbMinY - AchromaFringeMatchRadius);
@@ -576,7 +576,7 @@ namespace Iroca {
                             // 上位ゾーン占有は不可侵(ゾーンが 1 つのときは claimed の代わりに claimedFlag。RunBuffers.ClaimedFlag)
                             // 上のゾーンが縁として自分の被覆率だけ占有した画素(残りの room がある)は、下で重ねる。
                             float claimedNow = claimed != null ? claimed[i] : 0f;
-                            if (claimed != null ? 1f - claimedNow <= ClaimedFlagThreshold : claimedFlag != null && claimedFlag[i]) {
+                            if (claimed != null ? (float)(1f - claimedNow) <= ClaimedFlagThreshold : claimedFlag != null && claimedFlag[i]) {
                                 continue;
                             }
                             if (CountInWindow(satML, fw, fx0, fy0, fx1, fy1, x, y, AchromaFringeMatchRadius) < 1) {
@@ -607,21 +607,21 @@ namespace Iroca {
                             if (density < 1f) {
                                 continue;
                             }
-                            float bR = sumR / density, bG = sumG / density, bB = sumB / density;
-                            float dirR = sR - bR, dirG = sG - bG, dirB = sB - bB;
-                            float dirSq = dirR * dirR + dirG * dirG + dirB * dirB;
+                            float bR = (float)(sumR / density), bG = (float)(sumG / density), bB = (float)(sumB / density);
+                            float dirR = (float)(sR - bR), dirG = (float)(sG - bG), dirB = (float)(sB - bB);
+                            float dirSq = (float)((float)((float)(dirR * dirR) + (float)(dirG * dirG)) + (float)(dirB * dirB));
                             if (dirSq < DecontamDegenEps) {
                                 continue;       // sample≈BG → α 未定義
                             }
                             // ここの α 分解は DecomposeAaPixel(デコンタミ)と考え方は同じだが、式の形が違うので寄せていない。
                             float pR = originalPixels[i].r, pG = originalPixels[i].g, pB = originalPixels[i].b;
-                            float alpha = ((pR - bR) * dirR + (pG - bG) * dirG + (pB - bB) * dirB) / dirSq;
+                            float alpha = (float)((float)((float)((float)((float)(pR - bR) * dirR) + (float)((float)(pG - bG) * dirG)) + (float)((float)(pB - bB) * dirB)) / dirSq);
                             // 地色の残りがある背景優勢画素のみ。地色寄り(α≈1)は除外=白拒否を維持。
                             if (alpha < AchromaFringeMinAlpha || alpha > AchromaFringeMaxAlpha) {
                                 continue;
                             }
-                            float projR = bR + alpha * dirR, projG = bG + alpha * dirG, projB = bB + alpha * dirB;
-                            float distSq = (pR - projR) * (pR - projR) + (pG - projG) * (pG - projG) + (pB - projB) * (pB - projB);
+                            float projR = (float)(bR + (float)(alpha * dirR)), projG = (float)(bG + (float)(alpha * dirG)), projB = (float)(bB + (float)(alpha * dirB));
+                            float distSq = (float)((float)((float)((float)(pR - projR) * (float)(pR - projR)) + (float)((float)(pG - projG) * (float)(pG - projG))) + (float)((float)(pB - projB) * (float)(pB - projB)));
                             if (distSq > DecontamLineDistSqMax) {
                                 continue; // 線から外れる=別色 → 触らない
                             }
@@ -659,17 +659,17 @@ namespace Iroca {
                     int i = e.Index;
                     float alpha = e.Alpha;
                     float claimedNow = claimed != null ? claimed[i] : 0f;
-                    float om = 1f - alpha;
-                    byte fR = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tR + om * e.BR), 0, 255);
-                    byte fG = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tG + om * e.BG), 0, 255);
-                    byte fB = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * tB + om * e.BB), 0, 255);
+                    float om = (float)(1f - alpha);
+                    byte fR = (byte)Mathf.Clamp(Mathf.RoundToInt((float)((float)(alpha * tR) + (float)(om * e.BR))), 0, 255);
+                    byte fG = (byte)Mathf.Clamp(Mathf.RoundToInt((float)((float)(alpha * tG) + (float)(om * e.BG))), 0, 255);
+                    byte fB = (byte)Mathf.Clamp(Mathf.RoundToInt((float)((float)(alpha * tB) + (float)(om * e.BB))), 0, 255);
                     if (claimedNow <= ClaimedFlagThreshold) {
                         pixels[i] = new Color32(fR, fG, fB, originalPixels[i].a);
                     } else {
                         // 上のゾーンの縁が占有した残り(room)のぶんだけ、混色帯と同じ形で変化を足す。
-                        float ra = alpha < 1f - claimedNow ? alpha : 1f - claimedNow;
-                        pixels[i] = AddScaledDelta(pixels[i], new Color32(fR, fG, fB, 0), originalPixels[i], ra / alpha);
-                        alpha = Mathf.Min(1f, claimedNow + ra);
+                        float ra = alpha < (float)(1f - claimedNow) ? alpha : (float)(1f - claimedNow);
+                        pixels[i] = AddScaledDelta(pixels[i], new Color32(fR, fG, fB, 0), originalPixels[i], (float)(ra / alpha));
+                        alpha = Mathf.Min(1f, (float)(claimedNow + ra));
                     }
                     // 自分の被覆率 α だけ占有する(残りは下位ゾーンが塗る)。上のゾーンが占有した画素は判定で飛ばしている。
                     SetClaimed(claimed, claimedFlag, i, alpha);

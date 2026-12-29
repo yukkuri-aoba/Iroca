@@ -16,15 +16,15 @@ namespace Iroca {
         /// <summary>スクリーン座標 → UV（下原点、0..1 クランプ）。</summary>
         public static Vector2 ScreenToUv(Vector2 screenPos, Rect previewRect) {
             return new Vector2(
-                Mathf.Clamp01((screenPos.x - previewRect.x) / previewRect.width),
-                Mathf.Clamp01(1f - (screenPos.y - previewRect.y) / previewRect.height));
+                Mathf.Clamp01((float)((float)(screenPos.x - previewRect.x) / previewRect.width)),
+                Mathf.Clamp01((float)(1f - (float)((float)(screenPos.y - previewRect.y) / previewRect.height))));
         }
 
         /// <summary>UV（下原点）→ スクリーン座標（オーバーレイ描画用）。</summary>
         public static Vector2 UvToScreen(Vector2 uv, Rect previewRect) {
             return new Vector2(
-                previewRect.x + uv.x * previewRect.width,
-                previewRect.y + (1f - uv.y) * previewRect.height);
+                previewRect.x + (float)(uv.x * previewRect.width),
+                previewRect.y + (float)((float)(1f - uv.y) * previewRect.height));
         }
 
         /// <summary>
@@ -32,8 +32,8 @@ namespace Iroca {
         /// GetPixels32 配列へのアクセスは index = y * w + x。
         /// </summary>
         public static void UvToPixel(float u, float v, int w, int h, out int x, out int y) {
-            x = Mathf.Clamp(Mathf.FloorToInt(u * w), 0, w - 1);
-            y = Mathf.Clamp(Mathf.FloorToInt(v * h), 0, h - 1);
+            x = Mathf.Clamp(Mathf.FloorToInt((float)(u * w)), 0, w - 1);
+            y = Mathf.Clamp(Mathf.FloorToInt((float)(v * h)), 0, h - 1);
         }
     }
 }

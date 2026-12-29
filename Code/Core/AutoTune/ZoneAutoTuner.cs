@@ -406,7 +406,7 @@ namespace Iroca {
                     } else {
                         for (int gx = 0; gx < gw; gx++) {
                             Color32 c = pixels[row + gx * stride];
-                            Color.RGBToHSV(new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f),
+                            FloatOps.RgbToHsv(new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f),
                                 out grid.h[grow + gx], out grid.s[grow + gx], out grid.v[grow + gx]);
                         }
                     }
@@ -521,7 +521,7 @@ namespace Iroca {
                 Progress(0.50f);
 
                 // tolerance とトーン代表色(導出の中身と理由は DeriveToleranceAndTones)。
-                Color.RGBToHSV(aZone.sampleColor, out _, out float sampleS, out _);
+                FloatOps.RgbToHsv(aZone.sampleColor, out _, out float sampleS, out _);
                 DeriveToleranceAndTones(pixels, width, height, aZone, clusterMask, maskW, maskH, hsv,
                     IsAchromaSample(sampleS), ct, report, 0.62f, ref result,
                     out bool foreignCapped, out int vConnHiBin);
@@ -721,8 +721,8 @@ namespace Iroca {
                 darkestNearSampleS = 1f,
             };
 
-            Color.RGBToHSV(zone.sampleColor, out stats.sH, out stats.sS, out stats.sV);
-            Color.RGBToHSV(zone.targetColor, out _, out _, out stats.tV);
+            FloatOps.RgbToHsv(zone.sampleColor, out stats.sH, out stats.sS, out stats.sV);
+            FloatOps.RgbToHsv(zone.targetColor, out _, out _, out stats.tV);
 
             int stride = hsv.stride;
             float* gH = hsv.h, gS = hsv.s, gV = hsv.v;
@@ -771,9 +771,9 @@ namespace Iroca {
 
                         if (InNearWindow(hDist, pS, pV, sSs, sVs)) {
                             loc.nearSampleCount++;
-                            loc.hBins[Mathf.Clamp((int)(pH * HistogramBins), 0, HistogramBins - 1)]++;
-                            loc.sBins[Mathf.Clamp((int)(pS * HistogramBins), 0, HistogramBins - 1)]++;
-                            loc.vBins[Mathf.Clamp((int)(pV * HistogramBins), 0, HistogramBins - 1)]++;
+                            loc.hBins[Mathf.Clamp((int)(float)(pH * HistogramBins), 0, HistogramBins - 1)]++;
+                            loc.sBins[Mathf.Clamp((int)(float)(pS * HistogramBins), 0, HistogramBins - 1)]++;
+                            loc.vBins[Mathf.Clamp((int)(float)(pV * HistogramBins), 0, HistogramBins - 1)]++;
 
                             if (pV < 0.4f && pS < loc.darkestNearSampleS) {
                                 loc.darkestNearSampleS = pS;
@@ -810,8 +810,8 @@ namespace Iroca {
         /// 塗り先の後に導き直せば「クリック → 塗り先 → 自動調整」と同じ値になる。
         /// </summary>
         internal static float ValueBlendFor(Color sample, Color target) {
-            Color.RGBToHSV(sample, out _, out _, out float sV);
-            Color.RGBToHSV(target, out _, out _, out float tV);
+            FloatOps.RgbToHsv(sample, out _, out _, out float sV);
+            FloatOps.RgbToHsv(target, out _, out _, out float tV);
             return ValueBlendFor(sV, tV);
         }
 
@@ -819,7 +819,7 @@ namespace Iroca {
             // 原則 1.0（模様完全保持）を維持。
             // サンプルとターゲットの明度差が極端（例: 明るい色 → 黒）な場合のみ下げる。
             // それ以外では模様を残すことを最優先する方針。
-            float vDelta = Mathf.Abs(sV - tV);
+            float vDelta = Mathf.Abs((float)(sV - tV));
             if (vDelta > 0.55f) {
                 return 0.7f;        // 例: 白系 → 黒系
             } else if (vDelta > 0.35f) {
@@ -830,26 +830,26 @@ namespace Iroca {
 
         private static TuneResult MergeAnalyzed(TuneResult heuristic, AnalysisStats s) {
             float hSpread = HueSpreadFromHistogram(s.hBins, s.sH, s.nearSampleCount);
-            float sP10 = PercentileBin(s.sBins, s.nearSampleCount, 0.10f) / (float)HistogramBins;
-            float vP10 = PercentileBin(s.vBins, s.nearSampleCount, 0.10f) / (float)HistogramBins;
-            float vP90 = PercentileBin(s.vBins, s.nearSampleCount, 0.90f) / (float)HistogramBins;
-            float vSpread = Mathf.Max(0f, vP90 - vP10);
+            float sP10 = (float)(PercentileBin(s.sBins, s.nearSampleCount, 0.10f) / (float)HistogramBins);
+            float vP10 = (float)(PercentileBin(s.vBins, s.nearSampleCount, 0.10f) / (float)HistogramBins);
+            float vP90 = (float)(PercentileBin(s.vBins, s.nearSampleCount, 0.90f) / (float)HistogramBins);
+            float vSpread = Mathf.Max(0f, (float)(vP90 - vP10));
 
             // tolerance（フォールバック）: 色相の広がり + マージン。低彩度時は V の広がりで近似。
             // 通常は Analyze で TryDeriveChromaticTolerance/TryDeriveAchromaticTolerance(実距離分布)に
             // 上書きされる。ここはクラスタが過少(<MinNearSampleCount)で実距離導出が失敗したときの保険。
             float tolerance;
             if (s.sS < 0.10f) {
-                tolerance = Mathf.Clamp(vSpread + 0.10f, 0.12f, 0.50f);
+                tolerance = Mathf.Clamp((float)(vSpread + 0.10f), 0.12f, 0.50f);
             } else {
-                tolerance = Mathf.Clamp(hSpread + 0.10f, 0.12f, 0.50f);
+                tolerance = Mathf.Clamp((float)(hSpread + 0.10f), 0.12f, 0.50f);
             }
 
             // saturationStrictness: 低彩度サンプル → 緩める。低 S テールが目立つ → 厳しく。
             float saturationStrictness;
             if (s.sS < 0.10f) {
                 saturationStrictness = 0.30f;
-            } else if (sP10 < s.sS * 0.3f) {
+            } else if (sP10 < (float)(s.sS * 0.3f)) {
                 saturationStrictness = 0.65f;
             } else {
                 saturationStrictness = 0.50f;
@@ -860,11 +860,11 @@ namespace Iroca {
             // 無彩として導く地色(IsAchromaSample)はしきい値を sS + 0.05 に引き上げて確実にグレーモード化、
             // 有彩色サンプルは既定値 0.05 を維持して通常の HSV マッチに任せる。
             float chromaThreshold = IsAchromaSample(s.sS)
-                ? Mathf.Min(0.20f, s.sS + 0.05f)
+                ? Mathf.Min(0.20f, (float)(s.sS + 0.05f))
                 : DefaultChromaThreshold;
 
             // highlightRecovery: 同系ハイライトが十分にあれば有効化
-            int highlightThreshold = Mathf.Max(50, Mathf.RoundToInt(s.nearSampleCount * 0.02f));
+            int highlightThreshold = Mathf.Max(50, Mathf.RoundToInt((float)(s.nearSampleCount * 0.02f)));
             bool highlightRecovery = s.highlightCandidates >= highlightThreshold;
 
             float valueBlend = ValueBlendFor(s.sV, s.tV);
@@ -899,7 +899,7 @@ namespace Iroca {
             // (修正計画の自-4 段 2: 崖の両側のケースを数え、暗部を色相帯で集める案を改善サイクルで試す)。
             float shadowForgivenessSatMin = DefaultShadowForgivenessSatMin;
             if (s.darkSeen && s.darkestNearSampleS > 0.10f) {
-                shadowForgivenessSatMin = Mathf.Clamp(s.darkestNearSampleS * 0.95f, 0.05f, 0.90f);
+                shadowForgivenessSatMin = Mathf.Clamp((float)(s.darkestNearSampleS * 0.95f), 0.05f, 0.90f);
             }
 
             // saturationGuard: 源色 S が極端に高い (>=0.95) ときだけ自動提案。
@@ -914,9 +914,9 @@ namespace Iroca {
             if (s.sS < SaturationGuardActivateSS) {
                 saturationGuard = 0f;
             } else {
-                float t = Mathf.Clamp01((s.sS - SaturationGuardActivateSS)
-                                        / Mathf.Max(0.001f, 1f - SaturationGuardActivateSS));
-                saturationGuard = Mathf.Lerp(SaturationGuardMinAtActivate,
+                float t = Mathf.Clamp01((float)((float)(s.sS - SaturationGuardActivateSS)
+                                        / Mathf.Max(0.001f, 1f - SaturationGuardActivateSS)));
+                saturationGuard = FloatOps.Lerp(SaturationGuardMinAtActivate,
                                              SaturationGuardMaxAtHighSS, t);
             }
 
@@ -1029,8 +1029,8 @@ namespace Iroca {
         // ─────────────────── ユーティリティ ───────────────────
 
         private static float HueDistance(float a, float b) {
-            float d = Mathf.Abs(a - b);
-            return d > 0.5f ? 1f - d : d;
+            float d = Mathf.Abs((float)(a - b));
+            return d > 0.5f ? (float)(1f - d) : d;
         }
 
         /// <summary>
@@ -1047,7 +1047,7 @@ namespace Iroca {
             float[] dists = new float[n];
             int[] counts = new int[n];
             for (int i = 0; i < n; i++) {
-                float center = (i + 0.5f) / n;
+                float center = (float)((float)(i + 0.5f) / n);
                 dists[i] = HueDistance(center, sH);
                 counts[i] = hBins[i];
             }
@@ -1065,7 +1065,7 @@ namespace Iroca {
                 }
             }
 
-            int at = Histogram.FirstBinReaching(counts, n, Mathf.CeilToInt(total * 0.90f));
+            int at = Histogram.FirstBinReaching(counts, n, Mathf.CeilToInt((float)(total * 0.90f)));
             return at >= 0 ? dists[at] : 0.5f;
         }
 
@@ -1076,7 +1076,7 @@ namespace Iroca {
             if (total <= 0) {
                 return 0f;
             }
-            int b = Histogram.FirstBinReaching(bins, bins.Length, Mathf.CeilToInt(total * p));
+            int b = Histogram.FirstBinReaching(bins, bins.Length, Mathf.CeilToInt((float)(total * p)));
             return b >= 0 ? b : bins.Length - 1;
         }
     }

@@ -448,7 +448,7 @@ namespace Iroca {
                         int rowOff = y * w;
                         for (int x = 0; x < w; x++) {
                             int i = rowOff + x;
-                            Color.RGBToHSV((Color)originalPixels[i], out pixH[i], out pixS[i], out pixV[i]);
+                            FloatOps.RgbToHsv((Color)originalPixels[i], out pixH[i], out pixS[i], out pixV[i]);
                         }
                     });
                 }
@@ -560,9 +560,9 @@ namespace Iroca {
         public static void ComputeFitSize(int srcW, int srcH, int maxSize,
             out int dstW, out int dstH, out float scale) {
             int srcLong = Mathf.Max(srcW, srcH);
-            scale = maxSize >= srcLong ? 1f : maxSize / (float)srcLong;
-            dstW = Mathf.Max(1, Mathf.RoundToInt(srcW * scale));
-            dstH = Mathf.Max(1, Mathf.RoundToInt(srcH * scale));
+            scale = maxSize >= srcLong ? 1f : (float)(maxSize / (float)srcLong);
+            dstW = Mathf.Max(1, Mathf.RoundToInt((float)(srcW * scale)));
+            dstH = Mathf.Max(1, Mathf.RoundToInt((float)(srcH * scale)));
         }
 
         /// <summary>
@@ -610,10 +610,10 @@ namespace Iroca {
 
         // 縮小した画像の画素 (x, y) が抜く、元の画像の画素の番号(PointSampleInto の説明)。
         private static int PointSampleIndex(int x, int y, int srcW, int srcH, float scale) {
-            int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
-            int sx1 = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
-            int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
-            int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
+            int sx0 = Mathf.Clamp(Mathf.FloorToInt((float)(x / scale)), 0, srcW - 1);
+            int sx1 = Mathf.Clamp(Mathf.CeilToInt((float)((float)(x + 1f) / scale)) - 1, sx0, srcW - 1);
+            int sy0 = Mathf.Clamp(Mathf.FloorToInt((float)(y / scale)), 0, srcH - 1);
+            int sy1 = Mathf.Clamp(Mathf.CeilToInt((float)((float)(y + 1f) / scale)) - 1, sy0, srcH - 1);
             // (x, y) を混ぜたハッシュ(MurmurHash3 の仕上げ)。上位と下位の 16bit を横と縦の位置に使う。
             uint n = unchecked(((uint)x * 73856093u) ^ ((uint)y * 19349663u));
             n ^= n >> 16;
@@ -690,16 +690,16 @@ namespace Iroca {
             // 列ごとの src の範囲 [sx0, sx1] は y に依らないので、行の外で 1 回だけ求める(式は行の中で求めていたときと同じ)。
             var cols = new int[dstW * 2];
             for (int x = 0; x < dstW; x++) {
-                int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / scale), 0, srcW - 1);
+                int sx0 = Mathf.Clamp(Mathf.FloorToInt((float)(x / scale)), 0, srcW - 1);
                 cols[2 * x] = sx0;
-                cols[2 * x + 1] = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / scale) - 1, sx0, srcW - 1);
+                cols[2 * x + 1] = Mathf.Clamp(Mathf.CeilToInt((float)((float)(x + 1f) / scale)) - 1, sx0, srcW - 1);
             }
             // 行ごとに dst の異なる領域へ書き込み src は読み取り専用なので、y で行並列化できる
             // (出力ビット不変)。4K→512 で 16.8M 画素読みのためメインスレッド/ジョブどちらでも効く。
             var po = CoreParallelism.Options();
             Parallel.For(0, dstH, po, y => {
-                int sy0 = Mathf.Clamp(Mathf.FloorToInt(y / scale), 0, srcH - 1);
-                int sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / scale) - 1, sy0, srcH - 1);
+                int sy0 = Mathf.Clamp(Mathf.FloorToInt((float)(y / scale)), 0, srcH - 1);
+                int sy1 = Mathf.Clamp(Mathf.CeilToInt((float)((float)(y + 1f) / scale)) - 1, sy0, srcH - 1);
                 int rows = sy1 - sy0 + 1;
                 Color32* outRow = dst + (long)y * dstW;
                 for (int x = 0; x < dstW; x++) {

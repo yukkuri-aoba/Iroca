@@ -74,7 +74,7 @@ namespace Iroca {
                     ForEachPaletteChunk(pc, po, (k0, k1) => {
                         for (int k = k0; k < k1; k++) {
                             Color32 c = pCol[k];
-                            outRc[k] = RecolorPixel(c.r, c.g, c.b, pV[k], c.a / 255f, in rcParamsLocal, lmid, AchromaFormOffset);
+                            outRc[k] = RecolorPixel(c.r, c.g, c.b, pV[k], (float)(c.a / 255f), in rcParamsLocal, lmid, AchromaFormOffset);
                         }
                     });
                     palRecolored = outRc;
@@ -83,7 +83,7 @@ namespace Iroca {
                 // 差し替える(点検 D-16。EdgeForeground)。T_eff は画素ごとに、内側と同じく成分の地図の白側の余白で決める
                 // (ゾーンで 1 つにすると、白のべた塗りで縁だけ 0.84 に止まって輪になる)。
                 var edgeFg = aaMaskLocal != null ? new EdgeForeground(z.MaterialColor) : default;
-                float edgeTR = zone.targetColor.r * 255f, edgeTG = zone.targetColor.g * 255f, edgeTB = zone.targetColor.b * 255f;
+                float edgeTR = (float)(zone.targetColor.r * 255f), edgeTG = (float)(zone.targetColor.g * 255f), edgeTB = (float)(zone.targetColor.b * 255f);
                 int* palIdxRecolor = palette != null ? palette.Index : null;
                 // 色ごとの表を作れないゾーン(成分別 L マップあり)は、スレッドごとのメモで使い回す。
                 int recolorMemoEpoch = palette != null && palRecolored == null && rcMaxX >= 0
@@ -126,7 +126,7 @@ namespace Iroca {
                             // 淡い地の被覆率で弱めた画素: 強さの代わりに倍率でふつうの経路を塗る(縁の置き換えも使わない)。
                             bool pgSelf = false;
                             if (maRaw >= MixSelfBase) {
-                                s = maRaw - MixSelfBase;
+                                s = (float)(maRaw - MixSelfBase);
                                 maRaw = -1f;
                                 pgSelf = true;
                             }
@@ -139,7 +139,7 @@ namespace Iroca {
                             // 上位(リスト上位)ゾーンが既に占有した分を差し引いた実効強度 es。
                             // 残り(room)が無ければこのゾーンは適用しない(= 上位が排他)。
                             float claimedNow = claimedLocal != null ? claimedLocal[i] : 0f;
-                            float room = 1f - claimedNow;
+                            float room = (float)(1f - claimedNow);
                             if (room <= 0.001f) {
                                 continue;
                             }
@@ -153,9 +153,9 @@ namespace Iroca {
                                     if (a >= ma && claimedNow <= 0.0001f) {
                                         pixels[i] = mt;
                                     } else {
-                                        pixels[i] = AddScaledDelta(pixels[i], mt, mo, a / ma);
+                                        pixels[i] = AddScaledDelta(pixels[i], mt, mo, (float)(a / ma));
                                     }
-                                    SetClaimed(claimedLocal, claimedFlag, i, Mathf.Min(1f, claimedNow + a));
+                                    SetClaimed(claimedLocal, claimedFlag, i, Mathf.Min(1f, (float)(claimedNow + a)));
                                 }
                                 continue;
                             }
@@ -168,38 +168,38 @@ namespace Iroca {
                                 // 最上位(room=1)なら従来どおり完全置換。下位は混色帯と同じ形で、残りのぶんだけ変化を足す。
                                 // ゾーンが 1 つ(claimedLocal が null)のときは従来どおり占有率 1 を書く(出力不変)。
                                 Color32 decon = decontaminatedLocal[i];
-                                float ea = decon.a / 255f;
+                                float ea = (float)(decon.a / 255f);
                                 if (ea > 0f) {
                                     float edgeUp = zRegRefs != null && zRegRefs[i] != ComponentRef.None ? refUp[zRegRefs[i]] : AchromaFormOffset;
                                     if (!(edgeUp == lastEdgeUp)) {
                                         Color32 te = edgeFg.Target(in rcParams, edgeUp);
-                                        edgeDR = te.r - edgeTR; edgeDG = te.g - edgeTG; edgeDB = te.b - edgeTB;
+                                        edgeDR = (float)(te.r - edgeTR); edgeDG = (float)(te.g - edgeTG); edgeDB = (float)(te.b - edgeTB);
                                         lastEdgeUp = edgeUp;
                                     }
                                     decon = new Color32(
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(decon.r + ea * edgeDR), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(decon.g + ea * edgeDG), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(decon.b + ea * edgeDB), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(decon.r + (float)(ea * edgeDR))), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(decon.g + (float)(ea * edgeDG))), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(decon.b + (float)(ea * edgeDB))), 0, 255),
                                         decon.a);
                                 }
                                 decon.a = originalPixels[i].a;
                                 // 淡い地の色み(pgSelf)は、同じ縁の値へ強さ s のぶんだけ寄せる(元の塗りより遠くへは行かない)。
                                 if (room >= 0.999f) {
-                                    pixels[i] = pgSelf ? Color32.Lerp(originalPixels[i], decon, s) : decon;
+                                    pixels[i] = pgSelf ? FloatOps.Lerp(originalPixels[i], decon, s) : decon;
                                 } else if (ea > 0f) {
                                     float a = ea < room ? ea : room;
-                                    pixels[i] = AddScaledDelta(pixels[i], decon, originalPixels[i], pgSelf ? a / ea * s : a / ea);
-                                    SetClaimed(claimedLocal, claimedFlag, i, Mathf.Min(1f, claimedNow + a));
+                                    pixels[i] = AddScaledDelta(pixels[i], decon, originalPixels[i], pgSelf ? (float)((float)(a / ea) * s) : (float)(a / ea));
+                                    SetClaimed(claimedLocal, claimedFlag, i, Mathf.Min(1f, (float)(claimedNow + a)));
                                     continue;
                                 } else {
                                     continue;
                                 }
                                 SetClaimed(claimedLocal, claimedFlag, i,
-                                    claimedLocal != null ? Mathf.Min(1f, claimedNow + ea) : 1f);
+                                    claimedLocal != null ? Mathf.Min(1f, (float)(claimedNow + ea)) : 1f);
                                 continue;
                             }
                             Color32 op = originalPixels[i];
-                            float alpha = op.a / 255f;
+                            float alpha = (float)(op.a / 255f);
                             int regRef = zRegRefs != null ? zRegRefs[i] : ComponentRef.None;
                             float regMid = regRef != ComponentRef.None ? refMid[regRef] : zRegLmid;
                             float regUp = regRef != ComponentRef.None ? refUp[regRef] : AchromaFormOffset;
@@ -224,11 +224,11 @@ namespace Iroca {
                                     }
                                     Color32 baseColor = topMost ? op : pixels[i];
                                     pixels[i] = new Color32(
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.r + es * td.R), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.g + es * td.G), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.b + es * td.B), 0, 255),
-                                        (byte)Mathf.Clamp(Mathf.RoundToInt(baseColor.a + es * td.A), 0, 255));
-                                    SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(baseColor.r + (float)(es * td.R))), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(baseColor.g + (float)(es * td.G))), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(baseColor.b + (float)(es * td.B))), 0, 255),
+                                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(baseColor.a + (float)(es * td.A))), 0, 255));
+                                    SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, (float)(claimedNow + es)));
                                     continue;
                                 }
                             }
@@ -255,18 +255,18 @@ namespace Iroca {
                                 // 最上位の寄与(claimed≈0)。es=s なので従来挙動と完全一致し、
                                 // 単一ゾーン/非重複ピクセルの出力はバイト単位で不変。
                                 // 淡い地の色み(pgSelf)は元の画素から寄せる(前の段が書いた値から寄せると、全強度の塗りより遠くへ出ることがある)。
-                                pixels[i] = es >= 0.999f ? recolored : Color32.Lerp(pgSelf ? op : pixels[i], recolored, es);
+                                pixels[i] = es >= 0.999f ? recolored : FloatOps.Lerp(pgSelf ? op : pixels[i], recolored, es);
                             } else {
                                 // 下位ゾーン: front-to-back over。透明な残り領域へ es 分だけ色を充填する。
                                 // pixels[i] += (recolored - original) * es （上位が置いた色は保持される）。
                                 Color32 cur = pixels[i];
                                 pixels[i] = new Color32(
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(cur.r + (recolored.r - op.r) * es), 0, 255),
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(cur.g + (recolored.g - op.g) * es), 0, 255),
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(cur.b + (recolored.b - op.b) * es), 0, 255),
-                                    (byte)Mathf.Clamp(Mathf.RoundToInt(cur.a + (recolored.a - op.a) * es), 0, 255));
+                                    (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.r + (float)((recolored.r - op.r) * es))), 0, 255),
+                                    (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.g + (float)((recolored.g - op.g) * es))), 0, 255),
+                                    (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.b + (float)((recolored.b - op.b) * es))), 0, 255),
+                                    (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.a + (float)((recolored.a - op.a) * es))), 0, 255));
                             }
-                            SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, claimedNow + es));
+                            SetClaimed(claimedLocal, claimedFlag, i, es >= 1f ? 1f : Mathf.Min(1f, (float)(claimedNow + es)));
                         }
                         return tintMemo;
                     }, tintMemo => tintMemo.Return());
@@ -289,8 +289,8 @@ namespace Iroca {
             if (ir == op.r && ig == op.g && ib == op.b) {
                 return d;
             }
-            float v = Mathf.Max(ir, Mathf.Max(ig, ib)) / 255f;
-            Color32 rf = RecolorPixel((byte)ir, (byte)ig, (byte)ib, v, op.a / 255f, in p, regMid, regUp);
+            float v = (float)(Mathf.Max(ir, Mathf.Max(ig, ib)) / 255f);
+            Color32 rf = RecolorPixel((byte)ir, (byte)ig, (byte)ib, v, (float)(op.a / 255f), in p, regMid, regUp);
             d.Valid = true;
             d.R = rf.r - ir;
             d.G = rf.g - ig;
@@ -303,16 +303,16 @@ namespace Iroca {
         // F の分には D を、Q の分には Q 自身の塗り替えを足す: share·D + (1 − share)·(R(Q) − Q)。D だけを強さ 1 で足すと、F が混ざっていない
         // 白い文字に差を丸ごと足して、元にも塗り先にも無い色になる(青い帯の白い文字を赤へ塗ると黄色)。
         private static TintDelta WholeTintDelta(TintDelta tint, in MaterialMap.TintCell cell, Color32 op, in RecolorParams p, float regMid, float regUp) {
-            float share = cell.ShareOf(op), rest = 1f - share;     // 割合が 1 の画素は、ここへ来ない
-            int qr = Mathf.Clamp(Mathf.RoundToInt((op.r - share * cell.R) / rest), 0, 255);
-            int qg = Mathf.Clamp(Mathf.RoundToInt((op.g - share * cell.G) / rest), 0, 255);
-            int qb = Mathf.Clamp(Mathf.RoundToInt((op.b - share * cell.B) / rest), 0, 255);
-            float v = Mathf.Max(qr, Mathf.Max(qg, qb)) / 255f;
-            Color32 rq = RecolorPixel((byte)qr, (byte)qg, (byte)qb, v, op.a / 255f, in p, regMid, regUp);
-            tint.R = share * tint.R + rest * (rq.r - qr);
-            tint.G = share * tint.G + rest * (rq.g - qg);
-            tint.B = share * tint.B + rest * (rq.b - qb);
-            tint.A = share * tint.A + rest * (rq.a - op.a);
+            float share = cell.ShareOf(op), rest = (float)(1f - share);     // 割合が 1 の画素は、ここへ来ない
+            int qr = Mathf.Clamp(Mathf.RoundToInt((float)((float)(op.r - (float)(share * cell.R)) / rest)), 0, 255);
+            int qg = Mathf.Clamp(Mathf.RoundToInt((float)((float)(op.g - (float)(share * cell.G)) / rest)), 0, 255);
+            int qb = Mathf.Clamp(Mathf.RoundToInt((float)((float)(op.b - (float)(share * cell.B)) / rest)), 0, 255);
+            float v = (float)(Mathf.Max(qr, Mathf.Max(qg, qb)) / 255f);
+            Color32 rq = RecolorPixel((byte)qr, (byte)qg, (byte)qb, v, (float)(op.a / 255f), in p, regMid, regUp);
+            tint.R = (float)(share * tint.R) + (float)(rest * (rq.r - qr));
+            tint.G = (float)(share * tint.G) + (float)(rest * (rq.g - qg));
+            tint.B = (float)(share * tint.B) + (float)(rest * (rq.b - qb));
+            tint.A = (float)(share * tint.A) + (float)(rest * (rq.a - op.a));
             return tint;
         }
 
@@ -360,9 +360,9 @@ namespace Iroca {
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static Color32 AddScaledDelta(Color32 cur, Color32 to, Color32 from, float k) =>
             new Color32(
-                (byte)Mathf.Clamp(Mathf.RoundToInt(cur.r + (to.r - from.r) * k), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(cur.g + (to.g - from.g) * k), 0, 255),
-                (byte)Mathf.Clamp(Mathf.RoundToInt(cur.b + (to.b - from.b) * k), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.r + (float)((to.r - from.r) * k))), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.g + (float)((to.g - from.g) * k))), 0, 255),
+                (byte)Mathf.Clamp(Mathf.RoundToInt((float)(cur.b + (float)((to.b - from.b) * k))), 0, 255),
                 cur.a);
     }
 }

@@ -165,7 +165,7 @@ namespace Iroca {
                             if (zone.mode == SelectionMode.ColorPick
                                 && (pm == null || pm->QuantMay)
                                 && TryQuantSmoothedColor(originalPixels, x, y, w, h, zone.tolerance, out Color qc)) {
-                                Color.RGBToHSV(qc, out float qh, out float qs, out float qv);
+                                FloatOps.RgbToHsv(qc, out float qh, out float qs, out float qv);
                                 matcher.GetMatchScoresPrecomputedHSV(qh, qs, qv, qc, x, y, w, h,
                                     out s, out hPot, out mc);
                             } else if (pm != null) {
@@ -294,7 +294,7 @@ namespace Iroca {
                     }
                     ApplyConnectedComponentMask(strength, matchConf, originalPixels, w, h, seedX, seedY,
                         hsv, zone.shadowValueFloor, zone.partSatCeiling,
-                        ffHueBand, sampH, sampS * ColorZone.HueReliableSatFrac,
+                        ffHueBand, sampH, (float)(sampS * ColorZone.HueReliableSatFrac),
                         anchorX, anchorY, cancellationToken);
                     _sub.Mark(SpFfComponents);
                     debug?.RecordStage(zone.id, DebugStages.FloodFill, ToManaged(strength, len), w, h);
@@ -325,7 +325,7 @@ namespace Iroca {
                 ppMinX = cachedBox.MinX; ppMinY = cachedBox.MinY;
                 ppMaxX = cachedBox.MaxX; ppMaxY = cachedBox.MaxY;
             } else {
-                int ppBlurRadius = edgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt(edgeFeather * GaussianRadiusPerSigma) : 0;
+                int ppBlurRadius = edgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt((float)(edgeFeather * GaussianRadiusPerSigma)) : 0;
                 int ppMargin = holeFillPasses + Mathf.Max(0, antiAliasCleanup) + ppBlurRadius + 2;
                 hasPostBox = TryComputeStrengthBBox(strength, w, h, 0f,
                     out ppMinX, out ppMinY, out ppMaxX, out ppMaxY, cancellationToken);
@@ -362,8 +362,8 @@ namespace Iroca {
             //     広げると主サンプルが拒む縁の別色まで通す。数が増えず悪化の幅の方が大きいので採らない。
             // ハイライトの段(帯成長・閉領域)は内部サンプルが主サンプルの色相 ±0.06 の中で、緩和マッチで差が出ないので試していない。
             float relaxedChromaConf = Mathf.Min(
-                Mathf.Clamp01((sampS - zone.chromaThreshold) / ColorZone.ChromaConfidenceSpan),
-                Mathf.Clamp01((sampV - ColorZone.HueValueConfLo) / ColorZone.HueValueConfSpan));
+                Mathf.Clamp01((float)((float)(sampS - zone.chromaThreshold) / ColorZone.ChromaConfidenceSpan)),
+                Mathf.Clamp01((float)((float)(sampV - ColorZone.HueValueConfLo) / ColorZone.HueValueConfSpan)));
             float rgSampR = zone.sampleColor.r, rgSampG = zone.sampleColor.g, rgSampB = zone.sampleColor.b;
             // 緩和マッチ(穴埋めの許可判定と境界回復が同じ引数で呼ぶ)は色だけで決まるので、
             // 色の表があれば色ごとに 1 回だけ求めて両方で使う(ビット単位で同じ)。色の数の長さ(ノイズの多い 4K で
@@ -381,7 +381,7 @@ namespace Iroca {
                                 rH[k], rS[k], rV[k], sampH, sampS, sampV,
                                 tol, zone.edgeSoftness, zone.valueWeight,
                                 zone.satDistWeight, relaxedSatMin,
-                                hop.r / 255f, hop.g / 255f, hop.b / 255f,
+                                (float)(hop.r / 255f), (float)(hop.g / 255f), (float)(hop.b / 255f),
                                 rgSampR, rgSampG, rgSampB, relaxedChromaConf, zone.chromaThreshold,
                                 zone.chromaCeiling, zone.matchCutoff);
                         }
@@ -405,7 +405,7 @@ namespace Iroca {
                 // 素材の色が境目をまたぐ所でノイズで落ちた穴を埋めるため。境界回復は余白なしのまま
                 // (囲まれていない画素は広げない)。余白 0 なら許可は境界回復と同じ表を使う。
                 float fillTol = zone.holeFillMargin > 0f
-                    ? zone.tolerance * (1f + zone.holeFillMargin) : zone.tolerance;
+                    ? (float)(zone.tolerance * (float)(1f + zone.holeFillMargin)) : zone.tolerance;
                 float* palFill = palRelaxed;
                 if (palRelaxed != null && fillTol != zone.tolerance) {
                     palFill = zb.PalFill = RelaxedPalette(fillTol);
@@ -431,7 +431,7 @@ namespace Iroca {
                                 pixH[HsvSlot(pixIdx, i)], pixS[HsvSlot(pixIdx, i)], pixV[HsvSlot(pixIdx, i)], sampH, sampS, sampV,
                                 fillTol, zone.edgeSoftness, zone.valueWeight,
                                 zone.satDistWeight, relaxedSatMin,
-                                hop.r / 255f, hop.g / 255f, hop.b / 255f,
+                                (float)(hop.r / 255f), (float)(hop.g / 255f), (float)(hop.b / 255f),
                                 rgSampR, rgSampG, rgSampB, relaxedChromaConf, zone.chromaThreshold,
                                 zone.chromaCeiling, zone.matchCutoff) > 0f;
                         }

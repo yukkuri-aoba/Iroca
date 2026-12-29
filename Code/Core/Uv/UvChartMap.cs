@@ -26,14 +26,14 @@ namespace Iroca {
         /// 強調が同じ式を使う(式はここだけ)。
         /// </summary>
         public static Vector2 Tile(Vector2 uv, Vector2 scale, Vector2 offset) =>
-            new Vector2(uv.x * scale.x + offset.x, uv.y * scale.y + offset.y);
+            new Vector2((float)(uv.x * scale.x) + offset.x, (float)(uv.y * scale.y) + offset.y);
 
         /// <summary>このメッシュの Tiling / Offset を掛けた、テクスチャ上の UV。</summary>
-        public Vector2 Tile(Vector2 uv) => new Vector2(uv.x * scale.x + offset.x, uv.y * scale.y + offset.y);
+        public Vector2 Tile(Vector2 uv) => new Vector2((float)(uv.x * scale.x) + offset.x, (float)(uv.y * scale.y) + offset.y);
 
         /// <summary>このメッシュの Tiling / Offset を掛けた、w×h の画像の画素の座標(下原点)。</summary>
         public Vector2 TileToPixel(Vector2 uv, int w, int h) =>
-            new Vector2((uv.x * scale.x + offset.x) * w, (uv.y * scale.y + offset.y) * h);
+            new Vector2((float)((float)(uv.x * scale.x) + offset.x) * w, (float)((float)(uv.y * scale.y) + offset.y) * h);
     }
 
     /// <summary>
@@ -341,7 +341,7 @@ namespace Iroca {
         /// 島の輪郭(MeshPartController.ComputeIslandOutline)が共有する。
         /// </summary>
         internal static long UvKey(Vector2 p) {
-            long x = (long)Mathf.Round(p.x * UvQuant), y = (long)Mathf.Round(p.y * UvQuant);
+            long x = (long)Mathf.Round((float)(p.x * UvQuant)), y = (long)Mathf.Round((float)(p.y * UvQuant));
             return x * UvKeyStride + y;
         }
 
@@ -372,23 +372,23 @@ namespace Iroca {
         /// </summary>
         private static void RasterizeTriangle<T>(T* raster, int w, int h, Vector2 p0, Vector2 p1, Vector2 p2, T id)
             where T : unmanaged {
-            float area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+            float area = (float)((float)((float)(p1.x - p0.x) * (float)(p2.y - p0.y)) - (float)((float)(p1.y - p0.y) * (float)(p2.x - p0.x)));
             if (area == 0f || float.IsNaN(area)) {
                 return;
             }
             float sign = area > 0f ? 1f : -1f;
-            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(p0.x, Mathf.Min(p1.x, p2.x)) - 0.5f));
-            int x1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(p0.x, Mathf.Max(p1.x, p2.x)) - 0.5f));
-            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(p0.y, Mathf.Min(p1.y, p2.y)) - 0.5f));
-            int y1 = Mathf.Min(h - 1, Mathf.CeilToInt(Mathf.Max(p0.y, Mathf.Max(p1.y, p2.y)) - 0.5f));
+            int x0 = Mathf.Max(0, Mathf.FloorToInt((float)(Mathf.Min(p0.x, Mathf.Min(p1.x, p2.x)) - 0.5f)));
+            int x1 = Mathf.Min(w - 1, Mathf.CeilToInt((float)(Mathf.Max(p0.x, Mathf.Max(p1.x, p2.x)) - 0.5f)));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt((float)(Mathf.Min(p0.y, Mathf.Min(p1.y, p2.y)) - 0.5f)));
+            int y1 = Mathf.Min(h - 1, Mathf.CeilToInt((float)(Mathf.Max(p0.y, Mathf.Max(p1.y, p2.y)) - 0.5f)));
             for (int y = y0; y <= y1; y++) {
-                float py = y + 0.5f;
+                float py = (float)(y + 0.5f);
                 int row = y * w;
                 for (int x = x0; x <= x1; x++) {
-                    float px = x + 0.5f;
-                    float e0 = ((p1.x - p0.x) * (py - p0.y) - (p1.y - p0.y) * (px - p0.x)) * sign;
-                    float e1 = ((p2.x - p1.x) * (py - p1.y) - (p2.y - p1.y) * (px - p1.x)) * sign;
-                    float e2 = ((p0.x - p2.x) * (py - p2.y) - (p0.y - p2.y) * (px - p2.x)) * sign;
+                    float px = (float)(x + 0.5f);
+                    float e0 = (float)((float)((float)((float)(p1.x - p0.x) * (float)(py - p0.y)) - (float)((float)(p1.y - p0.y) * (float)(px - p0.x))) * sign);
+                    float e1 = (float)((float)((float)((float)(p2.x - p1.x) * (float)(py - p1.y)) - (float)((float)(p2.y - p1.y) * (float)(px - p1.x))) * sign);
+                    float e2 = (float)((float)((float)((float)(p0.x - p2.x) * (float)(py - p2.y)) - (float)((float)(p0.y - p2.y) * (float)(px - p2.x))) * sign);
                     if (e0 >= 0f && e1 >= 0f && e2 >= 0f) {
                         raster[row + x] = id;
                     }

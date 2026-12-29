@@ -298,7 +298,7 @@ namespace Iroca
                 System.Threading.Interlocked.Add(ref outline, rowOutline);
                 System.Threading.Interlocked.Add(ref smooth, rowSmooth);
             });
-            return outline > 0 && smooth >= MajorityShare * outline;
+            return outline > 0 && smooth >= (float)(MajorityShare * outline);
         }
 
         // 塊・辺を並列に見るとき、1 スレッドが 1 回に受け持つ数。
@@ -572,7 +572,7 @@ namespace Iroca
                 }
                 System.Threading.Interlocked.Add(ref same, count);
             });
-            return same > MajorityShare * clear ? fill : NoColor;
+            return same > (float)(MajorityShare * clear) ? fill : NoColor;
         }
 
         // どの色(PackRgb は 0 以上)とも違う値。
@@ -1045,13 +1045,36 @@ namespace Iroca
         {
             t = 0f;
             residual = float.MaxValue;
-            float dr = ar - br, dg = ag - bg, db = ab - bb;
+            float dr = (float)(ar - br), dg = (float)(ag - bg), db = (float)(ab - bb);
             if (Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) < MixtureEndsMin) return false;
-            t = ((p.r - br) * dr + (p.g - bg) * dg + (p.b - bb) * db) / (dr * dr + dg * dg + db * db);
+            t = (float)((float)((float)((float)((float)(p.r - br) * dr) + (float)((float)(p.g - bg) * dg)) + (float)((float)(p.b - bb) * db)) / (float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db)));
             t = t < 0f ? 0f : t > 1f ? 1f : t;
-            residual = Math.Max(Math.Abs(p.r - (br + t * dr)),
-                Math.Max(Math.Abs(p.g - (bg + t * dg)), Math.Abs(p.b - (bb + t * db))));
+            residual = Math.Max(Math.Abs((float)(p.r - (float)(br + (float)(t * dr)))),
+                Math.Max(Math.Abs((float)(p.g - (float)(bg + (float)(t * dg)))), Math.Abs((float)(p.b - (float)(bb + (float)(t * db))))));
             return residual <= MixtureResidualMax;
+        }
+
+        /// <summary>
+        /// 画素の色どうしの <see cref="OnMixtureSegment(Color32,float,float,float,float,float,float,out float,out float)"/>。色の差と内積は整数のまま足す(float が誤差なく
+        /// 持てる大きさなので、答えは同じ)。float に丸めるのは割り算からあとだけ。
+        /// </summary>
+        internal static bool OnMixtureSegment(Color32 p, Color32 a, Color32 b, out float t, out float residual) {
+            t = 0f;
+            residual = float.MaxValue;
+            int dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b;
+            if (Math.Max(Math.Abs(dr), Math.Max(Math.Abs(dg), Math.Abs(db))) < MixtureEndsMin) {
+                return false;
+            }
+            float share = (float)((float)((p.r - b.r) * dr + (p.g - b.g) * dg + (p.b - b.b) * db) / (float)(dr * dr + dg * dg + db * db));
+            share = share < 0f ? 0f : share > 1f ? 1f : share;
+            float r = Math.Abs((float)(p.r - (float)(b.r + (float)(share * dr))));
+            float g = Math.Abs((float)(p.g - (float)(b.g + (float)(share * dg))));
+            float bl = Math.Abs((float)(p.b - (float)(b.b + (float)(share * db))));
+            float worst = r > g ? r : g;
+            worst = worst > bl ? worst : bl;
+            t = share;
+            residual = worst;
+            return worst <= MixtureResidualMax;
         }
 
         private static bool TryMixture(Color32* px, int* labels, int w, int h, int x, int y, out int label, out int partner, out byte coverage)
@@ -1100,7 +1123,7 @@ namespace Iroca
                 for (int b = a + 1; b < count; b++)
                 {
                     Color32 cb = px[candIndex[b]];
-                    if (!OnMixtureSegment(p, ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, out float t, out float res)) continue;
+                    if (!OnMixtureSegment(p, ca, cb, out float t, out float res)) continue;
                     if (res < bestResidual)
                     {
                         bestResidual = res;
@@ -1113,8 +1136,8 @@ namespace Iroca
             if (bestResidual > MixtureResidualMax) return false;
             label = bestT >= MajorityShare ? bestA : bestB;
             partner = bestT >= MajorityShare ? bestB : bestA;
-            float cover = Math.Max(bestT, 1f - bestT);
-            coverage = (byte)Math.Max(MixCoverageMin, Math.Min(255, (int)(cover * 255f + 0.5f)));
+            float cover = Math.Max(bestT, (float)(1f - bestT));
+            coverage = (byte)Math.Max(MixCoverageMin, Math.Min(255, (int)(float)((float)(cover * 255f) + 0.5f)));
             return true;
         }
 

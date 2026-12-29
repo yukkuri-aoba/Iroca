@@ -70,8 +70,8 @@ namespace Iroca {
         // 画素の t(素材の色度の向きの成分)と明るさ m。解析のどこでも同じ式で求め、作業の配列には持たない(e = m − ρ·t)。
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static float PaleT(Color32 c, float uR, float uG, float uB, out float m) {
-            m = (c.r + c.g + c.b) * (1f / 3f);
-            return (c.r - m) * uR + (c.g - m) * uG + (c.b - m) * uB;
+            m = (float)((c.r + c.g + c.b) * (1f / 3f));
+            return (float)((float)((float)((float)(c.r - m) * uR) + (float)((float)(c.g - m) * uG)) + (float)((float)(c.b - m) * uB));
         }
 
         /// <summary>
@@ -112,18 +112,18 @@ namespace Iroca {
             Color zoneMaterial, bool* includedPx, bool* maskExcluded,
             int bbMinX, int bbMinY, int bbMaxX, int bbMaxY, CancellationToken ct) {
             var res = new PaleGroundResult();
-            float fR = Mathf.Round(zoneMaterial.r * 255f), fG = Mathf.Round(zoneMaterial.g * 255f), fB = Mathf.Round(zoneMaterial.b * 255f);
-            float fM = (fR + fG + fB) * (1f / 3f);
-            float cfR = fR - fM, cfG = fG - fM, cfB = fB - fM;
-            float tF = Mathf.Sqrt(cfR * cfR + cfG * cfG + cfB * cfB);
+            float fR = Mathf.Round((float)(zoneMaterial.r * 255f)), fG = Mathf.Round((float)(zoneMaterial.g * 255f)), fB = Mathf.Round((float)(zoneMaterial.b * 255f));
+            float fM = (float)((float)((float)(fR + fG) + fB) * (1f / 3f));
+            float cfR = (float)(fR - fM), cfG = (float)(fG - fM), cfB = (float)(fB - fM);
+            float tF = Mathf.Sqrt((float)((float)((float)(cfR * cfR) + (float)(cfG * cfG)) + (float)(cfB * cfB)));
             if (tF < MixMinChroma || bbMaxX < 0) {
                 return res;
             }
-            float uR = cfR / tF, uG = cfG / tF, uB = cfB / tF;
-            float rho = fM / tF;
+            float uR = (float)(cfR / tF), uG = (float)(cfG / tF), uB = (float)(cfB / tF);
+            float rho = (float)(fM / tF);
             int rmax = PaleRmax(w, h);
-            float edgeTh = PaleEdgeSpan * tF;   // a の幅を t の幅に直す
-            float seedMin = (fM + 255f) * 0.5f;
+            float edgeTh = (float)(PaleEdgeSpan * tF);   // a の幅を t の幅に直す
+            float seedMin = (float)((float)(fM + 255f) * 0.5f);
             var po = CoreParallelism.Options(ct);
 
             // 範囲 W = 選択の矩形 ± (Rmax + 1)(種の 3×3 まで)。
@@ -198,7 +198,7 @@ namespace Iroca {
                             float t = PaleT(c, uR, uG, uB, out float m);
                             // 素材より明るい画素だけ。t ≤ 0 も候補に入れる(割合の式が t について連続なので、
                             // 地とみなされて元の色のまま残る)。
-                            if (m > fM && t < MixAlphaPure * tF) {
+                            if (m > fM && t < (float)(MixAlphaPure * tF)) {
                                 int lx = x - wx0;
                                 flag[liRow + lx] = PaleTgt;
                                 tileRow[lx / PaleTile] = 0;   // 同じタイルへ何本のスレッドが書いても同じ値
@@ -354,7 +354,7 @@ namespace Iroca {
                                 for (int i = la + ch * chunkLen; i < i1; i++) {
                                     int li = q[i];
                                     int sd = so[li];
-                                    float passE = passK * seedE[sd];
+                                    float passE = (float)(passK * seedE[sd]);
                                     int ly = li / wW, lx = li - ly * wW;
                                     int ny1 = Mathf.Min(wH - 1, ly + 1), nx0 = Mathf.Max(0, lx - 1), nx1 = Mathf.Min(wW - 1, lx + 1);
                                     // 名乗りは seedOf の負の値で持つ(−1 = 未着・名乗りなし、−2 − i = 並びの i が名乗り)。
@@ -382,7 +382,7 @@ namespace Iroca {
                                                 continue;
                                             }
                                             float te = PaleT(px[(wy0 + ny) * w + wx0 + nx], uR, uG, uB, out float me);
-                                            if (me - rho * te < passE) {
+                                            if ((float)(me - (float)(rho * te)) < passE) {
                                                 continue;
                                             }
                                             if (mayStop) {
@@ -536,16 +536,16 @@ namespace Iroca {
                                 continue;   // 波が着かなかった
                             }
                             float tp = PaleT(px[y * w + wx0 + lx], uR, uG, uB, out float mp);
-                            float ep = mp - rho * tp;
+                            float ep = (float)(mp - (float)(rho * tp));
                             int x = wx0 + lx;
                             int i = y * w + x;
                             float tB = sT[sd], eB = sE[sd];
                             int d = dist[li];
-                            float oneMinusA = Mathf.Clamp01(ep / eB);
+                            float oneMinusA = Mathf.Clamp01((float)(ep / eB));
                             // 素材の色みの分 = t_p − 地が持ち込む色み (1−α)·t_B⁺。色みが 1 階調に満たない画素は 0〜1 の間を
                             // つなぎ、t_p ≤ 0 は地のまま(κ = 0)。t_p ≥ 1 階調では κ = 1 − (1−α)·t_B⁺ / t_p。
-                            float kappa = Mathf.Max(0f, tp - oneMinusA * Mathf.Max(0f, tB)) / Mathf.Max(tp, PaleTintFloor);
-                            float kp = kappa + (1f - kappa) * Mathf.Clamp01((float)d / rmax);
+                            float kappa = (float)(Mathf.Max(0f, (float)(tp - (float)(oneMinusA * Mathf.Max(0f, tB)))) / Mathf.Max(tp, PaleTintFloor));
+                            float kp = (float)(kappa + (float)((float)(1f - kappa) * Mathf.Clamp01((float)((float)d / rmax))));
                             if (!(kp < PaleTakeBelow)) {
                                 continue;
                             }
@@ -561,7 +561,7 @@ namespace Iroca {
                                 // 元の塗りの強さ = 合成が使う値(確かな選択でも 1 に丸めない。丸めると元より強く塗る)。
                                 float s0 = maHere >= MixAsMaterial ? 1f : Mathf.Min(1f, strength[i]);
                                 chunk.Add(new MixPaint {
-                                    Index = i, Alpha = MixSelfBase + s0 * kp, Kind = MixPaintSelf,
+                                    Index = i, Alpha = MixSelfBase + (float)(s0 * kp), Kind = MixPaintSelf,
                                 });
                                 if (x < rMinX) {
                                     rMinX = x;
@@ -715,7 +715,7 @@ namespace Iroca {
             }
             Color32* px = c.Px;
             Color32 p = px[i];
-            if ((p.r + p.g + p.b) * (1f / 3f) < c.SeedMin) {
+            if ((float)((p.r + p.g + p.b) * (1f / 3f)) < c.SeedMin) {
                 return false;
             }
             int ny0 = Mathf.Max(0, y - 1), ny1 = Mathf.Min(h - 1, y + 1);
@@ -747,14 +747,14 @@ namespace Iroca {
                         continue;
                     }
                     float t = PaleT(q, uR, uG, uB, out float m);
-                    st += t;
-                    se += m - rho * t;
+                    st = (float)(st + t);
+                    se = (float)(se + (float)(m - (float)(rho * t)));
                     n++;
                 }
             }
             // n ≥ 1(真ん中の画素は使える)。
-            se /= n;
-            st = st / n;
+            se = (float)(se / n);
+            st = (float)(st / n);
             if (!(se > 0f)) {
                 return false;
             }
@@ -812,7 +812,7 @@ namespace Iroca {
                     }
                 }
             }
-            bool e = hi - lo >= c.EdgeTh;
+            bool e = (float)(hi - lo) >= c.EdgeTh;
             c.Flag[li] = (byte)(f | PaleEdgeKnown | (e ? PaleEdge : 0));
             return e;
         }
@@ -846,7 +846,7 @@ namespace Iroca {
                         continue;
                     }
                     float t = PaleT(p, c.UR, c.UG, c.UB, out float m);
-                    float e = m - c.Rho * t;
+                    float e = (float)(m - (float)(c.Rho * t));
                     if (t < tLo) {
                         tLo = t;
                     }
@@ -862,13 +862,13 @@ namespace Iroca {
                 }
             }
             if (!known) {
-                bool edge = tHi - tLo >= c.EdgeTh;
+                bool edge = (float)(tHi - tLo) >= c.EdgeTh;
                 c.Flag[li] = (byte)(f | PaleEdgeKnown | (edge ? PaleEdge : 0));
                 if (edge) {
                     return true;
                 }
             }
-            return eHi - eLo >= PaleEdgeSpan * eB;
+            return (float)(eHi - eLo) >= (float)(PaleEdgeSpan * eB);
         }
 
         /// <summary>素材そのもの(A の出発点)か: 不透明・確かな選択・t ≥ MixAlphaPure·t_F。印は書かない。</summary>

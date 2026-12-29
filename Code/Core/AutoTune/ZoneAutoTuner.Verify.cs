@@ -208,16 +208,16 @@ namespace Iroca {
             // 数えるのは塗る選択で増える分なので、明るさの下限も塗る選択と同じ(relaxVFloor: true。HlBandVFloor)。
             // 連結性(コア連結 BFS)は模擬しない=候補は全て加算される上界。境界 AA が常に
             // 橋になるため実運用でもほぼ全候補へ到達し、上界と実際の差は小さい。
-            Color.RGBToHSV(zone.sampleColor, out float bSH, out float bSS, out float bSV);
+            FloatOps.RgbToHsv(zone.sampleColor, out float bSH, out float bSS, out float bSV);
             bool bandActive = zone.highlightBandExpand && bSS >= PixelProcessor.HlBandMinSampleSat;
             float sR = zone.sampleColor.r, sG = zone.sampleColor.g, sB = zone.sampleColor.b;
-            float dR = 1f - sR, dG = 1f - sG, dB = 1f - sB;   // sample → 白 方向
-            float dsq = dR * dR + dG * dG + dB * dB;
+            float dR = (float)(1f - sR), dG = (float)(1f - sG), dB = (float)(1f - sB);   // sample → 白 方向
+            float dsq = (float)((float)((float)(dR * dR) + (float)(dG * dG)) + (float)(dB * dB));
             if (dsq < 1e-6f) {
                 bandActive = false;
             }
             float hueCap = ColorZone.HighlightHueCap(result.tolerance);
-            float bandSatFloor = bSS * PixelProcessor.HlBandMinSatFrac;
+            float bandSatFloor = (float)(bSS * PixelProcessor.HlBandMinSatFrac);
 
             var evl = GridMaskLookup.Build(evidence, evW, evH, w, h, hsv.stride, hsv.gw, hsv.gh);   // 証拠が無ければ null
             // 色ごとの記録(HlMemo): 選ばれる / 選ばれないがハイライト系の経路で加わり得る / どちらでもない。
@@ -265,7 +265,7 @@ namespace Iroca {
             baseOut.tolerance = sim.tolerance;
             baseOut.sel = selGrid;
             baseOut.count = baseSel;
-            if (baseSel >= MinNearSampleCount && hlOnly > baseSel * HighlightGrowthMaxFrac) {
+            if (baseSel >= MinNearSampleCount && hlOnly > (float)(baseSel * HighlightGrowthMaxFrac)) {
                 result.highlightRecovery = false;
             }
         }
@@ -346,20 +346,20 @@ namespace Iroca {
             if (selWo0 < MinNearSampleCount) {
                 return;                    // 基礎選択が小さすぎる
             }
-            if (forgivenOnly <= selWo0 * BrightForgiveMaxFrac) {
+            if (forgivenOnly <= (float)(selWo0 * BrightForgiveMaxFrac)) {
                 return;     // 免除は正常範囲
             }
 
             // 免除経由の巻き込みが過剰 → tolerance を段階的に下げ、証拠被覆率を守れる範囲で
             // 免除超過が閾値内に収まる最初の(=最大の) tolerance を採る。
             foreach (float frac in TolShrinkSteps) {
-                float t = Mathf.Max(derived * frac, ForeignLowFloor);
+                float t = Mathf.Max((float)(derived * frac), ForeignLowFloor);
                 Eval(t, out int selW, out int selWo, out int evCov);
-                if (evCov < evCov0 * EvidenceKeepFrac) {
+                if (evCov < (float)(evCov0 * EvidenceKeepFrac)) {
                     break;              // これ以上はパーツを削る
                 }
                 if (selWo >= MinNearSampleCount
-                    && (selW - selWo) <= selWo * BrightForgiveMaxFrac) {
+                    && (selW - selWo) <= (float)(selWo * BrightForgiveMaxFrac)) {
                     result.tolerance = t;
                     return;
                 }
@@ -410,11 +410,11 @@ namespace Iroca {
             sim.highlightRecovery = false; // 基底マッチのみ測る(ハイライト系は成長テスト側の管轄)
             var matcher = SimMatcher(sim);
 
-            Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
-            float satSigFloor = sS * ChromaClusterSatFrac;
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out float sS, out float sV);
+            float satSigFloor = (float)(sS * ChromaClusterSatFrac);
             // ツヤとして許す V 上限 = トーン連結域の上端 + 余白。連結域が明端まで届いている
             // パーツ(素直な連続シェーディング)では 1.0 超になり実質無制限。
-            float sheenVMax = (vConnHiBin + 1 + SheenVConnMarginBins) / (float)AutoToneValueBins;
+            float sheenVMax = (float)((vConnHiBin + 1 + SheenVConnMarginBins) / (float)AutoToneValueBins);
 
             // ── 基礎選択(導出 tolerance)のビットマスク ──
             // 先の検証が同じ tolerance で数えていればそれを使う(読むだけ)。
@@ -462,7 +462,7 @@ namespace Iroca {
             int nSteps = 0;
             var stepTol = new float[3];   // 段の数の上限(上の確かめ)
             for (int j = 0; j < SheenTolGrowSteps.Length; j++) {
-                float t = Mathf.Min(derived * SheenTolGrowSteps[j], ChromaTolMax);
+                float t = Mathf.Min((float)(derived * SheenTolGrowSteps[j]), ChromaTolMax);
                 stepTol[nSteps++] = t;
                 if (t >= ChromaTolMax) {
                     break;
@@ -482,9 +482,9 @@ namespace Iroca {
                     if (k < 0) {
                         return;
                     }
-                    float hd = Mathf.Abs(p.h - sH);
+                    float hd = Mathf.Abs((float)(p.h - sH));
                     if (hd > 0.5f) {
-                        hd = 1f - hd;
+                        hd = (float)(1f - hd);
                     }
                     bool sig = p.v > sV && p.v < sheenVMax
                         && hd < ColorZone.ForgivenessHueGate && p.s >= satSigFloor;
@@ -521,10 +521,10 @@ namespace Iroca {
                     CountSteps();
                 }
                 int added = addedAt[j], sig = sigAt[j];
-                if (added > baseCount * SheenGrowMaxAddedFrac) {
+                if (added > (float)(baseCount * SheenGrowMaxAddedFrac)) {
                     break; // 面積超過(単調)→打ち切り
                 }
-                if (added >= SheenMinAddedCount && sig >= added * SheenSigMinFrac) {
+                if (added >= SheenMinAddedCount && sig >= (float)(added * SheenSigMinFrac)) {
                     accepted = t; // このステップの累積追加集合はツヤとして合格
                 }
                 if (t >= ChromaTolMax) {
@@ -548,7 +548,7 @@ namespace Iroca {
                 if (!InNearWindow(HueDistance(pH, sm.h), pS, pV, sm.s, sm.v)) {
                     continue;
                 }
-                if (pS < sm.s * ChromaClusterSatFrac) {
+                if (pS < (float)(sm.s * ChromaClusterSatFrac)) {
                     continue;
                 }
                 return true;

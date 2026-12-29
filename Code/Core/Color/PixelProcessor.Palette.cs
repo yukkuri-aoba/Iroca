@@ -24,7 +24,7 @@ namespace Iroca {
         private sealed class ColorPalette {
             internal int Count;
             internal Color32* Colors;    // 番号 → 色(ヒープの外。_colorsMem が持つ)
-            // 画素 → 番号(長さ len)と、番号 → Color.RGBToHSV((Color)色) の結果(長さ Count ずつ)。
+            // 画素 → 番号(長さ len)と、番号 → FloatOps.RgbToHsv((Color)色) の結果(長さ Count ずつ)。
             // どちらも Mono のヒープの外に置く(番号の表は 8K で 256MB。管理配列だと、表を捨てても縮まない
             // Mono のヒープにその分が残っていた)。最後の参照が外れたときに解放する。
             internal int* Index;
@@ -97,7 +97,7 @@ namespace Iroca {
                             for (int k = k0; k < k1; k++) {
                                 OkLab.RgbToOklab(colors[k].r, colors[k].g, colors[k].b, out float L, out float a, out float b);
                                 l[k] = L;
-                                c[k] = Mathf.Sqrt(a * a + b * b);
+                                c[k] = Mathf.Sqrt((float)((float)(a * a) + (float)(b * b)));
                             }
                         });
                         OkL = l;
@@ -207,7 +207,7 @@ namespace Iroca {
             /// <summary>画素(y * w + x)→ 色の番号。Dispose するまで読める。</summary>
             internal readonly int* Index;
             /// <summary>
-            /// 番号 → Color.RGBToHSV((Color)色) の H・S・V(長さ <see cref="Count"/> ずつ)。Dispose するまで読める。値は色だけで決まり、
+            /// 番号 → FloatOps.RgbToHsv((Color)色) の H・S・V(長さ <see cref="Count"/> ずつ)。Dispose するまで読める。値は色だけで決まり、
             /// 同じ色を画素ごとに RGBToHSV へ渡した値とビット単位で同じ(<see cref="ColorPalette"/>)。
             /// </summary>
             internal readonly float* H, S, V;
@@ -400,7 +400,7 @@ namespace Iroca {
                 float* hh = (float*)hsvMem.Ptr, ss = hh + count, vv = ss + count;
                 ForEachPaletteChunk(count, po, (k0, k1) => {
                     for (int k = k0; k < k1; k++) {
-                        Color.RGBToHSV((Color)colors[k], out hh[k], out ss[k], out vv[k]);
+                        FloatOps.RgbToHsv((Color)colors[k], out hh[k], out ss[k], out vv[k]);
                     }
                 });
 

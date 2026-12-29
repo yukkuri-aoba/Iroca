@@ -37,7 +37,7 @@ namespace Iroca {
             bool some = false, other = false;
             for (int u = 1; u <= units; u++) {
                 int r = ground[u];
-                if (r == 0 || palette.ColorOfRegion[r] < 0 || table[r].Area < RegionMap.MajorityShare * area[u] || glints[r] || (_background != null && _background[r])) {
+                if (r == 0 || palette.ColorOfRegion[r] < 0 || table[r].Area < (float)(RegionMap.MajorityShare * area[u]) || glints[r] || (_background != null && _background[r])) {
                     ground[u] = 0;
                     continue;
                 }
@@ -92,7 +92,7 @@ namespace Iroca {
             }
             for (int r = 1; r < selected.Length; r++) {
                 int u = unit[r], t = turn[u];
-                if (t == 0 || selected[r] == t > 0 || (t < 0 && beside[u] > RegionMap.MajorityShare * contact[u])) {
+                if (t == 0 || selected[r] == t > 0 || (t < 0 && beside[u] > (float)(RegionMap.MajorityShare * contact[u]))) {
                     continue;
                 }
                 selected[r] = t > 0;

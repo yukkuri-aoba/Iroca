@@ -86,7 +86,7 @@ namespace Iroca {
                 // 起点: 安定度がいちばん高い候補から stabilityTie 以内の候補のうち、大きい方(同じならスコアの高い方)。
                 int start = -1;
                 for (int c = 1; c < 4; c++) {
-                    if (masks[c] == null || stability[c] < maxStability - stabilityTie) {
+                    if (masks[c] == null || stability[c] < (float)(maxStability - stabilityTie)) {
                         continue;
                     }
                     if (start < 0 || count[c] > count[start] || (count[c] == count[start] && scores[c] > scores[start])) {
@@ -253,9 +253,9 @@ namespace Iroca {
 
         // OkLab の色の升の番号(範囲の外は端の升へ寄せる)。
         static int ColorBin(float L, float a, float b, int nL, int nAb) {
-            int l = Mathf.Clamp((int)(L / ByColorBinStep), 0, nL - 1);
-            int ia = Mathf.Clamp((int)((a + ByColorAbRange) / ByColorBinStep), 0, nAb - 1);
-            int ib = Mathf.Clamp((int)((b + ByColorAbRange) / ByColorBinStep), 0, nAb - 1);
+            int l = Mathf.Clamp((int)(float)(L / ByColorBinStep), 0, nL - 1);
+            int ia = Mathf.Clamp((int)(float)((float)(a + ByColorAbRange) / ByColorBinStep), 0, nAb - 1);
+            int ib = Mathf.Clamp((int)(float)((float)(b + ByColorAbRange) / ByColorBinStep), 0, nAb - 1);
             return (l * nAb + ia) * nAb + ib;
         }
     }

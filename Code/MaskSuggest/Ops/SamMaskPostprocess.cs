@@ -128,8 +128,8 @@ namespace Iroca {
         static void MeasureChannels(float[] logits, int texW, int texH, out float[] area, out float[] stability) {
             SamImageOps.GetResizedSize(texW, texH, out int newW, out int newH);
             // 低解像度空間での有効域(パディング除去相当)。1024→256 は 1/4。
-            float lw = newW * (LowRes / (float)SamImageOps.InputSize);
-            float lh = newH * (LowRes / (float)SamImageOps.InputSize);
+            float lw = (float)(newW * (LowRes / (float)SamImageOps.InputSize));
+            float lh = (float)(newH * (LowRes / (float)SamImageOps.InputSize));
             int lwCeil = Mathf.Min(LowRes, Mathf.CeilToInt(lw));
             int lhCeil = Mathf.Min(LowRes, Mathf.CeilToInt(lh));
 
@@ -153,7 +153,7 @@ namespace Iroca {
                         }
                     }
                 }
-                area[c] = count / (lw * lh);
+                area[c] = count / (float)(lw * lh);
                 stability[c] = lo > 0 ? hi / (float)lo : 0f;
             }
         }
@@ -345,7 +345,7 @@ namespace Iroca {
             float scale1 = LowRes / (float)S;
             var x0s = new int[S]; var x1s = new int[S]; var fxs = new float[S];
             for (int x = 0; x < S; x++) {
-                float sx = (x + 0.5f) * scale1 - 0.5f;
+                float sx = (float)((float)((float)(x + 0.5f) * scale1) - 0.5f);
                 if (sx < 0f) {
                     sx = 0f;
                 }
@@ -356,10 +356,10 @@ namespace Iroca {
                 x0s[x] = x0; x1s[x] = Mathf.Min(x0 + 1, LowRes - 1); fxs[x] = sx - x0;
             }
             // 有効領域から元テクスチャ寸法への補間の添字。
-            float scaleX = newW / (float)texW, scaleY = newH / (float)texH;
+            float scaleX = (float)(newW / (float)texW), scaleY = (float)(newH / (float)texH);
             var cx0 = new int[texW]; var cx1 = new int[texW]; var cfx = new float[texW];
             for (int x = 0; x < texW; x++) {
-                float sx = (x + 0.5f) * scaleX - 0.5f;
+                float sx = (float)((float)((float)(x + 0.5f) * scaleX) - 0.5f);
                 if (sx < 0f) {
                     sx = 0f;
                 }
@@ -371,7 +371,7 @@ namespace Iroca {
             }
             var cy0 = new int[texH]; var cy1 = new int[texH];
             for (int y = 0; y < texH; y++) {
-                float sy = (y + 0.5f) * scaleY - 0.5f;
+                float sy = (float)((float)((float)(y + 0.5f) * scaleY) - 0.5f);
                 if (sy < 0f) {
                     sy = 0f;
                 }
@@ -421,7 +421,7 @@ namespace Iroca {
             if (anyT) {
                 int cx0C = ex0, cx1C = ex1;   // ラムダ用の写し
                 Parallel.For(ey0, ey1 + 1, po, y => {
-                    float sy = (y + 0.5f) * scale1 - 0.5f;
+                    float sy = (float)((float)((float)(y + 0.5f) * scale1) - 0.5f);
                     if (sy < 0f) {
                         sy = 0f;
                     }
@@ -429,12 +429,12 @@ namespace Iroca {
                         sy = LowRes - 1;
                     }
                     int y0 = (int)sy; int y1 = Mathf.Min(y0 + 1, LowRes - 1);
-                    float fy = sy - y0;
+                    float fy = (float)(sy - y0);
                     int r0 = cOff + y0 * LowRes, r1 = cOff + y1 * LowRes, dr = y * S;
                     for (int x = cx0C; x <= cx1C; x++) {
-                        float a = logits[r0 + x0s[x]] + (logits[r0 + x1s[x]] - logits[r0 + x0s[x]]) * fxs[x];
-                        float b = logits[r1 + x0s[x]] + (logits[r1 + x1s[x]] - logits[r1 + x0s[x]]) * fxs[x];
-                        up[dr + x] = a + (b - a) * fy;
+                        float a = (float)(logits[r0 + x0s[x]] + (float)((float)(logits[r0 + x1s[x]] - logits[r0 + x0s[x]]) * fxs[x]));
+                        float b = (float)(logits[r1 + x0s[x]] + (float)((float)(logits[r1 + x1s[x]] - logits[r1 + x0s[x]]) * fxs[x]));
+                        up[dr + x] = a + (float)((float)(b - a) * fy);
                     }
                 });
             }
@@ -450,7 +450,7 @@ namespace Iroca {
                         new System.Span<bool>(mask + dstRow, texW).Clear();
                         return;
                     }
-                    float sy = (y + 0.5f) * scaleY - 0.5f;
+                    float sy = (float)((float)((float)(y + 0.5f) * scaleY) - 0.5f);
                     if (sy < 0f) {
                         sy = 0f;
                     }
@@ -458,7 +458,7 @@ namespace Iroca {
                         sy = newH - 1;
                     }
                     int y0 = (int)sy; int y1 = Mathf.Min(y0 + 1, newH - 1);
-                    float fy = sy - y0;
+                    float fy = (float)(sy - y0);
                     int r0 = y0 * S, r1 = y1 * S;
                     if (ttx0 > 0) {
                         new System.Span<bool>(mask + dstRow, ttx0).Clear();
@@ -467,9 +467,9 @@ namespace Iroca {
                         new System.Span<bool>(mask + dstRow + ttx1 + 1, texW - 1 - ttx1).Clear();
                     }
                     for (int x = ttx0; x <= ttx1; x++) {
-                        float a = up[r0 + cx0[x]] + (up[r0 + cx1[x]] - up[r0 + cx0[x]]) * cfx[x];
-                        float b = up[r1 + cx0[x]] + (up[r1 + cx1[x]] - up[r1 + cx0[x]]) * cfx[x];
-                        mask[dstRow + x] = (a + (b - a) * fy) > 0f;
+                        float a = (float)(up[r0 + cx0[x]] + (float)((float)(up[r0 + cx1[x]] - up[r0 + cx0[x]]) * cfx[x]));
+                        float b = (float)(up[r1 + cx0[x]] + (float)((float)(up[r1 + cx1[x]] - up[r1 + cx0[x]]) * cfx[x]));
+                        mask[dstRow + x] = (float)(a + (float)((float)(b - a) * fy)) > 0f;
                     }
                 });
             } catch {

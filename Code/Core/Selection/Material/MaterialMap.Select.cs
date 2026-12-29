@@ -71,7 +71,7 @@ namespace Iroca {
         /// </summary>
         internal bool[] SelectedRegions(ColorZone zone, int w, int h, ref Unwidened unwidened, MaterialTrace trace = null) {
             bool[] clicked = unwidened != null ? unwidened.Clicked : ClickedMaterials(zone, w, h);
-            bool[] extra = zone.tolerance > ToleranceStandard ? LadderExtra(clicked, zone.tolerance / ToleranceStandard) : null;
+            bool[] extra = zone.tolerance > ToleranceStandard ? LadderExtra(clicked, (float)(zone.tolerance / ToleranceStandard)) : null;
             if (unwidened == null || !extra.AsSpan().SequenceEqual(unwidened.Extra)) {
                 unwidened = SelectUnwidened(zone, w, h, clicked, extra, trace);
             }
@@ -84,7 +84,7 @@ namespace Iroca {
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
             } else if (zone.tolerance < ToleranceStandard) {
                 unwidened.Parts ??= MeasureParts(unwidened, zone, ClickedRegions(zone, w, h));
-                NarrowByParts(selected, unwidened.Parts, zone.tolerance / ToleranceStandard, trace);
+                NarrowByParts(selected, unwidened.Parts, (float)(zone.tolerance / ToleranceStandard), trace);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {

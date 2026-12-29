@@ -26,7 +26,7 @@ namespace Iroca {
             // (4096² で d=12 / reach=50 / strandHalf=10)。
             int d = BandHalfWidth(sizeW, sizeH);
             int reach = FringeReach(sizeW, sizeH, d);
-            int strandHalf = Mathf.Max(2, Mathf.RoundToInt(maxDim / 410f));
+            int strandHalf = Mathf.Max(2, Mathf.RoundToInt((float)(maxDim / 410f)));
             float thr2 = FringeColorThresh * FringeColorThresh;
 
             // 画像全体の大きさの作業配列(距離 2 本・フラグ 3 本、4K で計 112MB)は作業配列のプールから借りる

@@ -28,7 +28,7 @@ namespace Iroca {
         /// 絶対床 <see cref="HighlightSaturationMax"/> とサンプル比例床の大きい方を採る。
         /// </summary>
         internal static float HighlightSaturationCeiling(float sampleS)
-            => Mathf.Max(HighlightSaturationMax, sampleS * HighlightSaturationMaxSampleFrac);
+            => Mathf.Max(HighlightSaturationMax, (float)(sampleS * HighlightSaturationMaxSampleFrac));
 
         // 彩度ガード: 源色が高彩度なときだけ作動し、対象ピクセルの彩度が
         // 「源色 S × FractionScale × saturationGuard」を下回ったら hard reject する。
@@ -166,7 +166,7 @@ namespace Iroca {
         internal static bool IsGrayModeSample(float sS, float sV, float chromaThreshold)
             => sS <= chromaThreshold
                || (sS < AchromaSampleSatMax
-                   && sS <= Mathf.Lerp(GrayModeBaseChromaThreshold, chromaThreshold, Mathf.Clamp01(sV / GrayModeChromaConfidenceRamp)));
+                   && sS <= FloatOps.Lerp(GrayModeBaseChromaThreshold, chromaThreshold, Mathf.Clamp01((float)(sV / GrayModeChromaConfidenceRamp))));
 
         /// <summary>
         /// 彩度天井(グレーモード専用)。ゾーンの chromaCeiling が正ならそれを、0(自動)なら
@@ -175,7 +175,7 @@ namespace Iroca {
         /// 使う(片方だけ上書きが効くと、主経路で落とした別素材を穴埋めが復元してしまう)。
         /// </summary>
         internal static float EffectiveChromaCeiling(float sS, float chromaCeiling)
-            => chromaCeiling > 0f ? chromaCeiling : Mathf.Max(sS * ChromaCeilSampleFrac, ChromaCeilAbs);
+            => chromaCeiling > 0f ? chromaCeiling : Mathf.Max((float)(sS * ChromaCeilSampleFrac), ChromaCeilAbs);
 
         /// <summary>
         /// グレーモードの彩度整合ゲート(微 tint サンプルより著しく中性寄りの画素への距離加算)。
@@ -187,10 +187,10 @@ namespace Iroca {
             if (sS <= ChromaGateActivateSat) {
                 return 0f;
             }
-            float gateWeight = Mathf.Clamp01(sV / GrayModeDarkSampleValue);
-            float satFloor = Mathf.Min(sS * ChromaGateFloorFrac, ChromaGateFloorCap);
-            float shortfall = Mathf.Clamp01((satFloor - pS) / Mathf.Max(satFloor, 1e-4f));
-            return shortfall * ChromaGatePenalty * toleranceScale * gateWeight;
+            float gateWeight = Mathf.Clamp01((float)(sV / GrayModeDarkSampleValue));
+            float satFloor = Mathf.Min((float)(sS * ChromaGateFloorFrac), ChromaGateFloorCap);
+            float shortfall = Mathf.Clamp01((float)((float)(satFloor - pS) / Mathf.Max(satFloor, 1e-4f)));
+            return (float)((float)((float)(shortfall * ChromaGatePenalty) * toleranceScale) * gateWeight);
         }
 
         /// <summary>
@@ -308,7 +308,7 @@ namespace Iroca {
 
                 // ホットループから追い出したゾーン定数(式は MatchOneSample のインライン計算と同一)。
                 // softRange 確定後に計算する必要があるのでここに置く。
-                aaSoftRange = Mathf.Max(softRange, _cTolerance * AchromaEdgeSoftness);
+                aaSoftRange = Mathf.Max(softRange, (float)(_cTolerance * AchromaEdgeSoftness));
                 aaHardRange = _cTolerance - aaSoftRange;
                 chromaThresholdFloor = Mathf.Max(0.01f, chromaThreshold);
             }
@@ -319,37 +319,37 @@ namespace Iroca {
             private SampleCache BuildSampleCache(Color c) {
                 SampleCache sc;
                 sc.color = c;
-                Color.RGBToHSV(c, out sc.sH, out sc.sS, out sc.sV);
+                FloatOps.RgbToHsv(c, out sc.sH, out sc.sS, out sc.sV);
 
                 // 彩度ガード床: 源色が高彩度なときだけ正値になる。
                 // 既定 saturationGuard=0 では常に 0（=機能無効）で従来動作と完全互換。
                 sc.saturationGuardFloor = (saturationGuard > 0f && sc.sS >= SaturationGuardActiveSourceSat)
-                    ? sc.sS * SaturationGuardFractionScale * saturationGuard
+                    ? (float)(sc.sS * SaturationGuardFractionScale) * saturationGuard
                     : 0f;
 
-                sc.satMin = Mathf.Max(0.02f, sc.sS * saturationStrictness);
-                sc.satRamp = Mathf.Max(0.08f, sc.sS * satRampScale);
+                sc.satMin = Mathf.Max(0.02f, (float)(sc.sS * saturationStrictness));
+                sc.satRamp = Mathf.Max(0.08f, (float)(sc.sS * satRampScale));
 
-                float currentChromaHi = chromaThreshold + ChromaConfidenceSpan;
-                float baseChromaConf = Mathf.Clamp01((sc.sS - chromaThreshold) / ((currentChromaHi) - chromaThreshold));
+                float currentChromaHi = (float)(chromaThreshold + ChromaConfidenceSpan);
+                float baseChromaConf = Mathf.Clamp01((float)((float)(sc.sS - chromaThreshold) / (float)((currentChromaHi) - chromaThreshold)));
                 // 暗すぎる色（黒）は彩度データが高くても色相（Hue）の計算がノイズで暴れるため信用しない
-                float valueConf = Mathf.Clamp01((sc.sV - HueValueConfLo) / HueValueConfSpan); // Vが0.05(非常に暗い)〜0.20の範囲で減衰
+                float valueConf = Mathf.Clamp01((float)((float)(sc.sV - HueValueConfLo) / HueValueConfSpan)); // Vが0.05(非常に暗い)〜0.20の範囲で減衰
                 sc.chromaConfidence = Mathf.Min(baseChromaConf, valueConf);
 
                 // ── ホットループから追い出したサンプル定数(式・演算順は MatchOneSample と同一) ──
                 sc.isGrayMode = IsGrayModeSample(sc.sS, sc.sV, chromaThreshold);
                 sc.isDarkGray = sc.sV < GrayModeDarkSampleValue;
-                sc.darknessFactor = Mathf.Clamp01((GrayModeDarkSampleValue - sc.sV) / GrayModeDarkSampleValue);
+                sc.darknessFactor = Mathf.Clamp01((float)((float)(GrayModeDarkSampleValue - sc.sV) / GrayModeDarkSampleValue));
                 sc.grayGateActive = sc.sS > ChromaGateActivateSat;
-                sc.grayGateWeight = Mathf.Clamp01(sc.sV / GrayModeDarkSampleValue);
-                sc.graySatFloor = Mathf.Min(sc.sS * ChromaGateFloorFrac, ChromaGateFloorCap);
+                sc.grayGateWeight = Mathf.Clamp01((float)(sc.sV / GrayModeDarkSampleValue));
+                sc.graySatFloor = Mathf.Min((float)(sc.sS * ChromaGateFloorFrac), ChromaGateFloorCap);
                 sc.graySatFloorDen = Mathf.Max(sc.graySatFloor, 1e-4f);
                 sc.shadowVThreshold = sc.sV * ShadowValueThresholdFrac;
                 sc.shadowRangeDen = sc.sV * ForgivenessRangeFrac;
-                sc.brightThreshold = sc.sV + (1f - sc.sV) * HighlightValueHeadroomFrac;
-                sc.brightRangeDen = Mathf.Max(0.01f, (1f - sc.sV) * ForgivenessRangeFrac);
+                sc.brightThreshold = sc.sV + (float)((float)(1f - sc.sV) * HighlightValueHeadroomFrac);
+                sc.brightRangeDen = Mathf.Max(0.01f, (float)((float)(1f - sc.sV) * ForgivenessRangeFrac));
                 sc.hueTrusted = baseChromaConf >= 1f;
-                sc.brightHueGatePerSat = ForgivenessHueGate / Mathf.Max(0.0001f, sc.sS * HighlightSaturationMaxSampleFrac);
+                sc.brightHueGatePerSat = ForgivenessHueGate / Mathf.Max(0.0001f, (float)(sc.sS * HighlightSaturationMaxSampleFrac));
                 return sc;
             }
 
@@ -501,10 +501,10 @@ namespace Iroca {
                 // (判定は BuildSampleCache で確定済み。同じ Lerp+Clamp01 を毎画素回していた)
                 if (sc.isGrayMode) {
                     // グレー抽出モード：HueやSatを完全に無視し、純粋なRGBの近さのみで判定する
-                    float dr = pixelColor.r - sc.color.r;
-                    float dg = pixelColor.g - sc.color.g;
-                    float db = pixelColor.b - sc.color.b;
-                    float rgbDist = Mathf.Sqrt(dr * dr + dg * dg + db * db) * InvSqrt3;
+                    float dr = (float)(pixelColor.r - sc.color.r);
+                    float dg = (float)(pixelColor.g - sc.color.g);
+                    float db = (float)(pixelColor.b - sc.color.b);
+                    float rgbDist = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * InvSqrt3);
 
                     // 暗いサンプル（黒〜暗グレー）の明るい側許容:
                     // 黒いファブリックは表面の凹凸・照明により中間グレーのハイライトを持つが同じマテリアル。
@@ -514,13 +514,13 @@ namespace Iroca {
                     // 距離に足した罰(理由の記録が「罰が無ければ許容の内だったか」を見るのに読む)。
                     float lumPenalty = 0f, neutralPenalty = 0f;
                     if (sc.isDarkGray) {
-                        effectiveDist = Mathf.Lerp(rgbDist, pS, sc.darknessFactor);
+                        effectiveDist = FloatOps.Lerp(rgbDist, pS, sc.darknessFactor);
                         // 輝度盲対策: pS へ寄せると輝度差を捨て純白(pS=0)まで距離0でマッチする。
                         // ヘッドルームを超えて明るい画素に輝度超過ペナルティを加え、白装飾/UV 背景を弾く。
                         // 中間グレーハイライト(V ≲ sV+headroom)は超過0で無罰=recall 維持。
-                        float lumExcess = Mathf.Max(0f, (pV - sc.sV) - GrayHighlightHeadroom);
-                        lumPenalty = lumExcess * GrayLumExcessWeight;
-                        effectiveDist += lumPenalty;
+                        float lumExcess = Mathf.Max(0f, (float)((float)(pV - sc.sV) - GrayHighlightHeadroom));
+                        lumPenalty = (float)(lumExcess * GrayLumExcessWeight);
+                        effectiveDist = (float)(effectiveDist + lumPenalty);
                     }
 
                     // 彩度整合ゲート: サンプルが微小な tint を持つ(sS>ActivateSat)ときのみ作動。
@@ -535,9 +535,9 @@ namespace Iroca {
                     // キャッシュから読む)。乗算の結合順は元のまま保つ。非作動時は元コードが 0f を
                     // 加算していただけなので、分岐で飛ばしても値は同じ。
                     if (sc.grayGateActive) {
-                        float shortfall = Mathf.Clamp01((sc.graySatFloor - pS) / sc.graySatFloorDen);
-                        neutralPenalty = shortfall * ChromaGatePenalty * _cTolerance * sc.grayGateWeight;
-                        effectiveDist += neutralPenalty;
+                        float shortfall = Mathf.Clamp01((float)((float)(sc.graySatFloor - pS) / sc.graySatFloorDen));
+                        neutralPenalty = (float)((float)((float)(shortfall * ChromaGatePenalty) * _cTolerance) * sc.grayGateWeight);
+                        effectiveDist = (float)(effectiveDist + neutralPenalty);
                     }
 
                     // 彩度天井(高彩度の別素材排除)は主経路では距離加算しない。
@@ -560,7 +560,7 @@ namespace Iroca {
                     }
                     // FF コア判定用: グレーモードの色一致確信度(中性ペナルティ込み effectiveDist を使う)。
                     if (strength > 0f) {
-                        matchConf = Mathf.Clamp01(1f - effectiveDist / CoreMatchDistance);
+                        matchConf = Mathf.Clamp01((float)(1f - (float)(effectiveDist / CoreMatchDistance)));
                     }
                     if (reason != null) {
                         *reason = (byte)ExplainGray(effectiveDist, lumPenalty, neutralPenalty, beyondCutoff, matchConf);
@@ -572,34 +572,34 @@ namespace Iroca {
                     // pS>=HighlightSaturationMax 棄却と同じ趣旨(無彩サンプルには意味ある sample hue が
                     // 無いので彩度ゲートのみ)。
                     if (!beyondCutoff && highlightRecovery && pV > HighlightValueMin && pS < HighlightSaturationMax) {
-                        float vDist = Mathf.Abs(pV - sc.sV);
+                        float vDist = Mathf.Abs((float)(pV - sc.sV));
                         highlightPotential = CalculateEdgeStrength(vDist, hardRange, softRange);
                     }
                     return;
                 }
 
-                float satConfidence = Mathf.Clamp01((pS - sc.satMin) / sc.satRamp);
+                float satConfidence = Mathf.Clamp01((float)((float)(pS - sc.satMin) / sc.satRamp));
                 float satConfidenceBase = satConfidence;    // 暗部・明部の免除を足す前(理由の記録が読む)
                 float hDist = CalculateHueDistance(pH, sc.sH);
-                float sRatio = (sc.sS > 0.01f) ? Mathf.Clamp01(pS / sc.sS) : 1f;
+                float sRatio = (sc.sS > 0.01f) ? Mathf.Clamp01((float)(pS / sc.sS)) : 1f;
 
                 // 無彩色領域でのHueのバタつきを緩和する
                 float maxSat = Mathf.Max(pS, sc.sS);
-                float hueRelevance = Mathf.Clamp01(maxSat / chromaThresholdFloor);
-                float effectiveHDist = hDist * hueRelevance;
+                float hueRelevance = Mathf.Clamp01((float)(maxSat / chromaThresholdFloor));
+                float effectiveHDist = (float)(hDist * hueRelevance);
 
                 // 同系色・暗部のシャドウ許容（暗い影の部分は彩度や明度が落ちるが、同じ色として拾う）
                 if (pV < sc.shadowVThreshold && effectiveHDist < ForgivenessHueGate) {
-                    float darkForgiveness = Mathf.Clamp01((sc.shadowVThreshold - pV) / sc.shadowRangeDen);
+                    float darkForgiveness = Mathf.Clamp01((float)((float)(sc.shadowVThreshold - pV) / sc.shadowRangeDen));
 
                     // 1. 色相(Hue)が離れているほど免除を弱くする（ノイズによる無関係な色の巻き込み防止）
-                    float hueFactor = 1f - (effectiveHDist / ForgivenessHueGate);
-                    darkForgiveness *= hueFactor;
+                    float hueFactor = (float)(1f - (float)(effectiveHDist / ForgivenessHueGate));
+                    darkForgiveness = (float)(darkForgiveness * hueFactor);
 
                     // 2. サンプルが有彩色の場合、対象の彩度が低すぎる(グレー/黒に近い)と免除を減衰
                     if (sc.sS > chromaThreshold) {
-                        float satFactor = Mathf.Clamp01(pS / Mathf.Max(0.01f, shadowForgivenessSatMin));
-                        darkForgiveness *= satFactor;
+                        float satFactor = Mathf.Clamp01((float)(pS / Mathf.Max(0.01f, shadowForgivenessSatMin)));
+                        darkForgiveness = (float)(darkForgiveness * satFactor);
                     }
 
                     // 暗いほど、本来の彩度ゲート（satMin）を無視して拾いやすくする
@@ -634,34 +634,34 @@ namespace Iroca {
                                     && (pS >= ChromaGateActivateSat || !sc.hueTrusted)
                                     && effectiveHDist < ForgivenessHueGate
                                     && (simWideBrightHueGate || !sc.hueTrusted
-                                        || effectiveHDist < Mathf.Max(hlHueCap, pS * sc.brightHueGatePerSat));
+                                        || effectiveHDist < Mathf.Max(hlHueCap, (float)(pS * sc.brightHueGatePerSat)));
                 if (brightActive) {
                     // 明度の伸び量を上方ヘッドルーム (1 - sV) で正規化。
                     // 閾値 sV + (1-sV)*0.25 は暗側 sV*0.75（25% デッドマージン）の鏡像。
-                    brightForgiveness = Mathf.Clamp01((pV - sc.brightThreshold) / sc.brightRangeDen);
+                    brightForgiveness = Mathf.Clamp01((float)((float)(pV - sc.brightThreshold) / sc.brightRangeDen));
 
                     // 色相が離れているほど免除を弱くする（暗側と同形・無関係色の巻き込み防止）
-                    float hueFactor = 1f - (effectiveHDist / ForgivenessHueGate);
-                    brightForgiveness *= hueFactor;
+                    float hueFactor = (float)(1f - (float)(effectiveHDist / ForgivenessHueGate));
+                    brightForgiveness = (float)(brightForgiveness * hueFactor);
 
                     satConfidence = Mathf.Max(satConfidence, brightForgiveness);
                 }
                 // reason を渡すと、距離が許容の外のときに効いた項(色相・彩度・明るさ・RGB)をここで仮に書く。
                 float dist = CalculateHybridDistance(in sc, pixelColor, pS, pV, effectiveHDist, sRatio,
                                                      brightActive, brightForgiveness, reason);
-                float gate = Mathf.Lerp(1f, satConfidence, sc.chromaConfidence);
+                float gate = FloatOps.Lerp(1f, satConfidence, sc.chromaConfidence);
 
-                strength = CalculateEdgeStrength(dist, hardRange, softRange) * gate;
+                strength = (float)(CalculateEdgeStrength(dist, hardRange, softRange) * gate);
                 // FF コア判定用: 有彩モードの色一致確信度。strength は彩度ゲートを掛けるため色の近さを
                 // 表さない。dist(実マッチ距離)を「確信できる地色」の固定半径 CoreMatchDistance で正規化。
                 bool paleCut = false;
                 if (strength > 0f) {
-                    matchConf = Mathf.Clamp01(1f - dist / CoreMatchDistance);
+                    matchConf = Mathf.Clamp01((float)(1f - (float)(dist / CoreMatchDistance)));
                     // 明部の免除が無ければ選ばれない淡い画素は、確信できる芯にしない(強さはそのまま。paleForgivenNotCore)。
-                    if (paleForgivenNotCore && brightForgiveness > 0f && pS < sc.sS * HueReliableSatFrac) {
-                        float distPlain = dist / Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness);
-                        float gatePlain = Mathf.Lerp(1f, satConfidencePlain, sc.chromaConfidence);
-                        if (CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain <= 0f) {
+                    if (paleForgivenNotCore && brightForgiveness > 0f && pS < (float)(sc.sS * HueReliableSatFrac)) {
+                        float distPlain = (float)(dist / FloatOps.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness));
+                        float gatePlain = FloatOps.Lerp(1f, satConfidencePlain, sc.chromaConfidence);
+                        if ((float)(CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain) <= 0f) {
                             matchConf = 0f;
                             paleCut = true;
                         }
@@ -678,8 +678,8 @@ namespace Iroca {
             }
 
             private float CalculateHueDistance(float pixelH, float sampleH) {
-                float hDist = Mathf.Abs(pixelH - sampleH);
-                return hDist > 0.5f ? 1f - hDist : hDist;
+                float hDist = Mathf.Abs((float)(pixelH - sampleH));
+                return hDist > 0.5f ? (float)(1f - hDist) : hDist;
             }
 
             // brightActive / brightForgiveness は呼び出し側(MatchOneSample)が算出済みの値を渡す。
@@ -688,18 +688,18 @@ namespace Iroca {
             // 最も大きいものを書く(距離が許容の外のときの理由。MatchOneSample が選ばれた・彩度の確信度で落ちたときは上書きする)。
             private unsafe float CalculateHybridDistance(in SampleCache sc, Color pixelColor, float pS, float pV, float hDist, float sRatio,
                                                   bool brightActive, float brightForgiveness, byte* reason) {
-                float sDist = Mathf.Abs(pS - sc.sS);
-                float vDist = Mathf.Abs(pV - sc.sV);
-                float hsvDist = hDist + sDist * satDistWeight + vDist * valueWeight * (1f - sRatio);
+                float sDist = Mathf.Abs((float)(pS - sc.sS));
+                float vDist = Mathf.Abs((float)(pV - sc.sV));
+                float hsvDist = (float)((float)(hDist + (float)(sDist * satDistWeight)) + (float)((float)(vDist * valueWeight) * (float)(1f - sRatio)));
 
-                float dr = pixelColor.r - sc.color.r;
-                float dg = pixelColor.g - sc.color.g;
-                float db = pixelColor.b - sc.color.b;
+                float dr = (float)(pixelColor.r - sc.color.r);
+                float dg = (float)(pixelColor.g - sc.color.g);
+                float db = (float)(pixelColor.b - sc.color.b);
 
                 // 距離の近似として平方根を残すが、共通して使うことで計算量を抑制できる
-                float rgbDist = Mathf.Sqrt(dr * dr + dg * dg + db * db) * InvSqrt3;
+                float rgbDist = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * InvSqrt3);
 
-                float finalDist = Mathf.Lerp(rgbDist, hsvDist, sc.chromaConfidence);
+                float finalDist = FloatOps.Lerp(rgbDist, hsvDist, sc.chromaConfidence);
 
                 // シャドウ（暗い色）の距離許容は廃止。距離短縮(dist*=Lerp(1,0.3,df))は、同色相だが彩度の
                 // 低い near-black の別マテリアル(S≈0.40/V≈0.09 程度の暗い布地など)を tolerance 内へ逆送し
@@ -712,15 +712,15 @@ namespace Iroca {
                 // サンプルより明るく同色相なら、低彩度化したハイライト芯でも同素材として
                 // 距離を免除する。免除の上限は BrightDistanceForgivenessMin（最大 70% 短縮。廃止したシャドウ側と同じ値）。
                 if (brightActive) {
-                    finalDist *= Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness);
+                    finalDist = (float)(finalDist * FloatOps.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness));
                 }
 
                 if (reason != null) {
                     float cc = sc.chromaConfidence;
-                    float termHue = hDist * cc;
-                    float termSat = sDist * satDistWeight * cc;
-                    float termVal = vDist * valueWeight * (1f - sRatio) * cc;
-                    float termRgb = rgbDist * (1f - cc);
+                    float termHue = (float)(hDist * cc);
+                    float termSat = (float)((float)(sDist * satDistWeight) * cc);
+                    float termVal = (float)((float)((float)(vDist * valueWeight) * (float)(1f - sRatio)) * cc);
+                    float termRgb = (float)(rgbDist * (float)(1f - cc));
                     MatchReason far = MatchReason.HueFar;
                     float top = termHue;
                     if (termSat > top) {
@@ -751,11 +751,11 @@ namespace Iroca {
                     return matchConf > 0f ? MatchReason.GrayMatch : MatchReason.MatchNotCore;
                 }
                 if (neutralPenalty > 0f
-                    && CalculateEdgeStrength(effectiveDist - neutralPenalty, aaHardRange, aaSoftRange) > 0f) {
+                    && CalculateEdgeStrength((float)(effectiveDist - neutralPenalty), aaHardRange, aaSoftRange) > 0f) {
                     return MatchReason.GrayNeutralPenalty;
                 }
                 if (lumPenalty > 0f
-                    && CalculateEdgeStrength(effectiveDist - neutralPenalty - lumPenalty, aaHardRange, aaSoftRange) > 0f) {
+                    && CalculateEdgeStrength((float)((float)(effectiveDist - neutralPenalty) - lumPenalty), aaHardRange, aaSoftRange) > 0f) {
                     return MatchReason.GrayLumExcess;
                 }
                 return MatchReason.GrayFar;
@@ -777,10 +777,10 @@ namespace Iroca {
                     return MatchReason.PaleNotCore;
                 }
                 float distPlain = brightActive
-                    ? dist / Mathf.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness)
+                    ? (float)(dist / FloatOps.Lerp(1f, BrightDistanceForgivenessMin, brightForgiveness))
                     : dist;
-                float gatePlain = Mathf.Lerp(1f, satConfidenceBase, sc.chromaConfidence);
-                if (CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain <= 0f) {
+                float gatePlain = FloatOps.Lerp(1f, satConfidenceBase, sc.chromaConfidence);
+                if ((float)(CalculateEdgeStrength(distPlain, hardRange, softRange) * gatePlain) <= 0f) {
                     return brightForgiveness > 0f ? MatchReason.BrightForgiven : MatchReason.DarkForgiven;
                 }
                 return matchConf > 0f ? MatchReason.ChromaMatch : MatchReason.MatchNotCore;
@@ -791,20 +791,20 @@ namespace Iroca {
                     return 0f;
                 }
 
-                float relaxedSatConf = Mathf.Clamp01((pS - HighlightRelaxedSatMin) / HighlightRelaxedSatRamp);
+                float relaxedSatConf = Mathf.Clamp01((float)((float)(pS - HighlightRelaxedSatMin) / HighlightRelaxedSatRamp));
                 if (relaxedSatConf <= 0f) {
                     return 0f;
                 }
 
-                float vDist = Mathf.Abs(pV - sc.sV);
-                float highlightDist = hDist + vDist * valueWeight * (1f - sRatio);
+                float vDist = Mathf.Abs((float)(pV - sc.sV));
+                float highlightDist = (float)(hDist + (float)((float)(vDist * valueWeight) * (float)(1f - sRatio)));
 
                 if (highlightDist >= _cTolerance) {
                     return 0f;
                 }
 
                 float hlStrength = CalculateEdgeStrength(highlightDist, hardRange, softRange);
-                return hlStrength * relaxedSatConf;
+                return (float)(hlStrength * relaxedSatConf);
             }
 
             private float CalculateEdgeStrength(float distance, float hRange, float sRange) {
@@ -814,12 +814,12 @@ namespace Iroca {
                 if (sRange < 0.0001f || distance <= hRange) {
                     return 1f;
                 }
-                return 1f - (distance - hRange) / sRange;
+                return (float)(1f - (float)((float)(distance - hRange) / sRange));
             }
 
             private bool IsInRect(int x, int y, int texWidth, int texHeight) {
-                float u = (float)x / texWidth;
-                float v = (float)y / texHeight;
+                float u = (float)((float)x / texWidth);
+                float v = (float)((float)y / texHeight);
                 return uvRect.Contains(new Vector2(u, v));
             }
         }

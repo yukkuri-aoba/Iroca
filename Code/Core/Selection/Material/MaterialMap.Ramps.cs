@@ -119,7 +119,7 @@ namespace Iroca {
                 int a = pairs[k].A, b = pairs[k].B, atA = fill[a]++, atB = fill[b]++;     // 隣の一覧(コンストラクター)と同じ並び
                 double soft = pairs[k].SoftContact;
                 bool crosses = Crosses(k, out int inner, out int outer, out bool fades);
-                if (!fades && (soft < RegionMap.MajorityShare * pairs[k].Contact || !Inside(a) || !Inside(b))) {
+                if (!fades && (soft < (float)(RegionMap.MajorityShare * pairs[k].Contact) || !Inside(a) || !Inside(b))) {
                     continue;
                 }
                 if (crosses) {
@@ -228,26 +228,26 @@ namespace Iroca {
         private bool IsGround(int r) => _background != null && _background[r];
 
         // 2 つの領域の色の差(いちばん離れた成分)。
-        private static float Apart(in RegionInfo a, in RegionInfo b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+        private static float Apart(in RegionInfo a, in RegionInfo b) => Math.Max(Math.Abs((float)(a.R - b.R)), Math.Max(Math.Abs((float)(a.G - b.G)), Math.Abs((float)(a.B - b.B))));
 
         // 余白の地 ground に接する領域 cloth が、地の色から続くグラデーションか(偽なら、地とほとんど同じ色の平らな布)。いちばん離れた色成分で見る:
         // 領域の色の幅が、地から平均の色までより広く(平らな布は、幅が狭い)、平均の色が、地から領域のいちばん遠い色までの半分より先にある(しわのある平らな布は、平均が地の側に寄る)。
         private static bool FadesFrom(in RegionInfo cloth, in RegionInfo ground) {
             float apart = Apart(cloth, ground);
             (int low, int high, _) = Range(cloth, ground);
-            return high - low >= apart && apart >= RegionMap.MajorityShare * Farthest(cloth, ground);
+            return high - low >= apart && apart >= (float)(RegionMap.MajorityShare * Farthest(cloth, ground));
         }
 
         // 余白の地 ground から、領域 cloth のいちばん遠い色までの差(平均の色がいちばん離れた色成分で)。
         private static float Farthest(in RegionInfo cloth, in RegionInfo ground) {
             (int low, int high, float from) = Range(cloth, ground);
-            return Math.Max(Math.Abs(low - from), Math.Abs(high - from));
+            return Math.Max(Math.Abs((float)(low - from)), Math.Abs((float)(high - from)));
         }
 
         // 平均の色が、地 ground からいちばん離れた色成分での、領域 cloth の色の範囲と、地の値。
         private static (int low, int high, float from) Range(in RegionInfo cloth, in RegionInfo ground) {
             float apart = Apart(cloth, ground);
-            (float from, int shift) = apart == Math.Abs(cloth.R - ground.R) ? (ground.R, 0) : apart == Math.Abs(cloth.G - ground.G) ? (ground.G, 8) : (ground.B, 16);
+            (float from, int shift) = apart == Math.Abs((float)(cloth.R - ground.R)) ? (ground.R, 0) : apart == Math.Abs((float)(cloth.G - ground.G)) ? (ground.G, 8) : (ground.B, 16);
             return ((cloth.BoxMin >> shift) & 255, (cloth.BoxMax >> shift) & 255, from);
         }
 
@@ -257,9 +257,9 @@ namespace Iroca {
             RegionInfo* table = _regions.Regions;
             bool moves = width[nb] > 0.0;
             double reach = (moves && !edgeOnly[nb]) || IsGround(nb) ? 1.0 : 0.5;
-            red = reach * (table[nb].R - table[r].R);
-            green = reach * (table[nb].G - table[r].G);
-            blue = reach * (table[nb].B - table[r].B);
+            red = reach * (float)(table[nb].R - table[r].R);
+            green = reach * (float)(table[nb].G - table[r].G);
+            blue = reach * (float)(table[nb].B - table[r].B);
             return moves ? share[nb]
                 : result != null && result.IsOn(nb) && !IsGround(nb) ? result.CellOf(nb).ShareOf(new UnityEngine.Color32((byte)(table[r].R + red), (byte)(table[r].G + green), (byte)(table[r].B + blue), 255))
                 : selected[nb] ? 1.0 : 0.0;
@@ -334,16 +334,16 @@ namespace Iroca {
                 int nb = _neighbors[k];
                 if (open[k] && IsGround(nb) && selected[nb] != selected[r]) {
                     contact += _neighborContact[k];
-                    fromR += _neighborContact[k] * table[nb].R;
-                    fromG += _neighborContact[k] * table[nb].G;
-                    fromB += _neighborContact[k] * table[nb].B;
+                    fromR += (float)(_neighborContact[k] * table[nb].R);
+                    fromG += (float)(_neighborContact[k] * table[nb].G);
+                    fromB += (float)(_neighborContact[k] * table[nb].B);
                 }
             }
             if (!(contact > 0.0)) {
                 return;
             }
             RegionInfo own = table[r], ground = new RegionInfo { R = (float)(fromR / contact), G = (float)(fromG / contact), B = (float)(fromB / contact) };
-            double x = own.R - ground.R, y = own.G - ground.G, z = own.B - ground.B, length = x * x + y * y + z * z, apart = Apart(own, ground);
+            double x = (float)(own.R - ground.R), y = (float)(own.G - ground.G), z = (float)(own.B - ground.B), length = x * x + y * y + z * z, apart = Apart(own, ground);
             if (!(length > 0.0)) {
                 return;
             }

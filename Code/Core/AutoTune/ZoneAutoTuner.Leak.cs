@@ -478,8 +478,8 @@ namespace Iroca {
                         Color32 a = pixels[i], b = pixels[j];
                         OkLab.RgbToOklab(a.r, a.g, a.b, out float aL, out float aa, out float ab);
                         OkLab.RgbToOklab(b.r, b.g, b.b, out float bL, out float ba, out float bb);
-                        float dL = aL - bL, da = aa - ba, db = ab - bb;
-                        if (dL * dL + da * da + db * db < seam2) {
+                        float dL = (float)(aL - bL), da = (float)(aa - ba), db = (float)(ab - bb);
+                        if ((float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db)) < seam2) {
                             seamPairs[c]++;
                         }
                     }
@@ -493,7 +493,7 @@ namespace Iroca {
         /// </summary>
         /// <param name="tuned">導いた値を当てた後のゾーン。</param>
         internal static bool AddsSeamLeakCandidates(ColorZone tuned) {
-            Color.RGBToHSV(tuned.sampleColor, out _, out float s, out float v);
+            FloatOps.RgbToHsv(tuned.sampleColor, out _, out float s, out float v);
             return !ColorZone.IsGrayModeSample(s, v, tuned.chromaThreshold);
         }
 
@@ -688,8 +688,8 @@ namespace Iroca {
                         Color32 a = pixels[i], c = pixels[j];
                         OkLab.RgbToOklab(a.r, a.g, a.b, out float aL, out float aa, out float ab);
                         OkLab.RgbToOklab(c.r, c.g, c.b, out float cL, out float ca, out float cb);
-                        float dL = aL - cL, da = aa - ca, db = ab - cb;
-                        if (dL * dL + da * da + db * db < seam2) {
+                        float dL = (float)(aL - cL), da = (float)(aa - ca), db = (float)(ab - cb);
+                        if ((float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db)) < seam2) {
                             local[4]++;
                         }
                     }

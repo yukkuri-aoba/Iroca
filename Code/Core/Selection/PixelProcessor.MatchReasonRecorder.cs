@@ -68,7 +68,7 @@ namespace Iroca {
                             if (colorPick
                                 && (pm == null || pm->QuantMay)
                                 && TryQuantSmoothedColor(originalPixels, x, y, w, h, tolerance, out Color qc)) {
-                                Color.RGBToHSV(qc, out float qh, out float qs, out float qv);
+                                FloatOps.RgbToHsv(qc, out float qh, out float qs, out float qv);
                                 matcher.GetMatchScoresPrecomputedHSV(qh, qs, qv, qc, x, y, w, h,
                                     out s, out _, out _, &r);
                                 r |= (byte)MatchReason.QuantSmoothedFlag;

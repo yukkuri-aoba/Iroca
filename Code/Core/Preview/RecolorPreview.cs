@@ -322,7 +322,7 @@ namespace Iroca {
                                 any = true;
                             }
                             var c = before[i];
-                            lum += (long)(c.r * 0.299f + c.g * 0.587f + c.b * 0.114f);
+                            lum += (long)(float)((float)((float)(c.r * 0.299f) + (float)(c.g * 0.587f)) + (float)(c.b * 0.114f));
                             n++;
                         }
                     }

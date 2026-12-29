@@ -200,9 +200,9 @@ namespace Iroca {
                                         if (pixS[slot] < hueMinSat) {
                                             nInBand++;   // 色相が不安定 = 反証にしない
                                         } else {
-                                            float hd = Mathf.Abs(pixH[slot] - sampleH);
+                                            float hd = Mathf.Abs((float)(pixH[slot] - sampleH));
                                             if (hd > 0.5f) {
-                                                hd = 1f - hd;
+                                                hd = (float)(1f - hd);
                                             }
                                             if (hd < partHueBand) {
                                                 nInBand++;
@@ -247,9 +247,9 @@ namespace Iroca {
                     }
                     reachesFloor = new bool[compCount];
                     for (int c = 0; c < compCount; c++) {
-                        reachesFloor[c] = (!useValueFloor || reach[c] >= total[c] * ShadowFloorKeepFrac)
-                                       && (!useSatCeil || within[c] >= total[c] * ShadowFloorKeepFrac)
-                                       && (!useHueBand || inBand[c] >= total[c] * PartHueKeepFrac);
+                        reachesFloor[c] = (!useValueFloor || reach[c] >= (float)(total[c] * ShadowFloorKeepFrac))
+                                       && (!useSatCeil || within[c] >= (float)(total[c] * ShadowFloorKeepFrac))
+                                       && (!useHueBand || inBand[c] >= (float)(total[c] * PartHueKeepFrac));
                     }
                     // スポイト位置を含む成分は包絡ゲートで落とさない(上の summary 参照)。
                     if (anchorX >= minX && anchorX <= maxX && anchorY >= minY && anchorY <= maxY) {

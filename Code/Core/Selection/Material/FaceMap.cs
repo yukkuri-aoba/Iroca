@@ -117,7 +117,7 @@ namespace Iroca {
             var mostly = new bool[selected.Length];
             for (int r = 1; r < mostly.Length; r++) {
                 int color = _islandColorOfRegion[r];
-                mostly[r] = color > 0 && of[color] > RegionMap.MajorityShare * all[color];
+                mostly[r] = color > 0 && of[color] > (float)(RegionMap.MajorityShare * all[color]);
             }
             return mostly;
         }
@@ -228,7 +228,7 @@ namespace Iroca {
                 int color = _islandColorOfRegion[r];
                 if (piece[r] > 0) {
                     area[piece[r]] += _regions.Regions[r].Area;
-                    same[piece[r]] += on[color] > RegionMap.MajorityShare * _areaOfIslandColor[color] ? _regions.Regions[r].Area : 0;
+                    same[piece[r]] += on[color] > (float)(RegionMap.MajorityShare * _areaOfIslandColor[color]) ? _regions.Regions[r].Area : 0;
                 }
             }
             // 足す片どうしの境には切れ目ができないので、色の条件を満たす片を全部足したとして数え、切れ目に見合わない片を外す。外れる片が無くなるまで繰り返す(外す順に依らない)。

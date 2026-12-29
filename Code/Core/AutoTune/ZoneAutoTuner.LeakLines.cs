@@ -150,7 +150,7 @@ namespace Iroca {
                     bool on = false;
                     if (p2[i] && !evidence[i] && !selected[i]) {
                         Color c = pixels[i];
-                        Color.RGBToHSV(c, out float ph, out float ps, out float pv);
+                        FloatOps.RgbToHsv(c, out float ph, out float ps, out float pv);
                         matcher.GetMatchScoresPrecomputedHSV(ph, ps, pv, c, gx, gy, w, h, out _, out float pot, out _);
                         on = pot > 0f;
                     }
@@ -296,8 +296,8 @@ namespace Iroca {
         private static float OkLabDist2(Color32 a, Color32 b) {
             OkLab.RgbToOklab(a.r, a.g, a.b, out float aL, out float aa, out float ab);
             OkLab.RgbToOklab(b.r, b.g, b.b, out float bL, out float ba, out float bb);
-            float dL = aL - bL, da = aa - ba, db = ab - bb;
-            return dL * dL + da * da + db * db;
+            float dL = (float)(aL - bL), da = (float)(aa - ba), db = (float)(ab - bb);
+            return (float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db));
         }
 
         /// <summary>

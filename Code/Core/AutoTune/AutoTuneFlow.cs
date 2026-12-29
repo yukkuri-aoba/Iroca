@@ -643,7 +643,7 @@ namespace Iroca {
                 kind = _leak.FinePhase ? AutoTuneAskKind.LeakFine : AutoTuneAskKind.LeakAuto;
             }
             // 点は下原点の画素の位置。UV は画素の中心(ZoneAutoTuner.Leak.cs の冒頭の説明)。
-            float u = (px + 0.5f) / TextureWidth, v = (py + 0.5f) / TextureHeight;
+            float u = (float)((float)(px + 0.5f) / TextureWidth), v = (float)((float)(py + 0.5f) / TextureHeight);
             Ask = new AutoTuneAsk(kind, u, v, k);
             return _current = AutoTuneStep.NeedProposal;
         }

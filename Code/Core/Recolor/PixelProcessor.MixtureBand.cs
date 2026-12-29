@@ -128,11 +128,11 @@ namespace Iroca {
             if (!useDecontamination || zone.mode != SelectionMode.ColorPick || edgeFeather > EdgeFeatherBlurMin) {
                 return false;
             }
-            Color.RGBToHSV(zone.sampleColor, out _, out float sS, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out _, out float sS, out float sV);
             if (ColorZone.IsGrayModeSample(sS, sV, zone.chromaThreshold)) {
                 return false;
             }
-            return ChromaSq(MostChromaticSample(zone)) * (255f * 255f) >= MixMinChroma * MixMinChroma;
+            return (float)(ChromaSq(MostChromaticSample(zone)) * (255f * 255f)) >= MixMinChroma * MixMinChroma;
         }
 
         /// <summary>
@@ -145,11 +145,11 @@ namespace Iroca {
             if (!useDecontamination || zone.mode != SelectionMode.ColorPick || edgeFeather > EdgeFeatherBlurMin) {
                 return false;
             }
-            Color.RGBToHSV(material, out _, out float mS, out float mV);
+            FloatOps.RgbToHsv(material, out _, out float mS, out float mV);
             if (ColorZone.IsGrayModeSample(mS, mV, zone.chromaThreshold)) {
                 return false;
             }
-            return ChromaSq(material) * (255f * 255f) >= MixMinChroma * MixMinChroma;
+            return (float)(ChromaSq(material) * (255f * 255f)) >= MixMinChroma * MixMinChroma;
         }
 
         /// <summary>ゾーンのサンプル(主 + 内部)のうち、色度(RGB − 平均)が最も大きい色。</summary>
@@ -175,9 +175,9 @@ namespace Iroca {
             => (float)((float)((float)(x * x) + (float)(y * y)) + (float)(z * z));
 
         private static float ChromaSq(Color c) {
-            float m = (c.r + c.g + c.b) * (1f / 3f);
-            float r = c.r - m, g = c.g - m, b = c.b - m;
-            return r * r + g * g + b * b;
+            float m = (float)((float)((float)(c.r + c.g) + c.b) * (1f / 3f));
+            float r = (float)(c.r - m), g = (float)(c.g - m), b = (float)(c.b - m);
+            return (float)((float)((float)(r * r) + (float)(g * g)) + (float)(b * b));
         }
 
         /// <summary>
@@ -195,7 +195,7 @@ namespace Iroca {
             alpha = 0f;
             float residAbs2 = MixResidAbs * MixResidAbs;
             float flat2 = MixFlatChroma * MixFlatChroma;
-            float noiseTol = MixNoiseK * noise;
+            float noiseTol = (float)(MixNoiseK * noise);
             // しきい値と比べる色度の大きさ・差・明るさの差は 1 演算ごとに丸める(SqLen3 のコメント)。
             float cp2 = SqLen3(cpR, cpG, cpB);
             float cb2 = SqLen3(cbR, cbG, cbB);
@@ -224,14 +224,14 @@ namespace Iroca {
                         return MixOther;    // 色みでは割合を測れない 2 色の間の、線にも乗らない色
                     }
                 } else {
-                    float a = (qR * dR + qG * dG + qB * dB) / d2;
-                    float eR = qR - a * dR, eG = qG - a * dG, eB = qB - a * dB;
-                    float res2 = eR * eR + eG * eG + eB * eB;
+                    float a = (float)((float)((float)((float)(qR * dR) + (float)(qG * dG)) + (float)(qB * dB)) / d2);
+                    float eR = (float)(qR - (float)(a * dR)), eG = (float)(qG - (float)(a * dG)), eB = (float)(qB - (float)(a * dB));
+                    float res2 = (float)((float)((float)(eR * eR) + (float)(eG * eG)) + (float)(eB * eB));
                     float frac = cb2 <= flat2 ? MixHueFrac : MixResidFrac;
-                    float tol = Mathf.Max(MixResidAbs, frac * Mathf.Sqrt(q2)) + noiseTol;
-                    float lightRes = Mathf.Abs(pm - (a * fm + (1f - a) * bm));
-                    float lightTol = Mathf.Max(MixLightAbs, MixLightFrac * Mathf.Abs(fm - bm));
-                    if (res2 <= tol * tol && lightRes <= lightTol) {
+                    float tol = (float)(Mathf.Max(MixResidAbs, (float)(frac * Mathf.Sqrt(q2))) + noiseTol);
+                    float lightRes = Mathf.Abs((float)(pm - (float)((float)(a * fm) + (float)((float)(1f - a) * bm))));
+                    float lightTol = Mathf.Max(MixLightAbs, (float)(MixLightFrac * Mathf.Abs((float)(fm - bm))));
+                    if (res2 <= (float)(tol * tol) && lightRes <= lightTol) {
                         int k = ClassifyAlpha(a);
                         if (k == MixMixture) {
                             alpha = a;
@@ -241,11 +241,11 @@ namespace Iroca {
                 }
             }
             // 仮説 2: 背景は無彩(明るさは未知)。無彩と混ぜても色相は変わらない。
-            float a1 = (cpR * cfR + cpG * cfG + cpB * cfB) / cf2;
-            float e1R = cpR - a1 * cfR, e1G = cpG - a1 * cfG, e1B = cpB - a1 * cfB;
-            float r1 = e1R * e1R + e1G * e1G + e1B * e1B;
-            float tol1 = Mathf.Max(MixResidAbs, MixHueFrac * Mathf.Sqrt(cp2)) + noiseTol;
-            if (r1 > tol1 * tol1) {
+            float a1 = (float)((float)((float)((float)(cpR * cfR) + (float)(cpG * cfG)) + (float)(cpB * cfB)) / cf2);
+            float e1R = (float)(cpR - (float)(a1 * cfR)), e1G = (float)(cpG - (float)(a1 * cfG)), e1B = (float)(cpB - (float)(a1 * cfB));
+            float r1 = (float)((float)((float)(e1R * e1R) + (float)(e1G * e1G)) + (float)(e1B * e1B));
+            float tol1 = (float)(Mathf.Max(MixResidAbs, (float)(MixHueFrac * Mathf.Sqrt(cp2))) + noiseTol);
+            if (r1 > (float)(tol1 * tol1)) {
                 return MixOther;
             }
             int k1 = ClassifyAlpha(a1);
@@ -257,9 +257,9 @@ namespace Iroca {
                 return MixBackground;
             }
             // 暗黙の無彩の背景 (p − αF)/(1 − α) の明るさが 0..255 に収まるか。収まらない = 素材の濃淡。
-            float rem = pm - a1 * fm;
-            float bn = Mathf.Clamp(rem / (1f - a1), 0f, 255f);
-            if (Mathf.Abs(rem - (1f - a1) * bn) > (byColor ? MixResidAbs : MixLightAbs)) {
+            float rem = (float)(pm - (float)(a1 * fm));
+            float bn = Mathf.Clamp((float)(rem / (float)(1f - a1)), 0f, 255f);
+            if (Mathf.Abs((float)(rem - (float)((float)(1f - a1) * bn))) > (byColor ? MixResidAbs : MixLightAbs)) {
                 return MixMaterial;
             }
             alpha = a1;
@@ -355,7 +355,7 @@ namespace Iroca {
             float sH, float sS, float sV, float sR, float sG, float sB, float dR, float dG, float dB, float dsq,
             float hueCap, float satFloor) {
             Color32 op = px[y * w + x];
-            Color.RGBToHSV(op, out float pH, out float pS, out float pV);
+            FloatOps.RgbToHsv(op, out float pH, out float pS, out float pV);
             // 塗る選択の帯成長と同じ下限(relaxVFloor)で判定する(混色帯は塗る選択でだけ走る)。
             if (!IsHighlightBandCandidate(pH, pS, pV, op, sH, sS, sV, sR, sG, sB, dR, dG, dB, dsq, hueCap, satFloor, true)) {
                 return false;
@@ -450,9 +450,9 @@ namespace Iroca {
                 return;
             }
             MixPaint* items = plan.Items;
-            byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.r * 255f), 0, 255);
-            byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.g * 255f), 0, 255);
-            byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.b * 255f), 0, 255);
+            byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.r * 255f)), 0, 255);
+            byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.g * 255f)), 0, 255);
+            byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.b * 255f)), 0, 255);
             // ゾーンの素材色で塗る画素があるのは、ゾーンの素材色の色度が足りるとき(解析の hasZoneMaterial)だけ。
             bool anyZone = false;
             for (int k = 0; k < count && !anyZone; k++) {
@@ -460,7 +460,7 @@ namespace Iroca {
             }
             var rcL = rc;
             Color32 zTo = anyZone
-                ? RecolorPixel(zRb, zGb, zBb, Mathf.Max(zRb, Mathf.Max(zGb, zBb)) / 255f, 1f, in rcL, regLmid, AchromaFormOffset)
+                ? RecolorPixel(zRb, zGb, zBb, (float)(Mathf.Max(zRb, Mathf.Max(zGb, zBb)) / 255f), 1f, in rcL, regLmid, AchromaFormOffset)
                 : default;
             ForEachPaletteChunk(count, po, (k0, k1) => {
                 for (int k = k0; k < k1; k++) {
@@ -478,13 +478,13 @@ namespace Iroca {
                     }
                     byte fRb = e.FR, fGb = e.FG, fBb = e.FB;
                     Color32 fTo = e.Kind == MixPaintLocal
-                        ? RecolorPixel(fRb, fGb, fBb, Mathf.Max(fRb, Mathf.Max(fGb, fBb)) / 255f, 1f, in rcL, e.Ref != ComponentRef.None ? ComponentRef.Mid[e.Ref] : regLmid, e.Ref != ComponentRef.None ? ComponentRef.Up[e.Ref] : AchromaFormOffset)
+                        ? RecolorPixel(fRb, fGb, fBb, (float)(Mathf.Max(fRb, Mathf.Max(fGb, fBb)) / 255f), 1f, in rcL, e.Ref != ComponentRef.None ? ComponentRef.Mid[e.Ref] : regLmid, e.Ref != ComponentRef.None ? ComponentRef.Up[e.Ref] : AchromaFormOffset)
                         : zTo;
                     float alpha = e.Alpha;
                     mixedPixels[k] = new Color32(
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.r + alpha * (fTo.r - fRb)), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.g + alpha * (fTo.g - fGb)), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(op.b + alpha * (fTo.b - fBb)), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(op.r + (float)(alpha * (fTo.r - fRb)))), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(op.g + (float)(alpha * (fTo.g - fGb)))), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((float)(op.b + (float)(alpha * (fTo.b - fBb)))), 0, 255),
                         op.a);
                 }
             });
@@ -638,10 +638,10 @@ namespace Iroca {
                 float bH = 0f, bS = 0f, bV = 0f, bR = 0f, bG = 0f, bB = 0f, bdR = 0f, bdG = 0f, bdB = 0f, bdsq = 0f;
                 if (bandSampleZone != null) {
                     Color bsc = bandSampleZone.sampleColor;
-                    Color.RGBToHSV(bsc, out bH, out bS, out bV);
+                    FloatOps.RgbToHsv(bsc, out bH, out bS, out bV);
                     bR = bsc.r; bG = bsc.g; bB = bsc.b;
-                    bdR = 1f - bR; bdG = 1f - bG; bdB = 1f - bB;
-                    bdsq = bdR * bdR + bdG * bdG + bdB * bdB;
+                    bdR = (float)(1f - bR); bdG = (float)(1f - bG); bdB = (float)(1f - bB);
+                    bdsq = (float)((float)((float)(bdR * bdR) + (float)(bdG * bdG)) + (float)(bdB * bdB));
                 }
                 bool bandMixture = bandSampleZone != null && bS >= HlBandMinSampleSat && bdsq >= 1e-6f;
                 // 選ばれていない不透明の画素のビット列。範囲 S は下の走査で一緒に立て、S の外の ±R の縁は後で足す。
@@ -662,7 +662,7 @@ namespace Iroca {
                             ws |= bit;
                         }
                         bool isThin = thinL != null && opaque && thin.Is(i)
-                            && (s > 0f || thin.OnMixtureSegment(i, zoneMaterial.r * 255f, zoneMaterial.g * 255f, zoneMaterial.b * 255f));
+                            && (s > 0f || thin.OnMixtureSegment(i, (float)(zoneMaterial.r * 255f), (float)(zoneMaterial.g * 255f), (float)(zoneMaterial.b * 255f)));
                         if (isThin) {
                             wt |= bit;
                         }
@@ -684,7 +684,7 @@ namespace Iroca {
                 });
                 if (bandMixture) {
                     float bHueCap = ColorZone.HighlightHueCap(bandSampleZone.tolerance);
-                    float bSatFloor = bS * HlBandMinSatFrac;
+                    float bSatFloor = (float)(bS * HlBandMinSatFrac);
                     // 範囲 S の外の ±R の縁(境の帯の判定が読む所)。
                     int uy0 = Mathf.Max(0, sy0 - R), uy1 = Mathf.Min(h - 1, sy1 + R);
                     int ux0 = Mathf.Max(0, sx0 - R), ux1 = Mathf.Min(w - 1, sx1 + R);
@@ -764,9 +764,9 @@ namespace Iroca {
                 int minSolidNear = 2 * B + 1;      // 未選択側: 窓 ±B を横切る 1 本の線ぶんの選択済み画素
 
                 // 近くの素材色で説明できない画素で使う素材色(ゾーンの最も鮮やかなサンプル)。再着色後の色は塗り(PaintMixtureBand)で求める。
-                byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.r * 255f), 0, 255);
-                byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.g * 255f), 0, 255);
-                byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt(zoneMaterial.b * 255f), 0, 255);
+                byte zRb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.r * 255f)), 0, 255);
+                byte zGb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.g * 255f)), 0, 255);
+                byte zBb = (byte)Mathf.Clamp(Mathf.RoundToInt((float)(zoneMaterial.b * 255f)), 0, 255);
                 // 整数の和からの平均・色度としきい値と比べる大きさは 1 演算ごとに丸める(SqLen3 のコメント)。
                 float zM = (float)((zRb + zGb + zBb) * (1f / 3f));
                 float zcR = (float)(zRb - zM), zcG = (float)(zGb - zM), zcB = (float)(zBb - zM);
@@ -889,7 +889,7 @@ namespace Iroca {
                                 if (local) {
                                     for (int k = 0; k < setN; k++) {
                                         Color32 o = originalPixels[setIdx[k]];
-                                        lfR += o.r; lfG += o.g; lfB += o.b;
+                                        lfR = (float)(lfR + o.r); lfG = (float)(lfG + o.g); lfB = (float)(lfB + o.b);
                                     }
                                     // 平均・色度・色度の大きさは 1 演算ごとに丸める(SqLen3 のコメント)。
                                     float inv = (float)(1f / setN);
@@ -904,18 +904,18 @@ namespace Iroca {
                                     double vd = 0.0;
                                     for (int k = 0; k < setN; k++) {
                                         Color32 o = originalPixels[setIdx[k]];
-                                        float oM = (o.r + o.g + o.b) * (1f / 3f);
-                                        float dr = o.r - oM - lcR, dg = o.g - oM - lcG, db = o.b - oM - lcB;
+                                        float oM = (float)((o.r + o.g + o.b) * (1f / 3f));
+                                        float dr = (float)((float)(o.r - oM) - lcR), dg = (float)((float)(o.g - oM) - lcG), db = (float)((float)(o.b - oM) - lcB);
                                         if (orientFree) {
-                                            vd += dr * dr + dg * dg + db * db;
+                                            vd += (float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db));
                                         } else {
-                                            v += dr * dr + dg * dg + db * db;
+                                            v = (float)(v + (float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db)));
                                         }
                                     }
                                     if (orientFree) {
                                         v = (float)vd;
                                     }
-                                    lNoise = Mathf.Sqrt(v * inv);
+                                    lNoise = Mathf.Sqrt((float)(v * inv));
                                     // 無彩に近い素材(ごく暗い陰・淡い明部): α を色度で測れないので解析しない(上のコメント参照)。
                                     if (lc2 < minChromaSq) {
                                         continue;
@@ -936,21 +936,21 @@ namespace Iroca {
                                     float piMin;
                                     float piP;
                                     if (local) {
-                                        piP = (cpR * lcR + cpG * lcG + cpB * lcB) / lc2;
+                                        piP = (float)((float)((float)((float)(cpR * lcR) + (float)(cpG * lcG)) + (float)(cpB * lcB)) / lc2);
                                         piMin = float.MaxValue;
                                         for (int k = 0; k < setN; k++) {
                                             Color32 o = originalPixels[setIdx[k]];
-                                            float oM = (o.r + o.g + o.b) * (1f / 3f);
-                                            float pi = ((o.r - oM) * lcR + (o.g - oM) * lcG + (o.b - oM) * lcB) / lc2;
+                                            float oM = (float)((o.r + o.g + o.b) * (1f / 3f));
+                                            float pi = (float)((float)((float)((float)((float)(o.r - oM) * lcR) + (float)((float)(o.g - oM) * lcG)) + (float)((float)(o.b - oM) * lcB)) / lc2);
                                             if (pi < piMin) {
                                                 piMin = pi;
                                             }
                                         }
                                     } else {
-                                        piP = (cpR * zcR + cpG * zcG + cpB * zcB) / zc2;
+                                        piP = (float)((float)((float)((float)(cpR * zcR) + (float)(cpG * zcG)) + (float)(cpB * zcB)) / zc2);
                                         piMin = 1f;
                                     }
-                                    if (piP >= piMin - MixCoreRangeMargin) {
+                                    if (piP >= (float)(piMin - MixCoreRangeMargin)) {
                                         continue;
                                     }
                                 }
@@ -990,7 +990,7 @@ namespace Iroca {
                                             if (fc != FlatYesB) {
                                                 continue;
                                             }
-                                            bR += o.r; bG += o.g; bB += o.b; bN++;
+                                            bR = (float)(bR + o.r); bG = (float)(bG + o.g); bB = (float)(bB + o.b); bN++;
                                         }
                                     }
                                 }
@@ -1005,8 +1005,8 @@ namespace Iroca {
 
                                 // 新しい選択が塗らないと決めた画素で、面の色との差が色の線からのずれの許し以内なら、面そのもの(圧縮やノイズでわずかに色づいた画素を、少しだけ
                                 // 混ざっていると読むと、面に薄い点が散る)。
-                                if (orientFree && !(st > 0f) && bN > 0 && Mathf.Max(Mathf.Abs(op.r - (float)(cbR + bM)),
-                                        Mathf.Max(Mathf.Abs(op.g - (float)(cbG + bM)), Mathf.Abs(op.b - (float)(cbB + bM)))) <= RegionMap.MixtureResidualMax) {
+                                if (orientFree && !(st > 0f) && bN > 0 && Mathf.Max(Mathf.Abs((float)(op.r - (float)(cbR + bM))),
+                                        Mathf.Max(Mathf.Abs((float)(op.g - (float)(cbG + bM))), Mathf.Abs((float)(op.b - (float)(cbB + bM))))) <= RegionMap.MixtureResidualMax) {
                                     continue;
                                 }
 
@@ -1055,7 +1055,7 @@ namespace Iroca {
                                 // 暗い糸(素材の濃淡)なので、混色として解かない(解くと、暗い糸の多い所だけ元の色が混ざって、まだらになる)。影らしくない色は別の色の点なので、今までどおり。
                                 float fR = useLocal ? lfR : zRb, fG = useLocal ? lfG : zGb, fB = useLocal ? lfB : zBb;
                                 if (orientFree && st >= MixSolidStrength
-                                    && op.r + op.g + op.b < fR + fG + fB && MaterialMap.IsShade(fR - op.r, fG - op.g, fB - op.b)
+                                    && op.r + op.g + op.b < (float)((float)(fR + fG) + fB) && MaterialMap.IsShade((float)(fR - op.r), (float)(fG - op.g), (float)(fB - op.b))
                                     && !AnyUnpainted(unselL, strength, wpr, w, Mathf.Max(sx0, x - B), Mathf.Max(sy0, y - B), Mathf.Min(sx1, x + B), Mathf.Min(sy1, y + B))) {
                                     continue;
                                 }
@@ -1185,9 +1185,9 @@ namespace Iroca {
                     if (near.SolidN == 0) {
                         continue;   // 近くに全部塗る画素が無い(素材そのものが細い)。強さのぶんだけ、ふつうの経路で塗る
                     }
-                    float fR = (float)near.FR / near.SolidN, fG = (float)near.FG / near.SolidN, fB = (float)near.FB / near.SolidN, alpha = s;
+                    float fR = (float)((float)near.FR / near.SolidN), fG = (float)((float)near.FG / near.SolidN), fB = (float)((float)near.FB / near.SolidN), alpha = s;
                     if (near.GroundN > 0) {
-                        float bR = (float)near.BR / near.GroundN, bG = (float)near.BG / near.GroundN, bB = (float)near.BB / near.GroundN;
+                        float bR = (float)((float)near.BR / near.GroundN), bG = (float)((float)near.BG / near.GroundN), bB = (float)((float)near.BB / near.GroundN);
                         if (OnMixtureLine(px[i], fR, fG, fB, bR, bG, bB, out float t)) {
                             alpha = Mathf.Clamp01(t);
                         }
@@ -1246,7 +1246,7 @@ namespace Iroca {
             if ((a.r << 16 | a.g << 8 | a.b) < (b.r << 16 | b.g << 8 | b.b)) {
                 (a, b) = (b, a);
             }
-            return RegionMap.OnMixtureSegment(p, a.r, a.g, a.b, b.r, b.g, b.b, out float t, out _) && t > 0f && t < 1f;
+            return RegionMap.OnMixtureSegment(p, a, b, out float t, out _) && t > 0f && t < 1f;
         }
 
         // (dx, dy) の向きに reach 画素までの間で、いちばん遠い、全部塗るのでない面(3×3 の色みがそろった画素)の色。いちばん近い面にすると、ゆっくりぼけた境では隣の画素の色になり、
@@ -1272,13 +1272,13 @@ namespace Iroca {
         private static bool OnMixtureLine(Color32 p, float fr, float fg, float fb, float br, float bg, float bb, out float t) => OnMixtureLine(p.r, p.g, p.b, fr, fg, fb, br, bg, bb, out t);
 
         private static bool OnMixtureLine(float pr, float pg, float pb, float fr, float fg, float fb, float br, float bg, float bb, out float t) {
-            float dr = fr - br, dg = fg - bg, db = fb - bb;
+            float dr = (float)(fr - br), dg = (float)(fg - bg), db = (float)(fb - bb);
             t = 0f;
             if (Mathf.Max(Mathf.Abs(dr), Mathf.Max(Mathf.Abs(dg), Mathf.Abs(db))) < RegionMap.MixtureEndsMin) {
                 return false;
             }
-            t = ((pr - br) * dr + (pg - bg) * dg + (pb - bb) * db) / (dr * dr + dg * dg + db * db);
-            return Mathf.Max(Mathf.Abs(pr - (br + t * dr)), Mathf.Max(Mathf.Abs(pg - (bg + t * dg)), Mathf.Abs(pb - (bb + t * db)))) <= RegionMap.MixtureResidualMax;
+            t = (float)((float)((float)((float)((float)(pr - br) * dr) + (float)((float)(pg - bg) * dg)) + (float)((float)(pb - bb) * db)) / (float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db)));
+            return Mathf.Max(Mathf.Abs((float)(pr - (float)(br + (float)(t * dr)))), Mathf.Max(Mathf.Abs((float)(pg - (float)(bg + (float)(t * dg)))), Mathf.Abs((float)(pb - (float)(bb + (float)(t * db)))))) <= RegionMap.MixtureResidualMax;
         }
 
         // 素材色の画素(setIdx の setN 個)の、いちばん暗い基準(成分の地図の番号の最小)。地図の値がある画素が無ければ ComponentRef.None。

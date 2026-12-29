@@ -28,9 +28,9 @@ namespace Iroca {
         /// リサイズ後サイズ(round(dim * scale + 0.5) 相当の int(x+0.5))。
         /// </summary>
         public static void GetResizedSize(int w, int h, out int newW, out int newH) {
-            float scale = InputSize / (float)Mathf.Max(w, h);
-            newW = (int)(w * scale + 0.5f);
-            newH = (int)(h * scale + 0.5f);
+            float scale = (float)(InputSize / (float)Mathf.Max(w, h));
+            newW = (int)(float)((float)(w * scale) + 0.5f);
+            newH = (int)(float)((float)(h * scale) + 0.5f);
         }
 
         /// <summary>エンコーダ入力(<see cref="BuildEncoderInputInto"/> の書き先)の要素数。</summary>
@@ -63,7 +63,7 @@ namespace Iroca {
                 int rowOff = y * newW * 3;
                 int dstOff = c * InputSize * InputSize + y * InputSize;
                 for (int x = 0; x < newW; x++) {
-                    chw[dstOff + x] = (rs[rowOff + x * 3 + c] - mean) / std;
+                    chw[dstOff + x] = (float)(rs[rowOff + x * 3 + c] - mean) / std;
                 }
             });
         }
@@ -146,9 +146,9 @@ namespace Iroca {
                 float f = (float)(sx - x0);
                 var p0 = src[srcOff + x0]; var p1 = src[srcOff + x1];
                 int o = dstOff + x * 3;
-                dst[o] = p0.r + (p1.r - p0.r) * f;
-                dst[o + 1] = p0.g + (p1.g - p0.g) * f;
-                dst[o + 2] = p0.b + (p1.b - p0.b) * f;
+                dst[o] = p0.r + (float)((p1.r - p0.r) * f);
+                dst[o + 1] = p0.g + (float)((p1.g - p0.g) * f);
+                dst[o + 2] = p0.b + (float)((p1.b - p0.b) * f);
             }
         }
 
@@ -199,7 +199,7 @@ namespace Iroca {
                 float f = (float)(sy - y0);
                 int r0 = y0 * stride, r1 = y1 * stride, dr = y * stride;
                 for (int k = 0; k < stride; k++) {
-                    dst[dr + k] = src[r0 + k] + (src[r1 + k] - src[r0 + k]) * f;
+                    dst[dr + k] = src[r0 + k] + (float)((float)(src[r1 + k] - src[r0 + k]) * f);
                 }
             });
         }

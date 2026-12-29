@@ -190,7 +190,7 @@ namespace Iroca {
                         // 相手が選んでいない別の部品なら、相手の色みを F の混ざりと数えないよう、自分の側の被覆率を掛ける。
                         int pr = partner[k];
                         if (!_selected[pr] && !IsTint(pr)) {
-                            row[x] *= mix[i] / 255f;
+                            row[x] *= (float)(mix[i] / 255f);
                         }
                         continue;
                     }
@@ -202,7 +202,7 @@ namespace Iroca {
                         continue;
                     }
                     // 選んだ領域と色移りの升の間は、色の続きなので、升の式で決める(被覆率だと、両側より弱い点ができる)。
-                    float cover = mix[i] / 255f;
+                    float cover = (float)(mix[i] / 255f);
                     row[x] = line ? edge : own && IsTint(partner[k]) ? TintShare(partner[k], _px[i]) : own ? cover : 1f - cover;
                     translucent |= row[x] > 0f && IsFaint(_px[i]);
                 }
@@ -272,7 +272,7 @@ namespace Iroca {
                             continue;
                         }
                         Color32 cu = px[candIndex[b]];
-                        if (!RegionMap.OnMixtureSegment(p, cs.r, cs.g, cs.b, cu.r, cu.g, cu.b, out float t, out float res)) {
+                        if (!RegionMap.OnMixtureSegment(p, cs, cu, out float t, out float res)) {
                             continue;
                         }
                         if (!IsRamp(y * w + x, candIndex[a], candIndex[b], cs, cu)) {
@@ -331,7 +331,7 @@ namespace Iroca {
                 RegionInfo ground = _regions.Regions[label];
                 float bestRes = float.MaxValue;
                 bool near = false;
-                float toGround = Mathf.Max(Mathf.Abs(p.r - ground.R), Mathf.Max(Mathf.Abs(p.g - ground.G), Mathf.Abs(p.b - ground.B)));
+                float toGround = Mathf.Max(Mathf.Abs((float)(p.r - ground.R)), Mathf.Max(Mathf.Abs((float)(p.g - ground.G)), Mathf.Abs((float)(p.b - ground.B))));
                 for (int d = 0; d < 4; d++) {
                     int xx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), yy = y + (d == 2 ? 1 : d == 3 ? -1 : 0);
                     if (xx < 0 || xx >= _w || yy < 0 || yy >= _h) {
@@ -347,7 +347,7 @@ namespace Iroca {
                         bestRes = res;
                         share = t;
                     }
-                    near |= Mathf.Max(Mathf.Abs(p.r - s.r), Mathf.Max(Mathf.Abs(p.g - s.g), Mathf.Abs(p.b - s.b))) < RegionMap.MajorityShare * toGround;
+                    near |= Mathf.Max(Mathf.Abs(p.r - s.r), Mathf.Max(Mathf.Abs(p.g - s.g), Mathf.Abs(p.b - s.b))) < (float)(RegionMap.MajorityShare * toGround);
                 }
                 if (bestRes == float.MaxValue && near) {
                     share = 1f;
@@ -357,7 +357,7 @@ namespace Iroca {
 
             // 色 c が、塗る面 s の輪郭線の色と言えるか: s と u の混ざりか、s の影(<see cref="MaterialMap.IsShade"/>。u の方に近い色なら u の物とみる)。別の色の線(黄色い布の赤い縁取りなど)は、塗る面の物ではない。
             private static bool IsLineOf(Color32 c, Color32 s, Color32 u) =>
-                RegionMap.OnMixtureSegment(c, s.r, s.g, s.b, u.r, u.g, u.b, out _, out _)
+                RegionMap.OnMixtureSegment(c, s, u, out _, out _)
                 || (c.r + c.g + c.b < s.r + s.g + s.b && MaterialMap.IsShade(s.r - c.r, s.g - c.g, s.b - c.b) && SquaredDistance(c, s) <= SquaredDistance(c, u));
 
             private static int SquaredDistance(Color32 a, Color32 b) {
@@ -380,7 +380,7 @@ namespace Iroca {
                 if (!IsLineOf(c, s, u)) {
                     return false;
                 }
-                RegionMap.OnMixtureSegment(c, s.r, s.g, s.b, u.r, u.g, u.b, out share, out _);
+                RegionMap.OnMixtureSegment(c, s, u, out share, out _);
                 return true;
             }
 
@@ -442,7 +442,7 @@ namespace Iroca {
                             if (q != side[a] && !TryLineShare(q, c, s, u, out own)) {
                                 continue;
                             }
-                            RegionMap.OnMixtureSegment(p, c.r, c.g, c.b, u.r, u.g, u.b, out float t, out float res);
+                            RegionMap.OnMixtureSegment(p, c, u, out float t, out float res);
                             if (res == float.MaxValue || (res > RegionMap.MixtureResidualMax && !IsLineOf(p, s, u))) {
                                 continue;
                             }
@@ -450,7 +450,7 @@ namespace Iroca {
                             if (res <= RegionMap.MixtureResidualMax && !IsRamp(at, q, side[b], c, u)) {
                                 continue;
                             }
-                            t *= own;
+                            t = (float)(t * own);
                             if (res < bestRes || (res == bestRes && t < share)) {
                                 bestRes = res;
                                 share = t;
@@ -464,15 +464,15 @@ namespace Iroca {
             // 画素 at から、選んだ色 cs の画素 s までと、選んでいない色 cu の画素 u まで(同じ行か同じ列)の色が、順に cs へ・cu へ近づくか。戻りは MixtureResidualMax まで許す。
             // 布の色の揺れや細い柄は、近くの別の部品との混ざりに見えることがあるが、間の画素で色が戻る。
             private bool IsRamp(int at, int s, int u, Color32 cs, Color32 cu) {
-                float dr = cs.r - cu.r, dg = cs.g - cu.g, db = cs.b - cu.b, length = Mathf.Sqrt(dr * dr + dg * dg + db * db);
+                float dr = cs.r - cu.r, dg = cs.g - cu.g, db = cs.b - cu.b, length = Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db)));
                 // 線分の上の位置(階調の単位。cu の側が 0)。
-                float Along(int i) => ((_px[i].r - cu.r) * dr + (_px[i].g - cu.g) * dg + (_px[i].b - cu.b) * db) / length;
+                float Along(int i) => (float)((float)((float)((float)((_px[i].r - cu.r) * dr) + (float)((_px[i].g - cu.g) * dg)) + (float)((_px[i].b - cu.b) * db)) / length);
                 bool Toward(int end, float sign) {
                     int step = Mathf.Abs(end - at) >= _w ? (end > at ? _w : -_w) : (end > at ? 1 : -1);
-                    float farthest = Along(at) * sign;
+                    float farthest = (float)(Along(at) * sign);
                     for (int i = at + step; i != end; i += step) {
-                        float here = Along(i) * sign;
-                        if (here < farthest - RegionMap.MixtureResidualMax) {
+                        float here = (float)(Along(i) * sign);
+                        if (here < (float)(farthest - RegionMap.MixtureResidualMax)) {
                             return false;
                         }
                         farthest = Mathf.Max(farthest, here);

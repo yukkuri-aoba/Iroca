@@ -100,7 +100,7 @@ namespace Iroca {
             int* points = null, int pointCount = 0) {
             normalized = zone.sampleColor;
             clickT = -1f;
-            Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out float sS, out float sV);
 
             // 中性境界(R≒G≒B)より下のクリックだけを無彩として扱う。無彩 tolerance の分岐点
             // (AchromaSampleSatMax=0.15)まで広げてはいけない: 0.02〜0.15 の「色味の乗ったグレー」
@@ -141,7 +141,7 @@ namespace Iroca {
 
             // 無彩画素は Unity の RGBToHSV が hue=0 へ丸めるため、暖色クリックへ大量に誤混入する。
             // クリック彩度の床（下記）は通常この無彩床より高いが、低彩度クリックでも下回らないようにする。
-            float satFloor = Mathf.Max(ColorZone.AchromaSampleSatMax, sS * NormSatFloorFrac);
+            float satFloor = Mathf.Max(ColorZone.AchromaSampleSatMax, (float)(sS * NormSatFloorFrac));
             return TryNormalizeFromPopulation(pixels, w, h, zone, excluded, maskW, maskH, hsv,
                 sH, sS, sV, useHueBand: true, satFloor: satFloor, satCeil: float.MaxValue,
                 satBinSpan: 1f, satBins: NormSatBins, valBins: NormValBins, edgeBypass,
@@ -201,22 +201,22 @@ namespace Iroca {
                         continue;
                     }
                     if (useHueBand) {
-                        float hd = Mathf.Abs(pH - sH);
+                        float hd = Mathf.Abs((float)(pH - sH));
                         if (hd > 0.5f) {
-                            hd = 1f - hd;
+                            hd = (float)(1f - hd);
                         }
                         if (hd >= AutoToneHueBand) {
                             continue;
                         }
                     }
 
-                    int sb = Mathf.Clamp((int)(pS / satBinSpan * SB), 0, SB - 1);
-                    int vb = Mathf.Clamp((int)(pV * VB), 0, VB - 1);
+                    int sb = Mathf.Clamp((int)(float)((float)(pS / satBinSpan) * SB), 0, SB - 1);
+                    int vb = Mathf.Clamp((int)(float)(pV * VB), 0, VB - 1);
                     int i = sb * VB + vb;
                     cnt[i]++;
-                    sumR[i] += c.r / 255f;
-                    sumG[i] += c.g / 255f;
-                    sumB[i] += c.b / 255f;
+                    sumR[i] += (float)(c.r / 255f);
+                    sumG[i] += (float)(c.g / 255f);
+                    sumB[i] += (float)(c.b / 255f);
                     vHist[vb]++;
                     total++;
                 }
@@ -242,22 +242,22 @@ namespace Iroca {
                             continue;         // 有彩の別素材を除外（無彩クリック時のみ有効な上限）
                         }
                         if (useHueBand) {
-                            float hd = Mathf.Abs(pH - sH);
+                            float hd = Mathf.Abs((float)(pH - sH));
                             if (hd > 0.5f) {
-                                hd = 1f - hd;
+                                hd = (float)(1f - hd);
                             }
                             if (hd >= AutoToneHueBand) {
                                 continue; // 別色相パーツを除外
                             }
                         }
 
-                        int sb = Mathf.Clamp((int)(pS / satBinSpan * SB), 0, SB - 1);
-                        int vb = Mathf.Clamp((int)(pV * VB), 0, VB - 1);
+                        int sb = Mathf.Clamp((int)(float)((float)(pS / satBinSpan) * SB), 0, SB - 1);
+                        int vb = Mathf.Clamp((int)(float)(pV * VB), 0, VB - 1);
                         int i = sb * VB + vb;
                         cnt[i]++;
-                        sumR[i] += c.r / 255f;
-                        sumG[i] += c.g / 255f;
-                        sumB[i] += c.b / 255f;
+                        sumR[i] += (float)(c.r / 255f);
+                        sumG[i] += (float)(c.g / 255f);
+                        sumB[i] += (float)(c.b / 255f);
                         vHist[vb]++;
                         total++;
                     }
@@ -271,7 +271,7 @@ namespace Iroca {
             // 本体の明度帯から離れた 14 画素)。母集団の最頻の明度 = 素材の主要な色帯から取る。
             float startV = sV;
             if (minPopFrac > 0f) {
-                if (total < opaque * minPopFrac) {
+                if (total < (float)(opaque * minPopFrac)) {
                     return false;
                 }
                 int modeVb = 0;
@@ -280,7 +280,7 @@ namespace Iroca {
                         modeVb = vb;
                     }
                 }
-                startV = (modeVb + 0.5f) / VB;
+                startV = (float)((float)(modeVb + 0.5f) / VB);
             }
             if (!TryConnectedValueRange(vHist, total, startV, out int loBin, out int hiBin)) {
                 return false;
@@ -345,10 +345,10 @@ namespace Iroca {
             // edgeBypass(証拠つき導出: 母集団がセグメント)では、クリックがトーン連結域の端に
             // 居るときだけこのゲートを掛けない(NormEdgeFrac の説明を参照)。
             if (useHueBand) {
-                int clickSb = Mathf.Clamp((int)(sS / satBinSpan * SB), 0, SB - 1);
-                int clickVb = Mathf.Clamp((int)(sV * VB), 0, VB - 1);
+                int clickSb = Mathf.Clamp((int)(float)((float)(sS / satBinSpan) * SB), 0, SB - 1);
+                int clickVb = Mathf.Clamp((int)(float)(sV * VB), 0, VB - 1);
                 clickT = hiBin > loBin
-                    ? Mathf.Clamp01((clickVb - loBin) / (float)(hiBin - loBin)) : 0.5f;
+                    ? Mathf.Clamp01((float)((clickVb - loBin) / (float)(hiBin - loBin))) : 0.5f;
                 bool atEdge = clickT < NormEdgeFrac || clickT > 1f - NormEdgeFrac;
                 int clickN = 0;
                 for (int sb = Mathf.Max(0, clickSb - 1); sb <= Mathf.Min(SB - 1, clickSb + 1); sb++) {
@@ -356,7 +356,7 @@ namespace Iroca {
                         clickN += cnt[sb * VB + vb];
                     }
                 }
-                if (clickN >= n2 * NormOutlierFrac && !(edgeBypass && atEdge)) {
+                if (clickN >= (float)(n2 * NormOutlierFrac) && !(edgeBypass && atEdge)) {
                     return false;
                 }
             }
@@ -383,8 +383,8 @@ namespace Iroca {
         private static bool TryConnectedValueRange(int[] vHist, int total, float sV,
             out int loBin, out int hiBin) {
             int VB = vHist.Length;
-            int sBin = Mathf.Clamp((int)(sV * VB), 0, VB - 1);
-            int gapFloor = Mathf.Max(2, Mathf.CeilToInt(total * AutoToneGapFloorFrac));
+            int sBin = Mathf.Clamp((int)(float)(sV * VB), 0, VB - 1);
+            int gapFloor = Mathf.Max(2, Mathf.CeilToInt((float)(total * AutoToneGapFloorFrac)));
             loBin = hiBin = sBin;
             if (vHist[sBin] < gapFloor) {
                 // サンプル bin 自体が疎(クリック画素が彩度床の直下等)なら最寄りの実在 bin へ寄せる

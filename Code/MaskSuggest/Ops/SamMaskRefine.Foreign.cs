@@ -51,7 +51,7 @@ namespace Iroca {
             }
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
             ReferenceOklab(pixelsBottomUp, w, h, clickX, clickY, out float rL, out float ra, out float rb);
-            float near2 = nearColor * nearColor;
+            float near2 = (float)(nearColor * nearColor);
 
             using var runs = RunLabeler.Label(mask, w, x0, y0, bw, bh, po, token);
             int nRuns = runs.Count;
@@ -74,8 +74,8 @@ namespace Iroca {
                     for (int lx = runX0[r]; lx <= runX1[r]; lx++) {
                         var c = row[lx];
                         OkLab.RgbToOklab(c.r, c.g, c.b, out float L, out float a, out float b);
-                        float dL = L - rL, da = a - ra, db = b - rb;
-                        if (dL * dL + da * da + db * db <= near2) {
+                        float dL = (float)(L - rL), da = (float)(a - ra), db = (float)(b - rb);
+                        if ((float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db)) <= near2) {
                             n++;
                         }
                     }

@@ -491,7 +491,7 @@ namespace Iroca
                 DropDetachedTranslucent(strength, run.Original, w, h, keepX, keepY, run.Ct, keepClear: true);
             }
 
-            int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt(run.EdgeFeather * GaussianRadiusPerSigma) : 0;
+            int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt((float)(run.EdgeFeather * GaussianRadiusPerSigma)) : 0;
             int margin = run.HoleFillPasses + Mathf.Max(0, run.AntiAliasCleanup) + blurRadius + 2;
             bool has = TryComputeStrengthBBox(strength, w, h, 0f, out int minX, out int minY, out int maxX, out int maxY, run.Ct);
             var box = new SelectionCache.PostBox
@@ -852,7 +852,7 @@ namespace Iroca
             if (probe.Served) {
                 return new SelectionResult { Strength = strength, Box = probe.Box, CacheEntryId = probe.EntryId };
             }
-            int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt(run.EdgeFeather * GaussianRadiusPerSigma) : 0;
+            int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt((float)(run.EdgeFeather * GaussianRadiusPerSigma)) : 0;
             int margin = run.HoleFillPasses + Mathf.Max(0, run.AntiAliasCleanup) + blurRadius + 2;
             bool has = TryComputeStrengthBBox(strength, w, h, 0f, out int minX, out int minY, out int maxX, out int maxY, run.Ct);
             var box = new SelectionCache.PostBox {

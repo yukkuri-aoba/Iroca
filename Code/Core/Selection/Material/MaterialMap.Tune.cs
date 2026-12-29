@@ -97,7 +97,7 @@ namespace Iroca {
                 for (int r = 1; r <= n; r++)
                 {
                     if (MaterialOfRegion[r] == material) continue;
-                    if (!SeenInProposal(perRegion[r] / Math.Max(_regions.Regions[r].Area, 1))) continue;
+                    if (!SeenInProposal((float)(perRegion[r] / Math.Max(_regions.Regions[r].Area, 1)))) continue;
                     if (!InTube(zone.materialTube, r)) continue;
                     SeenKey(_regions.Regions[r], out int k0, out int k1, out int k2);
                     keys.Add((k0, k1, k2));
@@ -148,7 +148,7 @@ namespace Iroca {
                         continue;   // 直前に見た画素と同じ色なら、先に見た方が残る
                     }
                     found.last = color;
-                    int distance = px == null ? 0 : (int)Math.Round(256.0 * Math.Max(Math.Abs(px[i].r - ground.R), Math.Max(Math.Abs(px[i].g - ground.G), Math.Abs(px[i].b - ground.B))));
+                    int distance = px == null ? 0 : (int)Math.Round(256.0 * Math.Max(Math.Abs((float)(px[i].r - ground.R)), Math.Max(Math.Abs((float)(px[i].g - ground.G)), Math.Abs((float)(px[i].b - ground.B)))));
                     if ((distance, color, i).CompareTo(found.near) < 0) {
                         found.near = (distance, color, i);
                     }
@@ -163,7 +163,7 @@ namespace Iroca {
             });
             int at = best.at;
             if (at >= 0) {
-                zone.sampleUV = new UnityEngine.Vector2((at % w + 0.5f) / w, (at / w + 0.5f) / h);
+                zone.sampleUV = new UnityEngine.Vector2((float)(at % w + 0.5f) / w, (float)(at / w + 0.5f) / h);
             }
         }
 

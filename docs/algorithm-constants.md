@@ -125,6 +125,7 @@
 | `Code/Core/Foundation/CoreLog.cs` | 0 |
 | `Code/Core/Foundation/CoreMemory.cs` | 0 |
 | `Code/Core/Foundation/CoreParallelism.cs` | 0 |
+| `Code/Core/Foundation/FloatOps.cs` | 0 |
 | `Code/Core/Foundation/Histogram.cs` | 0 |
 | `Code/Core/Foundation/PixelRules.cs` | 0 |
 | `Code/Core/Foundation/RowLoop.cs` | 0 |

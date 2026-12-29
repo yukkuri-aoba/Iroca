@@ -75,14 +75,14 @@ namespace Iroca {
             float tol = result.tolerance;
             fillReach = tol;
             int m = 1;
-            for (float t = tol; t / EvCutGridRatio >= EvCutGridMin; t /= EvCutGridRatio) {
+            for (float t = tol; (float)(t / EvCutGridRatio) >= EvCutGridMin; t = (float)(t / EvCutGridRatio)) {
                 m++;
             }
             if (core.Count == 0 || m < 2) {
                 return tol;
             }
             var top = BuildSimZone(aZone, result);
-            Color.RGBToHSV(top.sampleColor, out _, out float topS, out float topV);
+            FloatOps.RgbToHsv(top.sampleColor, out _, out float topS, out float topV);
             // グレーモードでも境目の探し方は同じ(切った値を照合の上限距離に入れるのは呼び出し側。冒頭の説明)。
             grayMode = ColorZone.IsGrayModeSample(topS, topV, top.chromaThreshold);
             // 目盛り: 上端がいまの値、下へ等比。
@@ -186,7 +186,7 @@ namespace Iroca {
                 }
                 seams ??= CutSeamTable.Build(hsv, pixels, w, firstAt, m, minCut);
                 seams.Count(i, m - 1, out seam, out outline);
-                if (seam > EvCutSeamMaxFrac * outline) {
+                if (seam > (float)(EvCutSeamMaxFrac * outline)) {
                     continue;   // 境目が、入力では見えない所を通る(同じ面の続きを切っている)
                 }
                 cut = i;
@@ -200,7 +200,7 @@ namespace Iroca {
             while (hi + 1 <= m - 1) {
                 seams ??= CutSeamTable.Build(hsv, pixels, w, firstAt, m, minCut);
                 seams.Count(hi + 1, m - 1, out long s2, out long o2);
-                if (s2 > EvCutSeamMaxFrac * o2) {
+                if (s2 > (float)(EvCutSeamMaxFrac * o2)) {
                     break;
                 }
                 hi++;
@@ -277,8 +277,8 @@ namespace Iroca {
                             Color32 ca = pixels[py + gx * stride], cb = pixels[p2];
                             OkLab.RgbToOklab(ca.r, ca.g, ca.b, out float aL, out float aa, out float ab);
                             OkLab.RgbToOklab(cb.r, cb.g, cb.b, out float bL, out float ba, out float bb);
-                            float dL = aL - bL, da = aa - ba, db = ab - bb;
-                            if (dL * dL + da * da + db * db < seam2) {
+                            float dL = (float)(aL - bL), da = (float)(aa - ba), db = (float)(ab - bb);
+                            if ((float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db)) < seam2) {
                                 local[nn + idx]++;
                             }
                         }

@@ -73,17 +73,17 @@ namespace Iroca {
             /// </summary>
             public float ShareOf(UnityEngine.Color32 c) {
                 if (IsBlend) {
-                    float at = _lineR * c.r + _lineG * c.g + _lineB * c.b + _lineK;
+                    float at = (float)((float)((float)((float)(_lineR * c.r) + (float)(_lineG * c.g)) + (float)(_lineB * c.b)) + _lineK);
                     return at < 0f ? 0f : (at > 1f ? 1f : at);
                 }
-                float fmean = (R + G + B) / 3f;
-                float pmean = (c.r + c.g + c.b) / 3f;
-                float ar = R - fmean, ag = G - fmean, ab = B - fmean;
-                float share = ((c.r - pmean) * ar + (c.g - pmean) * ag + (c.b - pmean) * ab) / (ar * ar + ag * ag + ab * ab);
+                float fmean = (float)((float)((float)(R + G) + B) / 3f);
+                float pmean = (float)((c.r + c.g + c.b) / 3f);
+                float ar = (float)(R - fmean), ag = (float)(G - fmean), ab = (float)(B - fmean);
+                float share = (float)((float)((float)((float)((float)(c.r - pmean) * ar) + (float)((float)(c.g - pmean) * ag)) + (float)((float)(c.b - pmean) * ab)) / (float)((float)((float)(ar * ar) + (float)(ag * ag)) + (float)(ab * ab)));
                 if (_fadeEnd >= 0f) {
-                    share = _fadeEnd < 1f ? (share - _fadeEnd) / (1f - _fadeEnd) : 0f;
+                    share = _fadeEnd < 1f ? (float)((float)(share - _fadeEnd) / (float)(1f - _fadeEnd)) : 0f;
                     share = share < 0f ? 0f : (share > 1f ? 1f : share);
-                    return share * share * (3f - 2f * share);
+                    return (float)((float)(share * share) * (float)(3f - (float)(2f * share)));
                 }
                 return share < 0f ? 0f : (share > 1f ? 1f : share);
             }
@@ -431,7 +431,7 @@ namespace Iroca {
                 Reference f = seeds[from];
                 for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
                     int next = _neighbors[k];
-                    if (!selected[next] && reference[next] == 0 && (result == null || !result.IsOn(next)) && _neighborSoft[k] >= RegionMap.MajorityShare * _neighborContact[k] && Fits(next, f)) {
+                    if (!selected[next] && reference[next] == 0 && (result == null || !result.IsOn(next)) && _neighborSoft[k] >= (float)(RegionMap.MajorityShare * _neighborContact[k]) && Fits(next, f)) {
                         reference[next] = from;
                         queue[tail++] = next;
                     }
@@ -466,7 +466,7 @@ namespace Iroca {
                         }
                     }
                 }
-                if (soft < RegionMap.MajorityShare * contact) {
+                if (soft < (float)(RegionMap.MajorityShare * contact)) {
                     continue;
                 }
                 // 地の色の位置(白 0〜F 1)。ここで強さが 0 になる。
@@ -483,7 +483,7 @@ namespace Iroca {
                 }
             }
             double PlaceOnTint(int r, in Reference f) {
-                double fm = (f.Red + f.Green + f.Blue) / 3.0, cm = (table[r].R + table[r].G + table[r].B) / 3.0;
+                double fm = (f.Red + f.Green + f.Blue) / 3.0, cm = (float)((float)(table[r].R + table[r].G) + table[r].B) / 3.0;
                 double x = f.Red - fm, y = f.Green - fm, z = f.Blue - fm;
                 return Math.Min(1.0, Math.Max(0.0, ((table[r].R - cm) * x + (table[r].G - cm) * y + (table[r].B - cm) * z) / (x * x + y * y + z * z)));
             }
@@ -528,7 +528,7 @@ namespace Iroca {
             var colored = new bool[Count + 1];
             for (int sub = 1; sub < ground.Length; sub++) {
                 RegionInfo g = table[ground[sub]];
-                double mean = (g.R + g.G + g.B) / 3.0, x = g.R - mean, y = g.G - mean, z = g.B - mean;
+                double mean = (float)((float)(g.R + g.G) + g.B) / 3.0, x = g.R - mean, y = g.G - mean, z = g.B - mean;
                 colored[sub] = ground[sub] > 0 && x * x + y * y + z * z >= TintLengthMin * TintLengthMin;
             }
             _coloredSub = colored;
@@ -563,7 +563,7 @@ namespace Iroca {
             foreach (KeyValuePair<int, (double weight, double red, double green, double blue)> one in sums) {
                 int r = one.Key;
                 double red = one.Value.red / one.Value.weight, green = one.Value.green / one.Value.weight, blue = one.Value.blue / one.Value.weight;
-                double fm = (red + green + blue) / 3.0, cm = (table[r].R + table[r].G + table[r].B) / 3.0, x = red - fm, y = green - fm, z = blue - fm, length = x * x + y * y + z * z;
+                double fm = (red + green + blue) / 3.0, cm = (float)((float)(table[r].R + table[r].G) + table[r].B) / 3.0, x = red - fm, y = green - fm, z = blue - fm, length = x * x + y * y + z * z;
                 if (!(length > 0.0) || !OnLine(table, r, red, green, blue, TintLineWidth)) {
                     continue;
                 }
@@ -631,7 +631,7 @@ namespace Iroca {
             double ar = fr - fm, ag = fg - fm, ab = fb - fm;
             double len2 = ar * ar + ag * ag + ab * ab;
             if (!(len2 > 1e-9)) return false;
-            double cm = (table[r].R + table[r].G + table[r].B) / 3.0;
+            double cm = (float)((float)(table[r].R + table[r].G) + table[r].B) / 3.0;
             double cr = table[r].R - cm, cg = table[r].G - cm, cb = table[r].B - cm;
             double t = Math.Min(1.0, Math.Max(0.0, (cr * ar + cg * ag + cb * ab) / len2));
             double er = cr - t * ar, eg = cg - t * ag, eb = cb - t * ab;

@@ -14,16 +14,16 @@ namespace Iroca {
         /// <summary>UV(下原点) → 元画像の上原点連続画素座標。</summary>
         public static void UvToOrigTopDown(float u, float v, int texW, int texH,
                                            out float x, out float y) {
-            x = Mathf.Clamp01(u) * texW;
-            y = (1f - Mathf.Clamp01(v)) * texH;
+            x = (float)(Mathf.Clamp01(u) * texW);
+            y = (float)((float)(1f - Mathf.Clamp01(v)) * texH);
         }
 
         /// <summary>元画像の上原点画素座標 → 1024 リサイズ空間(ResizeLongestSide.apply_coords と同値)。</summary>
         public static void OrigTopDownTo1024(float x, float y, int texW, int texH,
                                              out float x1024, out float y1024) {
             SamImageOps.GetResizedSize(texW, texH, out int newW, out int newH);
-            x1024 = x * (newW / (float)texW);
-            y1024 = y * (newH / (float)texH);
+            x1024 = (float)(x * (float)(newW / (float)texW));
+            y1024 = (float)(y * (float)(newH / (float)texH));
         }
 
         /// <summary>UV(下原点) → 1024 空間。プレビュークリックからデコーダ入力への一括変換。</summary>
@@ -43,9 +43,9 @@ namespace Iroca {
                                         out float x1024, out float y1024) {
             UvToOrigTopDown(u, v, texW, texH, out float x, out float y);
             // クロップ上端の上原点 y = texH - (cropY0 + side)
-            float scale = SamImageOps.InputSize / (float)side;
-            x1024 = (x - cropX0) * scale;
-            y1024 = (y - (texH - cropY0 - side)) * scale;
+            float scale = (float)(SamImageOps.InputSize / (float)side);
+            x1024 = (float)((float)(x - cropX0) * scale);
+            y1024 = (float)((float)(y - (texH - cropY0 - side)) * scale);
         }
     }
 }

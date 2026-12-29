@@ -233,7 +233,7 @@ namespace Iroca {
                         }
 
                         if (maxNeighbor > 0.1f) {
-                            float newS = Mathf.Min(pot, maxNeighbor * 0.95f);
+                            float newS = Mathf.Min(pot, (float)(maxNeighbor * 0.95f));
                             if (newS > strength[i]) {
                                 strength[i] = newS;
                                 changed = true;
@@ -264,7 +264,7 @@ namespace Iroca {
                         }
 
                         if (maxNeighbor > 0.1f) {
-                            float newS = Mathf.Min(pot, maxNeighbor * 0.95f);
+                            float newS = Mathf.Min(pot, (float)(maxNeighbor * 0.95f));
                             if (newS > strength[i]) {
                                 strength[i] = newS;
                                 changed = true;
@@ -307,20 +307,20 @@ namespace Iroca {
             CancellationToken ct = default, ColorPalette palette = null, bool relaxVFloor = false) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
             float sH, sS, sV;
-            Color.RGBToHSV(zone.sampleColor, out sH, out sS, out sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out sH, out sS, out sV);
             if (sS < HlBandMinSampleSat) {
                 return;
             }
 
             float sR = zone.sampleColor.r, sG = zone.sampleColor.g, sB = zone.sampleColor.b;
-            float dR = 1f - sR, dG = 1f - sG, dB = 1f - sB;   // sample → 白 方向
-            float dsq = dR * dR + dG * dG + dB * dB;
+            float dR = (float)(1f - sR), dG = (float)(1f - sG), dB = (float)(1f - sB);   // sample → 白 方向
+            float dsq = (float)((float)((float)(dR * dR) + (float)(dG * dG)) + (float)(dB * dB));
             if (dsq < 1e-6f) {
                 return;
             }
 
             float hueCap = ColorZone.HighlightHueCap(zone.tolerance);
-            float satFloor = sS * HlBandMinSatFrac;
+            float satFloor = (float)(sS * HlBandMinSatFrac);
             float vFloor = HlBandVFloor(sV, relaxVFloor);
 
             int len = w * h;
@@ -506,26 +506,26 @@ namespace Iroca {
                 if (!(s < sS && s >= satFloor)) {
                     continue;
                 }
-                float hd = Mathf.Abs(pH[j] - sH);
+                float hd = Mathf.Abs((float)(pH[j] - sH));
                 if (hd > 0.5f) {
-                    hd = 1f - hd;
+                    hd = (float)(1f - hd);
                 }
                 if (!(hd < hueCap)) {
                     continue;
                 }
                 Color32 op = color[j];
-                float pr = op.r / 255f, pg = op.g / 255f, pb = op.b / 255f;
-                float ox = pr - sR, oy = pg - sG, oz = pb - sB;
-                float wv = (ox * dR + oy * dG + oz * dB) / dsq;
+                float pr = (float)(op.r / 255f), pg = (float)(op.g / 255f), pb = (float)(op.b / 255f);
+                float ox = (float)(pr - sR), oy = (float)(pg - sG), oz = (float)(pb - sB);
+                float wv = (float)((float)((float)((float)(ox * dR) + (float)(oy * dG)) + (float)(oz * dB)) / dsq);
                 if (wv < 0f) {
                     wv = 0f;
                 } else if (wv > 1f) {
                     wv = 1f;
                 }
-                float rr = pr - (sR + wv * dR);
-                float rg = pg - (sG + wv * dG);
-                float rb = pb - (sB + wv * dB);
-                dst[j] = rr * rr + rg * rg + rb * rb < HlBandAxisEps * HlBandAxisEps;
+                float rr = (float)(pr - (float)(sR + (float)(wv * dR)));
+                float rg = (float)(pg - (float)(sG + (float)(wv * dG)));
+                float rb = (float)(pb - (float)(sB + (float)(wv * dB)));
+                dst[j] = (float)((float)((float)(rr * rr) + (float)(rg * rg)) + (float)(rb * rb)) < HlBandAxisEps * HlBandAxisEps;
             }
         }
 
@@ -612,14 +612,14 @@ namespace Iroca {
             PixelHsv hsv, ColorZone zone, int w, int h, EnclosedWork work,
             CancellationToken ct = default) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
-            Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out _);
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out float sS, out _);
             if (sS < HlBandMinSampleSat) {
                 return 0;   // 灰色寄りのサンプルでは色相が信用できない(帯成長と同じ床)
             }
             // 彩度床: 色相が完全に信用できる彩度(chromaConfidence が 1 に達する chromaThreshold+0.10)と
             // 帯成長の相対床の大きい方。上限はサンプル比の脱彩。窓が空なら対象外。
-            float satFloor = Mathf.Max(sS * HlBandMinSatFrac, zone.chromaThreshold + ColorZone.ChromaConfidenceSpan);
-            float satCap = sS * EnclosedHlSatFrac;
+            float satFloor = Mathf.Max((float)(sS * HlBandMinSatFrac), (float)(zone.chromaThreshold + ColorZone.ChromaConfidenceSpan));
+            float satCap = (float)(sS * EnclosedHlSatFrac);
             if (satFloor >= satCap) {
                 return 0;
             }
@@ -647,7 +647,7 @@ namespace Iroca {
                             continue;
                         }
                         if (strength[i] > matchThr) {
-                            local.hist[Mathf.Clamp((int)(pixV[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
+                            local.hist[Mathf.Clamp((int)(float)(pixV[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
                             local.sel++;
                             continue;
                         }
@@ -658,9 +658,9 @@ namespace Iroca {
                         if (pS < satFloor || pS >= satCap) {
                             continue;
                         }
-                        float hd = Mathf.Abs(pixH[HsvSlot(pixIdx, i)] - sH);
+                        float hd = Mathf.Abs((float)(pixH[HsvSlot(pixIdx, i)] - sH));
                         if (hd > 0.5f) {
-                            hd = 1f - hd;
+                            hd = (float)(1f - hd);
                         }
                         if (hd < hueGate) {
                             local.cand = true;
@@ -680,13 +680,13 @@ namespace Iroca {
             if (!anyCand || selCount == 0) {
                 return 0;
             }
-            int maxPixels = (int)(selCount * EnclosedHlMaxSelFrac);
+            int maxPixels = (int)(float)(selCount * EnclosedHlMaxSelFrac);
             if (maxPixels < EnclosedHlMinPixels) {
                 return 0;
             }
             // グロー閾値: 本体の典型明度(選択の中央値 V)から、明部免除の立ち上がり(ヘッドルーム比)だけ明るい。
             float medSelV = HistogramMedian(vHist, selCount, 256f);
-            float glowThr = medSelV + (1f - medSelV) * ColorZone.HighlightValueHeadroomFrac;
+            float glowThr = (float)(medSelV + (float)((float)(1f - medSelV) * ColorZone.HighlightValueHeadroomFrac));
             if (glowThr >= 1f) {
                 return 0;
             }
@@ -725,12 +725,12 @@ namespace Iroca {
                             if (pixels[i].a < OpaqueAlphaMin) {
                                 continue;
                             }
-                            hS[Mathf.Clamp((int)(pixS[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
-                            float hd = Mathf.Abs(pixH[HsvSlot(pixIdx, i)] - sH);
+                            hS[Mathf.Clamp((int)(float)(pixS[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
+                            float hd = Mathf.Abs((float)(pixH[HsvSlot(pixIdx, i)] - sH));
                             if (hd > 0.5f) {
-                                hd = 1f - hd;
+                                hd = (float)(1f - hd);
                             }
-                            hHd[Mathf.Clamp((int)(hd * 512f), 0, 255)]++;
+                            hHd[Mathf.Clamp((int)(float)(hd * 512f), 0, 255)]++;
                         }
                         float medHd = HistogramMedian(hHd, nOpaque, 512f);
                         if (medHd >= hueGate) {
@@ -753,7 +753,7 @@ namespace Iroca {
                         if (ringV <= glowThr) {
                             continue;
                         }
-                        if (medS >= Mathf.Min(sS, ringS) * EnclosedHlSatFrac) {
+                        if (medS >= (float)(Mathf.Min(sS, ringS) * EnclosedHlSatFrac)) {
                             continue;
                         }
 
@@ -801,8 +801,8 @@ namespace Iroca {
             if (!EnclosedNearWhiteMayRun(zone)) {
                 return 0;
             }
-            Color.RGBToHSV(zone.sampleColor, out _, out float sS, out _);
-            float ringSatMax = sS * EnclosedHlSatFrac;
+            FloatOps.RgbToHsv(zone.sampleColor, out _, out float sS, out _);
+            float ringSatMax = (float)(sS * EnclosedHlSatFrac);
 
             var po = CoreParallelism.Options(ct);
 
@@ -837,7 +837,7 @@ namespace Iroca {
             if (anyCand == 0 || selCount == 0) {
                 return 0;
             }
-            int maxPixels = (int)(selCount * EnclosedHlMaxSelFrac);
+            int maxPixels = (int)(float)(selCount * EnclosedHlMaxSelFrac);
             if (maxPixels < EnclosedHlMinPixels) {
                 return 0;
             }
@@ -952,9 +952,9 @@ namespace Iroca {
             if (zone.mode != SelectionMode.ColorPick || !zone.highlightRecovery) {
                 return false;
             }
-            Color.RGBToHSV(zone.sampleColor, out _, out float sS, out _);
+            FloatOps.RgbToHsv(zone.sampleColor, out _, out float sS, out _);
             // 以前の早抜け(sS < しきい なら戻さない)の否定の形のまま(NaN のときも同じ側に倒れる)。
-            return !(sS < zone.chromaThreshold + ColorZone.ChromaConfidenceSpan);
+            return !(sS < (float)(zone.chromaThreshold + ColorZone.ChromaConfidenceSpan));
         }
 
         // 塗り先の彩度がサンプルのこの倍までなら、ほぼ白(色味の OkLab の彩度 0.006 程度)の変化は見て分からない大きさに収まる。
@@ -972,18 +972,18 @@ namespace Iroca {
         private static bool NearWhiteRecolorIsGentle(ColorZone zone) {
             OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b, out _, out float sa, out float sb);
             OkLab.RgbToOklab(zone.targetColor.r, zone.targetColor.g, zone.targetColor.b, out float tL, out float ta, out float tb);
-            if (tL * HighlightLMult < 1f) {
+            if ((float)(tL * HighlightLMult) < 1f) {
                 return false;
             }
             // 彩度の低いサンプル(ComputeAchromaWeight が無彩寄りと見るもの)は、ほぼ白にも色が乗りやすい。
-            if (sa * sa + sb * sb < AchromaSampleC * AchromaSampleC) {
+            if ((float)((float)(sa * sa) + (float)(sb * sb)) < AchromaSampleC * AchromaSampleC) {
                 return false;
             }
             // 模様保持(valueBlend)を下げると、明るさが塗り先の明るさへ寄って、ほぼ白も暗くなる。
-            if ((1f - zone.valueBlend) * (1f - tL) > EnclosedNearWhiteMaxLightnessDrop) {
+            if ((float)((float)(1f - zone.valueBlend) * (float)(1f - tL)) > EnclosedNearWhiteMaxLightnessDrop) {
                 return false;
             }
-            return ta * ta + tb * tb <= (sa * sa + sb * sb) * EnclosedNearWhiteMaxChromaGain * EnclosedNearWhiteMaxChromaGain;
+            return (float)((float)(ta * ta) + (float)(tb * tb)) <= (float)((float)((float)((float)(sa * sa) + (float)(sb * sb)) * EnclosedNearWhiteMaxChromaGain) * EnclosedNearWhiteMaxChromaGain);
         }
 
         // RecoverEnclosedNearWhite の採否: 成分の境界の画素 1 つあたりの、周りの密な選択の画素の数の下限。リングの幅は 3 画素なので、
@@ -997,7 +997,7 @@ namespace Iroca {
         // 成分は戻せば選択になるので数えない(数えると、まっすぐな境目のそばは密と判定されない)。
         private static bool IsSolidSelected(float* strength, int* stamp, int compId, int x, int y, int w, int h) {
             int side = 2 * EnclosedHlRingRadius + 1;
-            float limit = Mathf.Max(1f, side * side * DecontamInteriorBgFrac);
+            float limit = Mathf.Max(1f, (float)(side * side * DecontamInteriorBgFrac));
             int yLo = Mathf.Max(0, y - EnclosedHlRingRadius), yHi = Mathf.Min(h - 1, y + EnclosedHlRingRadius);
             int xLo = Mathf.Max(0, x - EnclosedHlRingRadius), xHi = Mathf.Min(w - 1, x + EnclosedHlRingRadius);
             int unselected = 0;
@@ -1018,7 +1018,7 @@ namespace Iroca {
             float* strength, Color32* pixels, PixelHsv hsv, ColorZone zone, int w, int h,
             int maxPixels, float ringSatMax, EnclosedWork work, CancellationToken ct) {
             float* pixH = hsv.H, pixS = hsv.S, pixV = hsv.V; int* pixIdx = hsv.Index;
-            Color.RGBToHSV(zone.sampleColor, out float sH, out _, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out _, out float sV);
             // 閉領域の成分を最初の画素のラスタ順に並べ、大きさで落ちる成分は辿らない(RecoverEnclosedHighlight と同じ)。
             // 1 回目の通路(未選択)はハイライトの復帰と同じなので、その後 strength が変わっていなければラベルをそのまま使う。
             if (!tintedOnly) {
@@ -1075,16 +1075,16 @@ namespace Iroca {
                             continue;
                         }
                         float pS = pixS[HsvSlot(pixIdx, i)];
-                        hS[Mathf.Clamp((int)(pS * 256f), 0, 255)]++;
-                        hV[Mathf.Clamp((int)(pixV[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
+                        hS[Mathf.Clamp((int)(float)(pS * 256f), 0, 255)]++;
+                        hV[Mathf.Clamp((int)(float)(pixV[HsvSlot(pixIdx, i)] * 256f), 0, 255)]++;
                         if (pS <= 0f) {
                             continue;
                         }
-                        float hd = Mathf.Abs(pixH[HsvSlot(pixIdx, i)] - sH);
+                        float hd = Mathf.Abs((float)(pixH[HsvSlot(pixIdx, i)] - sH));
                         if (hd > 0.5f) {
-                            hd = 1f - hd;
+                            hd = (float)(1f - hd);
                         }
-                        hHd[Mathf.Clamp((int)(hd * 256f), 0, 255)]++;
+                        hHd[Mathf.Clamp((int)(float)(hd * 256f), 0, 255)]++;
                         nTinted++;
                     }
                     if (HistogramMedian(hV, nOpaque, 256f) < ColorZone.HighlightValueMin) {
@@ -1102,14 +1102,14 @@ namespace Iroca {
                     }
                     // 周りが実際に塗られる所か。白い服のように弱い選択が点在しているだけの部品(デコンタミが固めず、色が付かない)は、
                     // グラデーションの続きではない。
-                    if (solidN < boundaryN * EnclosedNearWhiteSolidPerBoundary) {
+                    if (solidN < (float)(boundaryN * EnclosedNearWhiteSolidPerBoundary)) {
                         continue;
                     }
                     // 成分はほぼ白。サンプルと同じ明るさで彩度だけが抜けた所は、周りの彩度以下でもよい(明部免除はサンプルより
                     // 明るい画素にしか効かないので、白に近いサンプルでは丸めで 1 段暗いだけで落ちる)。別の白い部品は明るさが違う。
                     float medS = HistogramMedian(hS, nOpaque, 256f);
                     if (medS >= ColorZone.ChromaGateActivateSat) {
-                        bool sameValue = Mathf.Abs(HistogramMedian(hV, nOpaque, 256f) - sV) <= EnclosedNearWhiteSameValue;
+                        bool sameValue = Mathf.Abs((float)(HistogramMedian(hV, nOpaque, 256f) - sV)) <= EnclosedNearWhiteSameValue;
                         if (!sameValue || medS >= sumS / ringN) {
                             continue;
                         }
@@ -1222,7 +1222,7 @@ namespace Iroca {
         // ヒストグラム(bin 幅 1/scale)の中央値(bin 中心)。n は総度数。
         private static float HistogramMedian(int[] hist, int n, float scale) {
             int b = Histogram.FirstBinReaching(hist, hist.Length, (n + 1) / 2);
-            return b >= 0 ? (b + 0.5f) / scale : (hist.Length - 0.5f) / scale;
+            return b >= 0 ? (float)((float)(b + 0.5f) / scale) : (float)((float)(hist.Length - 0.5f) / scale);
         }
     }
 }

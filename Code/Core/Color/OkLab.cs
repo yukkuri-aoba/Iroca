@@ -29,7 +29,7 @@ namespace Iroca {
         private static float[] BuildSrgbToLinearLut() {
             var lut = new float[256];
             for (int i = 0; i < 256; i++) {
-                lut[i] = SrgbToLinear(i / 255f);
+                lut[i] = SrgbToLinear((float)(i / 255f));
             }
             return lut;
         }
@@ -38,19 +38,19 @@ namespace Iroca {
             // インデックス k は線形値 k/LinToSrgbLutSize に対応。線形補間用に末尾 +1 エントリ。
             var lut = new float[LinToSrgbLutSize + 1];
             for (int k = 0; k <= LinToSrgbLutSize; k++) {
-                lut[k] = LinearToSrgbExact((float)k / LinToSrgbLutSize);
+                lut[k] = LinearToSrgbExact((float)((float)k / LinToSrgbLutSize));
             }
             return lut;
         }
 
         private static float SrgbToLinear(float c) {
             c = Mathf.Clamp01(c);
-            return c <= 0.04045f ? c / 12.92f : Mathf.Pow((c + 0.055f) / 1.055f, 2.4f);
+            return c <= 0.04045f ? (float)(c / 12.92f) : Mathf.Pow((float)((float)(c + 0.055f) / 1.055f), 2.4f);
         }
 
         private static float LinearToSrgbExact(float c) {
             c = Mathf.Clamp01(c);
-            return c <= 0.0031308f ? c * 12.92f : 1.055f * Mathf.Pow(c, 1f / 2.4f) - 0.055f;
+            return c <= 0.0031308f ? (float)(c * 12.92f) : (float)((float)(1.055f * Mathf.Pow(c, 1f / 2.4f)) - 0.055f);
         }
 
         private static float LinearToSrgb(float c) {
@@ -60,11 +60,11 @@ namespace Iroca {
             if (c >= 1f) {
                 return 1f;
             }
-            float f = c * LinToSrgbLutSize;
+            float f = (float)(c * LinToSrgbLutSize);
             int k = (int)f;                 // c<1 なので 0..LinToSrgbLutSize-1
-            float frac = f - k;
+            float frac = (float)(f - k);
             float a = s_linearToSrgbLut[k];
-            return a + (s_linearToSrgbLut[k + 1] - a) * frac;
+            return (float)(a + (float)((float)(s_linearToSrgbLut[k + 1] - a) * frac));
         }
 
         private static float Cbrt(float x) {
@@ -74,13 +74,13 @@ namespace Iroca {
 
         private static void OklabFromLinear(float lr, float lg, float lb,
             out float L, out float a, out float bb) {
-            float l = 0.4122214708f * lr + 0.5363325363f * lg + 0.0514459929f * lb;
-            float m = 0.2119034982f * lr + 0.6806995451f * lg + 0.1073969566f * lb;
-            float s = 0.0883024619f * lr + 0.2817188376f * lg + 0.6299787005f * lb;
+            float l = (float)((float)((float)(0.4122214708f * lr) + (float)(0.5363325363f * lg)) + (float)(0.0514459929f * lb));
+            float m = (float)((float)((float)(0.2119034982f * lr) + (float)(0.6806995451f * lg)) + (float)(0.1073969566f * lb));
+            float s = (float)((float)((float)(0.0883024619f * lr) + (float)(0.2817188376f * lg)) + (float)(0.6299787005f * lb));
             float l_ = Cbrt(l), m_ = Cbrt(m), s_ = Cbrt(s);
-            L = 0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_;
-            a = 1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_;
-            bb = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_;
+            L = (float)((float)((float)(0.2104542553f * l_) + (float)(0.7936177850f * m_)) - (float)(0.0040720468f * s_));
+            a = (float)((float)((float)(1.9779984951f * l_) - (float)(2.4285922050f * m_)) + (float)(0.4505937099f * s_));
+            bb = (float)((float)((float)(0.0259040371f * l_) + (float)(0.7827717662f * m_)) - (float)(0.8086757660f * s_));
         }
 
         // 任意 float 入力版(ゾーン定数: sample/target 色)。
@@ -126,13 +126,13 @@ namespace Iroca {
         // OkLab → 線形 sRGB(切り詰めなし)。範囲の判定と変換で同じ値を使うために分けてある。
         private static void OklabToLinear(float L, float a, float b,
             out float lr, out float lg, out float lb) {
-            float l_ = L + 0.3963377774f * a + 0.2158037573f * b;
-            float m_ = L - 0.1055613458f * a - 0.0638541728f * b;
-            float s_ = L - 0.0894841775f * a - 1.2914855480f * b;
-            float l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
-            lr = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-            lg = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-            lb = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+            float l_ = (float)((float)(L + (float)(0.3963377774f * a)) + (float)(0.2158037573f * b));
+            float m_ = (float)((float)(L - (float)(0.1055613458f * a)) - (float)(0.0638541728f * b));
+            float s_ = (float)((float)(L - (float)(0.0894841775f * a)) - (float)(1.2914855480f * b));
+            float l = (float)((float)(l_ * l_) * l_), m = (float)((float)(m_ * m_) * m_), s = (float)((float)(s_ * s_) * s_);
+            lr = (float)((float)((float)(+4.0767416621f * l) - (float)(3.3077115913f * m)) + (float)(0.2309699292f * s));
+            lg = (float)((float)((float)(-1.2684380046f * l) + (float)(2.6097574011f * m)) - (float)(0.3413193965f * s));
+            lb = (float)((float)((float)(-0.0041960863f * l) - (float)(0.7034186147f * m)) + (float)(1.7076147010f * s));
         }
 
         internal static void OklabToRgb(float L, float a, float b,
@@ -162,19 +162,19 @@ namespace Iroca {
         internal static void OklabToRgbInGamut(float L, float a, float b,
             out float r, out float g, out float bb, bool scaled = false) {
             OklabToLinear(L, a, b, out float lr, out float lg, out float lb);
-            float low = scaled ? -GamutEps * L * L * L : -GamutEps;
+            float low = scaled ? (float)((float)((float)(-GamutEps * L) * L) * L) : -GamutEps;
             if (!InLinearGamut(lr, lg, lb, low)) {
                 float lo = 0f, hi = 1f;
                 for (int it = 0; it < GamutBisectSteps; it++) {
-                    float k = (lo + hi) * 0.5f;
-                    OklabToLinear(L, a * k, b * k, out float tr, out float tg, out float tb);
+                    float k = (float)((float)(lo + hi) * 0.5f);
+                    OklabToLinear(L, (float)(a * k), (float)(b * k), out float tr, out float tg, out float tb);
                     if (InLinearGamut(tr, tg, tb, low)) {
                         lo = k;
                     } else {
                         hi = k;
                     }
                 }
-                OklabToLinear(L, a * lo, b * lo, out lr, out lg, out lb);
+                OklabToLinear(L, (float)(a * lo), (float)(b * lo), out lr, out lg, out lb);
             }
             r = LinearToSrgb(lr);
             g = LinearToSrgb(lg);

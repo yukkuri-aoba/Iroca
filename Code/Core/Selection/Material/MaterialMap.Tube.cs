@@ -60,8 +60,8 @@ namespace Iroca {
                 double L0 = tube[3 + k * 3], L1 = knots > 1 ? tube[3 + (k + 1) * 3] : L0;
                 double t = L1 > L0 ? (L - L0) / (L1 - L0) : 0.0;
                 int next = knots > 1 ? k + 1 : k;
-                ea = tube[3 + k * 3 + 1] + (tube[3 + next * 3 + 1] - tube[3 + k * 3 + 1]) * t;
-                eb = tube[3 + k * 3 + 2] + (tube[3 + next * 3 + 2] - tube[3 + k * 3 + 2]) * t;
+                ea = tube[3 + k * 3 + 1] + (float)(tube[3 + next * 3 + 1] - tube[3 + k * 3 + 1]) * t;
+                eb = tube[3 + k * 3 + 2] + (float)(tube[3 + next * 3 + 2] - tube[3 + k * 3 + 2]) * t;
             }
             chroma = Math.Sqrt(ea * ea + eb * eb);
             double da = a - ea, db = b - eb;
@@ -79,7 +79,7 @@ namespace Iroca {
             RegionInfo* table = _regions.Regions;
             var members = new List<int>();
             var share = new List<int>();
-            bool Seen(int r) => MaterialOfRegion[r] == material && perRegion[r] >= RegionMap.MajorityShare * Math.Max(table[r].Area, 1);
+            bool Seen(int r) => MaterialOfRegion[r] == material && perRegion[r] >= (float)(RegionMap.MajorityShare * Math.Max(table[r].Area, 1));
             // 色の揺れは、提案に見えた所のある島(余白で区切られたひとつながり)の中から学ぶ。離れた部品の、少しずれた色へは伸ばさない。
             var island = new List<int>();
             var reached = new bool[_regions.RegionCount + 1];
@@ -350,7 +350,7 @@ namespace Iroca {
             double coverM = areaM > 0.0 ? seenM / areaM : 0.0;
             var colors = new SortedSet<int>();
             for (int r = 1; r <= n; r++) {
-                if (MaterialOfRegion[r] == material || !SeenInProposal(perRegion[r] / Math.Max(_regions.Regions[r].Area, 1)) || !InTube(tube, r)) {
+                if (MaterialOfRegion[r] == material || !SeenInProposal((float)(perRegion[r] / Math.Max(_regions.Regions[r].Area, 1))) || !InTube(tube, r)) {
                     continue;
                 }
                 RegionInfo info = _regions.Regions[r];
@@ -368,7 +368,7 @@ namespace Iroca {
         }
 
         private static int Quantized(float r, float g, float b) {
-            return ((int)(r + 0.5f) << 16) | ((int)(g + 0.5f) << 8) | (int)(b + 0.5f);
+            return ((int)(float)(r + 0.5f) << 16) | ((int)(float)(g + 0.5f) << 8) | (int)(float)(b + 0.5f);
         }
 
         // 領域の代表色が管(陰影の線と幅・明度の範囲)に入るか(AddEvidenceInTube と TuneZone が同じ判定を使う)。
@@ -508,7 +508,7 @@ namespace Iroca {
                         }
                     }
                 }
-                if (dark <= RegionMap.MajorityShare * area) {
+                if (dark <= (float)(RegionMap.MajorityShare * area)) {
                     continue;
                 }
                 foreach (int r in joined) {

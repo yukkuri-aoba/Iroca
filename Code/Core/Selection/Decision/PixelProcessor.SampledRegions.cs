@@ -15,7 +15,7 @@ namespace Iroca {
                 _w = w;
                 _h = h;
                 _buffer = new NativeBuffer((long)w * h * (sizeof(int) + sizeof(byte)), NativeUsage.Selection);
-                float scale = fullW >= fullH ? w / (float)fullW : h / (float)fullH;
+                float scale = fullW >= fullH ? (float)(w / (float)fullW) : (float)(h / (float)fullH);
                 int* labels = Labels, srcLabels = regions.Labels;
                 byte* mix = Mix, srcMix = regions.Mix;
                 RowLoop.For(0, h, CoreParallelism.Options(), y => {

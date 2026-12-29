@@ -105,8 +105,8 @@ namespace Iroca {
                 // できない)場合のみ、クリック周辺クロップの再推論計画を積む。粗マスクの
                 // bbox は精密化後と数 px しか違わず、クロップ矩形は 2 冪スナップで吸収される
                 // (実 SAM fixture で crop 決定の一致を確認済み)。
-                int cx = Mathf.Clamp((int)(u * w), 0, w - 1);
-                int cy = Mathf.Clamp((int)(v * h), 0, h - 1); // v は下原点 → 下原点行と一致
+                int cx = Mathf.Clamp((int)(float)(u * w), 0, w - 1);
+                int cy = Mathf.Clamp((int)(float)(v * h), 0, h - 1); // v は下原点 → 下原点行と一致
                 o.dropForeign = DropsForeign(use, granularity);
                 o.clickX = cx;
                 o.clickY = cy;

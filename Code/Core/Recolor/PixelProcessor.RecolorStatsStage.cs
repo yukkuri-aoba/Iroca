@@ -38,7 +38,7 @@ namespace Iroca {
                 int ppMinX = z.Box.MinX, ppMinY = z.Box.MinY, ppMaxX = z.Box.MaxX, ppMaxY = z.Box.MaxY;
                 OkLab.RgbToOklab(zone.sampleColor.r, zone.sampleColor.g, zone.sampleColor.b,
                     out float zSL, out float zSa, out float zSb);
-                bool zOkGray = Mathf.Sqrt(zSa * zSa + zSb * zSb) <= 1e-4f;
+                bool zOkGray = Mathf.Sqrt((float)((float)(zSa * zSa) + (float)(zSb * zSb))) <= 1e-4f;
                 var st = new StatsAnalysis { RegLmid = 0.5f };
                 // 新しい選択では、色移りの升の画素(混色の画素を除く)は、強さに依らず、選んだ領域のものだけを統計に入れる。
                 PaintPixels statsMix = PaintPixelsOf(run, z);
@@ -110,7 +110,7 @@ namespace Iroca {
                 Color zWash = HighlightSampleCorrector.ComputeWashSample(
                     originalPixels, hsv, w, h, zone);
                 zWR = zWash.r; zWG = zWash.g; zWB = zWash.b;
-                Color.RGBToHSV(zWash, out _, out _, out zWV);
+                FloatOps.RgbToHsv(zWash, out _, out _, out zWV);
 
                 _sub.Mark(SpWashSample);
                 // OkLab 明度保持リカラーのゾーン定数を事前計算 (per-pixel コスト削減)。
@@ -121,7 +121,7 @@ namespace Iroca {
                 // 大きさスケールに畳み込む。sample が無彩(zSC≈0)なら target chroma を一律付与する。
                 OkLab.RgbToOklab(zSR, zSG, zSB, out float zSL, out float zSa, out float zSb);
                 OkLab.RgbToOklab(zTR, zTG, zTB, out float zTL, out float zTa, out float zTb);
-                float zSC = Mathf.Sqrt(zSa * zSa + zSb * zSb);
+                float zSC = Mathf.Sqrt((float)((float)(zSa * zSa) + (float)(zSb * zSb)));
                 float zOsat = zOutputSat < 0.999f ? zOutputSat : 1f;
                 bool zOkGray = zSC <= 1e-4f;
                 // サンプル自動補正: アンカー (zSL, zSC) をスポイト画素からマッチ領域の代表色
@@ -154,11 +154,11 @@ namespace Iroca {
                     // 相対的な暗部」だけを脱彩する。アンカー非採用時は従来の絶対閾値で完全互換。
                     if (zEffShadowDesat > 0f) {
                         OkLab.OklabToRgb(zSL,
-                            zSa / Mathf.Max(zSC0, 1e-9f) * zGateC,
-                            zSb / Mathf.Max(zSC0, 1e-9f) * zGateC,
+                            (float)((float)(zSa / Mathf.Max(zSC0, 1e-9f)) * zGateC),
+                            (float)((float)(zSb / Mathf.Max(zSC0, 1e-9f)) * zGateC),
                             out float aRr, out float aGg, out float aBb);
-                        Color.RGBToHSV(new Color(aRr, aGg, aBb), out _, out _, out float repV);
-                        zEffShadowDesat *= repV;
+                        FloatOps.RgbToHsv(new Color(aRr, aGg, aBb), out _, out _, out float repV);
+                        zEffShadowDesat = (float)(zEffShadowDesat * repV);
                     }
                 }
                 // 彩度を塗り先へ一律にする重み。この重みは、彩度の倍率の分母が小さいと揺れが増幅される(oC/sC)のを止めるための
@@ -175,22 +175,22 @@ namespace Iroca {
                 bool zShadowClick = zClickL < zSL && zSC0Click < zGateC;
                 float zChromaSampleW = ComputeAchromaSampleWeight(zone.sampleColor);
                 if (zAnchored && !zShadowClick) {
-                    float deepCap = Mathf.Clamp01((AchromaSampleC - zDeepC) / (AchromaSampleC * (1f - AchromaDeepChromaFloorFrac)));
+                    float deepCap = Mathf.Clamp01((float)((float)(AchromaSampleC - zDeepC) / (AchromaSampleC * (1f - AchromaDeepChromaFloorFrac))));
                     // 濃い側が代表の彩度の AchromaDeepSameMaterialRatio 倍を超えるなら、濃い側は同じ素材の濃い所でなく範囲に
                     // 入った別の色の所(白い布の色の飾りなど)。上限を弱め、その倍の比で外す(外さないと白い布の重みが 0 になり、
                     // 小さな揺れが増幅されて元に無い線が増えた)。
                     float otherMaterial = Mathf.Clamp01(
-                        (zDeepC / Mathf.Max(zSC, 1e-4f) - AchromaDeepSameMaterialRatio) / AchromaDeepSameMaterialRatio);
-                    deepCap = deepCap + (1f - deepCap) * otherMaterial;
+                        (float)((float)((float)(zDeepC / Mathf.Max(zSC, 1e-4f)) - AchromaDeepSameMaterialRatio) / AchromaDeepSameMaterialRatio));
+                    deepCap = (float)(deepCap + (float)((float)(1f - deepCap) * otherMaterial));
                     zChromaSampleW = Mathf.Min(ComputeAchromaSampleWeight(Mathf.Max(zSC0Click, zSC)), deepCap);
                 }
                 float zOkMagScale = 0f, zOkGa = 0f, zOkGb = 0f;
                 if (zOkGray) {
-                    zOkGa = zTa * zOsat;
-                    zOkGb = zTb * zOsat;
+                    zOkGa = (float)(zTa * zOsat);
+                    zOkGb = (float)(zTb * zOsat);
                 } else {
                     // na = |chroma| * (osat/sC) * zTa, nb = 同 zTb。oC=sC(sample) で (zTa,zTb)=target に一致。
-                    zOkMagScale = zOsat / zSC;
+                    zOkMagScale = (float)(zOsat / zSC);
                 }
                 // 彩度の写し方(PixelProcessor.Recolor.cs の「彩度の写し方」参照)。塗り先が元より鮮やか(osat·tC > sC)なときだけ、
                 // 彩度を陰影・混色で予想できる分と残りに分けて写す。ゾーン不変なのでここで 1 回だけ決める。サンプルが無彩
@@ -198,10 +198,10 @@ namespace Iroca {
                 bool zOkSplitChroma = false;
                 float zOkInvTC = 0f;
                 if (!zOkGray) {
-                    float zTC = Mathf.Sqrt(zTa * zTa + zTb * zTb);
-                    if (zTC > 1e-4f && zTC * zOsat > zSC) {
+                    float zTC = Mathf.Sqrt((float)((float)(zTa * zTa) + (float)(zTb * zTb)));
+                    if (zTC > 1e-4f && (float)(zTC * zOsat) > zSC) {
                         zOkSplitChroma = true;
-                        zOkInvTC = 1f / zTC;
+                        zOkInvTC = (float)(1f / zTC);
                     }
                 }
 
@@ -214,32 +214,32 @@ namespace Iroca {
                     if (zOkSplitChroma) {
                         // 幅は無彩の境 AchromaSampleC より狭くしない(白に近い素材では素材の彩度の 2 倍が布目の揺れより
                         // 小さく、揺れまで抑えて塗り先の色そのものの画素が増え、プレビューと確定の差も出た)。
-                        zResidRho = Mathf.Max(ResidualSoftLimitFrac * zSC, AchromaSampleC);
+                        zResidRho = Mathf.Max((float)(ResidualSoftLimitFrac * zSC), AchromaSampleC);
                     }
                     // クリックした色の彩度を、アンカーの素材をクリックの明るさまで黒(暗い側)・白(明るい側)と混ぜたときの
                     // 彩度と比べる。
                     float predC = zClickL <= zSL
-                        ? zGateC * zClickL / Mathf.Max(zSL, 1e-4f)
-                        : zGateC * (1f - zClickL) / Mathf.Max(1f - zSL, 1e-4f);
-                    float q = zSC0Click / Mathf.Max(predC, 1e-4f);
-                    float intent = Mathf.Clamp01((AnchorIntentQHi - q) / (AnchorIntentQHi - AnchorIntentQLo));
+                        ? (float)((float)(zGateC * zClickL) / Mathf.Max(zSL, 1e-4f))
+                        : (float)((float)(zGateC * (float)(1f - zClickL)) / Mathf.Max((float)(1f - zSL), 1e-4f));
+                    float q = (float)(zSC0Click / Mathf.Max(predC, 1e-4f));
+                    float intent = Mathf.Clamp01((float)((float)(AnchorIntentQHi - q) / (AnchorIntentQHi - AnchorIntentQLo)));
                     if (intent > 0f) {
                         // クリックした画素の写し先の彩度(RecolorPixel の mag と同じ式。倍率を掛ける前)
                         float clickMag;
                         if (zOkSplitChroma) {
                             float cHatC = zClickL <= zSL
-                                ? zSC * zClickL / Mathf.Max(zSL, 1e-4f)
-                                : zSC * (1f - zClickL) / Mathf.Max(1f - zSL, 1e-4f);
-                            clickMag = Mathf.Max(0f, cHatC * zOkMagScale + SoftResidual(zSC0Click - cHatC, zResidRho) * zOkInvTC);
+                                ? (float)((float)(zSC * zClickL) / Mathf.Max(zSL, 1e-4f))
+                                : (float)((float)(zSC * (float)(1f - zClickL)) / Mathf.Max((float)(1f - zSL), 1e-4f));
+                            clickMag = Mathf.Max(0f, (float)((float)(cHatC * zOkMagScale) + (float)(SoftResidual((float)(zSC0Click - cHatC), zResidRho) * zOkInvTC)));
                         } else {
-                            clickMag = zSC0Click * zOkMagScale;
+                            clickMag = (float)(zSC0Click * zOkMagScale);
                         }
                         if (zChromaSampleW > AchromaWeightActiveMin) {
-                            clickMag = clickMag * (1f - zChromaSampleW) + zOsat * zChromaSampleW;
+                            clickMag = (float)((float)(clickMag * (float)(1f - zChromaSampleW)) + (float)(zOsat * zChromaSampleW));
                         }
-                        float xClick = clickMag / Mathf.Max(zOsat, 1e-4f);
+                        float xClick = (float)(clickMag / Mathf.Max(zOsat, 1e-4f));
                         if (xClick > 1e-4f && xClick < 1f) {
-                            zClickGain = Mathf.Pow(1f / xClick, intent);
+                            zClickGain = Mathf.Pow((float)(1f / xClick), intent);
                         }
                     }
                 }

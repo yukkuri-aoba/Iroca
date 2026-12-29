@@ -62,7 +62,7 @@ namespace Iroca {
             try {
                 // サンプル色の HSV(ゾーン内で不変。彩度天井ゲート・別パーツの色相幅・緩和マッチ・
                 // 再着色パラメータが同じ値を使う)。
-                Color.RGBToHSV(zone.sampleColor, out float sampH, out float sampS, out float sampV);
+                FloatOps.RgbToHsv(zone.sampleColor, out float sampH, out float sampS, out float sampV);
 
                 // 含めるマスクをテクスチャ解像度の bool[] へ展開する(除外優先を焼き込む)。
                 // 用途は 2 つ: (a) 選択への強制適用(ApplyInclude。選択だけを回すときは除外の掛け直しの直後、

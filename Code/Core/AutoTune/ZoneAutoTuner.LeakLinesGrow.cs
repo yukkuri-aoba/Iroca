@@ -129,8 +129,8 @@ namespace Iroca {
                     m0++;
                 }
             }
-            float uL = MedianInPlace(cl, nCore) - gL, ua = MedianInPlace(ca, nCore) - ga, ub = MedianInPlace(cb, nCore) - gb;
-            float uu = uL * uL + ua * ua + ub * ub;
+            float uL = (float)(MedianInPlace(cl, nCore) - gL), ua = (float)(MedianInPlace(ca, nCore) - ga), ub = (float)(MedianInPlace(cb, nCore) - gb);
+            float uu = (float)((float)((float)(uL * uL) + (float)(ua * ua)) + (float)(ub * ub));
             if (uu <= 0f) {
                 return 0;
             }
@@ -145,7 +145,7 @@ namespace Iroca {
                     }
                     var c = pixels[(y + y0) * w + (x + x0)];
                     OkLab.RgbToOklab(c.r, c.g, c.b, out float L, out float A, out float B);
-                    core[m1++] = ((L - gL) * uL + (A - ga) * ua + (B - gb) * ub) / uu;
+                    core[m1++] = (float)((float)((float)((float)(L - gL) * uL) + (float)((float)(A - ga) * ua)) + (float)((float)(B - gb) * ub)) / uu;
                 }
             }
             float lambda = MedianInPlace(core, m1);
@@ -183,12 +183,12 @@ namespace Iroca {
                     }
                     var c32 = pixels[i];
                     OkLab.RgbToOklab(c32.r, c32.g, c32.b, out float L, out float A, out float B);
-                    float t = ((L - gL) * uL + (A - ga) * ua + (B - gb) * ub) / uu;
+                    float t = (float)((float)((float)((float)((float)(L - gL) * uL) + (float)((float)(A - ga) * ua)) + (float)((float)(B - gb) * ub)) / uu);
                     if (t < lambda) {
                         continue;
                     }
                     Color c = c32;
-                    Color.RGBToHSV(c, out float ph, out float ps, out float pv);
+                    FloatOps.RgbToHsv(c, out float ph, out float ps, out float pv);
                     matcher.GetMatchScoresPrecomputedHSV(ph, ps, pv, c, x + ux0, y + uy0, w, h, out _, out float pot, out _);
                     if (pot > 0f) {
                         m[y * gw + x] = true;
@@ -306,7 +306,7 @@ namespace Iroca {
                 return 0f;
             }
             HeapSort(v, n);
-            return (n & 1) == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+            return (n & 1) == 1 ? v[n / 2] : (float)((float)(v[n / 2 - 1] + v[n / 2]) / 2);
         }
 
         private static void HeapSort(float* v, int n) {

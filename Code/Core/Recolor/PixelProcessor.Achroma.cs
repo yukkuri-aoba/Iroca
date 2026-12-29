@@ -52,9 +52,9 @@ namespace Iroca {
                 return (ushort)(1 + mid * Steps + step);
             }
 
-            private static float Value(int bin) => bin / (float)(Bins - 1);
+            private static float Value(int bin) => (float)(bin / (float)(Bins - 1));
 
-            private static float Headroom(int mid, int high) => Mathf.Min(AchromaFormOffset, AchromaFormGain * Mathf.Max(0f, Value(high) - Value(mid)));
+            private static float Headroom(int mid, int high) => Mathf.Min(AchromaFormOffset, (float)(AchromaFormGain * Mathf.Max(0f, (float)(Value(high) - Value(mid)))));
         }
 
         // 彩度を塗り先へ一律にする重みの上限を決める「素材の濃い側の彩度」(コア画素の彩度の AchromaDeepChromaPercentile 分位)。
@@ -162,7 +162,7 @@ namespace Iroca {
                             continue;
                         }
                         if (!shares || strengthL[i] >= DecontaminationInteriorThreshold) {
-                            strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
+                            strengthL[i] = strengthL[i] + (float)((float)(1f - strengthL[i]) * achromaWeight);
                         } else if (!IsEdgeShare(strengthL, w, h, x, y, 2)) {
                             raised.Add(i);
                         }
@@ -173,7 +173,7 @@ namespace Iroca {
                 try {
                     for (int k = 0; k < raise.Count; k++) {
                         int i = raise.Items[k];
-                        strengthL[i] = strengthL[i] + (1f - strengthL[i]) * achromaWeight;
+                        strengthL[i] = strengthL[i] + (float)((float)(1f - strengthL[i]) * achromaWeight);
                     }
                 } finally {
                     raise.Release();
@@ -186,7 +186,7 @@ namespace Iroca {
         /// <summary>サンプルが無彩な度合い(0..1)。彩度を塗り先へ一律にする重みに使う。</summary>
         private static float ComputeAchromaSampleWeight(Color sample) {
             OkLab.RgbToOklab(sample.r, sample.g, sample.b, out _, out float sa, out float sb);
-            return ComputeAchromaSampleWeight(Mathf.Sqrt(sa * sa + sb * sb));
+            return ComputeAchromaSampleWeight(Mathf.Sqrt((float)((float)(sa * sa) + (float)(sb * sb))));
         }
 
         /// <summary>
@@ -195,7 +195,7 @@ namespace Iroca {
         /// 実際に割る値で決める。クリックした画素の彩度で決めると、白へ抜ける布ではクリックの場所で仕上がりの濃淡が変わる。
         /// </summary>
         private static float ComputeAchromaSampleWeight(float sC) {
-            return Mathf.Clamp01(1f - sC / AchromaSampleC);
+            return Mathf.Clamp01((float)(1f - (float)(sC / AchromaSampleC)));
         }
 
         /// <summary>
@@ -207,13 +207,13 @@ namespace Iroca {
         /// </summary>
         private static float ComputeAchromaLightWeight(float sampleWeight, Color target) {
             OkLab.RgbToOklab(target.r, target.g, target.b, out float tL, out float ta, out float tb);
-            float tC = Mathf.Sqrt(ta * ta + tb * tb);
+            float tC = Mathf.Sqrt((float)((float)(ta * ta) + (float)(tb * tb)));
             float full = Mathf.Max(sampleWeight, ComputeAchromaTargetWeight(tL, tC));
             if (tL <= OkLabMidL) {
                 return full;
             }
-            float neutral = Mathf.Clamp01(1f - tC / AchromaNeutralTargetC);
-            return Mathf.Max(sampleWeight, full * neutral);
+            float neutral = Mathf.Clamp01((float)(1f - (float)(tC / AchromaNeutralTargetC)));
+            return Mathf.Max(sampleWeight, (float)(full * neutral));
         }
 
         /// <summary>
@@ -224,15 +224,15 @@ namespace Iroca {
         /// </summary>
         internal static float FormGainFor(Color sample, Color target, float valueBlend) {
             OkLab.RgbToOklab(target.r, target.g, target.b, out float tL, out float ta, out float tb);
-            float same = 1f / Mathf.Max(valueBlend, ZoneAutoTuner.ValueBlendFor(sample, target));
-            return same + (AchromaFormGain - same) * ComputeAchromaTargetWeight(tL, Mathf.Sqrt(ta * ta + tb * tb));
+            float same = (float)(1f / Mathf.Max(valueBlend, ZoneAutoTuner.ValueBlendFor(sample, target)));
+            return (float)(same + (float)((float)(AchromaFormGain - same) * ComputeAchromaTargetWeight(tL, Mathf.Sqrt((float)((float)(ta * ta) + (float)(tb * tb))))));
         }
 
         /// <summary>塗り先が極端な無彩(白・黒)な度合い(0..1)。</summary>
         private static float ComputeAchromaTargetWeight(float tL, float tC) {
-            float targetExtremeness = 1f - 4f * tL * (1f - tL);
-            float targetAchroma = Mathf.Clamp01(1f - tC / AchromaTargetC);
-            return targetExtremeness * targetAchroma;
+            float targetExtremeness = (float)(1f - (float)((float)(4f * tL) * (float)(1f - tL)));
+            float targetAchroma = Mathf.Clamp01((float)(1f - (float)(tC / AchromaTargetC)));
+            return (float)(targetExtremeness * targetAchroma);
         }
 
         /// <summary>
@@ -242,8 +242,8 @@ namespace Iroca {
         private static float ComputeAchromaWeight(Color sample, Color target) {
             OkLab.RgbToOklab(sample.r, sample.g, sample.b, out _, out float sa, out float sb);
             OkLab.RgbToOklab(target.r, target.g, target.b, out float tL, out float ta, out float tb);
-            float sC = Mathf.Sqrt(sa * sa + sb * sb);
-            float tC = Mathf.Sqrt(ta * ta + tb * tb);
+            float sC = Mathf.Sqrt((float)((float)(sa * sa) + (float)(sb * sb)));
+            float tC = Mathf.Sqrt((float)((float)(ta * ta) + (float)(tb * tb)));
             return Mathf.Max(ComputeAchromaSampleWeight(sC), ComputeAchromaTargetWeight(tL, tC));
         }
 
@@ -305,7 +305,7 @@ namespace Iroca {
                     int* bins = binOf = s_intPool.Rent(palette.Count);
                     ForEachPaletteChunk(palette.Count, bboxPo, (k0, k1) => {
                         for (int k = k0; k < k1; k++) {
-                            bins[k] = Mathf.Clamp((int)(pL[k] * 255f), 0, 255);
+                            bins[k] = Mathf.Clamp((int)(float)(pL[k] * 255f), 0, 255);
                         }
                     });
                     binOf = bins;
@@ -665,7 +665,7 @@ namespace Iroca {
                                 bin = binOf[index[i]];
                             } else {
                                 OkLab.RgbToOklab(px[i].r, px[i].g, px[i].b, out float L, out _, out _);
-                                bin = Mathf.Clamp((int)(L * 255f), 0, 255);
+                                bin = Mathf.Clamp((int)(float)(L * 255f), 0, 255);
                             }
                             if (strength[i] >= AnchorStrengthMin) {
                                 core[bin]++;
@@ -760,7 +760,7 @@ namespace Iroca {
                             } else {
                                 OkLab.RgbToOklab(px[i].r, px[i].g, px[i].b, out L, out _, out _);
                             }
-                            localHist[Mathf.Clamp((int)(L * 255f), 0, 255)]++;
+                            localHist[Mathf.Clamp((int)(float)(L * 255f), 0, 255)]++;
                             n++;
                         }
                     }

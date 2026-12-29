@@ -197,8 +197,8 @@ namespace Iroca {
         /// 右クリックの宛先(<see cref="PaintingZoneAt"/>)と「ここも塗る」の押した所(<see cref="ZonePaintsAt"/>)が同じ窓で見る。
         /// </summary>
         public static int[] PaintedProbeIndices(float u, float v, int w, int h) {
-            int cx = System.Math.Min(System.Math.Max((int)(u * w), 0), w - 1);
-            int cy = System.Math.Min(System.Math.Max((int)(v * h), 0), h - 1);
+            int cx = System.Math.Min(System.Math.Max((int)(float)(u * w), 0), w - 1);
+            int cy = System.Math.Min(System.Math.Max((int)(float)(v * h), 0), h - 1);
             int x0 = System.Math.Max(0, cx - PaintedProbeRadius), x1 = System.Math.Min(w - 1, cx + PaintedProbeRadius);
             int y0 = System.Math.Max(0, cy - PaintedProbeRadius), y1 = System.Math.Min(h - 1, cy + PaintedProbeRadius);
             var indices = new int[(x1 - x0 + 1) * (y1 - y0 + 1)];
@@ -252,12 +252,12 @@ namespace Iroca {
                     }
                     float take = System.Math.Min(System.Math.Max(s[i], 0f), room);
                     share[k] += take;
-                    room -= take;
+                    room = (float)(room - take);
                 }
             }
             int best = -1;
             for (int k = 0; k < share.Length; k++) {
-                if (share[k] >= sampleCount * 0.5f && (best < 0 || share[k] > share[best])) {
+                if (share[k] >= (float)(sampleCount * 0.5f) && (best < 0 || share[k] > share[best])) {
                     best = k;
                 }
             }

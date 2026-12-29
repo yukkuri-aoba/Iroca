@@ -16,8 +16,8 @@ namespace Iroca {
 
         // 距離ヒストグラム(DistBins 分割)の累積が total*pct に届いた bin の上端の距離。届かなければ DistMax。
         private static float DistUpperEdgeAtPercentile(int[] bins, int total, float pct) {
-            int b = Histogram.FirstBinReaching(bins, DistBins, Mathf.CeilToInt(total * pct));
-            return b >= 0 ? (b + 1) / (float)DistBins * DistMax : DistMax;
+            int b = Histogram.FirstBinReaching(bins, DistBins, Mathf.CeilToInt((float)(total * pct)));
+            return b >= 0 ? (float)((float)((b + 1) / (float)DistBins) * DistMax) : DistMax;
         }
 
         private static bool HasUsableMask(bool* excluded, int maskW, int maskH) {
@@ -127,7 +127,7 @@ namespace Iroca {
         private static bool TryDeriveAchromaticTolerance(Color32* pixels, int w, int h, ColorZone zone,
             bool* excluded, int maskW, int maskH, HsvGrid hsv, out float tolerance) {
             tolerance = 0f;
-            Color.RGBToHSV(zone.sampleColor, out _, out _, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out _, out _, out float sV);
             float sr = zone.sampleColor.r, sg = zone.sampleColor.g, sb = zone.sampleColor.b;
 
             int stride = hsv.stride;
@@ -147,17 +147,17 @@ namespace Iroca {
                     if (ml != null && excluded[ml.Row[gy] + ml.Col[gx]]) {
                         continue; // マスク除外領域は対象外
                     }
-                    float r = c.r / 255f, g = c.g / 255f, b = c.b / 255f;
+                    float r = (float)(c.r / 255f), g = (float)(c.g / 255f), b = (float)(c.b / 255f);
                     float pS = gS[grow + gx], pV = gV[grow + gx];
                     if (pS > AchromaClusterSatMax) {
                         continue;        // 有彩は別素材として距離分布に入れない
                     }
-                    if (Mathf.Abs(pV - sV) > AchromaVWindow) {
+                    if (Mathf.Abs((float)(pV - sV)) > AchromaVWindow) {
                         continue; // 明度が遠い(黒/白の別パート)は除外
                     }
-                    float dr = r - sr, dg = g - sg, db = b - sb;
-                    float d = Mathf.Sqrt(dr * dr + dg * dg + db * db) * ColorZone.InvSqrt3; // グレーモードの距離式と一致
-                    int bi = Mathf.Clamp((int)(d / DistMax * DistBins), 0, DistBins - 1);
+                    float dr = (float)(r - sr), dg = (float)(g - sg), db = (float)(b - sb);
+                    float d = (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * ColorZone.InvSqrt3); // グレーモードの距離式と一致
+                    int bi = Mathf.Clamp((int)(float)((float)(d / DistMax) * DistBins), 0, DistBins - 1);
                     local[bi]++;
                     local[DistBins]++;
                 }
@@ -169,7 +169,7 @@ namespace Iroca {
             }
 
             float pctDist = DistUpperEdgeAtPercentile(bins, count, AchromaPercentile);
-            tolerance = Mathf.Clamp(pctDist + AchromaMargin, AchromaTolMin, AchromaTolMax);
+            tolerance = Mathf.Clamp((float)(pctDist + AchromaMargin), AchromaTolMin, AchromaTolMax);
             return true;
         }
 
@@ -230,7 +230,7 @@ namespace Iroca {
         /// </summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static bool InNearWindow(float hd, float pS, float pV, float sS, float sV) =>
-            hd < NearHueDist && Mathf.Abs(pS - sS) < NearSatDist && Mathf.Abs(pV - sV) < NearValDist;
+            hd < NearHueDist && Mathf.Abs((float)(pS - sS)) < NearSatDist && Mathf.Abs((float)(pV - sV)) < NearValDist;
 
         /// <summary>
         /// 芯(サンプルにごく近い画素)の窓: 無彩寄り(彩度がサンプルの ChromaClusterSatFrac 倍未満)でなく、色相・彩度・明度の
@@ -238,8 +238,8 @@ namespace Iroca {
         /// </summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static bool InCoreWindow(float hd, float pS, float pV, float sS, float sV) =>
-            pS >= sS * ChromaClusterSatFrac && hd < CoreHueWindow
-            && Mathf.Abs(pS - sS) < CoreSatWindow && Mathf.Abs(pV - sV) < CoreValWindow;
+            pS >= (float)(sS * ChromaClusterSatFrac) && hd < CoreHueWindow
+            && Mathf.Abs((float)(pS - sS)) < CoreSatWindow && Mathf.Abs((float)(pV - sV)) < CoreValWindow;
 
         /// <summary>
         /// 近傍クラスタの距離 d = hd + |dS|·satDistWeight + |dV|·valueWeight·(1 − clamp(pS/sS))。本番(ColorZone の照合)の
@@ -248,10 +248,10 @@ namespace Iroca {
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static float NearClusterDistance(float hd, float pS, float pV, float sS, float sV,
             float satDistW, float valueW) {
-            float sd = Mathf.Abs(pS - sS);
-            float vd = Mathf.Abs(pV - sV);
-            float sRatio = (sS > 0.01f) ? Mathf.Clamp01(pS / sS) : 1f;
-            return hd + sd * satDistW + vd * valueW * (1f - sRatio);
+            float sd = Mathf.Abs((float)(pS - sS));
+            float vd = Mathf.Abs((float)(pV - sV));
+            float sRatio = (sS > 0.01f) ? Mathf.Clamp01((float)(pS / sS)) : 1f;
+            return (float)((float)(hd + (float)(sd * satDistW)) + (float)((float)(vd * valueW) * (float)(1f - sRatio)));
         }
         private const float ForeignGateK = 2.5f;   // 許容 hue ゲート = K*coreSpread + floor
         private const float ForeignGateFloor = 0.015f;
@@ -292,7 +292,7 @@ namespace Iroca {
                     if (!InCoreWindow(hdc, pS, pV, sS, sV)) {
                         continue;
                     }
-                    int cb = Mathf.Clamp((int)(hdc / NearHueDist * ForeignHueBins), 0, ForeignHueBins - 1);
+                    int cb = Mathf.Clamp((int)(float)((float)(hdc / NearHueDist) * ForeignHueBins), 0, ForeignHueBins - 1);
                     local[cb]++;
                     local[ForeignHueBins]++;
                 }
@@ -307,12 +307,12 @@ namespace Iroca {
         private static float HueGateFromCoreHist(int[] coreHueBins, int coreHueCount) {
             float coreSpread = CoreSpreadDefault;
             if (coreHueCount >= MinNearSampleCount) {
-                int b = Histogram.FirstBinReaching(coreHueBins, ForeignHueBins, Mathf.CeilToInt(coreHueCount * 0.90f));
+                int b = Histogram.FirstBinReaching(coreHueBins, ForeignHueBins, Mathf.CeilToInt((float)(coreHueCount * 0.90f)));
                 if (b >= 0) {
-                    coreSpread = (b + 1) / (float)ForeignHueBins * NearHueDist;
+                    coreSpread = (float)((float)((b + 1) / (float)ForeignHueBins) * NearHueDist);
                 }
             }
-            return Mathf.Clamp(ForeignGateK * coreSpread + ForeignGateFloor,
+            return Mathf.Clamp((float)((float)(ForeignGateK * coreSpread) + ForeignGateFloor),
                                ForeignGateMin, NearHueDist);
         }
 
@@ -327,14 +327,14 @@ namespace Iroca {
             }
 
             float pctDist = DistUpperEdgeAtPercentile(bins, count, ChromaPercentile);
-            tolerance = Mathf.Clamp(pctDist + ChromaMargin, ChromaTolMin, ChromaTolMax);
+            tolerance = Mathf.Clamp((float)(pctDist + ChromaMargin), ChromaTolMin, ChromaTolMax);
 
             // ── foreign 打ち切り: 色相の近い隣接別パーツを検出したら、その手前で tolerance を止める ──
             // foreign 画素が core に対して十分多い(=隣に別パーツがある)ときのみ発火。foreign の最小側
             // 距離(P10)の直下まで下げ、別パーツの巻き込みを防ぐ。取りこぼす暗部は本番のシャドウ免除で選ばれる。
-            if (coreCount > 0 && fgnCount > coreCount * ForeignRatioThresh) {
+            if (coreCount > 0 && fgnCount > (float)(coreCount * ForeignRatioThresh)) {
                 float fgnP10 = DistUpperEdgeAtPercentile(fgnBins, fgnCount, 0.10f);
-                float capped = Mathf.Clamp(Mathf.Min(tolerance, fgnP10 - ForeignCapEps),
+                float capped = Mathf.Clamp(Mathf.Min(tolerance, (float)(fgnP10 - ForeignCapEps)),
                                            ForeignLowFloor, ChromaTolMax);
                 foreignCapped = capped < tolerance; // 実際に打ち切りが効いたときのみ報告
                 tolerance = capped;
@@ -346,7 +346,7 @@ namespace Iroca {
             bool* excluded, int maskW, int maskH, HsvGrid hsv, out float tolerance, out bool foreignCapped) {
             tolerance = 0f;
             foreignCapped = false;
-            Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out float sS, out float sV);
             float satDistW = zone.satDistWeight;
             float valueW = zone.valueWeight;
 
@@ -381,11 +381,11 @@ namespace Iroca {
                         continue;
                     }
                     // 無彩寄り画素(背景/陰影のグレー, hue=0 で暖色サンプルに誤マッチ)を除外
-                    if (pS < sS * ChromaClusterSatFrac) {
+                    if (pS < (float)(sS * ChromaClusterSatFrac)) {
                         continue;
                     }
                     float d = NearClusterDistance(hd, pS, pV, sS, sV, satDistW, valueW);
-                    int bi = Mathf.Clamp((int)(d / DistMax * DistBins), 0, DistBins - 1);
+                    int bi = Mathf.Clamp((int)(float)((float)(d / DistMax) * DistBins), 0, DistBins - 1);
                     local[bi]++;
                     local[oCount]++;
                     // core / foreign の振り分け(hue ゲートで分割)
@@ -455,7 +455,7 @@ namespace Iroca {
             HsvGrid hsv, out int vConnHiBin) {
             vConnHiBin = -1;
             var samples = new List<Color>();
-            Color.RGBToHSV(zone.sampleColor, out float sH, out float sS, out float sV);
+            FloatOps.RgbToHsv(zone.sampleColor, out float sH, out float sS, out float sV);
             if (IsAchromaSample(sS)) {
                 return samples; // 無彩は対象外
             }
@@ -489,10 +489,10 @@ namespace Iroca {
                     if (!InNearWindow(hd0, pS, pV, sS, sV)) {
                         continue;
                     }
-                    int sb = Mathf.Clamp((int)(pS * AutoToneSatBins), 0, AutoToneSatBins - 1);
+                    int sb = Mathf.Clamp((int)(float)(pS * AutoToneSatBins), 0, AutoToneSatBins - 1);
                     local[sb]++; local[oNear]++;
                     if (InCoreWindow(hd0, pS, pV, sS, sV)) {
-                        int cb = Mathf.Clamp((int)(hd0 / NearHueDist * ForeignHueBins), 0, ForeignHueBins - 1);
+                        int cb = Mathf.Clamp((int)(float)((float)(hd0 / NearHueDist) * ForeignHueBins), 0, ForeignHueBins - 1);
                         local[oCoreH + cb]++;
                         local[oCoreN]++;
                     }
@@ -504,9 +504,9 @@ namespace Iroca {
             int coreHueCount = acc[oCoreN];
             float nearSatP10 = 0f;
             if (nearCount >= MinNearSampleCount) {
-                int b10 = Histogram.FirstBinReaching(satBins, AutoToneSatBins, Mathf.CeilToInt(nearCount * 0.10f));
+                int b10 = Histogram.FirstBinReaching(satBins, AutoToneSatBins, Mathf.CeilToInt((float)(nearCount * 0.10f)));
                 if (b10 >= 0) {
-                    nearSatP10 = b10 / (float)AutoToneSatBins;
+                    nearSatP10 = (float)(b10 / (float)AutoToneSatBins);
                 }
             }
             // core hue 広がり(P90)→ 代表色に許す hue ずれの上限。foreign 打ち切りの effHueGate と
@@ -523,7 +523,7 @@ namespace Iroca {
             // パーツの彩度バンド下限: sS*frac と「near-cluster の彩度 P10*relax」の大きい方。
             // 高彩度均一パーツでは P10≈0.85 のほうが下限になって低彩度の別マテリアルを弾く。脱彩する素材では
             // P10 が低く出るので下限も下がり、自パーツの中程度の影は残る。
-            float satFloor = Mathf.Max(sS * AutoToneSatFrac, nearSatP10 * AutoTonePartSatRelax);
+            float satFloor = Mathf.Max((float)(sS * AutoToneSatFrac), (float)(nearSatP10 * AutoTonePartSatRelax));
 
             // ── パス2: 同色相 かつ 彩度バンド内 の画素を V でビン分け ──
             int VB = AutoToneValueBins;
@@ -544,19 +544,19 @@ namespace Iroca {
                     if (ml != null && excluded[ml.Row[gy] + ml.Col[gx]]) {
                         continue;
                     }
-                    float r = c.r / 255f, g = c.g / 255f, b = c.b / 255f;
+                    float r = (float)(c.r / 255f), g = (float)(c.g / 255f), b = (float)(c.b / 255f);
                     float pH = hsv.h[grow + gx], pS = hsv.s[grow + gx], pV = hsv.v[grow + gx];
                     if (pS < satFloor) {
                         continue;                   // パーツの彩度バンド外(別マテリアル/脱彩)を除外
                     }
-                    float hd = Mathf.Abs(pH - sH);
+                    float hd = Mathf.Abs((float)(pH - sH));
                     if (hd > 0.5f) {
-                        hd = 1f - hd;
+                        hd = (float)(1f - hd);
                     }
                     if (hd >= AutoToneHueBand) {
                         continue;              // 別色相パーツを除外
                     }
-                    int vb = Mathf.Clamp((int)(pV * VB), 0, VB - 1);
+                    int vb = Mathf.Clamp((int)(float)(pV * VB), 0, VB - 1);
                     cnt[vb]++; sumR[vb] += r; sumG[vb] += g; sumB[vb] += b; total++;
                 }
             }
@@ -591,7 +591,7 @@ namespace Iroca {
 
             // 指定パーセンタイルの V バンドの平均色を代表色として取る。
             Color RepAtPct(float pct) {
-                int targetCount = Mathf.Clamp(Mathf.RoundToInt(pct * total), 1, total);
+                int targetCount = Mathf.Clamp(Mathf.RoundToInt((float)(pct * total)), 1, total);
                 int bin = Histogram.FirstBinReaching(cnt, VB, targetCount);
                 if (bin < 0) {
                     bin = VB - 1;
@@ -615,10 +615,10 @@ namespace Iroca {
                 // 「別パーツ」の画素が大半を占めている(例: 同 V 帯を占める hue差0.05 の隣接パーツが
                 // V 連結ゲートの再正規化後の暗部/明部パーセンタイルに当たる)。同一パーツの
                 // 暗部/明部代表は hue≈サンプルなので影響しない。棄却=安全側(単一サンプル挙動へ)。
-                Color.RGBToHSV(rep, out float repH, out _, out _);
-                float repHd = Mathf.Abs(repH - sH);
+                FloatOps.RgbToHsv(rep, out float repH, out _, out _);
+                float repHd = Mathf.Abs((float)(repH - sH));
                 if (repHd > 0.5f) {
-                    repHd = 1f - repHd;
+                    repHd = (float)(1f - repHd);
                 }
                 if (repHd >= repHueGate) {
                     return;
@@ -632,14 +632,14 @@ namespace Iroca {
         }
 
         private static float ColorDist(Color a, Color b) {
-            float dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b;
-            return Mathf.Sqrt(dr * dr + dg * dg + db * db) * ColorZone.InvSqrt3;
+            float dr = (float)(a.r - b.r), dg = (float)(a.g - b.g), db = (float)(a.b - b.b);
+            return (float)(Mathf.Sqrt((float)((float)((float)(dr * dr) + (float)(dg * dg)) + (float)(db * db))) * ColorZone.InvSqrt3);
         }
 
         private static SampleHSV MakeSampleHSV(Color c) {
             SampleHSV s;
             s.r = c.r; s.g = c.g; s.b = c.b;
-            Color.RGBToHSV(c, out s.h, out s.s, out s.v);
+            FloatOps.RgbToHsv(c, out s.h, out s.s, out s.v);
             s.effHueGate = ForeignGateMin;
             return s;
         }
@@ -692,7 +692,7 @@ namespace Iroca {
                         if (!InNearWindow(hd, pS, pV, sm.s, sm.v)) {
                             continue;
                         }
-                        if (pS < sm.s * ChromaClusterSatFrac) {
+                        if (pS < (float)(sm.s * ChromaClusterSatFrac)) {
                             continue; // 無彩寄り画素を除外
                         }
                         inAnyNear = true;
@@ -707,7 +707,7 @@ namespace Iroca {
                     if (!inAnyNear) {
                         continue;
                     }
-                    int bi = Mathf.Clamp((int)(minDist / DistMax * DistBins), 0, DistBins - 1);
+                    int bi = Mathf.Clamp((int)(float)((float)(minDist / DistMax) * DistBins), 0, DistBins - 1);
                     local[bi]++;
                     local[oCount]++;
                     if (isCore) {

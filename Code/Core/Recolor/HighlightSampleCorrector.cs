@@ -40,12 +40,12 @@ namespace Iroca {
                 return sample;
             }
 
-            Color.RGBToHSV(sample, out float sH, out float sS, out float sV);
+            FloatOps.RgbToHsv(sample, out float sH, out float sS, out float sV);
             if (sS < MinSampleSat) {
                 return sample;
             }
 
-            float satFloor = sS * BodySatFrac;
+            float satFloor = (float)(sS * BodySatFrac);
 
             // 地色統計はテクスチャ全体から採る仕様(マッチ範囲に限定しない)なので走査量は減らせないが、
             // ヒストグラムは整数加算だけで集計順に依存しないため行並列化できる(結果は逐次版と同値)。
@@ -63,15 +63,15 @@ namespace Iroca {
                         if (pixS[PixelProcessor.HsvSlot(pixIdx, i)] < satFloor) {
                             continue;
                         }
-                        float hd = Mathf.Abs(pixH[PixelProcessor.HsvSlot(pixIdx, i)] - sH);
+                        float hd = Mathf.Abs((float)(pixH[PixelProcessor.HsvSlot(pixIdx, i)] - sH));
                         if (hd > 0.5f) {
-                            hd = 1f - hd;
+                            hd = (float)(1f - hd);
                         }
                         if (hd >= HueBand) {
                             continue;
                         }
                         n++;
-                        hist[Mathf.Clamp((int)(pixV[PixelProcessor.HsvSlot(pixIdx, i)] * 255f), 0, 255)]++;
+                        hist[Mathf.Clamp((int)(float)(pixV[PixelProcessor.HsvSlot(pixIdx, i)] * 255f), 0, 255)]++;
                     }
                 }
                 return n;
@@ -90,7 +90,7 @@ namespace Iroca {
             // 補正時の wash しきい(washV)= 地色帯上部(TargetPct)。中央値まで下げない(=上位~40%だけ白寄せ)。
             float targetV = Histogram.ValueAtPercentile(vHist, body, TargetPct, 1f);
             float effV = Mathf.Min(sV, targetV);
-            float scale = effV / Mathf.Max(sV, 1e-6f);
+            float scale = (float)(effV / Mathf.Max(sV, 1e-6f));
             return new Color(sample.r * scale, sample.g * scale, sample.b * scale, 1f);
         }
     }

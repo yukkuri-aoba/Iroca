@@ -122,7 +122,7 @@ namespace Iroca {
                 return home;
             }
             RegionInfo ground = _regions.Regions[_marginGround == 0 ? home : _marginGround];
-            if (Math.Max(Math.Abs(color.r * 255f - ground.R), Math.Max(Math.Abs(color.g * 255f - ground.G), Math.Abs(color.b * 255f - ground.B))) <= RegionMap.BackgroundStep + 0.5f) {
+            if (Math.Max(Math.Abs((float)((float)(color.r * 255f) - ground.R)), Math.Max(Math.Abs((float)((float)(color.g * 255f) - ground.G)), Math.Abs((float)((float)(color.b * 255f) - ground.B)))) <= RegionMap.BackgroundStep + 0.5f) {
                 return home;
             }
             PreviewCoords.UvToPixel(uv.x, uv.y, w, h, out int x, out int y);

@@ -124,7 +124,7 @@ namespace Iroca {
         public float derivedValueBlend = -1f;
 
         /// <summary>模様保持が自動調整の導いた値のまま(利用者が手で触っていない)か(<see cref="derivedValueBlend"/>)。</summary>
-        public bool ValueBlendIsDerived => derivedValueBlend >= 0f && Mathf.Abs(valueBlend - derivedValueBlend) <= 1e-5f;
+        public bool ValueBlendIsDerived => derivedValueBlend >= 0f && Mathf.Abs((float)(valueBlend - derivedValueBlend)) <= 1e-5f;
 
         // 自動調整が入れた値の印(空 = 入れていない: 新しいゾーン・既定へ戻したゾーン・この項目の無い古いデータ)。
         // 今の値の印(ZoneAutoTuner.AutoTunedStampOf)と同じなら、自動調整が入れた値を利用者が手で触っていない。窓が覚える

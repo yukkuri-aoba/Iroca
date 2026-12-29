@@ -33,7 +33,7 @@ namespace Iroca
             RegionInfo* table = map.Regions;
             for (int r = 1; r <= n; r++)
             {
-                OkLab.RgbToOklab(table[r].R / 255f, table[r].G / 255f, table[r].B / 255f,
+                OkLab.RgbToOklab((float)(table[r].R / 255f), (float)(table[r].G / 255f), (float)(table[r].B / 255f),
                     out lab[r * 3], out lab[r * 3 + 1], out lab[r * 3 + 2]);
                 order[r - 1] = r;
                 area[r - 1] = -table[r].Area;
@@ -41,7 +41,7 @@ namespace Iroca
             Array.Sort(area, order);
 
             // 面積の大きい順に、どの代表からも radius より遠い領域を新しい代表にする。
-            float radius2 = radius * radius;
+            float radius2 = (float)(radius * radius);
             var leaders = new float[Math.Max(1, n) * 3];
             int count = 0;
             for (int k = 0; k < n; k++)
@@ -51,8 +51,8 @@ namespace Iroca
                 bool near = false;
                 for (int c = 0; c < count && !near; c++)
                 {
-                    float dL = L - leaders[c * 3], da = a - leaders[c * 3 + 1], db = b - leaders[c * 3 + 2];
-                    near = dL * dL + da * da + db * db <= radius2;
+                    float dL = (float)(L - leaders[c * 3]), da = (float)(a - leaders[c * 3 + 1]), db = (float)(b - leaders[c * 3 + 2]);
+                    near = (float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db)) <= radius2;
                 }
                 if (near) continue;
                 leaders[count * 3] = L;
@@ -69,8 +69,8 @@ namespace Iroca
                 float bestDist = float.MaxValue;
                 for (int c = 0; c < count; c++)
                 {
-                    float dL = L - leaders[c * 3], da = a - leaders[c * 3 + 1], db = b - leaders[c * 3 + 2];
-                    float d = dL * dL + da * da + db * db;
+                    float dL = (float)(L - leaders[c * 3]), da = (float)(a - leaders[c * 3 + 1]), db = (float)(b - leaders[c * 3 + 2]);
+                    float d = (float)((float)((float)(dL * dL) + (float)(da * da)) + (float)(db * db));
                     if (d < bestDist)
                     {
                         bestDist = d;

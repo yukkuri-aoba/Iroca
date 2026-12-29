@@ -159,16 +159,16 @@ namespace Iroca {
                 _scale = srcW >= srcH ? dstW / (float)srcW : dstH / (float)srcH;
                 _cols = new int[dstW * 2];
                 for (int x = 0; x < dstW; x++) {
-                    int sx0 = Mathf.Clamp(Mathf.FloorToInt(x / _scale), 0, srcW - 1);
+                    int sx0 = Mathf.Clamp(Mathf.FloorToInt((float)(x / _scale)), 0, srcW - 1);
                     _cols[2 * x] = sx0;
-                    _cols[2 * x + 1] = Mathf.Clamp(Mathf.CeilToInt((x + 1f) / _scale) - 1, sx0, srcW - 1);
+                    _cols[2 * x + 1] = Mathf.Clamp(Mathf.CeilToInt((float)((float)(x + 1f) / _scale)) - 1, sx0, srcW - 1);
                 }
             }
 
             /// <summary>縮小先の行 y が平均する、元の行の両端。</summary>
             public void RowsOf(int y, out int sy0, out int sy1) {
-                sy0 = Mathf.Clamp(Mathf.FloorToInt(y / _scale), 0, _srcH - 1);
-                sy1 = Mathf.Clamp(Mathf.CeilToInt((y + 1f) / _scale) - 1, sy0, _srcH - 1);
+                sy0 = Mathf.Clamp(Mathf.FloorToInt((float)(y / _scale)), 0, _srcH - 1);
+                sy1 = Mathf.Clamp(Mathf.CeilToInt((float)((float)(y + 1f) / _scale)) - 1, sy0, _srcH - 1);
             }
 
             /// <summary>縮小先の列 x が平均する、元の列の左端・右端。</summary>

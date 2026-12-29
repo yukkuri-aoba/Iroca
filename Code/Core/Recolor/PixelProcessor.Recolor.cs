@@ -202,7 +202,7 @@ namespace Iroca {
         // 強さに依らず領域が選ばれているかだけで決める(強さ 0 = 除外・範囲外は数えない)。選んだ素材と同じ色の余白(IsUncounted)も数えない。
         private static bool IsAnchorCore(Color32* px, float* strength, float* claimed, int i, PaintPixels mix = default)
             => px[i].a >= OpaqueAlphaMin && !mix.IsUncounted(i) && !(mix.Material && (px[i].r | px[i].g | px[i].b) == 0)
-               && (claimed == null || 1f - claimed[i] >= AnchorStrengthMin)
+               && (claimed == null || (float)(1f - claimed[i]) >= AnchorStrengthMin)
                && ((mix.Active && mix.IsPlainTint(i))
                    ? (strength[i] > 0f && mix.SelectedAt(i))
                    : strength[i] >= AnchorStrengthMin);
@@ -228,7 +228,7 @@ namespace Iroca {
                     if (n == 0) {
                         continue;
                     }
-                    cHist[Mathf.Clamp((int)(palC[k] / AnchorChromaHistMax * 255f), 0, 255)] += n;
+                    cHist[Mathf.Clamp((int)(float)((float)(palC[k] / AnchorChromaHistMax) * 255f), 0, 255)] += n;
                     total += n;
                 }
                 median = total > 0 ? Histogram.ValueAtPercentile(cHist, total, 0.5f, AnchorChromaHistMax) : 0f;
@@ -249,9 +249,9 @@ namespace Iroca {
                             c = palC[palIdx[i]];
                         } else {
                             OkLab.RgbToOklab(px[i].r, px[i].g, px[i].b, out _, out float a, out float b);
-                            c = Mathf.Sqrt(a * a + b * b);
+                            c = Mathf.Sqrt((float)((float)(a * a) + (float)(b * b)));
                         }
-                        hist[Mathf.Clamp((int)(c / AnchorChromaHistMax * 255f), 0, 255)]++;
+                        hist[Mathf.Clamp((int)(float)((float)(c / AnchorChromaHistMax) * 255f), 0, 255)]++;
                         n++;
                     }
                 }
@@ -325,10 +325,10 @@ namespace Iroca {
         // 素材の重み m(AnchorMaterialKappa の上の説明)を整数(AnchorWeightScale 倍して四捨五入)で返す。
         // 画素ごとの経路と色の表の経路が同じ式を通る(ビット一致のため)。
         private static long AnchorMaterialWeight(float L, float a, float b, in AnchorMaterialLine line) {
-            float sig = line.SigmaSlope * L + AnchorMaterialSigmaFloor;
-            float da = a - line.Qa * L, db = b - line.Qb * L;
-            float wgt = Mathf.Exp(-(da * da + db * db) / (2f * sig * sig));
-            return (long)(wgt * AnchorWeightScale + 0.5f);
+            float sig = (float)((float)(line.SigmaSlope * L) + AnchorMaterialSigmaFloor);
+            float da = (float)(a - (float)(line.Qa * L)), db = (float)(b - (float)(line.Qb * L));
+            float wgt = Mathf.Exp((float)(-((float)((float)(da * da) + (float)(db * db))) / (float)((float)(2f * sig) * sig)));
+            return (long)(float)((float)(wgt * AnchorWeightScale) + 0.5f);
         }
 
         // サンプルだけで決まる分(画素ごとに計算し直さない)。qs = (a/L, b/L)、σ の傾き = AnchorMaterialKappa·|qs|。
@@ -340,12 +340,12 @@ namespace Iroca {
                 float sLs = Mathf.Max(sampleL, AnchorSampleLMin);
                 Qa = sampleA / sLs;
                 Qb = sampleB / sLs;
-                SigmaSlope = AnchorMaterialKappa * Mathf.Sqrt(Qa * Qa + Qb * Qb);
+                SigmaSlope = AnchorMaterialKappa * Mathf.Sqrt((float)((float)(Qa * Qa) + (float)(Qb * Qb)));
             }
         }
 
         private static long AnchorLQuantized(float L) {
-            return (long)(L * AnchorLScale + 0.5f);
+            return (long)(float)((float)(L * AnchorLScale) + 0.5f);
         }
 
         // 彩度の中央値に使う重み m²。q は AnchorMaterialWeight の戻り(m × AnchorWeightScale)。
@@ -367,7 +367,7 @@ namespace Iroca {
             for (int b = 0; b < 256; b++) {
                 cum += cw[b];
                 if (cum >= target) {
-                    return b / 255f * AnchorChromaHistMax;
+                    return (float)((float)(b / 255f) * AnchorChromaHistMax);
                 }
             }
             return AnchorChromaHistMax;
@@ -438,7 +438,7 @@ namespace Iroca {
                         if (q == 0) {
                             continue;
                         }
-                        int lb = Mathf.Clamp((int)(L * 255f), 0, 255);
+                        int lb = Mathf.Clamp((int)(float)(L * 255f), 0, 255);
                         local[lb] += q;
                         local[256 + lb] += q * AnchorLQuantized(L);
                     }
@@ -457,7 +457,7 @@ namespace Iroca {
                             continue;
                         }
                         OkLab.RgbToOklab(px[i].r, px[i].g, px[i].b, out float L, out float a, out float b);
-                        int lBin = Mathf.Clamp((int)(L * 255f), 0, 255);
+                        int lBin = Mathf.Clamp((int)(float)(L * 255f), 0, 255);
                         if (lBin < lo || lBin > hi) {
                             continue;
                         }
@@ -465,12 +465,12 @@ namespace Iroca {
                         if (q == 0) {
                             continue;
                         }
-                        float c = Mathf.Sqrt(a * a + b * b);
+                        float c = Mathf.Sqrt((float)((float)(a * a) + (float)(b * b)));
                         long wq = AnchorChromaWeight(q);
                         if (wq == 0) {
                             continue;
                         }
-                        local[Mathf.Clamp((int)(c / AnchorChromaHistMax * 255f), 0, 255)] += wq;
+                        local[Mathf.Clamp((int)(float)((float)(c / AnchorChromaHistMax) * 255f), 0, 255)] += wq;
                     }
                 }
             }, ct);
@@ -515,7 +515,7 @@ namespace Iroca {
                 if (q == 0) {
                     continue;
                 }
-                int lb = Mathf.Clamp((int)(L * 255f), 0, 255);
+                int lb = Mathf.Clamp((int)(float)(L * 255f), 0, 255);
                 hs[lb] += q * n;
                 hs[256 + lb] += q * AnchorLQuantized(L) * n;
             }
@@ -529,7 +529,7 @@ namespace Iroca {
                 }
                 Color32 pk = pCol[k];
                 OkLab.RgbToOklab(pk.r, pk.g, pk.b, out float L, out float a, out float b);
-                int lBin = Mathf.Clamp((int)(L * 255f), 0, 255);
+                int lBin = Mathf.Clamp((int)(float)(L * 255f), 0, 255);
                 if (lBin < centerBin - AnchorModeHalfBins || lBin > centerBin + AnchorModeHalfBins) {
                     continue;
                 }
@@ -537,12 +537,12 @@ namespace Iroca {
                 if (q == 0) {
                     continue;
                 }
-                float c = Mathf.Sqrt(a * a + b * b);
+                float c = Mathf.Sqrt((float)((float)(a * a) + (float)(b * b)));
                 long wq = AnchorChromaWeight(q);
                 if (wq == 0) {
                     continue;
                 }
-                cw[Mathf.Clamp((int)(c / AnchorChromaHistMax * 255f), 0, 255)] += wq * n;
+                cw[Mathf.Clamp((int)(float)((float)(c / AnchorChromaHistMax) * 255f), 0, 255)] += wq * n;
             }
             return true;
         }
@@ -605,15 +605,15 @@ namespace Iroca {
         internal static float GateOpen(float gateC, float L) {
             OkLab.OklabToRgb(L, 0f, 0f, out float gray, out _, out _);
             gray = Mathf.Clamp(gray, 1f / 255f, 1f);
-            OkLab.RgbToOklab(gray, gray - 1f / 255f, gray, out _, out float a, out float b);
-            float steps = gateC * OklabRemapFullChromaFrac / Mathf.Sqrt(a * a + b * b);
-            return Mathf.Clamp01(1f - steps / GateStepsMin);
+            OkLab.RgbToOklab(gray, (float)(gray - 1f / 255f), gray, out _, out float a, out float b);
+            float steps = (float)((float)(gateC * OklabRemapFullChromaFrac) / Mathf.Sqrt((float)((float)(a * a) + (float)(b * b))));
+            return Mathf.Clamp01((float)(1f - (float)(steps / GateStepsMin)));
         }
 
         /// <summary>明度の彩度ゲートの開き具合(0〜1)。彩度 0 で open、彩度 gateC·<see cref="OklabRemapFullChromaFrac"/> で 1。</summary>
         internal static float GateFraction(float chroma, float gateC, float open) {
-            float frac = Mathf.Clamp01(chroma / (gateC * OklabRemapFullChromaFrac));
-            return open > 0f ? open + (1f - open) * frac : frac;
+            float frac = Mathf.Clamp01((float)(chroma / (float)(gateC * OklabRemapFullChromaFrac)));
+            return open > 0f ? (float)(open + (float)((float)(1f - open) * frac)) : frac;
         }
 
         // 正の残りの揺れを ρ·tanh(r/ρ) で頭打ちにする(ResidualSoftLimitFrac のコメント)。ρ ≤ 0 と負の残りは素通し。
@@ -621,7 +621,7 @@ namespace Iroca {
             if (rho <= 0f || r <= 0f) {
                 return r;
             }
-            return rho * (float)Math.Tanh(r / rho);
+            return (float)(rho * (float)Math.Tanh((float)(r / rho)));
         }
 
         private static Color32 RecolorPixel(
@@ -650,7 +650,7 @@ namespace Iroca {
             //    無い色相ノイズ(輪郭だけが別色へ転ぶ)を生んだため、向きを揃えて L を保ったまま色相を
             //    均一化する。
             OkLab.RgbToOklab(oRb, oGb, oBb, out float oL, out float oa, out float ob);
-            float oC = Mathf.Sqrt(oa * oa + ob * ob);
+            float oC = Mathf.Sqrt((float)((float)(oa * oa) + (float)(ob * ob)));
             float na, nb;
             if (okGray) {
                 // sample が無彩(グレー): target chroma を一律付与(旧 newS=tS 相当)
@@ -662,13 +662,13 @@ namespace Iroca {
                 // (uniform 項は oC に依らず、揺れを増幅しないため。以前の上限も同じ理由でここに置いていた)。
                 float mag;
                 if (!okSplitChroma) {
-                    mag = oC * okMagScale;              // |chroma|/sC · osat(全体の比例)
+                    mag = (float)(oC * okMagScale);              // |chroma|/sC · osat(全体の比例)
                 } else {
                     float cHat = oL <= okSL
-                        ? okSC * oL / Mathf.Max(okSL, 1e-4f)
-                        : okSC * (1f - oL) / Mathf.Max(1f - okSL, 1e-4f);
+                        ? (float)((float)(okSC * oL) / Mathf.Max(okSL, 1e-4f))
+                        : (float)((float)(okSC * (float)(1f - oL)) / Mathf.Max((float)(1f - okSL), 1e-4f));
                     // osat·tC·Ĉ/sC + (oC − Ĉ) を tC で割った値。osat·tC > sC なので oC ≥ 0 なら負にならないが、丸めに備える。
-                    mag = Mathf.Max(0f, cHat * okMagScale + SoftResidual(oC - cHat, p.okResidRho) * okInvTC);
+                    mag = Mathf.Max(0f, (float)((float)(cHat * okMagScale) + (float)(SoftResidual((float)(oC - cHat), p.okResidRho) * okInvTC)));
                 }
                 // 無彩パス: 無彩サンプルでは oC/sC が微小彩度ノイズを増幅(脚色)。uniform target 彩度
                 // (osat, oC 非依存)へサンプルの無彩の重みでフェードし増幅を止める。weight=0 で従来式。
@@ -677,27 +677,27 @@ namespace Iroca {
                 // 有彩のサンプルで淡い色へ塗ると元の濃淡が潰れる。塗り先が本当に無彩なら tC≈0 で、どちらでも色は付かない。
                 float chromaW = p.achromaSampleWeight;
                 if (chromaW > AchromaWeightActiveMin) {
-                    mag = mag * (1f - chromaW) + osat * chromaW;
+                    mag = (float)((float)(mag * (float)(1f - chromaW)) + (float)(osat * chromaW));
                 }
                 // クリックした色を塗り先に合わせる(AnchorIntentQLo のコメント)。上げた分は塗り先の彩度(osat)で頭打ちにし、
                 // 元から塗り先より鮮やかな所は下げない。
                 if (p.okClickGain > 1f) {
-                    mag = Mathf.Max(mag, Mathf.Min(mag * p.okClickGain, osat));
+                    mag = Mathf.Max(mag, Mathf.Min((float)(mag * p.okClickGain), osat));
                 }
-                na = mag * okTa;
-                nb = mag * okTb;
+                na = (float)(mag * okTa);
+                nb = (float)(mag * okTb);
             }
             // 2区間線形リマップ: [0,sL]→[0,tL], [sL,1]→[tL,topL]。sL→tL を不動点に base を target 明度へ。
             // 上端は白(1)固定でなく topL=min(1,tL*HighlightLMult)。暗いターゲット(tL<0.5)では明部/
             // スペキュラが白へ暴走せず tL×MULT に収まる(暗い色ターゲットの出力をその暗さに収める)。
             // tL≥0.5 では topL=1 = 従来どおり(中〜明ターゲットは完全 no-op)。
-            float topL = Mathf.Min(1f, okTL * HighlightLMult);
-            if (p.scaledGamut && 1f - okSL < HighlightSpanMin) {
-                topL = okTL + (topL - okTL) * (1f - okSL) / HighlightSpanMin;
+            float topL = Mathf.Min(1f, (float)(okTL * HighlightLMult));
+            if (p.scaledGamut && (float)(1f - okSL) < HighlightSpanMin) {
+                topL = (float)(okTL + (float)((float)((float)(topL - okTL) * (float)(1f - okSL)) / HighlightSpanMin));
             }
             float remapL = oL <= okSL
-                ? (oL / Mathf.Max(okSL, 1e-4f)) * okTL
-                : okTL + (oL - okSL) / Mathf.Max(1f - okSL, 1e-4f) * (topL - okTL);
+                ? (float)((float)(oL / Mathf.Max(okSL, 1e-4f)) * okTL)
+                : (float)(okTL + (float)((float)((float)(oL - okSL) / Mathf.Max((float)(1f - okSL), 1e-4f)) * (float)(topL - okTL)));
             // 彩度ゲート付き L 再マップ (2026-06-07): 低彩度画素では remap(=明るさの持ち上げ)を抑え、
             // 元の L(暗さ)を保持する。リング/brown 化は「本来のベース色」=高彩度画素で起きる現象なので
             // remap が必要なのは高彩度画素だけ。一方、ベース×暗部/白の混色や AA 縁(低彩度)に remap を
@@ -709,10 +709,10 @@ namespace Iroca {
             float effRemapL = remapL;
             if (!okGray && p.okGateC > 1e-4f) {
                 float chromaFrac = GateFraction(oC, p.okGateC, p.okGateOpen);
-                effRemapL = oL + (remapL - oL) * chromaFrac;
+                effRemapL = (float)(oL + (float)((float)(remapL - oL) * chromaFrac));
             }
             // valueBlend を下げるほど target のフラットな明度へ寄せる。
-            float nL = okTL * (1f - valueBlend) + effRemapL * valueBlend;
+            float nL = (float)((float)(okTL * (float)(1f - valueBlend)) + (float)(effRemapL * valueBlend));
 
             // 暗いターゲットの明部白暴走キャップ（有彩=主経路のみ）: 出力明度を topL=min(1,tL*HighlightLMult)
             // 以下に収める。彩度ゲートは低彩度画素(白いスペキュラ=低chroma高L)の元 L(白)を保持し remap を
@@ -741,20 +741,20 @@ namespace Iroca {
                 // サーモンピンク。tL 0.496 と 0.502 で仕上がりが反転する崖もあった)。target 明度に
                 // 連続で従わせることで、無彩の素材でも指定色どおりの明るさに仕上がる。黒 target
                 // (tL が 0.16 以下)は従来と同値。
-                float center = Mathf.Clamp(okTL, AchromaFormOffset, 1f - regUp);
-                float rangeRemap = Mathf.Clamp(center + (oL - regLmid) * p.formGain, 0f, 1f);
-                float nLAchroma = okTL * (1f - valueBlend) + rangeRemap * valueBlend;
+                float center = Mathf.Clamp(okTL, AchromaFormOffset, (float)(1f - regUp));
+                float rangeRemap = Mathf.Clamp((float)(center + (float)((float)(oL - regLmid) * p.formGain)), 0f, 1f);
+                float nLAchroma = (float)((float)(okTL * (float)(1f - valueBlend)) + (float)(rangeRemap * valueBlend));
                 // 明度の重みは ComputeAchromaLightWeight(色味のある淡い塗り先では、部品ごとの基準を使わない)。
                 float lW = p.achromaLightWeight;
-                nL = nL * (1f - lW) + nLAchroma * lW;
+                nL = (float)((float)(nL * (float)(1f - lW)) + (float)(nLAchroma * lW));
             }
 
             // 暗部脱彩 (旧 shadowDesaturation の OkLab 等価): 暗い画素の chroma を最大 50% 抑制。
             if (shadowDesaturation > 0f && oV < shadowDesaturation) {
-                float shadowIntensity = Mathf.Clamp01((shadowDesaturation - oV) / shadowDesaturation);
-                float fac = 1f - 0.5f * shadowIntensity;
-                na *= fac;
-                nb *= fac;
+                float shadowIntensity = Mathf.Clamp01((float)((float)(shadowDesaturation - oV) / shadowDesaturation));
+                float fac = (float)(1f - (float)(0.5f * shadowIntensity));
+                na = (float)(na * fac);
+                nb = (float)(nb * fac);
             }
 
             // sRGB の範囲を超えた色は、明度と色相を保ったまま彩度だけ縮める(OklabToRgbInGamut のコメント参照)。
@@ -783,21 +783,21 @@ namespace Iroca {
             // applyHighlightWash ゲート (2026-06-04): この白寄せ射影は既定 OFF のオプトイン。
             // OFF のときは OkLab 再着色のみで明部の明度・彩度構造を温存する。
             if (applyHighlightWash && sS > 0.01f && oV > washV) {
-                float dR = 1f - washR;
-                float dG = 1f - washG;
-                float dB = 1f - washB;
-                float dirSq = dR * dR + dG * dG + dB * dB;
+                float dR = (float)(1f - washR);
+                float dG = (float)(1f - washG);
+                float dB = (float)(1f - washB);
+                float dirSq = (float)((float)((float)(dR * dR) + (float)(dG * dG)) + (float)(dB * dB));
                 if (dirSq > 1e-6f) {
-                    float oR = oRb / 255f, oG = oGb / 255f, oB = oBb / 255f;
-                    float pR = oR - washR;
-                    float pG = oG - washG;
-                    float pB = oB - washB;
-                    float w = Mathf.Clamp01((pR * dR + pG * dG + pB * dB) / dirSq);
+                    float oR = (float)(oRb / 255f), oG = (float)(oGb / 255f), oB = (float)(oBb / 255f);
+                    float pR = (float)(oR - washR);
+                    float pG = (float)(oG - washG);
+                    float pB = (float)(oB - washB);
+                    float w = Mathf.Clamp01((float)((float)((float)((float)(pR * dR) + (float)(pG * dG)) + (float)(pB * dB)) / dirSq));
 
                     // target 軸から外れる residual は意図的に捨てる。
-                    float projTR = tR + w * (1f - tR);
-                    float projTG = tG + w * (1f - tG);
-                    float projTB = tB + w * (1f - tB);
+                    float projTR = (float)(tR + (float)(w * (float)(1f - tR)));
+                    float projTG = (float)(tG + (float)(w * (float)(1f - tG)));
+                    float projTB = (float)(tB + (float)(w * (float)(1f - tB)));
 
                     // 軸残差フェード (2026-06-04 導入 / 2026-08-15 OkLab 方向分解へ改訂):
                     //   真の鏡面ハイライト = 地色が光で白く飛んだもの = 軸上     → フル白寄せ
@@ -823,36 +823,36 @@ namespace Iroca {
                     //                された正解で、誤判定時も「白塗り潰し」でなく「残しすぎ」に
                     //                倒れる安全側の合成。
                     // 選択側の帯候補判定(HlBandAxisEps)は不変。
-                    float axR = washR + w * dR;
-                    float axG = washG + w * dG;
-                    float axB = washB + w * dB;
+                    float axR = (float)(washR + (float)(w * dR));
+                    float axG = (float)(washG + (float)(w * dG));
+                    float axB = (float)(washB + (float)(w * dB));
                     OkLab.RgbToOklab(axR, axG, axB, out float axL, out float axA, out float axB2);
-                    float dOkA = oa - axA, dOkB = ob - axB2;
-                    float axC = Mathf.Sqrt(axA * axA + axB2 * axB2);
-                    float dRad = oC - axC;                      // +: 軸予測より高彩度
-                    float dTanSq = Mathf.Max(dOkA * dOkA + dOkB * dOkB - dRad * dRad, 0f);
+                    float dOkA = (float)(oa - axA), dOkB = (float)(ob - axB2);
+                    float axC = Mathf.Sqrt((float)((float)(axA * axA) + (float)(axB2 * axB2)));
+                    float dRad = (float)(oC - axC);                      // +: 軸予測より高彩度
+                    float dTanSq = Mathf.Max((float)((float)((float)(dOkA * dOkA) + (float)(dOkB * dOkB)) - (float)(dRad * dRad)), 0f);
                     float chromaExcess = Mathf.Max(dRad, 0f);
-                    float darkening = Mathf.Max(axL - oL, 0f);
-                    float patternResid = Mathf.Sqrt(chromaExcess * chromaExcess + darkening * darkening);
-                    float patternFade = Mathf.Clamp01(1f - patternResid / HlWashResidEps);
+                    float darkening = Mathf.Max((float)(axL - oL), 0f);
+                    float patternResid = Mathf.Sqrt((float)((float)(chromaExcess * chromaExcess) + (float)(darkening * darkening)));
+                    float patternFade = Mathf.Clamp01((float)(1f - (float)(patternResid / HlWashResidEps)));
                     float dTan = Mathf.Sqrt(dTanSq);
                     float tintness = Mathf.Clamp01(
-                        (dTan - HlWashTintKeepLo) / (HlWashTintKeepHi - HlWashTintKeepLo));
+                        (float)((float)(dTan - HlWashTintKeepLo) / (HlWashTintKeepHi - HlWashTintKeepLo)));
                     // 元色保持は「白に近い芯」だけ。有彩のにじみ(ドーム階調)まで保持すると
                     // 灰色の滲みに見える(定数コメント参照)。白距離ゲートで連続に絞り、
                     // 絞られた分は base 転写(従来の色相ずれ画素の挙動)へ落ちる。
-                    float dEwhite = Mathf.Sqrt((1f - oL) * (1f - oL) + oC * oC);
+                    float dEwhite = Mathf.Sqrt((float)((float)((float)(1f - oL) * (float)(1f - oL)) + (float)(oC * oC)));
                     float whiteKeep = Mathf.Clamp01(
-                        (HlWashKeepWhiteHi - dEwhite) / (HlWashKeepWhiteHi - HlWashKeepWhiteLo));
+                        (float)((float)(HlWashKeepWhiteHi - dEwhite) / (HlWashKeepWhiteHi - HlWashKeepWhiteLo)));
 
                     // 境界連続性のため valRise でフェード (oV=washV で valRise=0、OkLab 再着色の結果に戻る)
-                    float valRise = Mathf.Clamp01((oV - washV) / Mathf.Max(0.05f, 1f - washV)) * patternFade;
-                    float washMix = valRise * (1f - tintness);      // target→白への射影
-                    float keepMix = valRise * tintness * whiteKeep; // 色相ずれした光点の芯を保持
-                    float baseMix = 1f - washMix - keepMix;
-                    result.r = result.r * baseMix + projTR * washMix + oR * keepMix;
-                    result.g = result.g * baseMix + projTG * washMix + oG * keepMix;
-                    result.b = result.b * baseMix + projTB * washMix + oB * keepMix;
+                    float valRise = (float)(Mathf.Clamp01((float)((float)(oV - washV) / Mathf.Max(0.05f, (float)(1f - washV)))) * patternFade);
+                    float washMix = (float)(valRise * (float)(1f - tintness));      // target→白への射影
+                    float keepMix = (float)((float)(valRise * tintness) * whiteKeep); // 色相ずれした光点の芯を保持
+                    float baseMix = (float)((float)(1f - washMix) - keepMix);
+                    result.r = (float)((float)(result.r * baseMix) + (float)(projTR * washMix)) + (float)(oR * keepMix);
+                    result.g = (float)((float)(result.g * baseMix) + (float)(projTG * washMix)) + (float)(oG * keepMix);
+                    result.b = (float)((float)(result.b * baseMix) + (float)(projTB * washMix)) + (float)(oB * keepMix);
                 }
             }
 
@@ -891,7 +891,7 @@ namespace Iroca {
 
         private static Color32 RecolorPixelMemo(RecolorMemo m, int epoch, int colorId, float regLmid, float regUp,
             Color32 op, float oV, float alpha, in RecolorParams p) {
-            int slot = (int)(((uint)colorId * 2654435761u) ^ (uint)(int)(regLmid * 1048576f) ^ ((uint)(int)(regUp * 1048576f) * 40503u))
+            int slot = (int)(((uint)colorId * 2654435761u) ^ (uint)(int)(float)(regLmid * 1048576f) ^ ((uint)(int)(float)(regUp * 1048576f) * 40503u))
                        & (RecolorMemoSize - 1);
             if (m.Epoch[slot] == epoch && m.Color[slot] == colorId && m.Mid[slot] == regLmid && m.Up[slot] == regUp) {
                 return m.Out[slot];

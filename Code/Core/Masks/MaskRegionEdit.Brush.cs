@@ -74,19 +74,19 @@ namespace Iroca {
                 return;
             }
             float r = System.Math.Max(0f, radius);
-            float r2 = r * r;
+            float r2 = (float)(r * r);
             int ccx = (int)System.Math.Floor(cx), ccy = (int)System.Math.Floor(cy);
-            int ry0 = System.Math.Max(0, (int)System.Math.Floor(cy - r - 0.5f));
-            int ry1 = System.Math.Min(h - 1, (int)System.Math.Ceiling(cy + r - 0.5f));
+            int ry0 = System.Math.Max(0, (int)System.Math.Floor((float)((float)(cy - r) - 0.5f)));
+            int ry1 = System.Math.Min(h - 1, (int)System.Math.Ceiling((float)((float)(cy + r) - 0.5f)));
             int bx0 = int.MaxValue, bx1 = int.MinValue, by0 = int.MaxValue, by1 = int.MinValue;
             for (int y = ry0; y <= ry1; y++) {
-                float dy = y + 0.5f - cy;
-                float rem = r2 - dy * dy;
+                float dy = (float)((float)(y + 0.5f) - cy);
+                float rem = (float)(r2 - (float)(dy * dy));
                 int sx0, sx1;
                 if (rem >= 0f) {
                     float half = (float)System.Math.Sqrt(rem);
-                    sx0 = (int)System.Math.Ceiling(cx - half - 0.5f);
-                    sx1 = (int)System.Math.Floor(cx + half - 0.5f);
+                    sx0 = (int)System.Math.Ceiling((float)((float)(cx - half) - 0.5f));
+                    sx1 = (int)System.Math.Floor((float)((float)(cx + half) - 0.5f));
                 } else if (y == ccy) {
                     sx0 = sx1 = ccx;   // 円が画素の中心にかからない小さなブラシでも、中心の画素は塗る
                 } else {

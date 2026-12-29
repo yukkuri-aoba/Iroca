@@ -18,7 +18,7 @@ namespace Iroca {
         private static bool GaussianBlur(float* src, float* dst, int w, int h, float sigma,
             int boxMinX = 0, int boxMinY = 0, int boxMaxX = -1, int boxMaxY = -1,
             CancellationToken ct = default) {
-            int radius = Mathf.CeilToInt(sigma * GaussianRadiusPerSigma);
+            int radius = Mathf.CeilToInt((float)(sigma * GaussianRadiusPerSigma));
             if (radius < 1) {
                 return false;
             }
@@ -26,8 +26,8 @@ namespace Iroca {
             float[] kernel = new float[radius * 2 + 1];
             float kernelSum = 0f;
             for (int i = -radius; i <= radius; i++) {
-                kernel[i + radius] = Mathf.Exp(-(i * i) / (2f * sigma * sigma));
-                kernelSum += kernel[i + radius];
+                kernel[i + radius] = Mathf.Exp((float)(-(i * i) / (float)((float)(2f * sigma) * sigma)));
+                kernelSum = (float)(kernelSum + kernel[i + radius]);
             }
             for (int i = 0; i < kernel.Length; i++) {
                 kernel[i] /= kernelSum;
@@ -53,7 +53,7 @@ namespace Iroca {
                         float val = 0f;
                         for (int k = -radius; k <= radius; k++) {
                             int nx = Mathf.Clamp(x + k, 0, w - 1);
-                            val += src[rb + nx] * kernel[k + radius];
+                            val = (float)(val + (float)(src[rb + nx] * kernel[k + radius]));
                         }
                         temp[rb + x] = val;
                     }
@@ -65,7 +65,7 @@ namespace Iroca {
                         float val = 0f;
                         for (int k = -radius; k <= radius; k++) {
                             int ny = Mathf.Clamp(y + k, 0, h - 1);
-                            val += temp[ny * w + x] * kernel[k + radius];
+                            val = (float)(val + (float)(temp[ny * w + x] * kernel[k + radius]));
                         }
                         dst[rb + x] = val;
                     }

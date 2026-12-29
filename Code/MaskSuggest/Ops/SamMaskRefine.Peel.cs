@@ -277,8 +277,8 @@ namespace Iroca {
             bool anyAccept = false;
             int largest = 1;
             for (int c = 1; c < nComp; c++) {
-                accept[c] = thin[c] && peeled[c] > 0 && distinct[c] >= PeelMinDetailFrac * area[c]
-                            && distinct[c] >= 0.5f * (area[c] - peeled[c]);
+                accept[c] = thin[c] && peeled[c] > 0 && distinct[c] >= (float)(PeelMinDetailFrac * area[c])
+                            && distinct[c] >= (float)(0.5f * (area[c] - peeled[c]));
                 anyAccept |= accept[c];
                 if (area[c] > area[largest]) {
                     largest = c;
@@ -391,7 +391,7 @@ namespace Iroca {
                 var thin = new bool[nComp];
                 anyThin = false;
                 for (int c = 1; c < nComp; c++) {
-                    thin[c] = band[c] >= ThinBandFracMin * area[c];
+                    thin[c] = band[c] >= (float)(ThinBandFracMin * area[c]);
                     anyThin |= thin[c];
                 }
                 return thin;
