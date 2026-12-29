@@ -4,7 +4,7 @@
  *
  * 部品は Unity 標準の見た目のまま使う(2026-12-29 のユーザーの決定)。ここに書くのは次の 3 つだけ:
  *   1. 並びをそろえるための、標準の部品の余白と高さ
- *   2. Unity に無い部品(タブの並び・枠の無いボタン・浮かぶ板・色の帯など)の見た目
+ *   2. Unity に無い部品(タブの並び・枠の無いボタン・浮かぶ板・色の帯・ゾーンのスイッチなど)の見た目
  *   3. 色と回転の動き(高さと位置の動きは IrocaMotion.cs)
  * 標準の部品の色・枠・印の絵は書かない。
  *
@@ -46,6 +46,18 @@
 .iroca-float { position: absolute; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-bg); }
 /* 開いた印。Unity の折りたたみの三角の絵で、開くと 90 度回る(標準の Foldout は、開いた絵へ一瞬で替わる)。 */
 .iroca-triangle { width: 13px; height: 13px; flex-shrink: 0; background-image: var(--unity-icons-foldout); transition-property: rotate; transition-duration: 0.18s; }
+
+/* ゾーンのオン・オフのスイッチ(IrocaParts.AsSwitch)。溝は文字の欄、つまみはスライダーのつまみ、オンの面はほかのオンと同じ色。
+   ゾーンごと切る操作だと一目で分かるように、ここだけに使う。ほかの設定はチェックボックスのまま(2026-12-29 のユーザーの決定)。 */
+.iroca-switch__track {
+    width: 28px; height: 14px; flex-shrink: 0; flex-direction: row; align-items: center;
+    border-width: 1px; border-radius: 7px; border-color: var(--unity-colors-input_field-border); background-color: var(--unity-colors-input_field-background);
+    transition-property: background-color; transition-duration: 0.15s;
+}
+.iroca-switch__knob { width: 10px; height: 10px; margin-left: 1px; border-radius: 5px; background-color: var(--unity-colors-slider_thumb-background); transition-property: translate, background-color; transition-duration: 0.15s; }
+.iroca-switch:hover > .unity-toggle__input > .iroca-switch__track { border-color: var(--unity-colors-input_field-border-hover); }
+.iroca-switch:checked > .unity-toggle__input > .iroca-switch__track { background-color: var(--iroca-on); }
+.iroca-switch:checked > .unity-toggle__input > .iroca-switch__track > .iroca-switch__knob { translate: 14px 0; background-color: var(--unity-colors-button-text); }
 
 /* ───── ボタン ───── */
 .unity-button { height: 22px; margin: 0; padding: 0 9px; flex-shrink: 0; transition-property: background-color; transition-duration: 0.12s; }
@@ -109,5 +121,6 @@
    ボタンと、いろかだけの部品の分。欄・チェックボックス・スライダー・折りたたみは、標準の示し方のまま。 */
 .iroca-theme--keys .unity-button:focus, .iroca-theme--keys .iroca-seg > .iroca-seg__button:focus { border-color: var(--iroca-focus); }
 .iroca-theme--keys .iroca-zone-row:focus { border-color: var(--iroca-focus); }
+.iroca-theme--keys .iroca-switch:focus > .unity-toggle__input > .iroca-switch__track { border-color: var(--iroca-focus); }
 /* 枠の分だけ外へ広げて、中身の位置を動かさない(見出しの高さは 22)。 */
 .iroca-theme--keys .iroca-zone-card__header:focus { height: 24px; margin: -1px -5px; padding: 0 4px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-focus); }

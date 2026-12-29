@@ -302,13 +302,13 @@
 
 .iroca-zone-card__header { flex-direction: row; align-items: center; flex-shrink: 0; height: 22px; }
 /* 絵の左右には 3 の余白があるので、線の端が枠の内側の 12 に来るように寄せる。 */
-.iroca-zone-card__handle { margin: 0 11px 0 -3px; cursor: pan; }
+.iroca-zone-card__handle { margin: 0 4px 0 -3px; cursor: pan; }
 .iroca-zone-card__when-collapsed { display: none; }
 .iroca-zone-card--collapsed > .iroca-zone-card__header > .iroca-zone-card__when-collapsed { display: flex; }
 .iroca-zone-card--collapsed > .iroca-zone-card__header > .iroca-zone-card__when-open { display: none; }
-.iroca-zone-card__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 40px; margin: 0 4px 0 14px; }
+.iroca-zone-card__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 40px; margin: 0 4px 0 7px; }
 /* 畳んだカードの名前は、開いたカードの名前の欄の中の文字と同じ左端に置く。 */
-.iroca-zone-card__name-text { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin: 0 8px 0 18px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iroca-zone-card__name-text { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin: 0 8px 0 11px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .iroca-zone-card__solo { padding: 0 7px; }
 
 /* 本文の箱。畳んだ本文は、全部開いたときの高さを測れるように、隠して並べておく。動いている間は本文を絶対配置にする(ZoneCard.Fold)。

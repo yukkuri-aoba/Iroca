@@ -78,7 +78,7 @@ namespace Iroca {
             _handle.Add(new IrocaIcon("hand"));
             _handle.AddToClassList(UssClass + "__handle");
             _header.Add(_handle);
-            _enabled = new Toggle { name = "iroca-zone-enabled" };
+            _enabled = IrocaParts.AsSwitch(new Toggle { name = "iroca-zone-enabled" });
             _enabled.AddToClassList(UssClass + "__enabled");
             _enabled.RegisterValueChangedCallback(e => {
                 if (e.target == _enabled) {
@@ -539,7 +539,7 @@ namespace Iroca {
         }
 
         // 見出しに Tab で止まるのは畳んでいる間だけ(開いたカードは中の欄に止まる)。キーで開いたら、フォーカスを見出しから有効の
-        // チェックボックスへ移す(名前の欄へ移すと、続けて打ったキーが名前に入る)。マウスで開いたときは外すだけ。
+        // スイッチへ移す(名前の欄へ移すと、続けて打ったキーが名前に入る)。マウスで開いたときは外すだけ。
         private void SetHeaderFocusable(bool on) {
             bool focused = !on && _header.focusController?.focusedElement == _header;
             if (focused && _openedByKey) {
@@ -649,7 +649,7 @@ namespace Iroca {
 
         /// <summary>
         /// 見出しでキーを押した。畳んだカードの見出しそのものにフォーカスがあるときの Enter・Space だけ、カードを押したのと同じにする
-        /// (チェックボックスの上の Space は、そこだけを切り替える)。internal はテストも呼ぶため。戻り値 = 使ったキーか。
+        /// (スイッチの上の Space は、スイッチだけを切り替える)。internal はテストも呼ぶため。戻り値 = 使ったキーか。
         /// </summary>
         internal bool KeyPressed(VisualElement target, KeyCode key) {
             if (target != _header || !_collapsed

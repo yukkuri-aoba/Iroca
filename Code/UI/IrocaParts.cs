@@ -181,10 +181,11 @@ namespace Iroca {
     }
 
     /// <summary>
-    /// ウィンドウの部品の小物。部品は Unity 標準の見た目のまま使い、余白と高さだけを USS(iroca-theme.uss)でそろえる。
+    /// ウィンドウの部品の小物。部品は Unity 標準の見た目のまま使い、余白と高さだけを USS(iroca-theme.uss)でそろえる
+    /// (例外は、ゾーンのオン・オフのスイッチだけ)。
     /// </summary>
     internal static class IrocaParts {
-        public const string FoldClass = "iroca-fold", TriangleClass = "iroca-triangle";
+        public const string FoldClass = "iroca-fold", TriangleClass = "iroca-triangle", SwitchClass = "iroca-switch";
 
         /// <summary>しまってある部品の印(userData に付ける)。消さずに画面の外か、重ねた面の下に置いてある。</summary>
         public const string Away = "away";
@@ -225,6 +226,22 @@ namespace Iroca {
             if (toggle.text != text) {
                 toggle.text = text;
             }
+        }
+
+        /// <summary>
+        /// 標準のチェックボックスを、スイッチの形にする(ゾーンのオン・オフだけに使う)。値・キーボードの操作・通知は標準のまま。つまみの位置と
+        /// 色は USS の :checked が決めるので、値を写す側(SetValueWithoutNotify)は何も呼ばなくてよい。
+        /// </summary>
+        public static Toggle AsSwitch(Toggle toggle) {
+            toggle.AddToClassList(SwitchClass);
+            var track = toggle.Q(className: Toggle.checkmarkUssClassName);
+            track.AddToClassList(SwitchClass + "__track");
+            // 標準の印は、オン・選んだとき・押したときで絵が替わる。どの絵も出さない。
+            track.style.backgroundImage = StyleKeyword.None;
+            var knob = Div(SwitchClass + "__knob");
+            knob.pickingMode = PickingMode.Ignore;
+            track.Add(knob);
+            return toggle;
         }
 
         /// <summary>折りたたみの開閉を動かす(中身の高さは <see cref="FoldMotion"/>、三角の回転は USS)。</summary>

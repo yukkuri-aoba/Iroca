@@ -485,7 +485,7 @@ namespace Iroca {
             ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）"
             : "To paint another part too, right-click it and choose \"Paint Here Too\" (using \"Paint Only This Part\" again replaces the part)";
         public static string NotifyZoneDisabledHint => IsJapanese
-            ? "このゾーンはオフなので、チェックを入れるまで見た目は変わりません"
+            ? "このゾーンはオフなので、スイッチを入れるまで見た目は変わりません"
             : "This zone is off, so nothing changes until you turn it on";
         public static string NotifyOnlyThisPartFormat => Keys(IsJapanese
             ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)");

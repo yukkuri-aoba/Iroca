@@ -5,7 +5,7 @@ using UnityEngine.UIElements;
 
 namespace Iroca {
     /// <summary>
-    /// 「広げる」の設定の板に並べる、ゾーン 1 つ分の行(チェックボックス・名前・色の見本・開いた印)。行のどこを押してもそのゾーンに切り替わり、
+    /// 「広げる」の設定の板に並べる、ゾーン 1 つ分の行(スイッチ・名前・色の見本・開いた印)。行のどこを押してもそのゾーンに切り替わり、
     /// 直しているゾーンをもう一度押すと、設定を畳む・開く。設定そのものは、カードの本文(<see cref="ZoneCard.LendBody"/>)を下に置く。
     /// </summary>
     internal sealed class ZoneRow : VisualElement {
@@ -25,13 +25,13 @@ namespace Iroca {
             name = "iroca-zone-row";
             focusable = true;
             AddToClassList(UssClass);
-            _enabled = new Toggle { name = "iroca-zone-row-enabled" };
+            _enabled = IrocaParts.AsSwitch(new Toggle { name = "iroca-zone-row-enabled" });
             _enabled.RegisterValueChangedCallback(e => {
                 if (e.target == _enabled) {
                     _host.WriteZone(Card.Zone, z => z.enabled = e.newValue);
                 }
             });
-            // チェックボックスを押したときは、直すゾーンを替えない(効かせるかだけを変える)。
+            // スイッチを押したときは、直すゾーンを替えない(効かせるかだけを変える)。
             _enabled.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
             Add(_enabled);
             _name = new Label { pickingMode = PickingMode.Ignore };
