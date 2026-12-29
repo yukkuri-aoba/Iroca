@@ -95,8 +95,25 @@ namespace Iroca.NdmfIntegration {
                 _animators = animators;
             }
 
-            public Texture2D BuildTexture(IrocaRecipe recipe, out RecipeTextureBuilder.Failure failure)
-                => RecipeTextureBuilder.Build(recipe, out failure);
+            // キャッシュに無いと色替えの計算の間エディタが止まるので、何をしているかを出す。
+            public Texture2D BuildTexture(IrocaRecipe recipe, out RecipeTextureBuilder.Failure failure) {
+                // 自分で出したときだけ消す(ほかのツールの進み具合の窓を消さない)。
+                bool shown = false;
+                try {
+                    return RecipeTextureBuilder.Build(recipe, out failure, () => {
+                        if (Application.isBatchMode) {
+                            return;
+                        }
+                        shown = true;
+                        EditorUtility.DisplayProgressBar(Localization.ProgressBuildTitle,
+                            string.Format(Localization.ProgressBuildRecolorFormat, recipe.name), 0f);
+                    });
+                } finally {
+                    if (shown) {
+                        EditorUtility.ClearProgressBar();
+                    }
+                }
+            }
 
             public void SaveAsset(Object generated) => _ctx.AssetSaver.SaveAsset(generated);
 

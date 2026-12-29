@@ -11,14 +11,14 @@ namespace Iroca.NdmfIntegration {
     /// キーは NDMF の規約どおり、タイトル = key、説明 = key:description、対処 = key:hint。{0} はコンポーネント。
     /// </summary>
     internal static class NdmfMessages {
-        private static readonly Dictionary<string, string> Ja = new Dictionary<string, string> {
+        internal static readonly Dictionary<string, string> Ja = new Dictionary<string, string> {
             ["iroca.texture_not_used"] = "いろか: 色替えするマテリアルが見つかりません",
             ["iroca.texture_not_used:description"] = "{0} とその子のマテリアルに、レシピ {1} の元テクスチャを使っているものがありません。このレシピでは何も変わりませんでした。",
             ["iroca.texture_not_used:hint"] = "コンポーネントを衣装やアバターの親に置いてください。マテリアルが書き出し済みの _recolored.png を指している場合は、元のテクスチャに戻すと非破壊で扱えます。",
 
             ["iroca.build_failed.lost_recipe"] = "いろか: レシピが見つかりません",
             ["iroca.build_failed.lost_recipe:description"] = "{0} が指しているレシピがもうありません。そのため色替えできませんでした。",
-            ["iroca.build_failed.lost_recipe:hint"] = "レシピを元に戻す（Git など）か、いろかのウィンドウでテクスチャを色替えし直し、同じオブジェクトへ「アバターに非破壊で登録」してください（確認画面のとおり、消えた欄は外れます）。この色替えなしでアップロードするときは、コンポーネントの消えた欄を外してください。",
+            ["iroca.build_failed.lost_recipe:hint"] = "レシピを元に戻す（Git など）か、いろかのウィンドウでテクスチャを色替えし直し、同じオブジェクトへ「アバターに登録」してください（確認画面のとおり、消えた欄は外れます）。この色替えなしでアップロードするときは、コンポーネントの消えた欄を外してください。",
 
             ["iroca.build_failed.no_source"] = "いろか: レシピに元テクスチャがありません",
             ["iroca.build_failed.no_source:description"] = "{0} のレシピ {1} に元テクスチャが設定されていないので、色替えできませんでした。",
@@ -26,7 +26,7 @@ namespace Iroca.NdmfIntegration {
 
             ["iroca.build_failed.unreadable_recipe"] = "いろか: レシピを読めません",
             ["iroca.build_failed.unreadable_recipe:description"] = "{0} のレシピ {1} の中身が空か壊れているか、この版のいろかより新しい形式です。",
-            ["iroca.build_failed.unreadable_recipe:hint"] = "いろかを更新するか、いろかウィンドウで開き直して登録し直してください。",
+            ["iroca.build_failed.unreadable_recipe:hint"] = "いろかを最新の版に更新してください。壊れているときは、Git などで前の状態に戻すか、レシピを消してから登録し直してください。",
 
             ["iroca.build_failed.source_unreadable"] = "いろか: 元テクスチャを読めません",
             ["iroca.build_failed.source_unreadable:description"] = "{0} のレシピ {1} の元テクスチャを読めなかったので、色替えできませんでした。",
@@ -37,7 +37,7 @@ namespace Iroca.NdmfIntegration {
             ["iroca.build_failed.source_undecodable:hint"] = "画像を編集ソフトで開いて PNG で保存し直してください。Unity がそのテクスチャを取り込めているなら、インポート設定で Read/Write を有効にすると、取り込み済みの画素で色替えします。",
         };
 
-        private static readonly Dictionary<string, string> En = new Dictionary<string, string> {
+        internal static readonly Dictionary<string, string> En = new Dictionary<string, string> {
             ["iroca.texture_not_used"] = "Iroca: No material to recolor",
             ["iroca.texture_not_used:description"] = "No material under {0} uses the source texture of recipe {1}. Nothing was changed by this recipe.",
             ["iroca.texture_not_used:hint"] = "Place the component on the outfit or avatar root. If the material points to an exported _recolored.png, switch it back to the original texture.",
@@ -52,7 +52,7 @@ namespace Iroca.NdmfIntegration {
 
             ["iroca.build_failed.unreadable_recipe"] = "Iroca: Cannot read the recipe",
             ["iroca.build_failed.unreadable_recipe:description"] = "Recipe {1} of {0} is empty, broken, or from a newer version of Iroca.",
-            ["iroca.build_failed.unreadable_recipe:hint"] = "Update Iroca, or open it in the Iroca window and register again.",
+            ["iroca.build_failed.unreadable_recipe:hint"] = "Update Iroca to the latest version. If the recipe is broken, restore it (for example with Git) or delete it and register again.",
 
             ["iroca.build_failed.source_unreadable"] = "Iroca: Cannot read the source texture",
             ["iroca.build_failed.source_unreadable:description"] = "The source texture of recipe {1} of {0} could not be read, so it could not be recolored.",

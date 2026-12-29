@@ -423,11 +423,11 @@ namespace Iroca {
             }
             bool srgb = slot.rt.sRGB;
             SelectStaging(slot, srgb);
-            // RGBA32 でミップなしなので、Color32 の並びがそのままテクスチャのデータになる(管理配列へ写さない)。
-            slot.staging.LoadRawTextureData((IntPtr)slot.native.Ptr, slot.native.Length * 4);
+            CopyToStaging(slot.native, slot.staging);
             // ビルド(RecipeTextureBuilder)と同じく、出来上がりに取り込み設定の Alpha Source を当てる。届いた画素は
             // ウィンドウのプレビューも使うので、写した先で当てる。
-            RecipeTextureBuilder.ApplyAlphaSource(slot.staging, slot.importer, slot.fromSourceFile);
+            // GPU へ上げるのは直後の 1 回だけにする(ミップなしなので、当てる側でも上げると同じ中身を 2 回送る)。
+            RecipeTextureBuilder.ApplyAlphaSource(slot.staging, slot.importer, slot.fromSourceFile, apply: false);
             slot.staging.Apply(false, false);
 
             bool shrink = slot.width > slot.rt.width * 2 || slot.height > slot.rt.height * 2;
@@ -446,6 +446,20 @@ namespace Iroca {
                 BlitKeepingActive(slot.staging, slot.rt);
             }
             SceneView.RepaintAll();
+        }
+
+        /// <summary>
+        /// 画素を中継のテクスチャのデータへ写す(GPU へは上げない)。RGBA32 でミップなしなので、Color32 の並びがそのまま
+        /// テクスチャのデータになる(管理配列へ写さない)。確定のたびに全画素(4K で 64MB)を写すので、帯に分けて並列に写す。
+        /// internal はテストが呼ぶため。
+        /// </summary>
+        internal static unsafe void CopyToStaging(NativePixels pixels, Texture2D staging) {
+            var data = staging.GetRawTextureData<Color32>();
+            if (data.Length != pixels.Length) {
+                throw new ArgumentException("中継の大きさが画素と合いません", nameof(staging));
+            }
+            NativeBuffer.CopyParallel(pixels.Ptr,
+                Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafePtr(data), (long)pixels.Length * 4);
         }
 
         // 今の画素の寸法と色空間に合う中継を slot.staging に置く。予備(stagingSpare)が合えば入れ替えて使い、無ければ作る

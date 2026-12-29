@@ -6,7 +6,7 @@ using UnityEditor;
 
 namespace Iroca {
     /// <summary>
-    /// 背景で走る長い処理(書き出し・AI モデルのダウンロード)を、Unity の Background Tasks のウィンドウとステータスバーにも出す
+    /// 背景で走る長い処理(書き出し・AI モデルのダウンロード・シーンの色替えの準備)を、Unity の Background Tasks のウィンドウとステータスバーにも出す
     /// (<see cref="Progress"/>。Editor Design System の進み具合のパターン)。いろかのウィンドウの中の帯はそのまま残し、
     /// これはウィンドウを別のタブに隠していても進みが見えるようにするだけ。
     /// <para>

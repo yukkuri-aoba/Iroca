@@ -39,6 +39,19 @@ namespace Iroca {
         // レシピを編集すると鍵が変わるので、古い借り手が返すまで古いテクスチャも残る。
         private static readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>();
 
+        // 作りかけがある間だけ Unity の Background Tasks に出す項目(何枚あっても 1 本)。初めて映すアバターが
+        // 元の色のままの理由が、ほかに分からないので。
+        private static BackgroundProgress s_task;
+
+        private static bool AnyBuilding() {
+            foreach (var e in Entries.Values) {
+                if (e.Building) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         [InitializeOnLoadMethod]
         private static void Install() {
             AssemblyReloadEvents.beforeAssemblyReload -= ReleaseAll;
@@ -102,6 +115,10 @@ namespace Iroca {
                 return Nothing;
             }
             key = k;
+            // キャッシュに当たったときはもう出来上がっているので出さない。
+            if (!ready.Task.IsCompleted && (s_task == null || s_task.Id < 0)) {
+                s_task = BackgroundProgress.Track(Localization.ProgressScenePreviewName, null, null, AnyBuilding, null);
+            }
             return ready.Task;
         }
 

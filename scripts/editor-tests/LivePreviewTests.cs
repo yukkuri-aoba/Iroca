@@ -330,6 +330,31 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 中継への写しは帯に分けて並列に写す(8MB 以上で 2 帯以上になる)。中身は 1 画素も変わらない。
+        [Test]
+        public void CopyToStaging_KeepsEveryPixelWhenSplitIntoBands() {
+            const int w = 2048, h = 1100;
+            var source = new Color32[w * h];
+            for (int i = 0; i < source.Length; i++) {
+                source[i] = new Color32((byte)i, (byte)(i >> 8), (byte)(i >> 16), (byte)(i * 7));
+            }
+            var staging = Track(new Texture2D(w, h, TextureFormat.RGBA32, false, false));
+            var pixels = NativePixels.CopyOf(source, w, h);
+            try {
+                LivePreview.CopyToStaging(pixels, staging);
+                var written = staging.GetRawTextureData<Color32>();
+                Assert.AreEqual(source.Length, written.Length);
+                for (int i = 0; i < source.Length; i++) {
+                    var c = written[i];
+                    if (c.r != source[i].r || c.g != source[i].g || c.b != source[i].b || c.a != source[i].a) {
+                        Assert.Fail($"画素 {i} が違う: {c} != {source[i]}");
+                    }
+                }
+                var small = Track(new Texture2D(8, 8, TextureFormat.RGBA32, false, false));
+                Assert.Throws<System.ArgumentException>(() => LivePreview.CopyToStaging(pixels, small));
+            } finally { pixels.Release(); }
+        }
+
         // シーンのプレビューもビルドと同じく取り込み設定の Alpha Source を当てる。
         [Test]
         public void AlphaSourceNone_MakesThePreviewOpaque() {
@@ -499,6 +524,31 @@ namespace Iroca.EditorTests {
             RecipePreviewTextures.Release(keyC);
             RecipePreviewTextures.Release(keyD);
             Assert.AreEqual(before, RecipePreviewTextures.Count);
+        }
+
+        // 作りかけの間は Background Tasks に 1 本だけ出し、終わったら消す。キャッシュに当たったときは出さない。
+        [Test]
+        public void BuildingPreviewsShowOneBackgroundTask_CacheHitsShowNone() {
+            string path = _assets.WritePng("src", TestAssets.Solid(W, H, new Color32(200, 40, 40, 255)), W, H);
+            var src = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            BackgroundProgress.TickAll();
+            int before = BackgroundProgress.LiveCount;
+
+            var first = RecipePreviewTextures.Acquire(RedToGreen(src, 0.2f), out var keyA);
+            var secondRecipe = RedToGreen(src, 0.3f);
+            var second = RecipePreviewTextures.Acquire(secondRecipe, out var keyB);
+            Assert.AreEqual(before + 1, BackgroundProgress.LiveCount, "作りかけの間の表示が 1 本でない");
+            TestAssets.Wait(first);
+            TestAssets.Wait(second);
+            BackgroundProgress.TickAll();
+            Assert.AreEqual(before, BackgroundProgress.LiveCount, "出来上がったのに表示が残る");
+            RecipePreviewTextures.Release(keyA);
+            RecipePreviewTextures.Release(keyB);
+
+            var again = RecipePreviewTextures.Acquire(secondRecipe, out var keyC);
+            Assert.IsTrue(again.IsCompleted, "テストの前提: キャッシュがある");
+            Assert.AreEqual(before, BackgroundProgress.LiveCount, "キャッシュに当たったのに表示を出した");
+            RecipePreviewTextures.Release(keyC);
         }
 
         [Test]

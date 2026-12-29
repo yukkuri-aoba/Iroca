@@ -56,8 +56,10 @@ namespace Iroca {
 
         /// <summary>
         /// 差し替え用テクスチャを作る(キャッシュがあればそれを使う)。失敗したら null と理由を返す。
+        /// <paramref name="beforeCompute"/> は、キャッシュに無くて色替えを計算するときだけ、始める直前に 1 回呼ぶ
+        /// (呼び出し側が進み具合を出すため)。
         /// </summary>
-        public static Texture2D Build(IrocaRecipe recipe, out Failure failure) {
+        public static Texture2D Build(IrocaRecipe recipe, out Failure failure, Action beforeCompute = null) {
             failure = Failure.None;
             var like = recipe != null ? recipe.sourceTexture : null;
             if (like == null) { failure = Failure.NoSourceTexture; return null; }
@@ -68,6 +70,7 @@ namespace Iroca {
                 return cached;
             }
 
+            beforeCompute?.Invoke();
             BeginCompute();
             try {
                 if (!TryRecolorNative(recipe, out var pixels, out bool fromFile, out var shares, out failure)) {
@@ -766,8 +769,10 @@ namespace Iroca {
         /// <paramref name="fromSourceFile"/> は、画素が原本ファイルを読んだものか(<see cref="ExportPipeline.SourceKind.File"/>)。
         /// 取り込み済みテクスチャの画素(PSD・TGA など。開けなかった PNG の代わりに読んだときも)は、Unity が当て済みなので何もしない。
         /// 読んだ経路で決める: 以前はここだけ拡張子で見分けていて、中身で見分ける読む側と食い違った(中身が PNG の .tga など)。
+        /// <paramref name="apply"/> が false なら、GPU へは上げない(呼び出し側がすぐ後で上げるとき)。
         /// </summary>
-        internal static unsafe void ApplyAlphaSource(Texture2D tex, TextureImporter importer, bool fromSourceFile) {
+        internal static unsafe void ApplyAlphaSource(Texture2D tex, TextureImporter importer, bool fromSourceFile,
+            bool apply = true) {
             if (!fromSourceFile || importer == null || importer.alphaSource == TextureImporterAlphaSource.FromInput) {
                 return;
             }
@@ -786,7 +791,9 @@ namespace Iroca {
                     }
                 });
             // ミップのアルファも作り直す(RGB は同じ一番上から作るので変わらない)。
-            tex.Apply(updateMipmaps: tex.mipmapCount > 1, makeNoLongerReadable: false);
+            if (apply) {
+                tex.Apply(updateMipmaps: tex.mipmapCount > 1, makeNoLongerReadable: false);
+            }
         }
 
         /// <summary>

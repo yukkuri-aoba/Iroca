@@ -403,6 +403,30 @@ namespace Iroca.EditorTests {
             }
         }
 
+        // 進み具合を出す合図は、色替えを計算するときだけ 1 回(キャッシュに当たる通常の再生では何も出さない)。
+        [Test]
+        public void Build_SignalsOnlyWhenItHasToCompute() {
+            var (recipe, cacheFile) = FreshRecipe();
+            try {
+                int signals = 0;
+                Assert.IsNotNull(Track(RecipeTextureBuilder.Build(recipe, out var f1, () => signals++)), f1.ToString());
+                Assert.AreEqual(1, signals, "計算するのに合図が無い");
+                RecipeTextureBuilder.WaitForCacheWrites();
+                Assert.IsNotNull(Track(RecipeTextureBuilder.Build(recipe, out var f2, () => signals++)), f2.ToString());
+                Assert.AreEqual(1, signals, "キャッシュに当たったのに合図した");
+            } finally {
+                DeleteCache(cacheFile);
+            }
+        }
+
+        // コンポーネントの説明は、今のボタン名を案内する。
+        [Test]
+        public void RecipesTooltip_NamesTheCurrentRegisterButton() {
+            var field = typeof(IrocaRecolor).GetField(nameof(IrocaRecolor.recipes));
+            var tooltip = (TooltipAttribute)System.Attribute.GetCustomAttribute(field, typeof(TooltipAttribute));
+            StringAssert.Contains("「アバターに登録」", tooltip.tooltip);
+        }
+
         // キャッシュの鍵の「コードの同一性」は、色替えの計算(Core)と読み込み・縮小・詰め替え(Services)の両方のアセンブリと、
         // Unity のバージョンを含む(Services だけを直したバージョンや Unity を上げたときに、Library の古い出来上がりを使い続けない)。
         [Test]

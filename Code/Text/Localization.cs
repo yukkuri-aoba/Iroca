@@ -1117,6 +1117,10 @@ namespace Iroca {
         public static string NotifyAiSuggestEmpty => IsJapanese
             ? "AI がこの場所で部分を見つけられませんでした（マスクは変わっていません）。別の場所か、右クリックの「小さめの部分で」「大きめの部分で」を試してください"
             : "The AI found no part at this spot (the mask is unchanged). Try another spot, or \"As a Smaller Part\" / \"As a Larger Part\" in the right-click menu.";
+        public static string ProgressScenePreviewName => IsJapanese ? "いろか: シーンの色替えを準備中" : "Iroca: Preparing Scene Preview";
+        // 再生・アップロードで色替えを計算する間の進み具合の窓。
+        public static string ProgressBuildTitle => IsJapanese ? "いろか" : "Iroca";
+        public static string ProgressBuildRecolorFormat => IsJapanese ? "「{0}」を色替え中…" : "Recoloring \"{0}\"…";
         public static string AiSuggestBurstFailed => IsJapanese
             ? "この Unity では内部コンパイル（Burst）が失敗しているため、AI が部分を見分けられず、右クリックしてもマスクが変わりません。Unity を再起動すると直ります。"
             : "The internal compiler (Burst) failed in this Unity session, so the AI cannot find regions and right-clicks won't change the mask. Restarting Unity fixes it.";

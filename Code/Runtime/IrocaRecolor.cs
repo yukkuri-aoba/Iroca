@@ -33,7 +33,7 @@ namespace Iroca {
         , nadena.dev.ndmf.INDMFEditorOnly
 #endif
     {
-        [Tooltip("色替えの内容(元テクスチャ・色・マスク)。テクスチャごとに 1 つ。いろかウィンドウの「アバターに非破壊で登録」で足される。")]
+        [Tooltip("色替えの内容(元テクスチャ・色・マスク)。テクスチャごとに 1 つ。いろかウィンドウの「アバターに登録」で足される。")]
         public List<IrocaRecipe> recipes = new List<IrocaRecipe>();
 
         // 影の色を塗り先の色に合わせるマテリアル。ビルドとシーンのプレビューの複製にだけ当てるので、ここにあっても

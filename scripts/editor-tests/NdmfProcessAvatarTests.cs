@@ -57,6 +57,17 @@ namespace Iroca.EditorTests {
                     RecipeTextureBuilder.Failure.SourceUndecodable));
         }
 
+        // エラー画面の対処は、今のボタン名と、実際にできる直し方を案内する。
+        [Test]
+        public void ErrorHints_NameTheCurrentButtonAndAWayThatWorks() {
+            var ja = Iroca.NdmfIntegration.NdmfMessages.Ja;
+            StringAssert.Contains("「アバターに登録」", ja["iroca.build_failed.lost_recipe:hint"]);
+            // 読めないレシピは、開き直して登録し直すと登録が断られる(RegistrationService)。戻すか消すかを案内する。
+            StringAssert.Contains("レシピを消してから", ja["iroca.build_failed.unreadable_recipe:hint"]);
+            StringAssert.Contains("delete it",
+                Iroca.NdmfIntegration.NdmfMessages.En["iroca.build_failed.unreadable_recipe:hint"]);
+        }
+
         [Test]
         public void ProcessAvatar_SwapsInRecoloredTextureWithoutTouchingAssets() {
             var px = TestAssets.Solid(W, H, new Color32(200, 40, 40, 255));
