@@ -52,6 +52,9 @@ namespace Iroca {
                     break;
                 }
             }
+            if (!Queue.IsEmpty) {
+                EditorWake.Now();
+            }
         }
 
         public static void Post(Action action) {
@@ -59,6 +62,7 @@ namespace Iroca {
                 return;
             }
             Queue.Enqueue(action);
+            EditorWake.Now();
         }
     }
 

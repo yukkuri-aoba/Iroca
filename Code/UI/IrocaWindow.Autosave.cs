@@ -37,7 +37,8 @@ namespace Iroca {
             root.RegisterCallback<PointerDownEvent>(Pressed, TrickleDown.TrickleDown);
             root.RegisterCallback<PointerUpEvent>(Pressed, TrickleDown.TrickleDown);
             root.RegisterCallback<WheelEvent>(Seen, TrickleDown.TrickleDown);
-            root.RegisterCallback<KeyDownEvent>(Seen, TrickleDown.TrickleDown);
+            // キーで切り替えたスイッチのつまみも、マウスで押したときと同じ長さだけ起こしておく。
+            root.RegisterCallback<KeyDownEvent>(Pressed, TrickleDown.TrickleDown);
         }
 
         // OnEnable の初めで呼ぶ(有効化の途中の読み込みも編集として受ける。前の作りでは、開いた直後の読み込みも
@@ -63,9 +64,13 @@ namespace Iroca {
             }
             // この編集の計算が、直後の動きと描き直しを引っかからせないようにする(ふつうの色替えはこの長さで済む)。
             UiMotion.KeepResponsive(EditResponseSeconds);
-            // 眠らせると、できた結果を受け取るのが段ごとに最大 0.1 秒遅れる(マウスを止めているとき、概要 107 → 14 ミリ秒、確定 214 → 78
-            // ミリ秒。2026-12-29)。長い計算の間は描き直し続けず、前からの見回り(RequestRepaintAfter)に任せる。
-            UiAwake.Keep(rootVisualElement, EditResponseSeconds);
+            // 眠ると、次の操作と結果に気づくのが最大 0.1 秒遅れる(ドラッグ中に眠ると、画面の替わる回数が半分になる)。描き直しは頼まず、更新だけを
+            // 来させる。描き直し続けるより軽い(確定まで 90 → 69 ミリ秒、つまみを離した後の確定 111 → 61 ミリ秒。2026-12-29)。起こせない版の Unity では描き直し続ける。
+            if (EditorWake.Supported) {
+                EditorWake.KeepTicking(EditResponseSeconds);
+            } else {
+                UiAwake.Keep(rootVisualElement, EditResponseSeconds);
+            }
             MarkPreviewDirty();
             // 編集(自動化・Undo の書き戻しを含む)も UI の版を進める(殻と別ウィンドウが描き直す)。
             BumpUiState();

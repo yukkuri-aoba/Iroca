@@ -700,6 +700,7 @@ namespace Iroca {
                     }
                 }, CancellationToken.None, TaskContinuationOptions.DenyChildAttach, TaskScheduler.Default);
                 s_lastAnalysis = _analysis;
+                EditorWake.When(_analysis);
             }
 
             private void FinishAnalysis() {
@@ -858,6 +859,7 @@ namespace Iroca {
                     }
                 }, CancellationToken.None, TaskContinuationOptions.DenyChildAttach, TaskScheduler.Default);
                 s_lastAnalysis = _step;
+                EditorWake.When(_step);
             }
 
             // 確かめを飛ばして、解析の結果だけで終える(自動調整は失敗にしない)。待っている提案は取り消す。

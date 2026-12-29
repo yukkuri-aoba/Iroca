@@ -33,6 +33,7 @@ namespace Iroca {
                     NativeMemoryLifecycle.WorkEnded();
                 }
             });
+            EditorWake.When(job.compare);
         }
 
         // avatar・preview の仕上げの残り(メインスレッド): 比較画像を受け取り、登録まで行って、最後の結果を返す。
@@ -240,6 +241,7 @@ namespace Iroca {
                     NativeMemoryLifecycle.WorkEnded();
                 }
             });
+            EditorWake.When(job.export);
             return null;
         }
 

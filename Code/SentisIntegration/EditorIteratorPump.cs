@@ -86,6 +86,10 @@ namespace Iroca.SentisIntegration {
                     }
                     _steps++;
                 }
+                if (done == null) {
+                    // まだ続く。マウスを止めて待っていると、次の更新は約 100ms 先になる(8ms 進めて 100ms 眠る)。
+                    EditorWake.Now();
+                }
                 if (done == null && _totalSteps > 0 && PercentChanged(_steps, _totalSteps, ref _reportedPercent)) {
                     _onProgress?.Invoke(_steps / (float)_totalSteps);
                 }

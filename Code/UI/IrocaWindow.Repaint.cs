@@ -25,6 +25,7 @@ namespace Iroca {
             double at = EditorApplication.timeSinceStartup + System.Math.Max(0.0, seconds);
             if (_repaintDueAt <= 0 || at < _repaintDueAt) {
                 _repaintDueAt = at;
+                EditorWake.After(seconds);
             }
         }
 

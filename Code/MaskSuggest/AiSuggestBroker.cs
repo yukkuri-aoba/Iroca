@@ -301,6 +301,7 @@ namespace Iroca {
             if (s_queue.Count > 0 && s_queue[0].waiting) {
                 EditorApplication.update -= SendWaiting;
                 EditorApplication.update += SendWaiting;
+                EditorWake.Now();
             }
         }
 

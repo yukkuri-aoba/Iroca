@@ -190,8 +190,9 @@ IrocaWindow.CreateGUI()
 - 高さ・位置の動きは `IrocaMotion.cs`（`IrocaTween`・`RevealBox`・`FoldMotion`・`FloatFade`・`SegmentedBar`）を通す。USS の `transition` は、
   押した・乗せたときの色だけ。続けて押されても今の位置から動かし、終わりの状態は動きを飛ばしても同じになるようにする。
 - **入力も描き直しも無いと、エディタは次の更新まで約 100ms 眠る**（前面でも、Interaction Mode が No Throttling でも）。マウスを止めていると、
-  動きは 1 秒に 10 コマになり、裏の計算の結果に気づくのも段ごとに最大 0.1 秒遅れる（2026-12-29）。動きの間・押した直後・編集の直後は、
-  `UiAwake.Keep`（`IrocaMotion.cs`）で描き直し続けて眠らせない。`IrocaTween` を通せば、自分で呼ばなくてよい。
+  動きは 1 秒に 10 コマになり、裏の計算の結果に気づくのも段ごとに最大 0.1 秒遅れる（2026-12-29）。動きの間と押した直後は、
+  `UiAwake.Keep`（`IrocaMotion.cs`）で描き直し続けて眠らせない。`IrocaTween` を通せば、自分で呼ばなくてよい。計算や AI の結果を待つ所は、
+  描き直し続けずに、結果が届いた所で `EditorWake`（`Code/Infra`）を呼んで起こす（`docs/architecture.md` の部品の表）。
 - 眠りは、更新を自分で回す台本や EditMode のテストでは見えない。動きを足したら `dev_safe/scripts/ui_window_check/awake.py` で確かめる。
 - 位置を動かす時計に `schedule` を使わない。起きている間でも約 10ms ごとなので、60Hz の画面では 1 コマに進む量が行き来する。`IrocaTween` は
   `EditorApplication.update` で 4ms ごとに進める。高さを変えると、Unity は 1 回につき 2 回描く。

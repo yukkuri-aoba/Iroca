@@ -166,7 +166,8 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
 | `MaskHistory` | マスクの履歴。Undo に載るのは文書の版の番号だけで、中身はここがヒープの外に RLE で持つ。マスクを書き換える操作は `EditingSession.RecordMaskEdit` → 書き換え → `CommitMaskEdit` の順にする（記録を飛ばすと Undo で戻らない）。変わっていない層は前の版と共有する。再読み込みで Undo の記録が残るかは Unity の版で違う（2022.3 は捨て、Unity 6 は残す）ので、履歴はファイルへ退避して読み戻す（`UndoReloadScenario` を両方の版で回す） |
 | `SaveQueue` | （Infra）自動保存のファイルの書き込みを、メインスレッドの外で順に行う列。書く中身は頼むときに写し取る。同じファイルを読む・書く・消す入口（`SessionFileStore`・`MaskFileStore`）は、先に `Finish` で終わらせる。レシピは Unity のアセットなので載せない（手が止まるのを待って、メインスレッドで保存する） |
 | `UiMotion` | （Infra）部品が動いている途中・編集した直後の目印。途中はメインスレッドの重い仕事（AI の準備・計算結果の受け取り・自動保存）を後へ回し、裏の計算のスレッドの数を半分にする。`EditorApplication.update` で重い仕事を足すときは、`UiMotion.Running` の間は譲る |
-| `UiAwake` | （UI）動きの間・押した直後・編集の直後に、エディタを眠らせない。Unity は入力も描き直しも無いと次の `EditorApplication.update` まで約 100ms 眠る（前面でも）ので、その間だけウィンドウを描き直し続ける。長い計算の間は使わない |
+| `EditorWake` | （Infra）眠っているエディタを起こす。Unity は入力も描き直しも無いと次の `EditorApplication.update` まで約 100ms 眠る（前面でも）。裏の計算の結果を渡す所（`PreviewJobMainThread.Post`）・描き直しの予約（`RequestRepaintAfter`）・AI の推論の段の継ぎ目には入れてある。`EditorApplication.update` で終わりを見に行く処理を足すときは、続きがあるなら `Now()`、タスクを待つなら `When(task)`、見に行くしかないなら `EditorWake.Beat` の `Next(秒)` を呼ぶ（更新のたびに `After(秒)` を呼ぶと、予約が増え続けて休みなく回る。`After` は 1 回きりの予約用）。Unity の内部の関数を使うので、無い版では何もしない（`EditorWakeTests` が両方の版で見る） |
+| `UiAwake` | （UI）部品の動きの間と、押した直後・「元に戻す」の直後に、ウィンドウを描き直し続けてエディタを眠らせない。計算の結果を待つためには使わない（`EditorWake`。編集の直後は `EditorWake.KeepTicking` で更新だけを続けて来させる。起こせない版の Unity でだけ `UiAwake` で代える） |
 | `SessionPersistence` | 復元の優先順（レシピ → セッションのファイル → 既定）・自動保存・外での書き換えの検出。読み書きと判断だけを持ち、読んだものを文書とマスクへ当てるのは `EditingSession`、Undo の記録・重ね表示の作り直し・知らせはウィンドウ。自動保存の予定は `AutosaveSchedule`（4-2 の 8） |
 | `EditingSessionRegistry` | 開いている編集の一覧。ウィンドウを型で探す（`FindObjectsOfTypeAll<IrocaWindow>`）代わり。Infra の非破壊ビルドと更新の確認も使うので Infra に置いた（4-2） |
 | `EditingWindows` | 自動化がウィンドウを開く・表示中の編集を読む・読み直させる窓口（`IEditingWindows`）。実体は UI が登録する |

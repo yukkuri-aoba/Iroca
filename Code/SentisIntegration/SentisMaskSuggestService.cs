@@ -708,6 +708,7 @@ namespace Iroca.SentisIntegration {
         static void RunOnNextTick(EditorApplication.CallbackFunction f) {
             EditorApplication.update -= f;
             EditorApplication.update += f;
+            EditorWake.Now();
         }
 
         static void CancelNextTick(EditorApplication.CallbackFunction f) => EditorApplication.update -= f;

@@ -36,6 +36,10 @@ namespace Iroca.SentisIntegration {
         // CPU では、計算そのもの(背景のジョブ)が終わるのをここで待つ(エンコーダを進める所はジョブを積むだけで、すぐ終わる。
         // 速い PC で 0.3 秒ほど)。遅い CPU や、推論のカーネルのコンパイルが済んでいない初回は GPU の上限を超えうるので、長く取る。
         internal const double CpuTimeoutMs = 120000;
+        // 済んだかを見に行く間隔。終わりは知らせてもらえないので、待つ間だけこの間隔で起きる(眠ったままだと約 100ms ごと)。ふつうの GPU なら
+        // 数十 ms で済む。長引いたとき(遅い GPU・CPU での計算)は間隔を延ばし、見に行くだけの更新でメインスレッドを使い続けない。
+        const double PollSeconds = 0.004, SlowPollSeconds = 0.03;
+        const double SlowPollAfterMs = 200;
 
         Tensor<float>[] _tensors;
         // 読み出しが済んだものから CPU へ写したもの(_tensors と同じ並び。まだなら null)。読み終えたら捨てる。
@@ -45,6 +49,7 @@ namespace Iroca.SentisIntegration {
         long _startedAt;
         double _timeoutMs;
         bool _running;
+        EditorWake.Beat _beat;
 
         /// <summary>読出リクエストを発行しポーリングを開始する。tensor は Worker 所有の
         /// PeekOutput 返しを想定(こちらでは Dispose しない)。</summary>
@@ -84,6 +89,8 @@ namespace Iroca.SentisIntegration {
             _timeoutMs = timeoutMs;
             _running = true;
             EditorApplication.update += Tick;
+            // 最初の見回りも起こす(足した Tick が回るのは次の更新からで、止めておくと約 100ms 先になる)。
+            _beat.Next(PollSeconds);
         }
 
         public void Stop() {
@@ -124,6 +131,7 @@ namespace Iroca.SentisIntegration {
                     if (MaskSuggestPerf.MsSince(_startedAt) > _timeoutMs) {
                         throw new TimeoutException(Localization.AiErrReadbackTimeout);
                     }
+                    _beat.Next(MaskSuggestPerf.MsSince(_startedAt) < SlowPollAfterMs ? PollSeconds : SlowPollSeconds);
                     return;
                 }
                 done = _read(_copies);
