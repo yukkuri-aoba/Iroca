@@ -127,8 +127,9 @@ IrocaWindow.CreateGUI()
   - 書くのは `RegisterValueChangedCallback` から今の書き込みの入口（`RequestRepaint` などを含む）へ。`Bind`（SerializedObject への
     結び付け）は使わない（状態はウィンドウのフィールドと `EditingSession` にあり、Undo の入口も別にある）。
   - 標準の部品（`HelpBox`・`Foldout`・`ObjectField`・`Slider`・`Toggle` ほか）を使い、動き（入力・フォーカス・ドラッグ）は標準のままにする。
-    見た目は、いろかのウィンドウ（本体・プレビュー・マスク編集）では `iroca-theme.uss` で替える（2026-12-28。それまでは標準のまま）。
-    インスペクターは Unity の欄に並ぶので、標準の見た目のまま。`TwoPaneSplitView` は使わない（設定列の幅は殻が決める）。
+    見た目も標準のままにする（2026-12-29 のユーザーの決定。12-28 に入れた独自の配色とスイッチは、薄紫の差し色が既製品のように見えるのでやめた）。
+    いろかのウィンドウ（本体・プレビュー・マスク編集）では、並びをそろえるために余白と高さだけを `iroca-theme.uss` で決める。
+    インスペクターは Unity の欄に並ぶので、余白も標準のまま。`TwoPaneSplitView` は使わない（設定列の幅は殻が決める）。
   - UI Toolkit の操作要素（スライダー・数値欄のドラッグ・並べ替えなど）は、ドラッグ中に IMGUI の `GUIUtility.hotControl` を立てず、
     パネルのポインタを捕捉する。「マウスを押したまま（ドラッグ中）か」は `hotControl` で見ず、ウィンドウの `PointerHeld`（`hotControl` と
     パネルの捕捉の両方を見る）で見る（スライダーを UI Toolkit にした後、ドラッグ中のプレビューが追従しなくなった。2026-12-11）。
@@ -142,20 +143,20 @@ IrocaWindow.CreateGUI()
       取らなかった）。標準の動きとしてそのまま使う（`button_focus`）。プレビューを押すと文字の欄のフォーカスは外れる
       （`preview_click_blurs`）。
     - 設定列のホイールは欄の上でも列をスクロールする（`wheel_over_slider`）。
-- 見た目は USS（`Code/UI/Uss/*.uss`）。ウィンドウの色は、`iroca-theme.uss` の変数（`--iroca-*`）だけを使う。値はダーク用とライト用の 2 組で、
-  Unity のテーマに合わせて `IrocaStyles.SyncTheme` が切り替える。標準の部品の色は、標準のシートに焼き込まれていて `--unity-colors-*` を
-  差し替えても変わらないので、部品ごとに上書きする。インスペクターの色は Unity の変数のまま。IMGUI で描く所（画像の後ろ・線・札）は
-  `IrocaColors` に同じ値を持つ。
+- 見た目は USS（`Code/UI/Uss/*.uss`）。標準の部品の色・枠・印の絵は書かない。いろかだけの部品の色は、
+  Unity の変数（`--unity-colors-*`）から取った `iroca-theme.uss` の変数（`--iroca-*`）を使う。ダークとライトは Unity が切り替えるので、2 組を持たない。
+  変数は、名前を書き間違えても、その版に無くても、黙って透明になる（`--unity-colors-button-border-accent` は 2022.3 にも Unity 6 にも無く、キーボードの枠が見えなかった）。
+  使う前に `resolvedStyle` で値を確かめる（使っている分は EditMode の `ThemeTests` が見る）。IMGUI で描く所（画像の後ろ・線・札）は `IrocaColors` に同じ値を持つ。
   - 読み込みは `IrocaStyles.AddWindowSheet`（インスペクターと共通）と `AddThemeSheet`（ウィンドウだけ）。パッケージの場所は `PackageInfo.FindForAssembly` で引く（Embedded・VPM のどちらでも
     `Packages/com.yukkuri-aoba.iroca/...`）。見つからなければ Console に 1 回だけ知らせ、既定の見た目で動く。
   - 書き方:
     - クラス名は BEM で接頭辞 `iroca-`（`iroca-export__row`・`iroca-window__job--shown`）。`name` は探すためだけに使い、
       USS のセレクタには使わない。
-    - セレクタは短く（クラス 1 つか 2 つ）、子孫より子（`>`）。型名・要素名（`Button`・`.unity-button`）は、部品の見た目を替える
+    - セレクタは短く（クラス 1 つか 2 つ）、子孫より子（`>`）。型名・要素名（`Button`・`.unity-button`）は、部品の余白をそろえる
       `iroca-theme.uss` にだけ書く（Unity のバージョンで中の作りが変わると外れるので、1 か所に集め、2022.3 と Unity 6 の両方で見る）。
     - 子の多い要素に `:hover` を付けない（ホバーのたびに子のスタイルを全部解き直す）。
     - 固定の見た目（余白・並び・色）は USS のクラスに、実行時に決まる値（設定列の幅など）だけ C# のインラインに書く。
-    - 間は 4・8・12 のどれか。高さは、押すもの・入れるものが 28、設定の行が 22、下の帯のボタンが 32。枠線は幅に入るので、枠のある箱の
+    - 間は 4・8・12 のどれか。高さは、ボタンと欄が 22、設定の行が 20（標準のスライダーと同じ）、下の帯のボタンが 32。枠線は幅に入るので、枠のある箱の
       中の余白は 11（枠 1＋11 で 12）。
     - 太字（`-unity-font-style: bold`）の規則を足したら、USS の末尾の「太字の要素は主のフォントを分ける」規則にもそのクラスを足し、
       クラスは C# の `AddBoldClass` で付ける（2022.3 の不具合 UUM-74353 で、日本語の字の太さが先に出した方へ寄る。8 章。足し忘れは

@@ -21,14 +21,13 @@ namespace Iroca {
                 ? new Color32(56, 56, 56, 255)
                 : new Color32(194, 194, 194, 255);
 
-        // ── プレビューの中で IMGUI で描く分の配色(iroca-theme.uss の 2 つの配色と同じ値) ──
-        /// <summary>画像のまわりの地。</summary>
-        public static Color PreviewStage => EditorGUIUtility.isProSkin ? new Color32(0x30, 0x30, 0x30, 255) : new Color32(0xd8, 0xd8, 0xd8, 255);
-        /// <summary>浮かぶ板の地・枠・文字。</summary>
-        public static Color Panel => EditorGUIUtility.isProSkin ? new Color32(0x27, 0x27, 0x29, 255) : new Color32(255, 255, 255, 255);
-        public static Color Line => EditorGUIUtility.isProSkin ? new Color32(0x43, 0x43, 0x48, 255) : new Color32(0xcd, 0xcb, 0xc7, 255);
-        public static Color Ink => EditorGUIUtility.isProSkin ? new Color32(0xed, 0xed, 0xf0, 255) : new Color32(0x1d, 0x1d, 0x1f, 255);
-        public static Color Dim => EditorGUIUtility.isProSkin ? new Color32(0xa9, 0xa9, 0xb2, 255) : new Color32(0x62, 0x5f, 0x59, 255);
+        // ── プレビューの中で IMGUI で描く分の色(iroca-theme.uss が読む Unity の変数と同じ値。IMGUI からは変数を読めない) ──
+        /// <summary>画像のまわりの地(--iroca-stage)。</summary>
+        public static Color PreviewStage => EditorGUIUtility.isProSkin ? new Color32(0x28, 0x28, 0x28, 255) : new Color32(0xa5, 0xa5, 0xa5, 255);
+        /// <summary>浮かぶ板の地・枠(--iroca-bg・--iroca-line)と、その上の文字(--iroca-ink)。</summary>
+        public static Color Panel => EditorGUIUtility.isProSkin ? new Color32(0x38, 0x38, 0x38, 255) : new Color32(0xc8, 0xc8, 0xc8, 255);
+        public static Color Line => EditorGUIUtility.isProSkin ? new Color32(0x23, 0x23, 0x23, 255) : new Color32(0xa9, 0xa9, 0xa9, 255);
+        public static Color Ink => EditorGUIUtility.isProSkin ? new Color32(0xd2, 0xd2, 0xd2, 255) : new Color32(0x09, 0x09, 0x09, 255);
         /// <summary>白い線をはさむ暗い線(白い布の上でも見えるように)。</summary>
         public static Color MarkOutline => new Color32(0x11, 0x11, 0x11, 255);
 

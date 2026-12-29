@@ -225,7 +225,6 @@ namespace Iroca {
                     ApplyShellMode(force: false, turned);
                 }
             }
-            IrocaStyles.SyncTheme(rootVisualElement);
             bool blocking = IsJobBlockingUI;
             // 帯と灰色は少し待ってから出す(短いジョブで、ウィンドウ全体が一瞬だけ灰色になって戻らないように。JobBlock)。
             bool pending = JobBlock.Pending(this);

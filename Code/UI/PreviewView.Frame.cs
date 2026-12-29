@@ -403,7 +403,7 @@ namespace Iroca {
 
         // 札の地(浮かぶ板と同じ地・枠・角の丸み)。
         private static void DrawPlate(Rect r) {
-            float radius = EditorGUIUtility.isProSkin ? 6f : 2f;
+            const float radius = 3f;
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Panel, 0f, radius);
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Line, 1f, radius);
         }
@@ -412,7 +412,7 @@ namespace Iroca {
         private static GUIStyle MessageStyle {
             get {
                 s_messageStyle ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, wordWrap = true };
-                s_messageStyle.normal.textColor = s_messageStyle.hover.textColor = IrocaColors.Dim;
+                s_messageStyle.normal.textColor = s_messageStyle.hover.textColor = IrocaColors.Ink;
                 return s_messageStyle;
             }
         }

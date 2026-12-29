@@ -20,7 +20,7 @@
 ## UI 実装方針
 - 新しい操作要素（ボタン・スライダー・トグル・入力フィールドなど）には必ずツールチップを付け、操作の意味と効果が UI だけで伝わるようにする。既存要素の文言・レイアウトを変えるだけなら対象外。
 - 操作要素を無効にするときは、なぜ使えないか・どうすれば使えるかをその要素のツールチップに出す（無効の要素にもツールチップは出る）。
-- UI Toolkit の書き方（USS は BEM で接頭辞 `iroca-`・ウィンドウの色は `iroca-theme.uss` の変数だけ・部品の見た目を替えるのもこのシートだけ・間は 4／8／12・状態から写すのは `SetValueWithoutNotify`・`Bind` を使わない）は `docs/ui-toolkit-migration.md` の 4.2 が正。Unity の推奨との突き合わせは dev_safe の `docs/unity_best_practices_2026-12-10.md`。
+- UI Toolkit の書き方（USS は BEM で接頭辞 `iroca-`・標準の部品の見た目は替えない・いろかだけの部品の色は `iroca-theme.uss` の変数だけ・標準の部品の余白を書くのもこのシートだけ・間は 4／8／12・状態から写すのは `SetValueWithoutNotify`・`Bind` を使わない）は `docs/ui-toolkit-migration.md` の 4.2 が正。Unity の推奨との突き合わせは dev_safe の `docs/unity_best_practices_2026-12-10.md`。
 
 ### Unity での確認
 - UI の変更は軽いホスト `Avatar_Projects/Iroca_Lite`（いろか・Sentis・MCP for Unity だけ。リロードが速い）で確かめる。`Iroca_Dev` を使うのは、VRChat SDK・NDMF・lilToon・アバターが要る確認だけ。EditMode テストは Lite では回さない。作り方は `docs/development-setup.md` の 5 章。

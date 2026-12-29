@@ -37,7 +37,7 @@ namespace Iroca {
             root.RegisterCallback<PointerDownEvent>(Pressed, TrickleDown.TrickleDown);
             root.RegisterCallback<PointerUpEvent>(Pressed, TrickleDown.TrickleDown);
             root.RegisterCallback<WheelEvent>(Seen, TrickleDown.TrickleDown);
-            // キーで切り替えたスイッチのつまみも、マウスで押したときと同じ長さだけ起こしておく。
+            // キーで開け閉めした三角の回転なども、マウスで押したときと同じ長さだけ起こしておく。
             root.RegisterCallback<KeyDownEvent>(Pressed, TrickleDown.TrickleDown);
         }
 

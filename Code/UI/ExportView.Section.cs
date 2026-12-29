@@ -71,9 +71,7 @@ namespace Iroca {
                 ElideText(b);
                 _footRow.Add(b);
             }
-            var primary = RegisterFirst ? _register : _export;
-            primary.AddToClassList("iroca-button--primary");
-            primary.AddToClassList("iroca-gap");
+            (RegisterFirst ? _register : _export).AddToClassList("iroca-gap");
             _mainGroup.Add(_footRow);
             _section.RegisterCallback<GeometryChangedEvent>(_ => PlaceBoard());
             return _section;
@@ -131,7 +129,7 @@ namespace Iroca {
 
         /// <summary>
         /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行だけ。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
-        /// エラー・保存先のレシピ・影の色のスイッチ・案内は、出ていても数えない(数えると、出入りのたびに設定列の幅まで動く)。
+        /// エラー・保存先のレシピ・影の色の設定・案内は、出ていても数えない(数えると、出入りのたびに設定列の幅まで動く)。
         /// </summary>
         internal float SteadyHeight {
             get {
@@ -154,7 +152,7 @@ namespace Iroca {
             b.displayTooltipWhenElided = false;
         }
 
-        // テクスチャへの書き出しの設定。「適用して保存」を押すまで効かない設定なので、押すとすぐ効くスイッチではなくチェックボックスにする。
+        // テクスチャへの書き出しの設定。「適用して保存」を押すまで効かない。
         // ファイル名の欄は、新規ファイルにしないときも消さずに無効にする(出し入れすると、下のボタンが動いて押し間違える)。
         private void AddTextureExportOptions(VisualElement parent) {
             _saveAsNewToggle = AddCheck(parent, "iroca-export-save-as-new", v => {
@@ -203,7 +201,7 @@ namespace Iroca {
         }
 
         private static Toggle AddCheck(VisualElement parent, string name, System.Action<bool> write) {
-            var toggle = IrocaParts.AsCheck(new Toggle { name = name });
+            var toggle = new Toggle { name = name };
             toggle.AddToClassList("iroca-line");
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
@@ -224,7 +222,7 @@ namespace Iroca {
             _boundUnreadable = new HelpBox("", HelpBoxMessageType.Warning) { name = "iroca-export-bound-unreadable" };
             parent.Add(_boundUnreadable);
             // lilToon の影の色を変更先カラーに合わせるか(合わせられるマテリアルが見つかったら出し、同じテクスチャの間は残す)。
-            _shadowMatchToggle = IrocaParts.AsSwitch(new Toggle { name = "iroca-export-shadow-match" });
+            _shadowMatchToggle = new Toggle { name = "iroca-export-shadow-match" };
             _shadowMatchToggle.RegisterValueChangedCallback(e => _host.OnShadowMatchToggled(e.newValue));
             parent.Add(_shadowMatchToggle);
             _exportUsersHint = new HelpBox("", HelpBoxMessageType.Info) { name = "iroca-export-users" };
@@ -269,8 +267,7 @@ namespace Iroca {
             SetTooltip(_register, Tip(registerTip));
             SetText(_export, Localization.ExportAsTexture);
             SetTooltip(_export, Tip(Localization.ExportAsTextureTooltip));
-            // 開いている間は枠だけで示す(塗ると、隣の主のボタンと見分けが付かない)。
-            _export.EnableInClassList("iroca-export__foot-button--open", _boardOpen);
+            _export.EnableInClassList("iroca-button--on", _boardOpen);
             string note = RegisterFirst ? Localization.RegisterKeepsOriginalNote
                 : saveAsNewFile ? Localization.ExportKeepsOriginalNote : Localization.ExportOverwritesOriginalNote;
             SetText(_note, noTexture ? "" : note);

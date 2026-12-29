@@ -1,164 +1,113 @@
 /*
- * いろかのウィンドウの配色と部品(UI Toolkit)。読み込みは IrocaStyles.AddThemeSheet(ウィンドウだけ。インスペクターは Unity の見た目のまま)。
+ * いろかのウィンドウの部品と余白(UI Toolkit)。読み込みは IrocaStyles.AddThemeSheet(ウィンドウだけ。インスペクターには付けない)。
  * 欄ごとの並びは iroca-window.uss(この後に読むので、同じ強さの規則ならそちらが勝つ)。
  *
- * 配色は 2 つ: ダークのスキンでは「スタジオ」、ライトのスキンでは「ペーパー」(IrocaStyles がスキンを見て付け替える)。
+ * 部品は Unity 標準の見た目のまま使う(2026-12-29 のユーザーの決定)。ここに書くのは次の 3 つだけ:
+ *   1. 並びをそろえるための、標準の部品の余白と高さ
+ *   2. Unity に無い部品(タブの並び・枠の無いボタン・浮かぶ板・色の帯など)の見た目
+ *   3. 色と回転の動き(高さと位置の動きは IrocaMotion.cs)
+ * 標準の部品の色・枠・印の絵は書かない。
+ *
+ * 色は Unity の変数(--unity-colors-*)から取る。ダークとライトは Unity が切り替えるので、2 組を持たない。欄ごとのシートでは、役目の名前を付けた
+ * --iroca-* を使う。IMGUI で描く所は IrocaColors に同じ値を持つ。
  *
  * 並びの決まり(ここから外れる値を足さない):
  *   余白  12 = ウィンドウの端・列と列の間・枠の中の余白 / 8 = 行と行の間・並んだ部品の間 / 4 = 同じ部品の中
- *   高さ  28 = ボタンと欄 / 22 = 設定の行(スライダー・スイッチ・チェックボックス) / 32 = 下の帯のボタン
+ *   高さ  22 = ボタンと欄 / 20 = 設定の行(スライダー・チェックボックス・折りたたみの見出し) / 32 = 下の帯のボタンと、最初の操作のボタン
  *   左端  カードの外枠・見出し・下の帯はウィンドウの端から 12。カードの中の部品は、どれも枠の内側から 12。
  *   横幅  2 つ並ぶボタンは半分ずつ(分かれ目がカードの中も外も同じ線に来る)。行の右端のボタンは、数値の箱(44)か絵のボタン(28)と同じ幅。
  *         上の行のロゴからテクスチャの「閉じる」までは、下のカードと同じ幅。
  *   上下  画像に効くボタンは画像のすぐ上に置き、案内や生成中の表示はその上に置く(間にはさむと、空いた帯に見える)。
  *   枠線は幅に含まれるので、枠の中の余白は「12 - 枠線 1 = 11」と書く。
  *
- * 標準の部品の中身は Unity のクラス名で上書きする。Unity の色の変数(--unity-colors-*)をこのウィンドウの中だけ差し替えても効かない
- * (標準のシートは色の値が焼き込まれている。2022.3 で確認)。クラス名を書くのはこのシートだけにし、2022.3 と Unity 6 の両方で見て確かめる。
+ * Unity のクラス名を書くのはこのシートだけにし、2022.3 と Unity 6 の両方で見て確かめる。
  * USS に gap・:last-child・:focus-visible・影・グラデーションは無い。色の欄(ColorField)は中が IMGUI で、見た目も透明度も変えられない。
- * 動き: 色と回転は transition、高さと位置は IrocaMotion.cs。
  */
 
-/* ───── 2 つの配色 ───── */
-.iroca-theme--studio {
-    --iroca-bg: #1c1c1e; --iroca-panel: #272729; --iroca-raised: #36363a; --iroca-hover: #414146; --iroca-press: #4c4c52; --iroca-line: #434348;
-    --iroca-ink: #ededf0; --iroca-dim: #a9a9b2; --iroca-accent: #bdb8f2; --iroca-accent-hover: #cfcbf8; --iroca-on-accent: #1c1938; --iroca-stage: #303030;
-    --iroca-radius: 6px; --iroca-radius-inner: 5px; --iroca-radius-small: 4px;
+.iroca-theme {
+    --iroca-bg: var(--unity-colors-window-background); --iroca-panel: var(--unity-colors-helpbox-background); --iroca-line: var(--unity-colors-helpbox-border);
+    --iroca-raised: var(--unity-colors-button-background); --iroca-hover: var(--unity-colors-button-background-hover); --iroca-on: var(--unity-colors-button-background-pressed);
+    --iroca-ink: var(--unity-colors-default-text); --iroca-accent: var(--unity-colors-input_field-border-focus); --iroca-focus: var(--unity-colors-label-text-focus); --iroca-stage: var(--unity-colors-default-background);
+    --iroca-radius: 3px;
+    flex-grow: 1; color: var(--iroca-ink); background-color: var(--iroca-bg);
 }
-.iroca-theme--paper {
-    --iroca-bg: #f7f6f4; --iroca-panel: #ffffff; --iroca-raised: #eceae6; --iroca-hover: #e0ddd7; --iroca-press: #d3cfc7; --iroca-line: #cdcbc7;
-    --iroca-ink: #1d1d1f; --iroca-dim: #625f59; --iroca-accent: #1d1d1f; --iroca-accent-hover: #3b3b40; --iroca-on-accent: #ffffff; --iroca-stage: #d8d8d8;
-    --iroca-radius: 2px; --iroca-radius-inner: 1px; --iroca-radius-small: 1px;
-}
-.iroca-theme { flex-grow: 1; font-size: 13px; color: var(--iroca-ink); background-color: var(--iroca-bg); }
 
 /* ───── いろかの部品 ───── */
 .iroca-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .iroca-logo { width: 56px; height: 17px; flex-shrink: 0; -unity-background-image-tint-color: var(--iroca-ink); }
 .iroca-spacer { flex-grow: 1; }
-.iroca-small { margin: 0; padding: 0; font-size: 11px; color: var(--iroca-dim); }
+.iroca-small { margin: 0; padding: 0; font-size: 11px; }
 .iroca-elide { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .iroca-reveal { flex-shrink: 0; overflow: hidden; }
 .iroca-reveal__in { flex-shrink: 0; }
 /* 透けない色の欄(IMGUI)は、板が薄い間は隠す。 */
 .iroca-ghost .iroca-color-band__field { visibility: hidden; }
 /* 浮かぶ板。 */
-.iroca-float { position: absolute; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-panel); }
+.iroca-float { position: absolute; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-bg); }
+/* 開いた印。Unity の折りたたみの三角の絵で、開くと 90 度回る(標準の Foldout は、開いた絵へ一瞬で替わる)。 */
+.iroca-triangle { width: 13px; height: 13px; flex-shrink: 0; background-image: var(--unity-icons-foldout); transition-property: rotate; transition-duration: 0.18s; }
 
 /* ───── ボタン ───── */
-.unity-button {
-    height: 28px; margin: 0; padding: 0 11px; flex-shrink: 0;
-    border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line);
-    color: var(--iroca-ink); background-color: var(--iroca-raised);
-    transition-property: background-color, border-color, color; transition-duration: 0.12s;
-}
-.unity-button:hover { border-color: var(--iroca-dim); background-color: var(--iroca-hover); }
-.unity-button:active { background-color: var(--iroca-press); }
-.unity-button:focus { border-color: var(--iroca-line); }
+.unity-button { height: 22px; margin: 0; padding: 0 9px; flex-shrink: 0; transition-property: background-color; transition-duration: 0.12s; }
+/* 押した後にフォーカスの枠を残さない(枠はキーボードで動かしている間だけ。下の --keys)。 */
+.unity-button:focus { border-color: var(--unity-colors-button-border); }
 .iroca-button--content { flex-direction: row; align-items: center; justify-content: center; }
-.iroca-button__caption { margin: 0; padding: 0; color: var(--iroca-ink); white-space: nowrap; }
+.iroca-button__caption { margin: 0; padding: 0; color: var(--unity-colors-button-text); white-space: nowrap; }
 .iroca-button__caption--after { margin-left: 6px; }
+/* 枠の無いボタン。 */
 .iroca-button--quiet, .iroca-button--quiet:focus { background-color: rgba(0, 0, 0, 0); border-color: rgba(0, 0, 0, 0); }
-.iroca-button--quiet:hover { border-color: rgba(0, 0, 0, 0); background-color: var(--iroca-hover); }
+.iroca-button--quiet:hover { background-color: var(--iroca-hover); }
 .iroca-button--square { width: 28px; padding: 0; }
 /* 右の端に置く枠の無い絵のボタン。絵の右端を、上下の部品の右端に近づける。 */
 .iroca-button--edge { margin-right: -6px; }
-/* オンのしるしは、どのボタンでも同じ塗り。すぐに替える(地と文字の明るさが入れ替わるので、なじませると途中で文字が消える)。 */
-.unity-button.iroca-button--on { transition-duration: 0s; }
-.unity-button.iroca-button--on, .unity-button.iroca-button--primary { background-color: var(--iroca-accent); border-color: var(--iroca-accent); color: var(--iroca-on-accent); }
-.unity-button.iroca-button--on:hover, .unity-button.iroca-button--primary:hover { background-color: var(--iroca-accent-hover); border-color: var(--iroca-accent-hover); }
-.iroca-button--on > .iroca-button__caption, .iroca-button--primary > .iroca-button__caption { color: var(--iroca-on-accent); }
+/* オンのしるしは、どのボタンでも同じ(Unity の押したままのボタンの色)。 */
+.unity-button.iroca-button--on { background-color: var(--iroca-on); }
+.unity-button.iroca-button--on:hover { background-color: var(--unity-colors-button-background-hover_pressed); }
 
 /* 1 つを選ぶ並び(選んだ印の面は SegmentedBar が動かす)。印は枠いっぱいに描く。枠の内側に控えると、下の行や右のボタンと端がずれて見える。 */
-.iroca-seg { flex-direction: row; flex-shrink: 0; height: 28px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-raised); }
-.iroca-seg__thumb { position: absolute; border-radius: var(--iroca-radius); background-color: var(--iroca-accent); }
-.iroca-seg > .iroca-seg__button { height: 26px; min-width: 71px; padding: 0 9px; border-width: 0; border-radius: var(--iroca-radius-inner); background-color: rgba(0, 0, 0, 0); }
+.iroca-seg { flex-direction: row; flex-shrink: 0; height: 22px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--unity-colors-button-border); background-color: var(--iroca-raised); }
+.iroca-seg__thumb { position: absolute; border-radius: var(--iroca-radius); background-color: var(--iroca-on); }
+.iroca-seg > .iroca-seg__button { height: 20px; min-width: 71px; padding: 0 8px; border-color: rgba(0, 0, 0, 0); border-radius: 2px; background-color: rgba(0, 0, 0, 0); }
 .iroca-seg > .iroca-seg__button:hover { background-color: var(--iroca-hover); }
 .iroca-seg > .iroca-seg__button.iroca-button--on, .iroca-seg > .iroca-seg__button.iroca-button--on:hover { background-color: rgba(0, 0, 0, 0); }
-.iroca-seg--fill > .iroca-seg__button { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 0; padding: 0 2px; }
+.iroca-seg--fill > .iroca-seg__button { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 0; padding: 0 1px; }
 
-/* ───── 欄 ───── */
+/* ───── 欄(余白と高さだけ) ───── */
 .unity-base-field { margin: 0; align-items: center; }
-.unity-base-field__label { margin: 0; padding: 0; color: var(--iroca-ink); -unity-text-align: middle-left; }
-.unity-base-text-field__input, .unity-object-field__input, .unity-base-popup-field__input {
-    border-width: 1px; border-radius: var(--iroca-radius-small); border-color: var(--iroca-line); color: var(--iroca-ink); background-color: var(--iroca-raised);
-    transition-property: border-color; transition-duration: 0.12s;
-}
-.unity-base-text-field__input:hover, .unity-object-field__input:hover, .unity-base-popup-field__input:hover { border-color: var(--iroca-dim); }
-.unity-base-text-field__input:focus { border-color: var(--iroca-accent); }
-.unity-base-text-field__input { height: 28px; padding: 0 7px; }
-.unity-object-field__input, .unity-base-popup-field__input { height: 28px; margin: 0; align-items: center; }
-.unity-object-field__object, .unity-object-field-display__label { color: var(--iroca-ink); background-color: rgba(0, 0, 0, 0); border-width: 0; }
+.unity-base-field__label { margin: 0; padding: 0; -unity-text-align: middle-left; }
+.unity-base-text-field__input, .unity-object-field__input, .unity-base-popup-field__input { height: 22px; }
+.unity-object-field__input, .unity-base-popup-field__input { margin: 0; align-items: center; }
 .unity-object-field-display__label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.unity-object-field__selector { background-color: rgba(0, 0, 0, 0); -unity-background-image-tint-color: var(--iroca-dim); }
-.unity-help-box { margin: 0; padding: 7px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); color: var(--iroca-ink); background-color: var(--iroca-panel); }
-.unity-help-box__label { color: var(--iroca-ink); font-size: 12px; }
+.unity-help-box { margin: 0; }
+/* チェックボックス。名前は右。 */
+.unity-toggle { height: 20px; flex-shrink: 0; }
+.unity-toggle__input { margin: 0; align-items: center; }
+.unity-toggle__text { margin: 0 0 0 6px; padding: 0; flex-shrink: 1; }
+/* スライダーの右の、数値の箱。スライダーの高さは標準のまま(溝とつまみの位置が、それに合わせて決め打ちされている。2022.3 は 20、
+   Unity 6 は 18)なので、箱はその高さいっぱいにする。 */
+.unity-base-slider__text-field { width: 44px; margin: 0 0 0 8px; flex-shrink: 0; }
+.unity-base-slider__text-field > .unity-base-text-field__input { height: 100%; }
 
-/* スクロールバー: 右の余白 12 の中に重ねて置く。出ても消えても、中身の幅は変わらない。 */
-.unity-scroller { border-width: 0; background-color: rgba(0, 0, 0, 0); }
-.unity-scroller--vertical { position: absolute; top: 0; bottom: 0; right: 3px; width: 6px; min-width: 6px; }
-.unity-scroller--horizontal { position: absolute; left: 0; right: 0; bottom: 3px; height: 6px; min-height: 6px; }
-.unity-scroller__low-button, .unity-scroller__high-button { display: none; }
-.unity-scroller__slider { margin: 0; padding: 0; min-width: 6px; min-height: 6px; }
-.unity-scroller--vertical > .unity-scroller__slider { width: 6px; }
-.unity-scroller--horizontal > .unity-scroller__slider { height: 6px; }
-.unity-scroller__slider > .unity-base-field__input { margin: 0; padding: 0; min-width: 6px; min-height: 6px; }
-.unity-scroller__slider .unity-base-slider__tracker { border-width: 0; background-color: rgba(0, 0, 0, 0); }
-.unity-scroller__slider .unity-base-slider__dragger-border { display: none; }
-.unity-scroller__slider .unity-base-slider__dragger { border-width: 0; border-radius: 3px; background-color: var(--iroca-line); transition-property: background-color; transition-duration: 0.12s; }
-.unity-scroller--vertical .unity-base-slider__dragger { left: 0; width: 6px; margin: 0; }
-.unity-scroller--horizontal .unity-base-slider__dragger { top: 0; height: 6px; margin: 0; }
-.unity-scroller__slider .unity-base-slider__dragger:hover { background-color: var(--iroca-dim); }
-
-/* ───── スイッチとチェックボックス(標準の Toggle の印を描き替える。IrocaParts.AsSwitch・AsCheck) ───── */
-.unity-toggle { height: 22px; align-items: center; flex-shrink: 0; }
-.unity-toggle__input { align-items: center; margin: 0; }
-.unity-toggle__text { margin: 0 0 0 8px; padding: 0; color: var(--iroca-ink); }
-.iroca-switch__box, .iroca-check__box { margin: 0; flex-shrink: 0; border-width: 1px; border-color: var(--iroca-dim); background-image: none; background-color: rgba(0, 0, 0, 0); transition-property: background-color, border-color; transition-duration: 0.15s; }
-.iroca-switch__box { width: 32px; height: 18px; border-radius: 9px; flex-direction: row; align-items: center; }
-.iroca-switch__knob { width: 12px; height: 12px; border-radius: 6px; margin-left: 2px; background-color: var(--iroca-dim); transition-property: translate, background-color; transition-duration: 0.15s; }
-.iroca-switch:hover > .unity-toggle__input > .iroca-switch__box, .iroca-check:hover > .unity-toggle__input > .iroca-check__box { border-color: var(--iroca-ink); }
-.iroca-switch:checked > .unity-toggle__input > .iroca-switch__box, .iroca-check:checked > .unity-toggle__input > .iroca-check__box { background-color: var(--iroca-accent); border-color: var(--iroca-accent); }
-.iroca-switch:checked > .unity-toggle__input > .iroca-switch__box > .iroca-switch__knob { translate: 14px 0; background-color: var(--iroca-on-accent); }
-/* 一部だけオン(複数のマテリアルで食い違うとき)。まん中の「－」で、オフと見分ける。 */
-.iroca-switch__box.unity-toggle__mixed-values > .iroca-switch__knob { height: 2px; border-radius: 1px; translate: 7px 0; background-color: var(--iroca-ink); }
-.iroca-check__box { width: 16px; height: 16px; border-radius: 3px; }
-.iroca-check__mark { width: 14px; height: 14px; color: var(--iroca-on-accent); opacity: 0; transition-property: opacity; transition-duration: 0.12s; }
-.iroca-check:checked > .unity-toggle__input > .iroca-check__box > .iroca-check__mark { opacity: 1; }
-/* 名前つきのスイッチは、名前を左・スイッチを右の端に置く。 */
-.iroca-toggle-row > .unity-base-field__label { flex-grow: 1; flex-shrink: 1; min-width: 0; }
-.iroca-toggle-row > .unity-toggle__input { flex-grow: 0; flex-shrink: 0; }
-
-/* ───── スライダー(IrocaParts.DressSlider) ───── */
-.iroca-slider { height: 22px; align-items: center; flex-shrink: 0; }
-.iroca-slider > .unity-base-field__input { margin: 0; height: 22px; align-items: center; }
-/* つかめる高さは、行の間の余白の分まで広げる。横は、つまみの子の塗りを溝の左端で切るために切り抜く。 */
-.iroca-slider__drag { height: 28px; margin: -3px 0; overflow: hidden; }
-.iroca-slider .unity-base-slider__tracker { position: absolute; left: 0; right: 0; height: 4px; top: 12px; margin-top: 0; border-width: 0; border-radius: 2px; background-color: var(--iroca-line); }
-.iroca-slider .unity-base-slider__dragger-border { display: none; }
-.unity-base-slider__dragger.iroca-slider__dragger { position: absolute; left: 0; top: 7px; width: 14px; height: 14px; margin-top: 0; border-width: 0; background-color: rgba(0, 0, 0, 0); }
-.iroca-slider__fill { position: absolute; right: 7px; top: 5px; width: 2000px; height: 4px; background-color: var(--iroca-accent); }
-.iroca-slider__knob { position: absolute; left: 0; top: 0; width: 14px; height: 14px; border-radius: 7px; background-color: var(--iroca-ink); }
-.iroca-slider .unity-base-slider__text-field { height: 22px; width: 44px; margin: 0 0 0 8px; flex-shrink: 0; }
-.iroca-slider .unity-base-text-field__input { height: 22px; padding: 0 2px; -unity-text-align: middle-center; }
+/* スクロールバー: 右(下)の余白 12 の中に重ねて置く。出ても消えても、中身の幅は変わらない。 */
+.unity-scroller--vertical { position: absolute; top: 0; bottom: 0; right: 0; width: 12px; border-left-width: 0; }
+.unity-scroller--horizontal { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; border-top-width: 0; }
+/* 両端の矢印の分(上の .unity-base-field の余白 0 が、標準のこの余白まで消す)。 */
+.unity-scroller--vertical > .unity-scroller__slider { margin: 16px 0; }
+.unity-scroller--horizontal > .unity-scroller__slider { height: 12px; margin: 0 16px; }
 
 /* ───── 折りたたみ(IrocaParts.DressFoldout) ─────
-   見出しは設定の行と同じ 22 で、押せる高さは行の間の余白の分まで広げる。開いた印は、つかむ印(カードの左上)と同じ縦の線に置く。 */
+   見出しは設定の行と同じ 20 で、押せる高さは行の間の余白の分まで広げる。 */
 .iroca-fold { margin: 0; flex-shrink: 0; }
-.iroca-fold__head { height: 30px; margin: -4px 0; }
-.iroca-fold__mark { width: 16px; height: 16px; margin: 0 5px 0 -3px; background-image: none; color: var(--iroca-dim); transition-property: rotate; transition-duration: 0.18s; }
-.iroca-fold__head:hover > .unity-toggle__input > .iroca-fold__mark { color: var(--iroca-ink); }
-.iroca-fold__head:checked > .unity-toggle__input > .iroca-fold__mark { rotate: 90deg; }
+.iroca-fold__head { height: 28px; margin: -4px 0; }
+.iroca-fold__head:checked > .unity-toggle__input > .iroca-fold__mark > .iroca-triangle { rotate: 90deg; }
 .iroca-fold__head > .unity-toggle__input > .unity-foldout__text { margin: 0; }
 /* 中身を切り抜く箱(FoldMotion)。切り抜きは、動いていないときも掛けておく(切り替えたコマで中身が増えると、切り抜かれずに残る)。 */
 .iroca-fold__clip { flex-shrink: 0; overflow: hidden; }
 .iroca-fold__content { margin: 0; flex-shrink: 0; }
 
-/* ───── キーボードで動かしている間だけの枠 ───── */
-.iroca-theme--keys .unity-button:focus { border-width: 1px; border-color: var(--iroca-ink); }
-.iroca-theme--keys .iroca-switch:focus > .unity-toggle__input > .iroca-switch__box, .iroca-theme--keys .iroca-check:focus > .unity-toggle__input > .iroca-check__box { border-color: var(--iroca-ink); }
-.iroca-theme--keys .iroca-fold__head:focus > .unity-toggle__input > .iroca-fold__mark { color: var(--iroca-ink); }
-.iroca-theme--keys .iroca-slider:focus .iroca-slider__knob { border-width: 2px; border-color: var(--iroca-accent); }
-.iroca-theme--keys .iroca-zone-row:focus { border-color: var(--iroca-ink); }
-/* 枠の分だけ外へ広げて、中身の位置を動かさない(見出しの高さは 28)。 */
-.iroca-theme--keys .iroca-zone-card__header:focus { height: 30px; margin: -1px; border-width: 1px; border-radius: var(--iroca-radius-small); border-color: var(--iroca-ink); }
+/* ───── キーボードで動かしている間だけの枠 ─────
+   ボタンと、いろかだけの部品の分。欄・チェックボックス・スライダー・折りたたみは、標準の示し方のまま。 */
+.iroca-theme--keys .unity-button:focus, .iroca-theme--keys .iroca-seg > .iroca-seg__button:focus { border-color: var(--iroca-focus); }
+.iroca-theme--keys .iroca-zone-row:focus { border-color: var(--iroca-focus); }
+/* 枠の分だけ外へ広げて、中身の位置を動かさない(見出しの高さは 22)。 */
+.iroca-theme--keys .iroca-zone-card__header:focus { height: 24px; margin: -1px -5px; padding: 0 4px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-focus); }

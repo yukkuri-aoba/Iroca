@@ -130,7 +130,6 @@ namespace Iroca {
             _brushSize = new SliderInt("", MaskPaintView.BrushSizeMin, MaskPaintView.BrushSizeMax) {
                 name = "iroca-brush-size", showInputField = true,
             };
-            IrocaParts.DressSlider(_brushSize);
             _brushSize.AddToClassList("iroca-line");
             _brushSize.labelElement.AddToClassList(UssClass + "__field-label");
             _brushSize.RegisterValueChangedCallback(e => Act(mv => mv.SetBrushSize(e.newValue)));

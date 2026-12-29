@@ -42,8 +42,8 @@ namespace Iroca {
 
             _head = new Button(() => _host.CandidatesOpen = !_host.CandidatesOpen) { name = "iroca-candidates-head" };
             _head.AddToClassList(UssClass + "__head");
-            var mark = new IrocaIcon("chev");
-            mark.AddToClassList(UssClass + "__mark");
+            var mark = IrocaParts.Div(IrocaParts.TriangleClass + " " + UssClass + "__mark");
+            mark.pickingMode = PickingMode.Ignore;
             _head.Add(mark);
             _title = new Label { pickingMode = PickingMode.Ignore };
             _title.AddToClassList(UssClass + "__title");

@@ -273,7 +273,6 @@ namespace Iroca {
                 : first ? Localization.StartWithEyedropper : Localization.AddColorWithEyedropper);
             ZoneCard.SetTooltip(button, canSample ? Localization.StartWithEyedropperTooltip : Localization.EyedropperDisabledNoSource);
             ZoneCard.SetClass(button, "iroca-button--on", armed);
-            ZoneCard.SetClass(button, "iroca-button--primary", first && !armed);
             if (button.enabledSelf != canSample) {
                 button.SetEnabled(canSample);
             }

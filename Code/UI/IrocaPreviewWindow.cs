@@ -165,7 +165,6 @@ namespace Iroca {
         private void TickHeader() {
             RefreshTitle();
             RefreshJobBar();
-            IrocaStyles.SyncTheme(rootVisualElement);
             if (_header == null || _host == null) {
                 return;
             }

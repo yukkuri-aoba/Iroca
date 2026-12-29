@@ -228,8 +228,7 @@ namespace Iroca {
 
         // 印の左にチェック(IMGUI の ToggleLeft と同じ並び)。字下げは「詳細」の中の 1 段。
         private Toggle AddCheck(VisualElement parent, string elementName, System.Action<bool> write) {
-            // 保存・読み込みを押したときに効く設定なので、押すとすぐ効くスイッチではなくチェックボックスにする。
-            var toggle = IrocaParts.AsCheck(new Toggle { name = elementName });
+            var toggle = new Toggle { name = elementName };
             toggle.AddToClassList("iroca-line");
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {

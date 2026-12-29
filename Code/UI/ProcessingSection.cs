@@ -195,8 +195,7 @@ namespace Iroca {
         private void AddToggle(VisualElement parent, string elementName,
             System.Func<IrocaSessionState, bool> get, System.Action<IrocaSessionState, bool> set,
             System.Func<string> label, System.Func<string> tooltip) {
-            var toggle = IrocaParts.AsSwitch(new Toggle("-") { name = elementName });
-            toggle.AddToClassList(IrocaParts.RowClass);
+            var toggle = new Toggle { name = elementName };
             AddField(parent, toggle, false);
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
@@ -204,7 +203,7 @@ namespace Iroca {
                 }
             });
             _refreshers.Add(s => {
-                SetLabel(toggle, label());
+                IrocaParts.SetText(toggle, label());
                 ZoneCard.SetTooltip(toggle, tooltip());
                 bool v = get(s);
                 if (toggle.value != v) {
@@ -219,11 +218,10 @@ namespace Iroca {
                 field.AddToClassList(UssClass + "__indent");
             }
             parent.Add(field);
-            // スイッチは名前を左・スイッチを右の端に置くので、名前の幅をそろえない。
+            // チェックボックスは名前を右に置くので、名前の幅をそろえない。
             if (field is Toggle) {
                 return;
             }
-            IrocaParts.DressSlider(field);
             _labels.Add((field.labelElement, indent ? IndentWidth : 0f));
         }
 

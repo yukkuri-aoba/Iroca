@@ -806,7 +806,7 @@ namespace Iroca {
         private void CancelExportBeforeReload() => _exportView?.CancelForReload();
 
         private void OnUndoRedoPerformed() {
-            // 戻った値へのスイッチなどの移り変わりが終わるまで起こしておく(メニューから戻したときは、ウィンドウに入力が来ない)。
+            // 戻った状態への色や印の移り変わりが終わるまで起こしておく(メニューから戻したときは、ウィンドウに入力が来ない)。
             UiAwake.Keep(rootVisualElement, PressMotionSeconds);
             bool restored = Doc.ConsumeRestored();
             bool textureChanged = restored && SourceTexture != _editedTexture;

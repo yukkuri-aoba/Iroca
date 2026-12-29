@@ -17,7 +17,6 @@ namespace Iroca {
         private static readonly Dictionary<string, string> s_paths = new Dictionary<string, string> {
             ["hand"] = "M3 5h10M3 8h10M3 11h10",
             ["pip"] = "M10 3l3 3M12.5 1.5l2 2l-3 3l-2 -2zM9 5L3 11l-1 3l3 -1l6 -6",
-            ["check"] = "M3.5 8.3l3 3l6 -6.8",
             ["plus"] = "M8 3v10M3 8h10",
             ["more"] = "M3 8h.8M7.6 8h.8M12.2 8h.8",
             ["x"] = "M4 4l8 8M12 4l-8 8",
@@ -28,7 +27,6 @@ namespace Iroca {
             ["src"] = "M1.5 8Q4.2 4 8 4M8 4Q11.8 4 14.5 8M14.5 8Q11.8 12 8 12M8 12Q4.2 12 1.5 8M7.5 8h1",
             ["full"] = "M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-4.5 4.5M2.5 13.5l4.5 -4.5",
             ["back"] = "M13 7H9V3M3 9h4v4M9 7l4.5 -4.5M7 9l-4.5 4.5",
-            ["chev"] = "M6 4l4 4l-4 4",
             ["again"] = "M13 8Q13 3 8 3Q3 3 3 8Q3 13 8 13Q10.2 13 11.7 11.6M13 4.2V8H9.4",
             ["lr"] = "M5.5 5l-3 3l3 3M10.5 5l3 3l-3 3",
             ["ups"] = "M1.5 5h3.5v6h-3.5zM6.3 5h3.5v6h-3.5zM11 5h3.5v6h-3.5z",
@@ -183,13 +181,10 @@ namespace Iroca {
     }
 
     /// <summary>
-    /// Unity の標準の部品に、いろかの見た目に要る中の要素と目印のクラスを足す。部品そのもの(値・キーボードの操作・通知)は標準のまま。
-    /// 色と大きさは USS(iroca-theme.uss)。値で変わる見た目は USS の :checked と配置に任せ、値を写す側(SetValueWithoutNotify)からは何も
-    /// 呼ばなくてよいようにしてある。
+    /// ウィンドウの部品の小物。部品は Unity 標準の見た目のまま使い、余白と高さだけを USS(iroca-theme.uss)でそろえる。
     /// </summary>
     internal static class IrocaParts {
-        public const string SwitchClass = "iroca-switch", CheckClass = "iroca-check", RowClass = "iroca-toggle-row";
-        public const string SliderClass = "iroca-slider", FoldClass = "iroca-fold";
+        public const string FoldClass = "iroca-fold", TriangleClass = "iroca-triangle";
 
         /// <summary>しまってある部品の印(userData に付ける)。消さずに画面の外か、重ねた面の下に置いてある。</summary>
         public const string Away = "away";
@@ -225,47 +220,23 @@ namespace Iroca {
 
         public static Rect Lerp(Rect a, Rect b, float k) => new Rect(Vector2.Lerp(a.position, b.position, k), Vector2.Lerp(a.size, b.size, k));
 
-        /// <summary>押すとすぐ効く設定をスイッチの形にする。</summary>
-        public static T AsSwitch<T>(T toggle) where T : Toggle => Dress(toggle, SwitchClass, new VisualElement(), "__knob");
-
-        /// <summary>後の操作(保存など)で効く設定をチェックボックスの形にする。標準の印は枠ごと 1 枚の絵で色を替えられないので、線画を置く。</summary>
-        public static T AsCheck<T>(T toggle) where T : Toggle => Dress(toggle, CheckClass, new IrocaIcon("check"), "__mark");
-
-        private static T Dress<T>(T toggle, string cls, VisualElement mark, string markClass) where T : Toggle {
-            toggle.AddToClassList(cls);
-            var box = toggle.Q(className: Toggle.checkmarkUssClassName);
-            box.AddToClassList(cls + "__box");
-            mark.AddToClassList(cls + markClass);
-            mark.pickingMode = PickingMode.Ignore;
-            box.Add(mark);
-            return toggle;
-        }
-
-        /// <summary>
-        /// スライダーの溝の左側を塗る。塗りはつまみの子に置き、つまみから左へ長く伸ばして、溝の左端で切る。値を見て幅を決める作りだと、
-        /// 値を写すすべての所(通知しない書き込みを含む)から塗り直しを呼ばなければならない。
-        /// </summary>
-        public static T DressSlider<T>(T slider) where T : VisualElement {
-            slider.AddToClassList(SliderClass);
-            slider.Q(className: BaseSlider<float>.dragContainerUssClassName)?.AddToClassList(SliderClass + "__drag");
-            var dragger = slider.Q(className: BaseSlider<float>.draggerUssClassName);
-            dragger.AddToClassList(SliderClass + "__dragger");
-            foreach (string part in new[] { "__fill", "__knob" }) {
-                var e = new VisualElement { pickingMode = PickingMode.Ignore };
-                e.AddToClassList(SliderClass + part);
-                dragger.Add(e);
+        /// <summary>チェックボックスの名前(印の右の文字)を写す(前と同じなら触らない)。</summary>
+        public static void SetText(Toggle toggle, string text) {
+            if (toggle.text != text) {
+                toggle.text = text;
             }
-            return slider;
         }
 
-        /// <summary>折りたたみの見出しの印を線画にし、開閉を動かす(<see cref="FoldMotion"/>)。</summary>
+        /// <summary>折りたたみの開閉を動かす(中身の高さは <see cref="FoldMotion"/>、三角の回転は USS)。</summary>
         public static Foldout DressFoldout(Foldout foldout) {
             foldout.AddToClassList(FoldClass);
             var head = foldout.Q<Toggle>(className: Foldout.toggleUssClassName);
             head.AddToClassList(FoldClass + "__head");
             var mark = head.Q(className: Toggle.checkmarkUssClassName);
             mark.AddToClassList(FoldClass + "__mark");
-            mark.Add(new IrocaIcon("chev"));
+            // 標準の印は、開いたとき・選んだとき・押したときで絵が替わる。回すのは 1 枚の絵なので、標準の絵は出さず、中に置いた三角を回す。
+            mark.style.backgroundImage = StyleKeyword.None;
+            mark.Add(Div(TriangleClass));
             foldout.contentContainer.AddToClassList(FoldClass + "__content");
             FoldMotion.Attach(foldout);
             return foldout;

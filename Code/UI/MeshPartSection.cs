@@ -98,7 +98,7 @@ namespace Iroca {
             _status.AddToClassList(UssClass + "__status");
             Add(_status);
 
-            _islands = MakeSwitch("iroca-mesh-islands");
+            _islands = MakeToggle("iroca-mesh-islands");
             _islands.RegisterValueChangedCallback(e => {
                 if (e.target == _islands) {
                     ShowIslands = e.newValue;
@@ -120,16 +120,15 @@ namespace Iroca {
                 () => Localization.UvDetailHoverInfo, () => Localization.UvDetailHoverInfoTooltip);
         }
 
-        private static Toggle MakeSwitch(string elementName) {
-            var toggle = IrocaParts.AsSwitch(new Toggle("-") { name = elementName });
-            toggle.AddToClassList(IrocaParts.RowClass);
+        private static Toggle MakeToggle(string elementName) {
+            var toggle = new Toggle { name = elementName };
             toggle.AddToClassList("iroca-line");
             return toggle;
         }
 
         private void AddUvDetail(string elementName, System.Func<bool> get, System.Action<bool> set,
             System.Func<string> label, System.Func<string> tooltip) {
-            var toggle = MakeSwitch(elementName);
+            var toggle = MakeToggle(elementName);
             toggle.RegisterValueChangedCallback(e => {
                 if (e.target == toggle) {
                     set(e.newValue);
@@ -262,7 +261,7 @@ namespace Iroca {
             if (_islands.value != islands) {
                 _islands.SetValueWithoutNotify(islands);
             }
-            SetLabel(_islands, Localization.MeshShowIslands);
+            IrocaParts.SetText(_islands, Localization.MeshShowIslands);
             SetEnabled(_islands, hasMesh);
             string noMesh = searching ? Localization.MeshShowIslandsSearchingTooltip : Localization.MeshShowIslandsNoMeshTooltip;
             ZoneCard.SetTooltip(_islands, hasMesh ? Localization.MeshShowIslandsTooltip : noMesh);
@@ -278,7 +277,7 @@ namespace Iroca {
                 if (toggle.value != v) {
                     toggle.SetValueWithoutNotify(v);
                 }
-                SetLabel(toggle, label());
+                IrocaParts.SetText(toggle, label());
                 SetEnabled(toggle, detailsUsable);
                 ZoneCard.SetTooltip(toggle, detailsUsable ? tooltip()
                     : hasMesh ? Localization.UvDetailNeedsIslandsTooltip : noMesh);

@@ -413,8 +413,8 @@ namespace Iroca {
             ? "AI モデルが未取得です。プレビューの右クリックの「AI を導入する…」から取得できます。"
             : "The AI model has not been downloaded yet. Right-click the preview and choose \"Set Up the AI…\" to get it.";
         public static string MaskHintContextMenu => Keys(IsJapanese
-            ? "プレビューを右クリックすると「ここも塗る / ここは塗らない / この部分だけ塗る」を、AI が見分けた部分やメッシュの形で当てられます（Ctrl+Z で 1 手ずつ戻せます）"
-            : "Right-click the preview to apply \"Paint Here Too / Don't Paint Here / Paint Only This Part\" to the part the AI finds or to a mesh shape (Ctrl+Z undoes one step at a time)");
+            ? "右クリックでは、AI が見分けた部分やメッシュの形ごとに、塗る・外すを選べます（Ctrl+Z で戻せます）。"
+            : "Right-click to paint or skip a whole part, found by AI or by mesh shape (Ctrl+Z undoes).");
 
         // ─── プレビューの右クリックメニュー(項目にツールチップを付けられないので、文言だけで分かるようにする) ───
         // 「追加先」「除外」「含める」はマスクの仕組みを知らないと選べないので、メニューでは使わない(2026-10-06)。
@@ -485,7 +485,7 @@ namespace Iroca {
             ? "ほかの部分も塗るときは、そこを右クリックして「ここも塗る」を選んでください（もう一度「この部分だけ塗る」を使うと置き換わります）"
             : "To paint another part too, right-click it and choose \"Paint Here Too\" (using \"Paint Only This Part\" again replaces the part)";
         public static string NotifyZoneDisabledHint => IsJapanese
-            ? "このゾーンはオフなので、スイッチを入れるまで見た目は変わりません"
+            ? "このゾーンはオフなので、チェックを入れるまで見た目は変わりません"
             : "This zone is off, so nothing changes until you turn it on";
         public static string NotifyOnlyThisPartFormat => Keys(IsJapanese
             ? "「{0}」は、この部分だけを塗るようにしました（Ctrl+Z で戻せます）" : "\"{0}\" now paints only this part (Ctrl+Z to undo)");
@@ -602,8 +602,8 @@ namespace Iroca {
             ? "AI 提案を開始できませんでした（マスク編集ウィンドウの AI 提案欄を確認してください）"
             : "Could not start AI suggest (see the AI section of the mask edit window)";
         public static string MaskHint => IsJapanese
-            ? "プレビュー上でドラッグしてマスクを塗り/消しできます"
-            : "Drag on the preview to paint or erase the mask";
+            ? "プレビューをドラッグします。同じボタンをもう一度押すと終わります。"
+            : "Drag on the preview. Click the same button again to stop.";
 
         public static string Preview => IsJapanese ? "プレビュー" : "Preview";
         // プレビューの計算が失敗したとき。見出しのモードの行に短い文、ツールチップと(絵がまだ無ければ)枠の中に対処を出す。
@@ -829,8 +829,8 @@ namespace Iroca {
         public static string UndoMask => Keys(IsJapanese ? "直前の操作を元に戻す（Ctrl+Z）" : "Undo Last Action (Ctrl+Z)");
 
         public static string MaskHintPaintOff => IsJapanese
-            ? "「塗る」または「消す」を押すとペイントモードになります。同じボタンを押すと解除。"
-            : "Click Paint or Erase to enter paint mode. Click the active button again to exit.";
+            ? "「塗る」か「消す」を押してから、プレビューをドラッグします。"
+            : "Click Paint or Erase, then drag on the preview.";
 
         public static string GeneratingDetailPreview => IsJapanese ? "⟳ 詳細プレビュー生成中…" : "⟳ Generating detail preview…";
 
