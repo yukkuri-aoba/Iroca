@@ -19,7 +19,9 @@ namespace Iroca {
     //   2. それより大きい候補へは、増える部分の色の分布が、今の候補の色の分布と重なるときだけ広げる
     //      (同じ素材の続き・陰はそのまま広がり、色の違う隣の部品では止まる。「色が同じ・近いものは塗れて当然」の原則)。
     // 安定な候補が 1 つも無い(縁や背景の際をクリックした)ときは、既定の自動と同じにする(どれも形が定まらないので、
-    // 安定度で選び分ける根拠が無い)。
+    // 安定度で選び分ける根拠が無い)。ただし、それで選ばれた候補の輪郭がまったく定まっていない(ByColorShapeless 未満。
+    // 点々にちぎれる)ときは、いちばん安定な候補に替える。面積の上限を超えて外していた候補(絵の 4 割を超える大きな布)も
+    // 対象にし、そのときは背景へ広がったかもしれないという注意を付ける。
     // 自動調整の証拠(MaskSuggestUse.Evidence)には当てない: 証拠の形を変えると自動調整の導き方が変わる
     // (2026-11-14、証拠をきれいにすると開発 0.7626 → 0.7540)。細かい・大きいは利用者が大きさを選んだ粒度なので変えない。
     internal static unsafe partial class SamMaskPostprocess {
@@ -39,6 +41,12 @@ namespace Iroca {
         /// </summary>
         internal const float ByColorStabilityTie = 0.02f;
 
+        /// <summary>
+        /// 安定な候補が無いときに選ばれた候補を、形が定まっていないとみなす安定度の上限。輪郭のロジットがほぼ 0 で寝ていて、
+        /// 二値化すると点々にちぎれる。
+        /// </summary>
+        internal const float ByColorShapeless = 0.2f;
+
         // OkLab の a・b を数える範囲(sRGB の色域は a −0.234〜0.276・b −0.312〜0.199 に収まる。外は端の升へ寄せる)。
         const float ByColorAbRange = 0.4f;
 
@@ -49,7 +57,7 @@ namespace Iroca {
         /// 右クリックの提案(用途 Region・粒度 自動)の候補を選んで元の寸法へ拡大する(精密化はしない。呼ぶ側が
         /// <see cref="RefineInPlace(bool*, Color32*, int, int, CancellationToken)"/> する)。選び方はファイルの先頭の説明。
         /// 妥当な候補(面積と安定度)の決め方は <see cref="SelectChannels"/> と同じ。安定な候補が無い(背景に流れた・形が
-        /// 定まらない)ときと画素が無いときは、既定の自動と同じ結果を返す。
+        /// 定まらない)ときと画素が無いときは、既定の自動と同じ結果を返す(輪郭がまったく定まっていない候補だけは、いちばん安定な候補に替える)。
         /// growOverlap・stabilityTie は掃引用(製品は既定の定数)。
         /// </summary>
         public static Result SelectAndUpscaleByColor(float[] logits, float[] scores, int texW, int texH,
@@ -61,8 +69,17 @@ namespace Iroca {
             // 母集団は SelectChannels の安定な候補(面積が 0 でも背景洪水でもなく、安定度がしきい以上)。
             bool InPool(int c) => area[c] > 0f && area[c] < floodRejectFrac && stability[c] >= StabilityThreshold;
             if (pixelsBottomUp == null || !(InPool(1) || InPool(2) || InPool(3))) {
-                return SelectAndUpscale(logits, scores, texW, texH, floodRejectFrac, (Color32*)null,
-                                        MaskSuggestGranularity.Auto, token);
+                var sel = SelectChannels(logits, scores, texW, texH, floodRejectFrac, MaskSuggestGranularity.Auto);
+                if (pixelsBottomUp != null && stability[sel.channel] < ByColorShapeless) {
+                    for (int c = 1; c < 4; c++) {
+                        if (stability[c] > stability[sel.channel]) {
+                            sel = new Selection {
+                                channel = c, score = scores[c], areaFrac = area[c], floodWarning = area[c] >= floodRejectFrac,
+                            };
+                        }
+                    }
+                }
+                return UpscaleSelected(logits, sel, texW, texH, null, token);
             }
 
             // 候補を元の寸法へ拡大して画素を数える。大きさは拡大した後の画素数で比べる(細い帯のような小さい部品では、

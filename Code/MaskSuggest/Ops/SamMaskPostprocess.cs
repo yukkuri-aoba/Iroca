@@ -199,6 +199,12 @@ namespace Iroca {
                                               MaskSuggestGranularity granularity = MaskSuggestGranularity.Auto,
                                               System.Threading.CancellationToken token = default) {
             var sel = SelectChannels(logits, scores, texW, texH, floodRejectFrac, granularity);
+            return UpscaleSelected(logits, sel, texW, texH, pixelsBottomUp, token);
+        }
+
+        // 選んだチャンネルを元の寸法へ拡大する(pixelsBottomUp があれば精密化もする)。
+        private static Result UpscaleSelected(float[] logits, Selection sel, int texW, int texH, Color32* pixelsBottomUp,
+                                              System.Threading.CancellationToken token) {
             SamImageOps.GetResizedSize(texW, texH, out int newW, out int newH);
             var mask = UpscaleChannel(logits, sel.channel, texW, texH, newW, newH, token);
             try {
