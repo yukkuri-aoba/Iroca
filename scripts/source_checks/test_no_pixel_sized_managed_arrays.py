@@ -79,6 +79,8 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "領域の数(DropDarkParts が、つながりを 1 度ずつたどる印)",
     ("Code/Core/Selection/Material/MaterialMap.Select.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
+    ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new int[selected.Length]"):
+        "長さは領域の数。ぼけた小さい点を足すときの、塗った続きごとの外接矩形への参照(PatternBounds。候補の点があるときだけ作り、その場で捨てる)",
     ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
     ("Code/Core/Selection/Decision/PixelProcessor.MaterialSelection.cs", "new bool[RowHasWall.Length]"):

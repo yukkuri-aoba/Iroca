@@ -109,6 +109,8 @@ namespace Iroca {
         FlatColorDropped = 41,
         /// <summary>色相の向きだけが芯の外だが、選んだ所に囲まれているので戻した(布の上の縫い目など)。Value = 続きの外(余白を除く)と接する長さのうち、選んだ領域と接する割合・Limit = 過半。</summary>
         Enclosed = 43,
+        /// <summary>選んだ布に囲まれた柄の上の、ごく小さい点で、色が布とまわりの混色なので足した。Value = 混色の中の布の割合・Limit = 過半。</summary>
+        BlurredDot = 44,
     }
 
     /// <summary>

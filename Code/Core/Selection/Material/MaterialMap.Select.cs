@@ -167,6 +167,10 @@ namespace Iroca {
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace, wantedAll);
             AgreeOnFlatColors(selected, glints, ClickedRegions(zone, w, h), unit, trace, wantedAll, skip);
             AddSameColorLeftovers(selected, trace, glints);
+            // いちばん最後に足す(模様・面の多数決より前に足すと、足した点に引かれて、まわりの別の色の柄まで塗る)。
+            if (zone.materialTube != null && zone.materialTube.Length >= 3) {
+                AddBlurredDots(selected, zone.materialTube, trace);
+            }
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
                 GlintDecisive = glintDecisive, Glints = glints, Unit = unit, BeforePattern = beforePattern, Pattern = pattern,

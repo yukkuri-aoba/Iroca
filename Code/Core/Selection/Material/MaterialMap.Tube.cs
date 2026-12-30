@@ -541,6 +541,214 @@ namespace Iroca {
             }
         }
 
+        // 帯や柄の上の、布と同じ色のごく小さい点を足す。小さい点はぼけてまわりの色が混ざるので、色だけでは布の仲間から外れ(別の素材になることもある)、同じ柄の大きい点だけが塗られる。
+        // 点 = 1 色の地にぐるりと囲まれた、布らしい色の領域の続き(IsDot)で、どの領域の色も、布の地色と地の色の混色のもの。続きの一部だけを足すと柄が半分だけ塗られるので、
+        // 足すなら全部を足す。地が布の色の仲間(管の中)なら、点は柄ではなく、同じ色の面の陰影なので足さない(IsClothColor)。
+        // 足すのは、同じ地の上のいちばん近い柄が塗られているときだけ(FollowsPattern)。
+        private void AddBlurredDots(bool[] selected, float[] tube, MaterialTrace trace) {
+            RegionInfo* table = _regions.Regions;
+            int cloth = 0;
+            for (int r = 1; r < selected.Length; r++) {
+                if (selected[r] && !IsMargin(r) && (cloth == 0 || table[r].Area > table[cloth].Area)) {
+                    cloth = r;
+                }
+            }
+            if (cloth == 0) {
+                return;
+            }
+            long limit = (long)(GlintTinyArea * _visibleArea);
+            int[][] bounds = null;
+            var added = new List<(int Region, float Share)>();
+            var piece = new List<int>();
+            var reached = new bool[selected.Length];
+            for (int r = 1; r < selected.Length; r++) {
+                if (selected[r] || reached[r] || IsMargin(r) || table[r].Area > limit) {
+                    continue;
+                }
+                int ground = LongestNeighbor(r);
+                if (ground == 0 || IsClothColor(tube, ground) || !IsClothLike(r, cloth, ground, out _, out _) || !IsDot(r, cloth, ground, limit, selected, piece)) {
+                    continue;
+                }
+                int start = added.Count;
+                bool mixed = true;
+                foreach (int part in piece) {
+                    reached[part] = true;
+                    IsClothLike(part, cloth, ground, out float share, out bool mixture);
+                    mixed &= mixture;
+                    added.Add((part, share));
+                }
+                bounds ??= PatternBounds(selected, cloth);
+                if (!mixed || !FollowsPattern(r, cloth, ground, limit, selected, bounds)) {
+                    added.RemoveRange(start, added.Count - start);
+                }
+            }
+            foreach ((int r, float share) in added) {
+                selected[r] = true;
+                trace?.Enter(r, MaterialStage.KeepCore, MaterialReason.BlurredDot, share, RegionMap.MajorityShare);
+            }
+        }
+
+        private bool IsMargin(int r) {
+            return (_background != null && _background[r]) || (_regions.Clear != null && _regions.Clear[r]);
+        }
+
+        private UnityEngine.Color32 ColorOf(int r) {
+            RegionInfo region = _regions.Regions[r];
+            return new UnityEngine.Color32((byte)Math.Round(region.R), (byte)Math.Round(region.G), (byte)Math.Round(region.B), 255);
+        }
+
+        private int LongestNeighbor(int r) {
+            int best = -1;
+            for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                if (best < 0 || _neighborContact[k] > _neighborContact[best]) {
+                    best = k;
+                }
+            }
+            return best < 0 ? 0 : _neighbors[best];
+        }
+
+        // 領域 r の色が、管の明度の下端以上で、管の幅に入るか。
+        private bool IsClothColor(float[] tube, int r) {
+            double L = _lab[r * 3];
+            double residual = TubeResidual(tube, L, _lab[r * 3 + 1], _lab[r * 3 + 2], out double chroma);
+            return L >= tube[1] && WithinWidth(tube, residual, chroma);
+        }
+
+        // 領域 r の色が、布 cloth と地 ground のうち、布に近い側か。share は布の割合、mixture は 2 色の混色と言えるか。
+        private bool IsClothLike(int r, int cloth, int ground, out float share, out bool mixture) {
+            RegionInfo a = _regions.Regions[cloth], b = _regions.Regions[ground];
+            mixture = RegionMap.OnMixtureSegment(ColorOf(r), a.R, a.G, a.B, b.R, b.G, b.B, out share, out _);
+            return share >= RegionMap.MajorityShare;
+        }
+
+        // 領域 first から布らしい色の領域をたどった続き(piece)が、全体でごく小さく、まわりがどこも地 ground と同じ色か。ぼけた点に混ざるのは、まわりの 1 色だけ。まわりに違う色が
+        // あれば(金属の面の映り込み・部品の境の細い線・陰で割れた柄の切れ端)、混色に見えても点ではない。選んだ領域・余白・透明な所に接する物も、囲まれていないので点ではない。
+        private bool IsDot(int first, int cloth, int ground, long limit, bool[] selected, List<int> piece) {
+            piece.Clear();
+            piece.Add(first);
+            long area = _regions.Regions[first].Area;
+            for (int i = 0; i < piece.Count; i++) {
+                for (int k = _neighborStart[piece[i]]; k < _neighborStart[piece[i] + 1]; k++) {
+                    int other = _neighbors[k];
+                    if (selected[other] || IsMargin(other)) {
+                        return false;
+                    }
+                    if (piece.Contains(other) || IsSameGround(other, ground)) {
+                        continue;
+                    }
+                    area += _regions.Regions[other].Area;
+                    if (area > limit || !IsClothLike(other, cloth, ground, out _, out _)) {
+                        return false;
+                    }
+                    piece.Add(other);
+                }
+            }
+            foreach (int r in piece) {
+                if (TouchesOutside(r)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // 2 つの領域が、同じ地か(色の成分の差の最大が、混色の許し幅以下)。
+        private bool IsSameGround(int r, int ground) {
+            RegionInfo a = _regions.Regions[r], b = _regions.Regions[ground];
+            return Math.Max(Math.Abs((float)(a.R - b.R)), Math.Max(Math.Abs((float)(a.G - b.G)), Math.Abs((float)(a.B - b.B)))) <= RegionMap.MixtureResidualMax;
+        }
+
+        // 領域 r が、画像の端か、領域の番号の無い画素(透明)に接しているか。番号の無い画素は隣の一覧に載らないので、画素を見る(ごく小さい領域にだけ使う)。
+        private bool TouchesOutside(int r) {
+            RegionInfo region = _regions.Regions[r];
+            int w = _regions.Width, h = _regions.Height;
+            if (region.MinX == 0 || region.MinY == 0 || region.MaxX == w - 1 || region.MaxY == h - 1) {
+                return true;
+            }
+            int* labels = _regions.Labels;
+            for (int y = region.MinY; y <= region.MaxY; y++) {
+                for (int x = region.MinX; x <= region.MaxX; x++) {
+                    int* at = labels + ((long)y * w) + x;
+                    if (*at == r && (at[-1] <= 0 || at[1] <= 0 || at[-w] <= 0 || at[w] <= 0)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 選んだ領域の続きごとの外接矩形(左・右・下・上)。領域から、その続きの矩形を引く。いちばん大きい布(cloth)を含む続きと、選んでいない領域は null。
+        private int[][] PatternBounds(bool[] selected, int cloth) {
+            RegionInfo* table = _regions.Regions;
+            var bounds = new int[selected.Length][];
+            var joined = new List<int>();
+            for (int first = 1; first < selected.Length; first++) {
+                if (!selected[first] || bounds[first] != null) {
+                    continue;
+                }
+                int[] box = { table[first].MinX, table[first].MaxX, table[first].MinY, table[first].MaxY };
+                joined.Clear();
+                joined.Add(first);
+                bounds[first] = box;
+                for (int i = 0; i < joined.Count; i++) {
+                    int r = joined[i];
+                    box[0] = Math.Min(box[0], table[r].MinX);
+                    box[1] = Math.Max(box[1], table[r].MaxX);
+                    box[2] = Math.Min(box[2], table[r].MinY);
+                    box[3] = Math.Max(box[3], table[r].MaxY);
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (selected[other] && bounds[other] == null) {
+                            bounds[other] = box;
+                            joined.Add(other);
+                        }
+                    }
+                }
+            }
+            int[] frame = bounds[cloth];
+            for (int r = 1; r < bounds.Length; r++) {
+                bounds[r] = bounds[r] == frame ? null : bounds[r];
+            }
+            return bounds;
+        }
+
+        // 点 dot の地 ground から、地の領域を 1 段ずつたどり、最初に柄に届いた段で、接する長さの過半が塗っている柄か。柄 = 点を囲んでいない、選んだ領域の続きか、
+        // 選んでいない布らしい領域。どちらも、ごく小さい物は手本にしない(星空の柄の星が 1 つ選ばれていても、ほかの星へ広げない)。点を囲む続きは、柄ではなく点の乗った物の
+        // まわりの布なので数えない。
+        // 点は、同じ地の上のいちばん近い柄にそろう。陰で塗られていない柄の点・別の布の上の点・布に付いた金具の光は塗らない。
+        private bool FollowsPattern(int dot, int cloth, int ground, long limit, bool[] selected, int[][] bounds) {
+            RegionInfo at = _regions.Regions[dot];
+            var seen = new HashSet<int> { ground };
+            var step = new List<int> { ground };
+            while (step.Count > 0) {
+                var next = new List<int>();
+                double on = 0.0, off = 0.0;
+                foreach (int r in step) {
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (IsMargin(other) || (selected[other] && _regions.Regions[other].Area <= limit)) {
+                            continue;
+                        }
+                        if (selected[other]) {
+                            int[] box = bounds[other];
+                            bool around = box == null || (box[0] <= at.MinX && box[1] >= at.MaxX && box[2] <= at.MinY && box[3] >= at.MaxY);
+                            on += around ? 0.0 : _neighborContact[k];
+                        } else if (!IsClothLike(other, cloth, ground, out _, out _)) {
+                            if (seen.Add(other)) {
+                                next.Add(other);
+                            }
+                        } else if (_regions.Regions[other].Area > limit) {
+                            off += _neighborContact[k];
+                        }
+                    }
+                }
+                if (on + off > 0.0) {
+                    return on >= RegionMap.MajorityShare * (on + off);
+                }
+                step = next;
+            }
+            return false;
+        }
+
         // 芯 core と、戻す候補 outside を合わせて、なだらかにつながった一続きごとに見て、明度 darkest(管の下端)より暗い画素が過半の所では、その暗い領域を候補から外す。
         // 影は、明るい地のある布の一部なので、地とつながっている。離れた暗い部品も、その中のいちばん明るい数十画素だけは芯の明度に届くことがあり、
         // そこを足がかりに部品が丸ごと戻ると、布の影として真っ黒に塗られる。色の比が同じなので影としてまとめた素材(_shadeSub)は、暗い側だけの一続きでも影なので数えない。
