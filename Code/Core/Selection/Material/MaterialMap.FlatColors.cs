@@ -97,9 +97,9 @@ namespace Iroca {
                 }
                 selected[r] = t > 0;
                 if (selected[r]) {
-                    trace?.Enter(r, MaterialStage.SameColor, MaterialReason.FlatColorAdded);
+                    trace?.Enter(r, MaterialStage.FlatColor, MaterialReason.FlatColorAdded);
                 } else {
-                    trace?.Drop(r, MaterialStage.SameColor, MaterialReason.FlatColorDropped);
+                    trace?.Drop(r, MaterialStage.FlatColor, MaterialReason.FlatColorDropped);
                 }
             }
         }

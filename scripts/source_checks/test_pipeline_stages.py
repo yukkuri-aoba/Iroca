@@ -5,6 +5,7 @@
 取り出せる範囲だけをソースと突き合わせて、次の食い違いで落とす:
   - コードの DebugStages にある名前が、台帳の 7 章の表に無い（段を足した）  → 表に行を足し、該当の節も書く。
   - 台帳の 7 章の表にある名前が、コードの DebugStages に無い（消した・改名した）→ 表と該当の節を直す。
+  - 新しい選択の段（MaterialStage）と、台帳の「領域を選ぶ段の順番と、記録の名前」の表が食い違う → 表を直す。
   - 各段の「名前」の行が名指す関数名・ファイル名が、ソースに無い（消した・改名した・移した）→ 台帳を直す。
 
 見ないもの: 行番号（台帳に「ずれたら関数名で探す」とある）、段の役目・きっかけ・テストの記述（意味の判断は人）。
@@ -24,6 +25,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER = REPO_ROOT / "docs" / "pipeline-stages.md"
 DEBUG_CAPTURE = REPO_ROOT / "Code" / "Core" / "Diagnostics" / "IDebugCapture.cs"
+MATERIAL_TRACE = REPO_ROOT / "Code" / "Core" / "Selection" / "Material" / "MaterialTrace.cs"
 CODE_ROOT = REPO_ROOT / "Code"
 
 _CONST = re.compile(r"public\s+const\s+string\s+([A-Za-z_]\w*)\s*=")
@@ -38,6 +40,26 @@ def debug_stage_names() -> list[str]:
     text = DEBUG_CAPTURE.read_text(encoding="utf-8-sig")
     body = text[text.index("class DebugStages"):]
     return _CONST.findall(body)
+
+
+def material_stage_names() -> list[str]:
+    text = MATERIAL_TRACE.read_text(encoding="utf-8-sig")
+    body = text[text.index("enum MaterialStage"):]
+    return [n for n in re.findall(r"^\s*([A-Z]\w*)\s*=\s*\d+,", body[:body.index("}")], re.M) if n != "None"]
+
+
+def ledger_material_stages() -> dict[str, list[str]]:
+    """「記録の名前」の表の、記録の名前 → 関数の名前。"""
+    rows, on = {}, False
+    for ln in LEDGER.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.strip().startswith("|") else []
+        if cells[:2] == ["記録の名前", "関数"]:
+            on = True
+        elif on and not cells:
+            break
+        elif on and not set(cells[0]) <= {"-"}:
+            rows[cells[0].strip("`")] = _TICKED.findall(cells[1])
+    return rows
 
 
 def _section_lines(title_prefix: str) -> list[str]:
@@ -129,6 +151,23 @@ def test_debug_stages_extracted():
     names = debug_stage_names()
     assert len(names) >= 15, f"DebugStages の名前の抽出が少なすぎます（{len(names)} 個。パーサの退行?）"
     assert len(ledger_debug_stage_names()) >= 15, "台帳 7 章の表の抽出が少なすぎます（表の書き方を変えた?）"
+
+
+def test_material_stages_match_ledger(code_text):
+    code, ledger = material_stage_names(), ledger_material_stages()
+    assert len(code) >= 14, f"MaterialStage の名前の抽出が少なすぎます（{code}。パーサの退行?）"
+    assert set(code) == set(ledger), (
+        f"新しい選択の段と、台帳（docs/pipeline-stages.md の S-T5）の表が食い違います: コードだけ {sorted(set(code) - set(ledger))}・"
+        f"台帳だけ {sorted(set(ledger) - set(code))}")
+    lost = [f"{stage}: {fn}" for stage, fns in ledger.items() for fn in fns if not re.search(rf"\b{fn}\(", code_text)]
+    assert not lost and all(ledger.values()), f"表にある関数がソースにありません: {lost}"
+
+
+def test_every_material_stage_is_ended():
+    """どの段も、終わりに EndStage を呼ぶ（呼ばないと、記録の書き忘れを別の段のせいにする）。"""
+    src = "\n".join(p.read_text(encoding="utf-8-sig") for p in sorted((CODE_ROOT / "Core" / "Selection").rglob("*.cs")))
+    ended = set(re.findall(r"EndStage\(MaterialStage\.(\w+)", src))
+    assert set(material_stage_names()) == ended, f"EndStage を呼んでいない段: {sorted(set(material_stage_names()) - ended)}"
 
 
 def test_code_debug_stages_are_in_ledger():

@@ -66,8 +66,11 @@ namespace Iroca {
                 public long AaPixels = -1;
                 // 画素ごとの照合の理由(MatchReason。量子化のならしのフラグつき)。照合が走らなかったら null。
                 public byte[] MatchReasons;
-                // 新しい選択の領域ごとの追跡(選択を計算したときだけ)。
+                // 新しい選択の領域ごとの追跡(選択を計算したときだけ)と、画素ごとの領域の番号・選択の段の強さ・強さを決めた式(記録を渡された間に写した物)。
                 public MaterialTrace Material;
+                public int[] Regions;
+                public float[] MaterialStrength;
+                public byte[] PixelRule;
             }
 
             internal readonly List<ZoneTrace> Zones = new List<ZoneTrace>();
@@ -163,8 +166,13 @@ namespace Iroca {
                 Of(zoneId).MatchReasons = reasons;
             }
 
-            public void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
-                Of(zoneId).Material = trace;
+            public unsafe void RecordMaterialTrace(string zoneId, MaterialTrace trace) {
+                ZoneTrace t = Of(zoneId);
+                int len = trace.Width * trace.Height;
+                t.Material = trace;
+                t.Regions = new ReadOnlySpan<int>(trace.Labels, len).ToArray();
+                t.MaterialStrength = new ReadOnlySpan<float>(trace.Strength, len).ToArray();
+                t.PixelRule = new ReadOnlySpan<byte>(trace.PixelRule, len).ToArray();
             }
         }
 
@@ -479,15 +487,28 @@ namespace Iroca {
                     files.Add(prefix + "_match_reason.png");
                     files.Add(prefix + "_match_reason_overlay.png");
                 }
-                List<object> materialLegend = null;
+                List<object> materialLegend = null, pixelRules = null, materialStages = null;
                 if (t.Material != null && t.Material.PixelReason != null && t.Material.Width == w && t.Material.Height == h) {
                     WriteMaterialTraceTsv(Path.Combine(dir, prefix + "_material_trace.tsv"), t.Material);
                     materialLegend = WriteMaterialTraceImage(Path.Combine(dir, prefix + "_material_trace.png"), t.Material, original, w, h);
                     files.Add(prefix + "_material_trace.tsv");
                     files.Add(prefix + "_material_trace.png");
+                    WriteMaterialSteps(Path.Combine(dir, prefix + "_material_steps.tsv"), t.Material);
+                    files.Add(prefix + "_material_steps.tsv");
+                    materialStages = MaterialStageSummary(t.Material);
+                    pixelRules = WritePixelRules(Path.Combine(dir, prefix), t, original, fin, w, h);
+                    files.Add(prefix + "_pixel_rule.png");
+                    files.Add(prefix + "_data_regions.png");
+                    files.Add(prefix + "_data_pixels.png");
+                    if (t.Material.Unrecorded > 0) {
+                        Console.Error.WriteLine($"EXPLAIN {prefix}: 記録せずに選択を変えた段がある(延べ {t.Material.Unrecorded} 領域。{prefix}_material_steps.tsv の Unrecorded の行)");
+                    }
                 }
                 summary.Add(new Dictionary<string, object> {
                     ["materialTraceLegend"] = materialLegend,
+                    ["materialStages"] = materialStages,
+                    ["materialUnrecorded"] = t.Material?.Unrecorded,
+                    ["pixelRules"] = pixelRules,
                     ["zoneIndex"] = zoneIndex,
                     ["zoneId"] = t.Id,
                     ["name"] = zone?.name,

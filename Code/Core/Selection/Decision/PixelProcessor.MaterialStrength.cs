@@ -106,8 +106,9 @@ namespace Iroca {
 
             /// <summary>
             /// 行 y の列 [x0, x1) の強さを row(列の番号で引く)へ書く。戻り値は、強さが 0 より大きい半透明の画素(α &lt; OpaqueAlphaMin)があるか。
+            /// rules(null 可。列の番号で引く)へは、強さを決めた式(<see cref="MaterialTrace.PixelRule"/>)を書く。追跡だけが渡す。
             /// </summary>
-            public bool Row(int y, int x0, int x1, float* row) {
+            public bool Row(int y, int x0, int x1, float* row, byte* rules = null) {
                 ulong live = _live[y >> TileRowShift];
                 bool translucent = false;
                 for (int x = x0, end; x < x1; x = end) {
@@ -119,16 +120,19 @@ namespace Iroca {
                     } while (end < x1 && ((live >> tile) & 1UL) != 0UL == on);
                     end = System.Math.Min(end, x1);
                     if (on) {
-                        translucent |= LiveRow(y, x, end, row);
+                        translucent |= LiveRow(y, x, end, row, rules);
                         continue;
                     }
                     new System.Span<float>(row + x, end - x).Clear();
+                    if (rules != null) {
+                        new System.Span<byte>(rules + x, end - x).Clear();
+                    }
                 }
                 return translucent;
             }
 
             /// <summary><see cref="Row"/> の、印のある升の分(升の印を見ずに、列 [x0, x1) の画素を全部読む)。</summary>
-            public bool LiveRow(int y, int x0, int x1, float* row) {
+            public bool LiveRow(int y, int x0, int x1, float* row, byte* rules = null) {
                 long rowOff = (long)y * _w;
                 int* labels = _regions.Labels + rowOff;
                 byte* mix = _regions.Mix + rowOff;
@@ -136,6 +140,7 @@ namespace Iroca {
                 int lastLabel = -1;
                 Kind kind = Kind.None;
                 bool translucent = false;
+                float cover = 0f;
                 for (int x = x0; x < x1; x++) {
                     int label = labels[x];
                     if (label != lastLabel) {
@@ -143,27 +148,37 @@ namespace Iroca {
                         kind = _kindOf[label];
                     }
                     float rim = 0f;
+                    var rule = MaterialPixelRule.None;
                     // 選んでいない領域の画素(色移りの升を除く)のうち、どの面とも決まらない細い画素だけは、両側の面から割合を決める。
-                    if ((kind & ~Kind.Thin) == Kind.None && (!TryThinShare(x, y, px[x], mix[x], kind == Kind.Thin, out rim) || rim <= 0f)) {
+                    if ((kind & ~Kind.Thin) == Kind.None && (!TryThinShare(x, y, px[x], mix[x], kind == Kind.Thin, out rim, out rule) || rim <= 0f)) {
                         row[x] = 0f;
+                        if (rules != null) {
+                            rules[x] = (byte)rule;
+                        }
                         continue;
                     }
                     Color32 c = px[x];
                     float s = (kind & Kind.Selected) != 0 ? 1f : (kind & Kind.Tint) != 0 ? TintShare(label, c) : rim;
-                    if ((kind & Kind.Thin) != 0 && kind != Kind.Thin && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, (kind & Kind.Tint) != 0, out float cover)) {
+                    bool thin = (kind & Kind.Thin) != 0 && kind != Kind.Thin && mix[x] == RegionMap.MixInterior && TryThinCoverage(x, y, c, (kind & Kind.Tint) != 0, out cover);
+                    if (thin) {
                         s = cover;
                     }
                     row[x] = s;
                     translucent |= s > 0f && IsFaint(c);
+                    if (rules != null) {
+                        rules[x] = Noted(thin ? MaterialPixelRule.ThinCoverage : (kind & Kind.Selected) != 0 ? MaterialPixelRule.Region : (kind & Kind.Tint) != 0 ? MaterialPixelRule.TintCell : rule, s);
+                    }
                 }
-                return MixtureRow(y, x0, x1, row) || translucent;
+                return MixtureRow(y, x0, x1, row, rules) || translucent;
             }
+
+            private static byte Noted(MaterialPixelRule rule, float strength) => (byte)((byte)rule | (strength > 0f ? MaterialTrace.PixelRuleOn : 0));
 
             // 色移りの升 label の、画素の色 c の塗る割合。
             private float TintShare(int label, Color32 c) => _paint.Tint.CellOf(label).ShareOf(c);
 
             // 行 y の列 [x0, x1) にある、2 つの領域の混色の画素: 片方だけが選ばれていれば、その側の被覆率。戻り値は Row と同じ。
-            private bool MixtureRow(int y, int x0, int x1, float* row) {
+            private bool MixtureRow(int y, int x0, int x1, float* row, byte* rules) {
                 int first = _regions.MixtureRowFirst[y], end = _regions.MixtureRowFirst[y + 1];
                 if (first == end) {
                     return false;
@@ -191,6 +206,9 @@ namespace Iroca {
                         int pr = partner[k];
                         if (!_selected[pr] && !IsTint(pr)) {
                             row[x] *= (float)(mix[i] / 255f);
+                            if (rules != null) {
+                                rules[x] = Noted(MaterialPixelRule.TintMixture, row[x]);
+                            }
                         }
                         continue;
                     }
@@ -204,6 +222,9 @@ namespace Iroca {
                     // 選んだ領域と色移りの升の間は、色の続きなので、升の式で決める(被覆率だと、両側より弱い点ができる)。
                     float cover = (float)(mix[i] / 255f);
                     row[x] = line ? edge : own && IsTint(partner[k]) ? TintShare(partner[k], _px[i]) : own ? cover : 1f - cover;
+                    if (rules != null) {
+                        rules[x] = Noted(line ? MaterialPixelRule.EdgeShare : own && IsTint(partner[k]) ? MaterialPixelRule.TintBeside : MaterialPixelRule.Mixture, row[x]);
+                    }
                     translucent |= row[x] > 0f && IsFaint(_px[i]);
                 }
                 return translucent;
@@ -294,15 +315,22 @@ namespace Iroca {
             // 選んでいない細い画素(どの面とも決まらない画素)の、塗る割合 share。ぼけた縁(TryThinCoverage)・塗る画素に接する縁(TryRimShare)・細い輪郭線(TryEdgeShare)の順に見る。
             // thin は、画素が芯の無い細い領域に入っているか。偽なら、どの領域とも決まらなかった小さな塊の画素だけが対象(線がたまたま 4 画素続いて領域になった所と、
             // ならなかった所で、答えが変わらないように、どちらも同じ輪郭線の式で決める)。
-            private bool TryThinShare(int x, int y, Color32 p, byte mix, bool thin, out float share) {
+            // rule には、割合を決めた式(偽なら None)が入る。
+            private bool TryThinShare(int x, int y, Color32 p, byte mix, bool thin, out float share, out MaterialPixelRule rule) {
                 share = 0f;
+                rule = MaterialPixelRule.None;
                 if (thin ? mix >= RegionMap.MixCoverageMin : mix != RegionMap.MixThin) {
                     return false;
                 }
                 if (thin ? mix == RegionMap.MixInterior && TryThinCoverage(x, y, p, false, out share) : TryRimShare(x, y, p, _regions.Labels[y * _w + x], out share)) {
+                    rule = thin ? MaterialPixelRule.ThinCoverage : MaterialPixelRule.RimShare;
                     return true;
                 }
-                return TryEdgeShare(x, y, p, out share);
+                if (!TryEdgeShare(x, y, p, out share)) {
+                    return false;
+                }
+                rule = MaterialPixelRule.EdgeShare;
+                return true;
             }
 
             // 画素 j が、塗る・塗らないの決まった面の画素か。1 = 塗る(芯のある選んだ領域の内側)、-1 = 塗らない(芯のある選んでいない領域の内側)、0 = どちらでもない(細い線・縁・

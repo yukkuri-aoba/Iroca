@@ -3,6 +3,8 @@
 // --regionselftest のうち、面の地図(FaceMap)と、面の中でそろえる段(MaterialMap.AlignWithinFaces)の契約。
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace Iroca {
@@ -338,10 +340,23 @@ namespace Iroca {
             }
         }
 
+        // 色移りの升を、追跡に記録しながら決める。記録せずに升にした領域があれば、例外にする(実物の絵では動かないことの多い経路も、合成の場面で見る)。
+        private static MaterialMap.Tint TintRecorded(MaterialMap map, bool[] selected) {
+            var trace = new MaterialTrace(selected.Length);
+            trace.EndStage(MaterialStage.Material, selected);   // 始めの選択を覚えさせる(ここまでは記録なしに数えられる)
+            int before = trace.Unrecorded;
+            MaterialMap.Tint tint = map.TintRegions(selected, trace: trace);
+            trace.EndStage(MaterialStage.Tint, selected, tint);
+            if (trace.Unrecorded != before) {
+                throw new InvalidOperationException($"色移りの段に、記録せずに扱いを変えた領域が {trace.Unrecorded - before} ある");
+            }
+            return tint;
+        }
+
         // 領域 selected を選んだときの、いちばん上の行の強さ(色移りの升を決めて、強さの段を通す)。
         private static unsafe float[] FirstRowStrength(Color32[] px, int w, int h, RegionMap m, MaterialMap map, bool[] selected) {
             var picked = (bool[])selected.Clone();
-            var paint = new MaterialMap.RegionPaint { Selected = picked, Tint = map.TintRegions(picked) };
+            var paint = new MaterialMap.RegionPaint { Selected = picked, Tint = TintRecorded(map, picked) };
             var row = new float[w];
             fixed (Color32* p = px)
             fixed (float* r = row) {
@@ -853,7 +868,7 @@ namespace Iroca {
                         selected[r] = map.MaterialOfRegion[r] == map.MaterialOfRegion[left];
                     }
                     check(!selected[right], $"淡い所へ続く色: 場面({name})では、両端は別の素材");
-                    MaterialMap.Tint tint = map.TintRegions(selected);
+                    MaterialMap.Tint tint = TintRecorded(map, selected);
                     check((tint != null && tint.IsOn(right)) == fades, $"淡い所へ続く色: {name}は{(fades ? "色の濃さだけ塗る" : "別の部品なので広げない")}");
                 }
             }
@@ -1061,7 +1076,7 @@ namespace Iroca {
                     for (int r = 1; r < selected.Length; r++) {
                         selected[r] = map.MaterialOfRegion[r] == map.MaterialOfRegion[left];
                     }
-                    MaterialMap.Tint tint = map.TintRegions(selected);
+                    MaterialMap.Tint tint = TintRecorded(map, selected);
                     int entry = m.Labels[(scene == "片側" ? 80 : 45) * W + Edge + 4];
                     check(!selected[right] && !selected[entry] && entry != right, $"輪郭を越えない色移り: 場面({scene})では、にじんだ所と淡い面は、選んでいない別の領域");
                     check(tint == null || !tint.IsOn(right), $"輪郭を越えない色移り: {scene}の輪郭だけがにじんでいても、輪郭のはっきりした淡い面は染めない");
@@ -1184,6 +1199,14 @@ namespace Iroca {
                 : MaskSnapshot.FromBuffers(w, h, excluded, null, included == null ? null : new Dictionary<string, bool[]> { { zone.id, included } });
             try {
                 PixelProcessor.ProcessPixelsArray(px, w, h, masks, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
+                // どの場面でも、追跡に記録しながら塗って、出力が同じことと、記録せずに選択を変えた段が無いことを見る。
+                var traced = (Color32[])source.Clone();
+                var capture = new ExplainCapture();
+                PixelProcessor.ProcessPixelsArray(traced, w, h, masks, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default, capture);
+                int unrecorded = capture.Zones.Sum(z => z.Material?.Unrecorded ?? 0);
+                if (unrecorded > 0 || !MemoryMarshal.AsBytes(traced.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(px.AsSpan()))) {
+                    throw new InvalidOperationException($"追跡: 記録せずに選択を変えた領域が {unrecorded}・出力は{(unrecorded > 0 ? "見ていない" : "記録すると変わる")}");
+                }
             } finally {
                 masks?.Release();
             }

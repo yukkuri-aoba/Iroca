@@ -233,6 +233,8 @@ namespace Iroca {
             // この 2 つも、ゾーンの中で書いてから読み、ゾーンの後に読む所は無い。2026-11-13 まで 1 回の処理の終わりまで
             // 持っていたので、続くゾーンの選択の間も寝ていた(4K で最大 80MB・8K で最大 320MB)。
             public float* MixAlpha;
+            // 追跡があるときだけ: 画素の強さを決めた式(MaterialTrace.PixelRule)。選択が借りて、記録を渡したら返す。
+            public byte* PixelRule;
 
             public bool* MaskExcludedOrRent(int len) =>
                 MaskExcluded != null ? MaskExcluded : (MaskExcluded = s_boolPool.Rent(len));
@@ -245,7 +247,15 @@ namespace Iroca {
                 MixAlpha = null;
             }
 
+            public void ReturnPixelRule() {
+                s_bytePool.Return(PixelRule);
+                PixelRule = null;
+            }
+
             public void ReturnAll() {
+                if (PixelRule != null) {
+                    ReturnPixelRule();
+                }
                 if (MaskExcluded != null) {
                     s_boolPool.Return(MaskExcluded);
                 }

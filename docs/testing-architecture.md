@@ -106,14 +106,23 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
 ### 新しい選択の領域ごとの追跡（`--explain`）
 
 新しい選択（素材の地図 `MaterialMap`）の段が、領域ごとに「なぜ塗った・塗らなかったか」を記録する（`Code/Core/Selection/Material/MaterialTrace.cs`）。
-- 記録は呼び出し側が渡す。`--explain <dir>`（デバッグの記録がある）ときだけ `PixelProcessor` が作り、無ければ null で段は何もしない（出力・速さ・メモリは変わらない）。領域ごとに 15 バイト（入った段・外した段・理由の段・理由・最後に試した段・その理由・旗 各 1、量としきい 各 4）。選ばれなかった理由は「最初の具体的な断り」を残す（別の素材は、後の具体的な断りに譲る）。色移りの段の断りと後の段の断りは「最後に試した段」の欄へ入り、理由の欄を上書きしない。
+- 記録は呼び出し側が渡す。`--explain <dir>`（デバッグの記録がある）ときだけ `PixelProcessor` が作り、無ければ null で段は何もしない（出力・速さ・メモリは変わらない）。選ばれなかった理由は「最初の具体的な断り」を残す（別の素材は、後の具体的な断りに譲る）。色移りの段の断りと後の段の断りは「最後に試した段」の欄へ入り、理由の欄を上書きしない。
 - 各段の関数が自分の中で `trace?.Enter / Drop / Reject` を呼ぶので、段を足せば記録も段の関数に書く（段の順序を別の場所へ写さない。`--regiontable` もこの記録から読む）。理由の種類は `MaterialReason`、量としきいの意味は各値のコメント。
+  段の名前（`MaterialStage`）は 1 つの段に 1 つ。順番と関数の対応は `docs/pipeline-stages.md` の S-T5 の表。
+- 段が終わるたびに `trace?.EndStage` が、記録と実際の選択を突き合わせる。記録せずに選択を変えた段は「記録なし」（`Unrecorded`）として履歴に残り、`--explain` が標準エラーに出す
+  （dev_safe の `test_selection_trace.py` が 0 を確かめる）。
+- `zone<i>_material_steps.tsv`（履歴。起きた順に、領域・段・足した / 外した / 足さなかった・理由・その後の扱い・量・しきい）。上の表が「最後の答え」、こちらが「そこまでの道のり」。
 - `call<n>/zone<i>_material_trace.tsv`（領域ごと: 面積・代表色・素材・入った段・外した段・理由の段・理由・量・しきい・最後に試した段と理由・広げても戻さなかった印（kept_out）・最終・色移り・帯・選択段の強さの平均）と `zone<i>_material_trace.png`（理由ごとの色。最後に選ばれた領域は明るく、選ばれなかった領域は暗く。凡例は同じ call の `legend.json` の `materialTraceLegend`）。
 - 面の中でそろえる段が変えた領域には、段 `Face` と理由 `FaceAdded`・`FaceDropped`（量は、そろえる単位の中の選ばれた画素の割合。しきいは過半。押した領域のある単位は、その割合まで下がる）が付く。単位は面で、面ごとそろえるとまだらになる面だけは、中を浅い谷でも分けた部分。先に管の段が外していれば、外した段 `Tube` は履歴に残る。
-- 塗った色と同じ色の片を足す段が足した領域には、段 `SameColor` と理由 `SameColorAdded`（量は、片の中の同じ色の画素の割合）が付く。平らに塗った同じ色の部品の扱いを広い方にそろえた領域は、同じ段で理由が `FlatColorAdded`・`FlatColorDropped`。つまみで広げた後のそろえ直しは段 `Widen` で、面の残りを足した領域が `WidenRejoined`、過半に届かず外した領域が `FaceDropped`（量はどちらも、入った画素の割合。しきいは過半）。
+- 塗った色と同じ色の片を足す段が足した領域には、段 `SameColor` と理由 `SameColorAdded`（量は、片の中の同じ色の画素の割合）が付く。平らに塗った同じ色の部品の扱いを広い方にそろえた領域は、段 `FlatColor` と理由 `FlatColorAdded`・`FlatColorDropped`。細かい模様でそろえた領域は、段 `Pattern` と理由 `PatternAdded`・`PatternDropped`。許容範囲を下げて外した領域は、段 `Narrow` と理由 `NarrowTooFar`。つまみで広げた後のそろえ直しは段 `Widen` で、面の残りを足した領域が `WidenRejoined`、過半に届かず外した領域が `FaceDropped`、模様なら `WidenPatternRejoined`・`PatternDropped`（量はどれも、入った画素の割合。しきいは過半）。
 - 選んだ領域からなだらかに続く淡い所を色移りの升にした領域には、段 `Tint` と理由 `TintSoft` が付く。囲まれた淡い島でも、全部塗ると決まった面の中のツヤだけでできていて、
   もっと淡い選んだ領域に接しているので升にしなかった領域は、「最後に試した段」の欄に `Tint` と `TintBetweenPainted` が残る。
 - 素材をまとめる判定は `zone<i>_material_merge.tsv` に、素材の組ごと（`P` の行: 距離・白さ・なだらかな接触の割合・影らしいか（shade）・まとめたか（merged））と、領域ごとのまとめる前の素材（`R` の行）で出る。
+- 画素の強さは、領域の答えだけでは決まらない（縁・細い線・混色・升）。`zone<i>_pixel_rule.png` が、強さを決めた式（`MaterialPixelRule`）ごとの色で、強さが 0 の画素は暗い。凡例と画素数・強さの平均は `legend.json` の `pixelRules`。
+- `zone<i>_data_regions.png`（画素ごとの領域の番号）と `zone<i>_data_pixels.png`（式の番号・選択の段の強さ・最後の強さ）は、比べる道具が読む。
+- **2 つの版の答えが最初に分かれた段を出す**: `python dev_safe/scripts/trace_diff.py <前> <後> --texture 絵.png --click X,Y`（前・後は DLL・コミット・`worktree`。`--subject <被写体> --click p50` も可）。
+  領域の地図 → 素材の地図 → 自動調整 → 選択の段 → 画素の強さ → 後の段 → 再着色 の順に比べ、変わった画素を、最初に分かれた所へ割り振る。いちばん上が原因の候補で、下は引かれて動いただけのことが多い。
+  見ていない素材の変化を全部出す dev_safe の `_spike/ai_model_2026-12-29/unseen_diff.py` は、`--trace` で同じ物を場所ごとに出す。履歴を書き出す版どうしでだけ使える。
 - `--regionselftest` に、記録が段の動き（ツヤ・管の明度の端・無彩の守り・面の中でそろえる・広げる・色移り）と合う場面がある。
 
 ### ハーネスの口と推論（2026-11-20〜21）

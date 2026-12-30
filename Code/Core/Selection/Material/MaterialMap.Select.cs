@@ -80,16 +80,19 @@ namespace Iroca {
             bool[] skipBackground = BackgroundToSkip(zone, w, h);
             if (zone.tolerance > ToleranceStandard) {
                 WidenInMaterial(selected, zone, unwidened.Wanted, trace, SkipWhenWidening(skipBackground, clicked));
-                AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace);
-                AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace);
+                AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace, MaterialReason.WidenPatternRejoined, MaterialReason.PatternDropped);
+                AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace, MaterialReason.WidenRejoined, MaterialReason.FaceDropped);
+                trace?.EndStage(MaterialStage.Widen, selected);
             } else if (zone.tolerance < ToleranceStandard) {
                 unwidened.Parts ??= MeasureParts(unwidened, zone, ClickedRegions(zone, w, h));
                 NarrowByParts(selected, unwidened.Parts, (float)(zone.tolerance / ToleranceStandard), trace);
+                trace?.EndStage(MaterialStage.Narrow, selected);
             }
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
                 int seed = HomeRegionOfUv(zone.seedUV, w, h);
                 if (seed > 0 && selected[seed]) KeepConnected(selected, seed, skipBackground, trace);
+                trace?.EndStage(MaterialStage.KeepConnected, selected);
             }
             if (trace != null) {
                 trace.Finish(selected);
@@ -146,30 +149,49 @@ namespace Iroca {
                         trace.Reject(r, MaterialStage.Material, MaterialReason.OtherMaterial, MaterialOfRegion[r], mine);
                     }
                 }
+                trace.EndStage(MaterialStage.Material, selected);
             }
             if (zone.materialTube != null && zone.materialTube.Length >= 3) {
                 var beforeTube = (bool[])selected.Clone();
                 ApplyTube(selected, zone.materialTube, trace);
+                trace?.EndStage(MaterialStage.Tube, selected);
                 KeepCoreAndSoftlyJoined(selected, zone.materialTube, trace, beforeTube);
+                trace?.EndStage(MaterialStage.KeepCore, selected);
                 if (ladderExtra != null) {
-                    for (int r = 1; r <= n; r++) if (ladderExtra[MaterialOfRegion[r]] && (skip == null || !skip[r])) selected[r] = true;
+                    for (int r = 1; r <= n; r++) {
+                        if (!selected[r] && ladderExtra[MaterialOfRegion[r]] && (skip == null || !skip[r])) {
+                            selected[r] = true;
+                            trace?.Enter(r, MaterialStage.ExtraMaterial, MaterialReason.ExtraMaterial, MaterialOfRegion[r]);
+                        }
+                    }
+                    trace?.EndStage(MaterialStage.ExtraMaterial, selected);
                 }
             }
             bool[] beforePattern = (bool[])selected.Clone();
             int[] pattern = AlignWithinPatterns(selected, wanted, ClickedRegions(zone, w, h), trace);
-            if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
+            trace?.EndStage(MaterialStage.Pattern, selected);
+            if (zone.materialTube != null && zone.materialTube.Length > 3 && (zone.materialSeenColors != null || zone.materialSpreadColors != null)) {
+                AddEvidenceInTube(selected, zone.materialTube, zone.materialSeenColors, zone.materialSpreadColors, trace);
+                trace?.EndStage(MaterialStage.EvidenceSeen, selected);
+                trace?.EndStage(MaterialStage.EvidenceSpread, selected);
+            }
             bool[] glintDecisive = new bool[n + 1], glints = new bool[n + 1], beforeGlints = (bool[])selected.Clone();
             AddGlints(selected, glintDecisive, trace);
+            trace?.EndStage(MaterialStage.Glint, selected);
             for (int r = 1; r <= n; r++) {
                 glints[r] = selected[r] && !beforeGlints[r];
             }
             var beforeAlign = (bool[])selected.Clone();
             int[] unit = AlignWithinFaces(selected, glintDecisive, ClickedRegions(zone, w, h), trace, wantedAll);
+            trace?.EndStage(MaterialStage.Face, selected);
             AgreeOnFlatColors(selected, glints, ClickedRegions(zone, w, h), unit, trace, wantedAll, skip);
+            trace?.EndStage(MaterialStage.FlatColor, selected);
             AddSameColorLeftovers(selected, trace, glints);
+            trace?.EndStage(MaterialStage.SameColor, selected);
             // いちばん最後に足す(模様・面の多数決より前に足すと、足した点に引かれて、まわりの別の色の柄まで塗る)。
             if (zone.materialTube != null && zone.materialTube.Length >= 3) {
                 AddBlurredDots(selected, zone.materialTube, trace);
+                trace?.EndStage(MaterialStage.BlurredDot, selected);
             }
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
@@ -278,9 +300,9 @@ namespace Iroca {
                 }
                 selected[r] = !selected[r];
                 if (selected[r]) {
-                    trace?.Enter(r, MaterialStage.Face, MaterialReason.FaceAdded, share[p], line[p]);
+                    trace?.Enter(r, MaterialStage.Pattern, MaterialReason.PatternAdded, share[p], line[p]);
                 } else {
-                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, share[p], line[p]);
+                    trace?.Drop(r, MaterialStage.Pattern, MaterialReason.PatternDropped, share[p], line[p]);
                 }
             }
             return pattern;
@@ -294,7 +316,7 @@ namespace Iroca {
             for (int r = 1; r < selected.Length; r++) {
                 if (parts.OfRegion[r] > limit) {
                     selected[r] = false;
-                    trace?.Drop(r, MaterialStage.Face, MaterialReason.FaceDropped, (float)parts.OfRegion[r], (float)limit);
+                    trace?.Drop(r, MaterialStage.Narrow, MaterialReason.NarrowTooFar, parts.OfRegion[r], limit);
                 }
             }
         }
@@ -373,7 +395,8 @@ namespace Iroca {
         // つまみで広げた後の塗る・塗らないを、面の段と同じ単位でそろえ直す。広げた領域が入った単位は、面の段の前に選ばれていた画素と広げて入った画素を合わせて過半なら丸ごと塗り、
         // 過半に届かなければ、広げた分も塗らない。どの広さでも、布の途中に切れ目や、スポイト色に近い所だけの塗り残しができない。割合で決めるので、つまみをわずかに上げただけで、面の段が外した所が一度に戻ることも無い。
         // beforeAlign は面の段の前、aligned は広げる段の前の選択。細かい模様(AlignWithinPatterns)も、模様の番号を unit にして同じようにそろえる(番号 0 の領域は変えない)。
-        private void AlignWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace) {
+        // rejoined・dropped は記録に書く理由(面と模様で分ける)。
+        private void AlignWidened(bool[] selected, bool[] beforeAlign, bool[] aligned, int[] unit, MaterialTrace trace, MaterialReason rejoined, MaterialReason dropped) {
             var filled = new bool[selected.Length];
             var widened = new HashSet<int>();
             for (int r = 1; r < selected.Length; r++) {
@@ -390,9 +413,9 @@ namespace Iroca {
                 }
                 bool paint = share[u] >= RegionMap.MajorityShare;
                 if (paint && !selected[r]) {
-                    trace?.Rejoin(r, share[u], RegionMap.MajorityShare);
+                    trace?.Rejoin(r, rejoined, share[u], RegionMap.MajorityShare);
                 } else if (!paint && selected[r]) {
-                    trace?.Drop(r, MaterialStage.Widen, MaterialReason.FaceDropped, share[u], RegionMap.MajorityShare);
+                    trace?.Drop(r, MaterialStage.Widen, dropped, share[u], RegionMap.MajorityShare);
                 }
                 selected[r] = paint;
             }

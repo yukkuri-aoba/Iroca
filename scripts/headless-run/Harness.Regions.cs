@@ -187,6 +187,22 @@ namespace Iroca {
             return smooth + visible > 0 && smooth >= visible;
         }
 
+        // 追跡の履歴を順にたどった最後の扱いが、選択 selected と同じで、記録せずに変えた段も無いか。
+        private static bool ReplaysTo(MaterialTrace trace, bool[] selected) {
+            var state = new byte[selected.Length];
+            foreach (MaterialTrace.Step s in trace.Steps) {
+                if (s.Kind != MaterialTrace.StepKind.Reject) {
+                    state[s.Region] = s.State;
+                }
+            }
+            for (int r = 1; r < selected.Length; r++) {
+                if ((state[r] == MaterialTrace.StateOn) != selected[r]) {
+                    return false;
+                }
+            }
+            return trace.Unrecorded == 0;
+        }
+
         /// <summary>
         /// --regionselftest: RegionMap を合成画像で確かめる。平塗り 2 色・1 画素の縁の混色・長いグラデの帯・透明に囲まれた島・
         /// 細い線と小さな点。終わったときに領域の用途の量が元へ戻ること。
@@ -826,6 +842,17 @@ namespace Iroca {
                     Check(traced[rEnd] && tr.DropStage[rEnd] == (byte)MaterialStage.Tube && tr.ReasonStage[rEnd] == (byte)MaterialStage.Face && tr.Reason[rEnd] == (byte)MaterialReason.FaceAdded,
                         "追跡: 同じ面の続きの明るい端は、管の段で外れ、面の中でそろえる段で入る");
                     Check(tr.Reason[rDeep] == (byte)MaterialReason.MaterialPicked && (tr.Flags[rDeep] & MaterialTrace.FlagFinal) != 0, "追跡: 管の芯の中の領域は選ばれたまま");
+                    Check(ReplaysTo(tr, traced), "追跡: 履歴を順にたどると、最後の選択になる(管・面)");
+                    // 狭めて外した領域と、許容範囲 0 は、そろえる段と別の名前で残る
+                    var zn = z.Clone();
+                    zn.tolerance = ZonesJsonDefaults.Tolerance * 0.02f;
+                    zn.sampleUV = new Vector2(-1f, -1f);
+                    var trn = new MaterialTrace(m.RegionCount + 1);
+                    MaterialMap noRing = MaterialMap.Build(m);
+                    bool[] narrowed = noRing.SelectedRegions(zn, Q, Q, out _, trn), standard = noRing.SelectedRegions(z, Q, Q, out _);
+                    Check(narrowed.AsSpan().SequenceEqual(noRing.SelectedRegions(zn, Q, Q, out _)) && ReplaysTo(trn, narrowed), "追跡: 狭めても、履歴を順にたどると最後の選択になる");
+                    Check(standard[rBright] && !narrowed[rBright] && trn.ReasonStage[rBright] == (byte)MaterialStage.Narrow && trn.Reason[rBright] == (byte)MaterialReason.NarrowTooFar && trn.Value[rBright] > trn.Limit[rBright],
+                        "追跡: 許容範囲を下げて外した領域は、段 Narrow・理由 NarrowTooFar(離れた階調 > 離れてよい階調)");
                     // 線を背景とみなさなければ、島は傾きと同じ布の中。塗った色と同じ色の片なので足す
                     var trs = new MaterialTrace(m.RegionCount + 1);
                     bool[] together = MaterialMap.Build(m).SelectedRegions(z, Q, Q, out _, trs);
@@ -838,6 +865,7 @@ namespace Iroca {
                     var widened = map.SelectedRegions(zw, Q, Q, out _, trw);
                     var widePlain = map.SelectedRegions(zw, Q, Q, out _);
                     Check(widened.AsSpan().SequenceEqual(widePlain) && widened[rBright], "広さを上げると、管が落とした同じ素材の領域が入る(追跡ありでも同じ)");
+                    Check(ReplaysTo(trw, widened), "追跡: 広げても、履歴を順にたどると最後の選択になる");
                     Check(trw.ReasonStage[rBright] == (byte)MaterialStage.Widen && trw.Reason[rBright] == (byte)MaterialReason.WidenAdded && trw.DropStage[rBright] == (byte)MaterialStage.Tube,
                         "追跡: 広げて入った領域は、理由の段 Widen・WidenAdded(外した段 Tube は履歴に残る)");
                     // 無彩の守り: 管に色があり、領域の彩度が管の中心までの距離より小さい灰は、提案に見えた色でも足さない
@@ -859,6 +887,26 @@ namespace Iroca {
                         DebugCaptureHooks.EvidenceNeutralGuardOn = true;
                     }
                 }
+            }
+
+            // 追跡の履歴: 記録せずに選択だけを変えた段は、その段の「記録なし」として見つかる。同じ断りの繰り返しは 1 つだけ残る
+            {
+                var t = new MaterialTrace(4);
+                var sel = new bool[4];
+                sel[1] = true;
+                t.Enter(1, MaterialStage.Material, MaterialReason.MaterialPicked, 1, 1);
+                t.EndStage(MaterialStage.Material, sel);
+                Check(t.Unrecorded == 0 && ReplaysTo(t, sel), "追跡: 記録した段は、記録なしにならない");
+                sel[1] = false;
+                sel[2] = true;
+                t.EndStage(MaterialStage.Glint, sel);
+                Check(t.Unrecorded == 2 && t.Steps.FindAll(s => s.Kind == MaterialTrace.StepKind.Unrecorded && s.Stage == MaterialStage.Glint).Count == 2, "追跡: 記録せずに変えた 2 つの領域が、その段の「記録なし」として見つかる");
+                t.EndStage(MaterialStage.Face, sel);
+                Check(t.Unrecorded == 2 && t.Stages.Count == 3, "追跡: 見つけた「記録なし」は、後の段で数え直さない");
+                int before = t.Steps.Count;
+                t.Reject(3, MaterialStage.Glint, MaterialReason.GlintDarker, 0.3, 0.5);
+                t.Reject(3, MaterialStage.Glint, MaterialReason.GlintDarker, 0.3, 0.5);
+                Check(t.Steps.Count == before + 1, "追跡: 同じ段の同じ断りの繰り返しは、履歴に 1 つだけ残る");
             }
 
             // 追跡の理由の取り決め: 選ばれなかった理由は最初の具体的な断りが残り(別の素材は譲る)、色移りの段の断りと後の段の断りは「最後に試した段」へ残る
@@ -1431,11 +1479,19 @@ namespace Iroca {
                             fixed (float* f = full, d = want) {
                                 // 正解の側は、升の印を見ずに全部の画素を読む(印の付け間違いが、両方に同じ穴を空けないように)。
                                 float* one = stackalloc float[W];
+                                var rules = new byte[W];
                                 for (int y = 0; y < H; y++) {
                                     bool any = rows.LiveRow(y, 0, W, f + y * W);
+                                    // 強さを決めた式を書かせても(追跡があるとき)、強さは同じ。
+                                    Array.Fill(rules, byte.MaxValue);
+                                    fixed (byte* noted = rules) {
+                                        rowSame &= rows.Row(y, 0, W, one, noted) == any
+                                            && new ReadOnlySpan<float>(one, W).SequenceEqual(new ReadOnlySpan<float>(f + y * W, W));
+                                    }
                                     rowSame &= rows.Row(y, 0, W, one) == any
                                         && new ReadOnlySpan<float>(one, W).SequenceEqual(new ReadOnlySpan<float>(f + y * W, W));
                                     for (int x = 0; x < W; x++) {
+                                        rowSame &= rules[x] != byte.MaxValue && (rules[x] & MaterialTrace.PixelRuleOn) != 0 == one[x] > 0f && ((MaterialPixelRule)rules[x] != MaterialPixelRule.None || one[x] == 0f);
                                         skipped += rows.IsLive(x, y) ? 0 : 1;
                                     }
                                 }

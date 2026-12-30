@@ -320,11 +320,17 @@ namespace Iroca
             bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, trace, glints);
             // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
             if (zone.tolerance <= 0f) {
+                for (int r = 1; trace != null && r < selected.Length; r++) {
+                    if (selected[r]) {
+                        trace.Drop(r, MaterialStage.Narrow, MaterialReason.ToleranceZero);
+                    }
+                }
                 Array.Clear(selected, 0, selected.Length);
             }
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
             MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, glints, trace, margin, scene.Materials.PressedRegion(zone, w, h)) : null;
+            trace?.EndStage(MaterialStage.Tint, selected, tint);
             return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin != null ? scene.Regions.BackgroundFace : null, glints) };
         }
 
@@ -473,8 +479,9 @@ namespace Iroca
             }
             float* strength = zb.Strength = s_floatPool.Rent(len);
             int translucent = 0;
+            byte* rules = trace != null ? zb.PixelRule = trace.PixelRule = s_bytePool.Rent(len) : null;
             RowLoop.For(0, h, run.Po, y => {
-                if (rows.Row(y, 0, w, strength + (long)y * w)) {
+                if (rows.Row(y, 0, w, strength + (long)y * w, rules != null ? rules + (long)y * w : null)) {
                     Volatile.Write(ref translucent, 1);
                 }
             });
@@ -484,11 +491,13 @@ namespace Iroca
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
                 CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, paint, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
+                trace?.MarkLost(strength, len, MaterialPixelRule.CutByExclusion);
             }
 
             // 不透明な選択にもスポイト位置にもつながらない半透明は塗らない(別の部位の半透明の重ね)。
             if (translucent != 0) {
                 DropDetachedTranslucent(strength, run.Original, w, h, keepX, keepY, run.Ct, keepClear: true);
+                trace?.MarkLost(strength, len, MaterialPixelRule.DetachedTranslucent);
             }
 
             int blurRadius = run.EdgeFeather > EdgeFeatherBlurMin ? Mathf.CeilToInt((float)(run.EdgeFeather * GaussianRadiusPerSigma)) : 0;
@@ -504,7 +513,13 @@ namespace Iroca
             };
             if (trace != null) {
                 FillMaterialTrace(trace, scene, strength, w, h);
+                trace.Labels = regions.Labels;
+                trace.Strength = strength;
                 run.Debug.RecordMaterialTrace(zone.id, trace);
+                trace.Labels = null;
+                trace.Strength = null;
+                trace.PixelRule = null;
+                zb.ReturnPixelRule();
             }
             // 計算し直した手でも項目の番号を返す。この手で終わった段の控えが項目に添うので、次に色だけ変えた手から判定を飛ばせる。
             long entryId = selKey != null

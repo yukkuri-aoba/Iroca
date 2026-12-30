@@ -584,7 +584,7 @@ namespace Iroca {
             }
             foreach ((int r, float share) in added) {
                 selected[r] = true;
-                trace?.Enter(r, MaterialStage.KeepCore, MaterialReason.BlurredDot, share, RegionMap.MajorityShare);
+                trace?.Enter(r, MaterialStage.BlurredDot, MaterialReason.BlurredDot, share, RegionMap.MajorityShare);
             }
         }
 

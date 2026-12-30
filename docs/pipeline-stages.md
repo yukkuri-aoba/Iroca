@@ -259,6 +259,29 @@
 - **なぜ**: 0.5.0 の作り直し（2026-12-11 ユーザー決定。1 つの中心の色と対称の幅で選ぶ作りから、素材に属するかで選ぶ作りへ）。
   土台は 10 月に止めた試作 T5（枝 `dev-0.4.0-t5`・b5ed3711。知見は dev_safe の `docs/t5_lessons.md`）。
 - **テスト**: golden `test_harness_selfchecks.py`（`--regionselftest`）。品質は dev_safe の `generalization_report.py`。
+- **領域を選ぶ段の順番と、記録の名前**（`MaterialStage`。`--explain` の履歴に出る名前。段を足したら、この表にも行を足す。`test_pipeline_stages.py` が見る）:
+
+  | 記録の名前 | 関数 | 走るとき・前の段の何を読むか |
+  |---|---|---|
+  | `Material` | `ClickedMaterials`・`LadderExtra` | いつも。押した素材と、つまみで足す素材の領域を選ぶ |
+  | `Tube` | `ApplyTube` | 管のあるゾーン。素材で選んだ領域から外すだけ |
+  | `KeepCore` | `KeepCoreAndSoftlyJoined` | 管のあるゾーン。残った領域の芯から、管が外した領域も含めて、なだらかなつながり・囲まれ方で戻す |
+  | `ExtraMaterial` | `LadderExtra` | つまみを上げて素材を足すとき。足す素材の領域を、管で外れていても選ぶ |
+  | `Pattern` | `AlignWithinPatterns` | いつも。模様ごとの、選ばれた画素の過半 |
+  | `EvidenceSeen` | `AddEvidenceInTube` | AI の提案を使った自動調整の後。管に入る、提案に見えた色 |
+  | `EvidenceSpread` | `AddEvidenceInTube` | 同上。ここまでに選ばれた領域からのつながり |
+  | `Glint` | `AddGlints` | いつも。ここまでに選ばれた領域との接触 |
+  | `Face` | `AlignWithinFaces` | いつも。面ごとの、選ばれた画素の過半 |
+  | `FlatColor` | `AgreeOnFlatColors` | いつも。面でそろえた単位ごとの、塗る・塗らないの広さ |
+  | `SameColor` | `AddSameColorLeftovers` | いつも。色ごとの、塗られた画素の割合 |
+  | `BlurredDot` | `AddBlurredDots` | 管のあるゾーン。同じ地の上の柄が塗られているか |
+  | `Widen` | `WidenInMaterial`・`AlignWidened` | つまみを既定より上げたとき。`Pattern`・`Face` の前の選択と、その単位を読み直す |
+  | `Narrow` | `NarrowByParts` | つまみを既定より下げたとき。0 なら全部外す |
+  | `KeepConnected` | `KeepConnected` | 連続領域のシードがあるとき |
+  | `Tint` | `TintRegions` | いつも最後。塗る領域のまわりの淡い所・階調の途中を、色移りの升にする |
+
+  どの段も、前の段までの選択を書き換える。1 つの段を変えると、後ろの段（特に過半で決める `Pattern`・`Face`・`FlatColor`・`SameColor`）の答えも動く。
+  版を比べて最初に答えが分かれた段は、dev_safe の `scripts/trace_diff.py` が出す（`docs/testing-architecture.md`）。
 - **画像の向き**: 領域の地図の辺をつなぐ順・小さな塊の割り当ての同点は画素の走査順で決まるので、上下・左右を反転した画像では結果が変わる。
   `RegionMap.Build` は、そのまま・上下反転・左右反転・180 度回転の 4 通りのうち画素の列が辞書順で最小の向きで作り、元の向きへ戻す
   （どの向きの画像からでも同じ地図になる。90 度回転は画像の形が変わるので含めない。反転が要るときは画素の複製 4 バイト/画素の作業メモリが一時的に増える）。

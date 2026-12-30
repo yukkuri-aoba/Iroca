@@ -1,6 +1,7 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System;
+using System.Collections.Generic;
 
 namespace Iroca {
     /// <summary>新しい選択(<see cref="MaterialMap.SelectedRegions(ColorZone,int,int,out bool[],MaterialTrace)"/> とその後の段)の、領域ごとの追跡の段。番号は記録の中でだけ使う(保存しない)。</summary>
@@ -28,6 +29,16 @@ namespace Iroca {
         Face = 11,
         /// <summary>塗った色と同じ色なのに残っている片を足す(<see cref="FaceMap.SameColorLeftovers"/>)。</summary>
         SameColor = 12,
+        /// <summary>細かい模様(刺しゅうの糸・粒)ごとに過半でそろえる。</summary>
+        Pattern = 13,
+        /// <summary>つまみを既定より下げたとき、スポイト色から遠い部分を外す。</summary>
+        Narrow = 14,
+        /// <summary>帯や柄の上の、布と同じ色のぼけた小さい点を足す(いちばん最後に走る)。</summary>
+        BlurredDot = 15,
+        /// <summary>つまみで足す素材の領域を、管で外れていても選ぶ。</summary>
+        ExtraMaterial = 16,
+        /// <summary>平らに塗られた同じ色の部品の扱いを、広い方にそろえる(<see cref="MaterialMap.AgreeOnFlatColors"/>)。</summary>
+        FlatColor = 17,
     }
 
     /// <summary>判定の理由の種類。量(Value)としきい(Limit)の意味はそれぞれのコメントに書く。</summary>
@@ -111,14 +122,53 @@ namespace Iroca {
         Enclosed = 43,
         /// <summary>選んだ布に囲まれた柄の上の、ごく小さい点で、色が布とまわりの混色なので足した。Value = 混色の中の布の割合・Limit = 過半。</summary>
         BlurredDot = 44,
+        /// <summary>同じ模様の、押した素材の画素の過半が選ばれているので足した。Value = 選ばれた割合・Limit = そのしきい(過半。押した領域のある模様は、その割合まで下がる)。</summary>
+        PatternAdded = 45,
+        /// <summary>同じ模様の、押した素材の画素の過半が選ばれていないので外した(段が Widen なら、つまみで広げた分)。Value = 選ばれた割合・Limit = 過半。</summary>
+        PatternDropped = 46,
+        /// <summary>つまみで広げて、同じ模様の画素の過半が入ったので、模様の残りも足した。Value = 入った割合・Limit = 過半。</summary>
+        WidenPatternRejoined = 47,
+        /// <summary>つまみを下げて、部分の平均の色がスポイト色から離れすぎになった。Value = 離れた階調の数・Limit = 離れてよい階調の数。</summary>
+        NarrowTooFar = 48,
+        /// <summary>許容範囲が 0 なので、何も塗らない。量・しきいは無い。</summary>
+        ToleranceZero = 49,
+        /// <summary>つまみで足す素材の領域なので、管で外れていても選んだ。Value = 領域の素材の番号・Limit は無い。</summary>
+        ExtraMaterial = 50,
+    }
+
+    /// <summary>画素の強さを決めた式(<see cref="PixelProcessor.MaterialStrengthRows"/>)。番号は記録の中でだけ使う(保存しない)。</summary>
+    internal enum MaterialPixelRule : byte {
+        /// <summary>塗らない領域の画素で、縁や細い線の式も当てはまらない(強さ 0)。</summary>
+        None = 0,
+        /// <summary>塗る領域の画素(強さ 1)。</summary>
+        Region = 1,
+        /// <summary>色移りの升の式。</summary>
+        TintCell = 2,
+        /// <summary>細い領域の画素を、両側の面の色の混ざりとみた、塗る側の割合。</summary>
+        ThinCoverage = 3,
+        /// <summary>小さな塊の画素を、隣の塗る画素と地の色の混ざりとみた、塗る側の割合。</summary>
+        RimShare = 4,
+        /// <summary>1〜2 画素の線とその縁を、線がどちらの面の物かから決めた割合。</summary>
+        EdgeShare = 5,
+        /// <summary>塗る領域と塗らない領域の混色の、塗る側の被覆率。</summary>
+        Mixture = 6,
+        /// <summary>色移りの升と塗らない領域の混色: 升の式 × 升の側の被覆率。</summary>
+        TintMixture = 7,
+        /// <summary>塗る領域と色移りの升の混色: 升の式。</summary>
+        TintBeside = 8,
+        /// <summary>塗るはずが、除外の壁でシードから切り離されたので 0 にした。</summary>
+        CutByExclusion = 9,
+        /// <summary>塗るはずが、どこにもつながらない半透明なので 0 にした。</summary>
+        DetachedTranslucent = 10,
     }
 
     /// <summary>
     /// 新しい選択の、領域ごとの追跡。「なぜこの領域を塗った/塗らなかったか」を、入った段・外した段・理由・量としきいで持つ。
     /// <para>
     /// 持ち主は呼び出し側(記録があるときだけ <see cref="PixelProcessor"/> が作る)。段の関数は <c>trace?.…</c> と書くだけで、null のとき何も確保せず出力も変えない。
-    /// 領域ごとに 15 バイト(段 3・理由 1・最後に試した段と理由 2・旗 1・量 4・しきい 4)。画素数に比例するものは持たない。
-    /// 段を足したら、その段の関数の中で Enter / Drop / Reject を呼ぶだけで、記録に載る(段の順序の写しは別に持たない)。
+    /// 領域ごとの最後の答え(段・理由・量・しきい)と、起きた順の履歴(<see cref="Steps"/>)を持つ。画素ごとの物は、最後に呼び出し側が書き足す。
+    /// 段を足したら、その段の関数の中で Enter / Drop / Reject を呼び、呼び出し側で <see cref="EndStage"/> を呼ぶ。記録を書き忘れて選択だけを変えた段は、
+    /// 履歴に「記録なし」と出る(<see cref="Unrecorded"/>)。
     /// </para>
     /// 領域の添字は <see cref="MaterialMap"/> の領域の番号(1 から。0 は使わない)。
     /// </summary>
@@ -157,7 +207,57 @@ namespace Iroca {
         public float[] MeanStrength;
         /// <summary>画素ごとの領域の理由(下位 7 ビットが <see cref="MaterialReason"/>・最上位ビット = 最後に選ばれた領域。領域が無い画素は 0)。記録があるときだけ。</summary>
         public byte[] PixelReason;
+        internal const byte PixelRuleOn = 128;
         public int Width, Height;
+        /// <summary>
+        /// 画素ごとの、領域の番号・選択の段の強さ・強さを決めた式(下位 7 ビットが <see cref="MaterialPixelRule"/>・最上位ビット = その式で強さが 0 より大きくなった)。
+        /// 記録を渡す間(<see cref="IDebugCapture.RecordMaterialTrace"/> の中)だけ読める。指す先の持ち主は、領域の地図と、ゾーンの作業配列。後で読むなら写すこと。
+        /// </summary>
+        public unsafe int* Labels;
+        public unsafe float* Strength;
+        public unsafe byte* PixelRule;
+
+        /// <summary>領域の扱い。0 = 塗らない・1 = 塗る・2 = 色移りの升。</summary>
+        internal const byte StateOff = 0, StateOn = 1, StateTint = 2;
+
+        internal enum StepKind : byte {
+            /// <summary>足した。</summary>
+            Enter,
+            /// <summary>外した。</summary>
+            Drop,
+            /// <summary>試したが足さなかった(扱いは変わらない)。</summary>
+            Reject,
+            /// <summary>段が、記録せずに扱いを変えた(<see cref="EndStage"/> が見つけた)。</summary>
+            Unrecorded,
+        }
+
+        /// <summary>起きたこと 1 つ。State = その後の扱い。</summary>
+        internal readonly struct Step {
+            public readonly int Region;
+            public readonly MaterialStage Stage;
+            public readonly StepKind Kind;
+            public readonly MaterialReason Reason;
+            public readonly byte State;
+            public readonly float Value, Limit;
+
+            public Step(int region, MaterialStage stage, StepKind kind, MaterialReason reason, byte state, float value, float limit) {
+                Region = region;
+                Stage = stage;
+                Kind = kind;
+                Reason = reason;
+                State = state;
+                Value = value;
+                Limit = limit;
+            }
+        }
+
+        /// <summary>起きたことの全部(起きた順)。同じ領域を同じ段が同じ理由で続けて断ったときは、最初の 1 つだけ。</summary>
+        public readonly List<Step> Steps = new List<Step>();
+        /// <summary>走り終えた段(走った順。何も変えなかった段も入る)。</summary>
+        public readonly List<MaterialStage> Stages = new List<MaterialStage>();
+        /// <summary>記録せずに扱いを変えた領域の延べの数。0 でなければ、その段に記録の書き忘れがある。</summary>
+        public int Unrecorded { get; private set; }
+        private readonly byte[] _state;
 
         public MaterialTrace(int regionSlots) {
             EnterStage = new byte[regionSlots];
@@ -170,6 +270,7 @@ namespace Iroca {
             for (int i = 0; i < regionSlots; i++) {
                 Tangential[i] = float.NaN;
             }
+            _state = new byte[regionSlots];
             Flags = new byte[regionSlots];
             Value = new float[regionSlots];
             Limit = new float[regionSlots];
@@ -190,12 +291,34 @@ namespace Iroca {
                 EnterStage[r] = (byte)stage;
             }
             Set(r, stage, reason, value, limit);
+            Note(r, stage, StepKind.Enter, reason, stage == MaterialStage.Tint ? StateTint : StateOn, value, limit);
         }
 
-        /// <summary>選んでいたものを外した。</summary>
+        private void Note(int r, MaterialStage stage, StepKind kind, MaterialReason reason, byte state, double value, double limit) {
+            _state[r] = state;
+            Steps.Add(new Step(r, stage, kind, reason, state, (float)value, (float)limit));
+        }
+
+        /// <summary>
+        /// 段が終わった。段の並びを残し、選択 selected が記録と違う領域(記録せずに変えた領域)を「記録なし」として足す。
+        /// tint(null 可)を渡すと、色移りの升も確かめる。
+        /// </summary>
+        public void EndStage(MaterialStage stage, bool[] selected, MaterialMap.Tint tint = null) {
+            Stages.Add(stage);
+            for (int r = 1; r < selected.Length && r < _state.Length; r++) {
+                byte now = tint != null && tint.IsOn(r) ? StateTint : selected[r] ? StateOn : StateOff;
+                if (_state[r] != now) {
+                    Unrecorded++;
+                    Note(r, stage, StepKind.Unrecorded, MaterialReason.None, now, double.NaN, double.NaN);
+                }
+            }
+        }
+
+        /// <summary>選んでいたものを外した(色移りの段なら、硬い選択から外して升にした)。</summary>
         public void Drop(int r, MaterialStage stage, MaterialReason reason, double value = double.NaN, double limit = double.NaN) {
             DropStage[r] = (byte)stage;
             Set(r, stage, reason, value, limit);
+            Note(r, stage, StepKind.Drop, reason, stage == MaterialStage.Tint ? StateTint : StateOff, value, limit);
         }
 
         /// <summary>
@@ -205,6 +328,9 @@ namespace Iroca {
         /// どの断りも、最後に試した段(<see cref="LastStage"/>・<see cref="LastReason"/>)には残る。
         /// </summary>
         public void Reject(int r, MaterialStage stage, MaterialReason reason, double value = double.NaN, double limit = double.NaN) {
+            if (LastStage[r] != (byte)stage || LastReason[r] != (byte)reason) {
+                Note(r, stage, StepKind.Reject, reason, _state[r], value, limit);
+            }
             LastStage[r] = (byte)stage;
             LastReason[r] = (byte)reason;
             if (EnterStage[r] != 0 || DropStage[r] != 0 || stage == MaterialStage.Tint) {
@@ -222,10 +348,10 @@ namespace Iroca {
             Reject(r, MaterialStage.Widen, MaterialReason.WidenKeptOut, value, limit);
         }
 
-        /// <summary>つまみで広げて過半が入った面の、残りの領域を足した(広げても戻さなかった印は消す)。</summary>
-        public void Rejoin(int r, double value, double limit) {
+        /// <summary>つまみで広げて過半が入った面・模様の、残りの領域を足した(広げても戻さなかった印は消す)。</summary>
+        public void Rejoin(int r, MaterialReason reason, double value, double limit) {
             Flags[r] = (byte)(Flags[r] & ~FlagKeptOut);
-            Enter(r, MaterialStage.Widen, MaterialReason.WidenRejoined, value, limit);
+            Enter(r, MaterialStage.Widen, reason, value, limit);
         }
 
         /// <summary>選んだ領域の最終の状態(硬い選択)を旗にする。</summary>
@@ -244,6 +370,15 @@ namespace Iroca {
             for (int r = 1; tint != null && r < Flags.Length; r++) {
                 if (tint.IsOn(r)) {
                     Flags[r] |= FlagTint;
+                }
+            }
+        }
+
+        /// <summary>塗るはずだった画素のうち、強さ strength が 0 になった物の式を rule に書き替える(強さを決めた後で外す段の直後に呼ぶ)。</summary>
+        public unsafe void MarkLost(float* strength, int length, MaterialPixelRule rule) {
+            for (int i = 0; i < length; i++) {
+                if ((PixelRule[i] & PixelRuleOn) != 0 && !(strength[i] > 0f)) {
+                    PixelRule[i] = (byte)rule;
                 }
             }
         }
