@@ -1142,7 +1142,7 @@ namespace Iroca {
                             }
                             double lo = tube[1] + MaterialMap.TubeLightMargin - MaterialMap.TubeSeenLightMargin;
                             double hi = tube[2] - MaterialMap.TubeLightMargin + MaterialMap.TubeSeenLightMargin;
-                            double hueWidth = Math.Max(tube[0], MaterialMap.TubeHueFloor);
+                            double hueWidth = MaterialMap.HueWidthOf(tube);
                             // グラデーションの領域(上から順)
                             var ramp = new List<int>();
                             var seenLabels = new HashSet<int>();

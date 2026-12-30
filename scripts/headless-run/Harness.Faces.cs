@@ -517,7 +517,7 @@ namespace Iroca {
                     MaterialMap.TubeResidual(tube, L, a, b, out _, out double tangential);
                     return tangential;
                 }
-                double core = Math.Max(tube[0], MaterialMap.TubeHueFloor);
+                double core = MaterialMap.HueWidthOf(tube);
                 check(inside[m.Labels[20 * Strip]], "管が伸びる: 場面では、隣の近い色は、管の広い幅には入る");
                 check(Off(12) <= core && Off(20) > core, $"管が伸びる: 同じ島の、色相の近い別の素材は、材料に加えない(芯の幅 {core:F3}・隣の外れ {Off(20):F3})");
             });

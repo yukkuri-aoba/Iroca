@@ -16,6 +16,7 @@ namespace Iroca {
         private readonly int[] _seen;                 // はじめの重み(提案に見えた分)
         private readonly int[] _sum, _seenSum;        // 先頭からそこまでの重みの合計(今の重み・はじめの重み)
         private readonly double[] _residual;          // 折れ線からの外れ(重みのある領域だけ)
+        private readonly double[] _hue;               // そのうち、色相の向き(線に直角)の成分
         private readonly double[] _value;             // 分位を求める値と重み(詰めて置く)
         private readonly int[] _weight;
         private readonly int[] _binWeight = new int[Bins];
@@ -36,6 +37,7 @@ namespace Iroca {
             _sum = new int[n];
             _seenSum = new int[n];
             _residual = new double[n];
+            _hue = new double[n];
             _value = new double[n];
             _weight = new int[n];
             int[] order = ByLight(lab, regions);
@@ -52,7 +54,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 管 [幅, 明度の下限, 明度の上限, L0, a0, b0, L1, a1, b1, ...]。領域が折れ線の区間より少ない(広い素材の一部の、ツヤの数領域だけが提案に入ったときなど)か、
+        /// 管 [幅, 明度の下限, 明度の上限, L0, a0, b0, L1, a1, b1, ..., 色相の向きの幅]。領域が折れ線の区間より少ない(広い素材の一部の、ツヤの数領域だけが提案に入ったときなど)か、
         /// 重みの合計が足りなければ null。
         /// </summary>
         public float[] Fit() {
@@ -87,12 +89,21 @@ namespace Iroca {
             float[] result = tube.ToArray();
             for (int i = 0; i <= last; i++) {
                 if (Weight[i] > 0) {
-                    _residual[i] = MaterialMap.TubeResidual(result, _light[i], _a[i], _b[i], out _, out _);
+                    _residual[i] = MaterialMap.TubeResidual(result, _light[i], _a[i], _b[i], out _, out _hue[i]);
                 }
             }
             // 幅は、測った値のまま持つ(芯の判定に使う)。下限と彩度の割合は、判定のときに掛ける(MaterialMap.WithinWidth)。
-            result[0] = (float)(Math.Max(Quantile(_residual, Weight, 0, last, MaterialMap.TubeQuantile), Quantile(_residual, _seen, 0, last, MaterialMap.TubeQuantile)) * MaterialMap.TubeWidthScale);
+            result[0] = WidthOf(_residual, last);
+            // 芯が見るのは色相の向きの外れだけなので、その幅も同じ向きの外れから測る。向きを分けずに測ると、陰の鮮やかさの揺れで色相の幅まで広がり、同じ布の小さい片を押したときだけ、
+            // 色相の違う別の部品が入る。
+            Array.Resize(ref result, result.Length + 1);
+            result[result.Length - 1] = (float)(WidthOf(_hue, last) * MaterialMap.TubeHueScale);
             return result;
+        }
+
+        // 外れの分位から決める幅。
+        private float WidthOf(double[] off, int last) {
+            return (float)(Math.Max(Quantile(off, Weight, 0, last, MaterialMap.TubeQuantile), Quantile(off, _seen, 0, last, MaterialMap.TubeQuantile)) * MaterialMap.TubeWidthScale);
         }
 
         // 明度の順に並べた regions の番目。明度(OkLab の計算の結果のまま)は 0 以上の float なので、ビットの並びを整数とみた順が値の順と同じ。その整数を、下から数ビットずつ数えて並べる

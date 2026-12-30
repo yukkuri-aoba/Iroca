@@ -15,6 +15,9 @@ namespace Iroca {
         // 管の幅の倍率と下限、明度の範囲の余白。
         internal const double TubeWidthScale = 1.5;
         internal const double TubeWidthFloor = 0.02;
+        // 色相の向きだけで測った外れを、向きを分けずに測った外れと同じ物差しにそろえる倍率。倍率 TubeWidthScale は、向きを分けない外れで決めた。どの向きにも同じだけ揺れる色では、
+        // 外れの 95% 点(TubeQuantile)は、向きを分けないと √(−2 ln 0.05) = 2.45 σ、1 つの向きだけなら 1.96 σ で、その比。
+        internal const double TubeHueScale = 1.25;
         internal const double TubeLightMargin = 0.15;
         // 彩度の高い素材は (a, b) の揺れも大きいので、管の幅は線の彩度のこの割合までは広げる。
         internal const double TubeChromaShare = 0.4;
@@ -29,7 +32,7 @@ namespace Iroca {
         private const double TubeGuard = 1e-3;
 
         // 折れ線からの (a, b) の距離。線の外は、暗い側は黒へ・明るい側は白へ向かう直線(黒・白との混色)で延ばす。
-        // tube = [幅(提案から測った値。下限を掛ける前), 明度の下限, 明度の上限, L0, a0, b0, L1, a1, b1, ...]。chroma はその明度での線の彩度。
+        // tube = [幅(提案から測った値。下限を掛ける前), 明度の下限, 明度の上限, L0, a0, b0, L1, a1, b1, ..., 色相の向きの幅(芯が使う。無い管もある)]。chroma はその明度での線の彩度。
         private static double TubeResidual(float[] tube, double L, double a, double b, out double chroma)
         {
             return TubeResidual(tube, L, a, b, out chroma, out _);
@@ -380,11 +383,15 @@ namespace Iroca {
             return WithinWidth(tube, residual, chroma);
         }
 
-        // 管の芯(管を作った色が直接支える範囲): 明度は lo〜hi、色相の向き(線に直角)の外れは hueWidth まで。
+        // 管の芯(管を作った色が直接支える範囲): 明度は lo〜hi、色相の向き(線に直角)の外れは hueWidth まで。色相の向きの幅を持たない管では、向きを分けずに測った幅で代える。
         private static void CoreOf(float[] tube, out double lo, out double hi, out double hueWidth) {
             lo = tube[1] + TubeLightMargin - TubeSeenLightMargin;
             hi = tube[2] - TubeLightMargin + TubeSeenLightMargin;
-            hueWidth = Math.Max(tube[0], TubeHueFloor);
+            hueWidth = HueWidthOf(tube);
+        }
+
+        internal static double HueWidthOf(float[] tube) {
+            return Math.Max(tube.Length % 3 == 1 ? tube[tube.Length - 1] : tube[0], TubeHueFloor);
         }
 
         private bool InCore(float[] tube, int r) {
