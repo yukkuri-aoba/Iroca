@@ -29,6 +29,8 @@
 .iroca-window__settings { flex-shrink: 0; }
 
 .iroca-window__preview { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
+/* 横並びの下の帯はプレビューの列の下に置く(IrocaWindow.Shell)。左の設定列との境を引く。 */
+.iroca-window__preview > .iroca-export { border-left-width: 1px; }
 
 /* プレビューの面(.iroca-front)の、普段の置き場。 */
 .iroca-window__slot { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
@@ -94,7 +96,9 @@
 /* 登録の付属の行(保存先のレシピ・影の色・知らせ)と、下のボタンの行との間。 */
 .iroca-export__detail { margin-bottom: 8px; }
 .iroca-export__note { flex-grow: 1; flex-shrink: 1; }
-.iroca-export__foot-button { height: 32px; margin-left: 8px; padding: 0 15px; }
+.iroca-export__foot-button { flex-shrink: 1; height: 32px; margin-left: 8px; padding: 0 15px; }
+/* 横並びでもプレビューの列が狭いとき(ExportView.RefreshSection): ボタンの余白を詰めて字を入れる。 */
+.iroca-export--narrow .iroca-export__foot-button { padding: 0 4px; }
 .iroca-window--stacked > .iroca-export .iroca-export__note { display: none; }
 .iroca-window--stacked > .iroca-export .iroca-export__foot-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin-left: 0; padding: 0 4px; }
 .iroca-window--stacked > .iroca-export .iroca-gap { margin-left: 8px; }
@@ -413,7 +417,7 @@
 .iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom { flex-wrap: wrap; }
 .iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom > .iroca-preview-header__zoom-button { margin-left: 4px; padding: 0 5px; }
 
-.iroca-preview-header__mode-row { flex-direction: row; align-items: center; margin-bottom: 8px; min-height: 15px; }
+.iroca-preview-header__mode-row { flex-direction: row; align-items: center; min-height: 15px; }
 /* 狭いときは欠ける(行がプレビューの列より広くならないように)。 */
 .iroca-preview-header__mini { font-size: 11px; margin: 0; padding: 0; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 右の状態(生成中・ソロ表示)は縮めない。左の文と分け合って縮めると、生成中の文が出入りするたびに両方が欠けて戻る。 */

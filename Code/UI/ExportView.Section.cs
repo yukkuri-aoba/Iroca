@@ -73,7 +73,11 @@ namespace Iroca {
             }
             (RegisterFirst ? _register : _export).AddToClassList("iroca-gap");
             _mainGroup.Add(_footRow);
-            _section.RegisterCallback<GeometryChangedEvent>(_ => PlaceBoard());
+            _section.RegisterCallback<GeometryChangedEvent>(_ => {
+                PlaceBoard();
+                // 帯の幅でボタンの字の長さを決める(RefreshSection)。幅が変わったその場で写す。
+                RefreshSection();
+            });
             return _section;
         }
 
@@ -126,6 +130,8 @@ namespace Iroca {
         }
 
         private const float BoardGap = 8f;
+        // ボタン 2 つを長い字(英語の Register to Avatar (Non-Destructive) と Export as a Texture)で並べられる帯の幅。
+        private const float LongLabelMinWidth = 460f;
 
         /// <summary>
         /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行だけ。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
@@ -247,8 +253,9 @@ namespace Iroca {
             _blockedReason = noTexture ? Localization.ExportDisabledNoTexture
                 : _host.IsJobBlockingUI ? Localization.DisabledDuringJob
                 : null;
-            // 縦並び(狭いウィンドウ)では、長い字のボタンを短い字にする(英語の全文が入らない)。
-            bool compact = !_host.IsSideBySideLayout;
+            // 縦並び(狭いウィンドウ)と、プレビューの列が狭いときは、長い字のボタンを短い字にする(英語の全文が入らない)。
+            float width = _section.layout.width;
+            bool compact = !_host.IsSideBySideLayout || (width > 0f && width < LongLabelMinWidth);
             string register = compact ? Localization.RegisterNonDestructiveShort : Localization.RegisterNonDestructive;
             // NDMF が無いときも押せる: 使えない理由と直し方を出す(RegisterToAvatar)。
             string registerTip = RegisterFirst ? Localization.RegisterNonDestructiveTooltip : NdmfUnavailableText;
@@ -263,6 +270,9 @@ namespace Iroca {
                 ? Localization.ExportSoloWarning + "\n" + Localization.ApplyAndSaveTooltip
                 : Localization.ApplyAndSaveTooltip;
 
+            // 狭い帯では、注記がボタンの場所を取らないように隠す(登録・書き出しのツールチップに同じことが書いてある)。
+            NoticeView.SetDisplay(_note, !compact);
+            _section.EnableInClassList("iroca-export--narrow", compact);
             SetText(_register, register);
             SetTooltip(_register, Tip(registerTip));
             SetText(_export, Localization.ExportAsTexture);

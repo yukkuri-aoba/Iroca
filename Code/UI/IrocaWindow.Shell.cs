@@ -8,7 +8,8 @@ namespace Iroca {
     // ウィンドウの殻(UI Toolkit。docs/ui-toolkit-migration.md の段 1・2)。
     //
     // ウィンドウ全体の並びを UI Toolkit の要素の木で組む:
-    //   上の行(ロゴ・テクスチャ欄・マニュアル・その他)/ 案内 / 設定列と、プレビューの見出し / 下の帯(登録・書き出し)
+    //   上の行(ロゴ・テクスチャ欄・マニュアル・その他)/ 案内 / 設定列と、プレビューの見出し / 下の帯(登録・書き出し。
+    //   横並びではプレビューの列の下、縦並びではウィンドウの下)
     //   その上に重ねて、プレビューの面(画像・仕上がりの列・「広げる」の道具。IrocaWindow.FullView)/ 書き出しの設定の板 / ジョブの帯
     // プレビューの枠・設定列の最後の開発用の欄・ジョブの帯は今の描画関数(IMGUI)を呼ぶ IMGUIContainer(計画の 4.4 で残すもの)。各欄の
     // 高さは中身から UI Toolkit が測り、中ほどの領域は残りいっぱいを取る。見た目は USS(Code/UI/Uss/iroca-theme.uss・iroca-window.uss)。
@@ -196,6 +197,7 @@ namespace Iroca {
             }
             // 上部と中ほどで分ける高さ(閉じられるお知らせをまとめるかの判断に使う)。変わったら判断し直す。
             float h = rootVisualElement.layout.height - _exportSection.layout.height;
+            ReserveExportHeight();
             if (!float.IsNaN(h) && Mathf.Abs(h - _topAndMiddleH) > 0.5f) {
                 _topAndMiddleH = h;
                 RefreshTopSection();
@@ -261,6 +263,7 @@ namespace Iroca {
                 }
             }
             PutSettingsColumnWidth();
+            PlaceExportSection();
             // 案内のどちらを出すかは並びで決まるので、並びを替えたその場で写す(次の写し直しまで古い方が残らないように)。
             RefreshPreviewDetached();
             _debugGui.MarkDirtyRepaint();
@@ -274,6 +277,33 @@ namespace Iroca {
             RefreshPreviewHeaders();
             _exportView.RefreshSection();
         }
+
+        // 下の帯の置き場: 横並びではプレビューの列の下だけにして、設定列をウィンドウの下端まで使う。縦並びではウィンドウの下
+        // (列の中に置くと、プレビューと設定の間に帯が挟まる)。どちらも、重ねて置く部品(プレビューの面・板・ジョブの帯)より奥。
+        private void PlaceExportSection() {
+            var root = rootVisualElement;
+            var parent = _stacked ? root : _previewColumn;
+            if (_exportSection.parent != parent) {
+                if (_stacked) {
+                    root.Insert(root.IndexOf(_front), _exportSection);
+                } else {
+                    _previewColumn.Add(_exportSection);
+                }
+            }
+            ReserveExportHeight();
+        }
+
+        // 帯がプレビューの列の中にある間は、中ほどの下限に帯の高さを足す(低いウィンドウで、帯の分だけプレビューが潰れないように)。
+        private void ReserveExportHeight() {
+            float export = _exportSection.layout.height;
+            bool inside = _exportSection.parent == _previewColumn && export > 0f;
+            var min = inside ? new StyleLength(BodyMinHeight + export) : new StyleLength(StyleKeyword.Null);
+            _body.style.minHeight = min;
+            _body.style.flexBasis = min;
+        }
+
+        // 中ほどの下限(USS の .iroca-window__body と同じ値)。
+        private const float BodyMinHeight = 120f;
 
         // プレビューを本体に描かない間の案内: 縦並びでは設定列の下、横並びで別ウィンドウへ切り出している間はプレビューの列の先頭。
         private void RefreshPreviewDetached() {
