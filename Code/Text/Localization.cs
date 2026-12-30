@@ -1353,6 +1353,9 @@ namespace Iroca {
         public static string CancelActionTooltip => IsJapanese
             ? "実行中の処理を中止します"
             : "Cancel the running operation.";
+        public static string LogoTooltip => IsJapanese
+            ? "クリックすると、いま直しているゾーンの変換先の色にロゴを染めます（色が未指定の間は変わりません）。もう一度クリックすると戻ります。"
+            : "Click to dye the logo with the target color of the zone you are editing (no change while no color is set). Click again to restore.";
         public static string ManualTooltip => IsJapanese
             ? "使い方のマニュアル（オンライン版）をブラウザで開きます。"
             : "Open the online user manual in your browser.";

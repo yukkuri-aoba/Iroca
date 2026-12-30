@@ -13,6 +13,8 @@ namespace Iroca {
         [System.NonSerialized] private ObjectField _textureField;
         [System.NonSerialized] private Button _closeTextureButton, _manualButton, _moreButton;
 
+        [System.NonSerialized] private IrocaLogo _logo;
+
         private VisualElement BuildHead() {
             _textureField = new ObjectField { name = "iroca-texture-field", objectType = typeof(Texture2D), allowSceneObjects = false };
             _textureField.AddToClassList("iroca-head__texture-field");
@@ -37,7 +39,10 @@ namespace Iroca {
             _manualButton.AddToClassList("iroca-head__manual");
             _moreButton = new IconButton("more", OpenMoreMenu, "iroca-button--quiet iroca-button--square iroca-button--edge") { name = "iroca-head-more" };
 
-            _headColumn = IrocaParts.Div("iroca-head__column", new IrocaLogo(), _headTexture);
+            _logo = new IrocaLogo { name = "iroca-head-logo" };
+            _logo.DyeingChanged += RefreshLogo;
+
+            _headColumn = IrocaParts.Div("iroca-head__column", _logo, _headTexture);
             _head = IrocaParts.Div("iroca-head", _headColumn, IrocaParts.Div("iroca-spacer"), _manualButton, _moreButton);
             _head.name = "iroca-head";
             return _head;
@@ -59,6 +64,21 @@ namespace Iroca {
             SetText(_manualButton, Localization.Manual);
             SetTooltip(_manualButton, Localization.ManualTooltip);
             SetTooltip(_moreButton, Localization.MoreMenuTooltip);
+            SetTooltip(_logo, Localization.LogoTooltip);
+            RefreshLogo();
+        }
+
+        // 染めている間は、直すゾーンや色を替えるたびに付いていく。ゾーンが無い・色が未指定なら元の色。
+        private void RefreshLogo() {
+            var zones = Session?.zones;
+            int i = CurrentZoneIndex;
+            Color? color = null;
+            if (_logo.Dyeing && zones != null && i >= 0 && i < zones.Count && zones[i].HasTargetColor) {
+                Color c = zones[i].targetColor;
+                c.a = 1f;
+                color = c;
+            }
+            _logo.Dye(color);
         }
 
         private void OpenMoreMenu() {

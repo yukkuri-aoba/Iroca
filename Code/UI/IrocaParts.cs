@@ -121,7 +121,7 @@ namespace Iroca {
 
     /// <summary>
     /// ロゴ。画面の画素の数ちょうどの絵を、輪郭から面積の割合で作る(2022.3 の Painter2D の塗りは縁がなめらかにならず、小さい穴の縁が欠けた)。
-    /// 色は USS の -unity-background-image-tint-color。
+    /// 色は USS の -unity-background-image-tint-color。クリックすると、いま直しているゾーンの色に染まる(<see cref="Dye"/>)。
     /// </summary>
     internal sealed class IrocaLogo : VisualElement {
         public const string UssClass = "iroca-logo";
@@ -129,12 +129,33 @@ namespace Iroca {
         private const int Rows = 8;   // 1 画素を縦に分ける数(横は面積をそのまま求める)
         private static readonly Rect Box = new Rect(0, -666, 2258, 680);
         private Texture2D _tex;
+        private Color? _dye;
+
+        /// <summary>クリックで「ゾーンの色に染める」を切り替えた状態。色そのものは <see cref="Dye"/> で持ち主が当てる。</summary>
+        public bool Dyeing { get; private set; }
+
+        /// <summary><see cref="Dyeing"/> が切り替わった。</summary>
+        public event System.Action DyeingChanged;
 
         public IrocaLogo() {
             AddToClassList(UssClass);
-            pickingMode = PickingMode.Ignore;
+            RegisterCallback<ClickEvent>(_ => {
+                Dyeing = !Dyeing;
+                DyeingChanged?.Invoke();
+            });
             RegisterCallback<GeometryChangedEvent>(_ => Build());
+            // 外して付け直したとき、大きさが同じなら GeometryChangedEvent は来ない(絵は外すときに捨てている)。
+            RegisterCallback<AttachToPanelEvent>(_ => Build());
             RegisterCallback<DetachFromPanelEvent>(_ => UnityEngine.Object.DestroyImmediate(_tex));
+        }
+
+        /// <summary>ロゴをこの色にする(null は USS の色に戻す)。前と同じなら触らない。</summary>
+        public void Dye(Color? color) {
+            if (_dye == color) {
+                return;
+            }
+            _dye = color;
+            style.unityBackgroundImageTintColor = color.HasValue ? new StyleColor(color.Value) : new StyleColor(StyleKeyword.Null);
         }
 
         private void Build() {
