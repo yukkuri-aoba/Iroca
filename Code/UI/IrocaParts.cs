@@ -121,7 +121,7 @@ namespace Iroca {
 
     /// <summary>
     /// ロゴ。画面の画素の数ちょうどの絵を、輪郭から面積の割合で作る(2022.3 の Painter2D の塗りは縁がなめらかにならず、小さい穴の縁が欠けた)。
-    /// 色は USS の -unity-background-image-tint-color。クリックすると、いま直しているゾーンの色に染まる(<see cref="Dye"/>)。
+    /// 色は USS の -unity-background-image-tint-color。続けて 10 回クリックすると、いま直しているゾーンの色に染まる(<see cref="Dye"/>)。隠し要素なのでツールチップは付けない(ユーザー判断)。
     /// </summary>
     internal sealed class IrocaLogo : VisualElement {
         public const string UssClass = "iroca-logo";
@@ -130,6 +130,10 @@ namespace Iroca {
         private static readonly Rect Box = new Rect(0, -666, 2258, 680);
         private Texture2D _tex;
         private Color? _dye;
+        private const int Clicks = 10;   // 染め始めるまでのクリックの数
+        private const double ClickGap = 1.0;   // 次のクリックまでにこの秒数が空いたら数え直す
+        private int _count;
+        private double _clickedAt;
 
         /// <summary>クリックで「ゾーンの色に染める」を切り替えた状態。色そのものは <see cref="Dye"/> で持ち主が当てる。</summary>
         public bool Dyeing { get; private set; }
@@ -139,14 +143,24 @@ namespace Iroca {
 
         public IrocaLogo() {
             AddToClassList(UssClass);
-            RegisterCallback<ClickEvent>(_ => {
-                Dyeing = !Dyeing;
-                DyeingChanged?.Invoke();
-            });
+            RegisterCallback<ClickEvent>(_ => Click());
             RegisterCallback<GeometryChangedEvent>(_ => Build());
             // 外して付け直したとき、大きさが同じなら GeometryChangedEvent は来ない(絵は外すときに捨てている)。
             RegisterCallback<AttachToPanelEvent>(_ => Build());
             RegisterCallback<DetachFromPanelEvent>(_ => UnityEngine.Object.DestroyImmediate(_tex));
+        }
+
+        // 続けて 10 回で染め始め、染めている間は 1 回で戻る。
+        private void Click() {
+            double now = UnityEditor.EditorApplication.timeSinceStartup;
+            _count = now - _clickedAt > ClickGap ? 1 : _count + 1;
+            _clickedAt = now;
+            if (!Dyeing && _count < Clicks) {
+                return;
+            }
+            _count = 0;
+            Dyeing = !Dyeing;
+            DyeingChanged?.Invoke();
         }
 
         /// <summary>ロゴをこの色にする(null は USS の色に戻す)。前と同じなら触らない。</summary>

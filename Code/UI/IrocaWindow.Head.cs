@@ -64,7 +64,6 @@ namespace Iroca {
             SetText(_manualButton, Localization.Manual);
             SetTooltip(_manualButton, Localization.ManualTooltip);
             SetTooltip(_moreButton, Localization.MoreMenuTooltip);
-            SetTooltip(_logo, Localization.LogoTooltip);
             RefreshLogo();
         }
 
