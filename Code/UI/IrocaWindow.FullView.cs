@@ -110,7 +110,7 @@ namespace Iroca {
         private VisualElement BuildFloatingTools() {
             _toolModes = new SegmentedBar("iroca-tools__modes") { name = "iroca-tools-modes" };
             foreach (var mode in PreviewHeader.Modes) {
-                _toolModes.Item(mode.ToString(), Tool(IconOf(mode), "iroca-tool-" + mode.ToString().ToLowerInvariant(), () => _previewView.SetMode(mode)));
+                _toolModes.Item(mode.ToString(), Tool(IconOf(mode), "iroca-tool-" + mode.ToString().ToLowerInvariant(), () => _previewView.ToggleMode(mode)));
             }
             _toolCandidates = Tool("ups", "iroca-tool-candidates", () => CandidatesOpen = !CandidatesOpen);
             _toolReset = Tool("again", "iroca-tool-reset", () => _previewView.ResetZoom());
@@ -128,8 +128,7 @@ namespace Iroca {
                 case PreviewMode.Split: return "cmp";
                 case PreviewMode.Side: return "side";
                 case PreviewMode.Diff: return "dif";
-                case PreviewMode.Original: return "src";
-                default: return "res";
+                default: return "src";
             }
         }
 
@@ -350,10 +349,9 @@ namespace Iroca {
         }
 
         private void RefreshTools() {
-            bool raw = _previewView.HasRawPreview;
+            bool usable = _previewView.HasRawPreview;
             foreach (var mode in PreviewHeader.Modes) {
                 var b = _toolModes.ButtonOf(mode.ToString());
-                bool usable = raw || mode == PreviewMode.Result;
                 ZoneCard.SetText(b, ShortNameOf(mode));
                 ZoneCard.SetTooltip(b, usable ? PreviewHeader.ModeTooltip(mode) : Localization.PreviewModeDisabledNoOriginal);
                 if (b.enabledSelf != usable) {

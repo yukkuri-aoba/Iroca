@@ -19,7 +19,7 @@ namespace Iroca {
             public const float LeftColumnMin = 324f;
             // ウィンドウの端・列と列の間の余白(USS の「12」と同じ値)。
             public const float EdgeMargin = 12f;
-            // 縦並びのウィンドウで、プレビューも本体に描くのに要る高さ。上の行・見出し・画像・下の帯と、設定列にカードの見出しと色の帯が
+            // 縦並びのウィンドウで、プレビューも本体に描くのに要る高さ。上の行・見出し・画像・下の帯と、設定列にカードの見出しと色の欄が
             // 見える分。これより低ければ、プレビューは別ウィンドウで見る。
             public const float StackedPreviewMinHeight = 700f;
             public const float LeftColumnMax = 450f;

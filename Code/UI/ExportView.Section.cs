@@ -17,7 +17,7 @@ namespace Iroca {
         // いつもある行(SteadyHeight)。
         [System.NonSerialized] private readonly System.Collections.Generic.List<VisualElement> _steadyRows =
             new System.Collections.Generic.List<VisualElement>();
-        [System.NonSerialized] private Label _note;
+        [System.NonSerialized] private Label _heading, _note;
         [System.NonSerialized] private Button _register, _export, _applyAndSave;
         [System.NonSerialized] private VisualElement _footRow;
         // 書き出しの設定の板(画像の右下に浮かべる)と、その出し入れ。
@@ -59,6 +59,8 @@ namespace Iroca {
             // 書き出しは、配布する衣装や NDMF を使わない場面のためのもので、設定は押したときに浮かべる。NDMF が無ければ書き出しが主になる。
             _footRow = Row("iroca-export-row");
             _footRow.AddToClassList("iroca-export__foot");
+            _heading = IrocaParts.Heading("iroca-export-heading");
+            _footRow.Add(_heading);
             _note = new Label { name = "iroca-export-note" };
             _note.AddToClassList("iroca-small");
             _note.AddToClassList("iroca-elide");
@@ -66,12 +68,13 @@ namespace Iroca {
             _footRow.Add(_note);
             _export = new Button(() => SetBoardOpen(!_boardOpen)) { name = "iroca-export-texture" };
             _register = new Button(() => _host.RegisterToAvatar()) { name = "iroca-export-register" };
-            foreach (var b in RegisterFirst ? new[] { _export, _register } : new[] { _register, _export }) {
+            // 主のボタンを左に置き、残りの幅を全部使う。
+            foreach (var b in RegisterFirst ? new[] { _register, _export } : new[] { _export, _register }) {
                 b.AddToClassList("iroca-export__foot-button");
                 ElideText(b);
                 _footRow.Add(b);
             }
-            (RegisterFirst ? _register : _export).AddToClassList("iroca-gap");
+            (RegisterFirst ? _register : _export).AddToClassList("iroca-export__foot-button--main");
             _mainGroup.Add(_footRow);
             _section.RegisterCallback<GeometryChangedEvent>(_ => {
                 PlaceBoard();
@@ -130,8 +133,9 @@ namespace Iroca {
         }
 
         private const float BoardGap = 8f;
-        // ボタン 2 つを長い字(英語の Register to Avatar (Non-Destructive) と Export as a Texture)で並べられる帯の幅。
-        private const float LongLabelMinWidth = 460f;
+        // 帯の幅の境: 見出しも置ける幅・ボタン 2 つを長い字(英語の Register to Avatar (Non-Destructive) と Export as a Texture)で並べられる幅・
+        // 注記も置ける幅。
+        private const float HeadingMinWidth = 400f, LongLabelMinWidth = 590f, NoteMinWidth = 780f;
 
         /// <summary>
         /// 出入りするものが 1 つも無いときの欄の高さ(いつもある行だけ。まだ配置されていなければ 0)。殻が設定列の幅を決めるのに使う。
@@ -270,8 +274,10 @@ namespace Iroca {
                 ? Localization.ExportSoloWarning + "\n" + Localization.ApplyAndSaveTooltip
                 : Localization.ApplyAndSaveTooltip;
 
-            // 狭い帯では、注記がボタンの場所を取らないように隠す(登録・書き出しのツールチップに同じことが書いてある)。
-            NoticeView.SetDisplay(_note, !compact);
+            // 狭い帯では、注記と見出しがボタンの場所を取らないように隠す(注記は、登録・書き出しのツールチップにも同じことが書いてある)。
+            SetText(_heading, Localization.StepExport);
+            NoticeView.SetDisplay(_heading, _host.IsSideBySideLayout && (width <= 0f || width >= HeadingMinWidth));
+            NoticeView.SetDisplay(_note, _host.IsSideBySideLayout && width >= NoteMinWidth);
             _section.EnableInClassList("iroca-export--narrow", compact);
             SetText(_register, register);
             SetTooltip(_register, Tip(registerTip));

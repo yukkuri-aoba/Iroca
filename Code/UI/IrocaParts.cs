@@ -16,11 +16,9 @@ namespace Iroca {
 
         private static readonly Dictionary<string, string> s_paths = new Dictionary<string, string> {
             ["hand"] = "M3 5h10M3 8h10M3 11h10",
-            ["pip"] = "M10 3l3 3M12.5 1.5l2 2l-3 3l-2 -2zM9 5L3 11l-1 3l3 -1l6 -6",
             ["plus"] = "M8 3v10M3 8h10",
             ["more"] = "M3 8h.8M7.6 8h.8M12.2 8h.8",
             ["x"] = "M4 4l8 8M12 4l-8 8",
-            ["res"] = "M2.5 2.5h11v11h-11zM2.5 11l3.5 -3.5l2.5 2.5l2 -2l3 3",
             ["cmp"] = "M8 1.5v13M5.5 4h-3v8h3M10.5 4h3v8h-3",
             ["side"] = "M1.5 4h5.5v8h-5.5zM9 4h5.5v8h-5.5z",
             ["dif"] = "M5 7h6M8 4v6M5 12.5h6",
@@ -279,6 +277,21 @@ namespace Iroca {
             return toggle;
         }
 
+        /// <summary>欄の見出し(①〜④)。</summary>
+        public static Label Heading(string name) {
+            var label = new Label { name = name, pickingMode = PickingMode.Ignore };
+            label.AddBoldClass("iroca-heading");
+            return label;
+        }
+
+        /// <summary>設定列の欄(加工設定・マスク・プリセット)の折りたたみ。見出しを太字にする。</summary>
+        public static Foldout DressSection(Foldout foldout) {
+            DressFoldout(foldout);
+            foldout.text = "-";   // 見出しの文字の要素は、文字を入れるまで無い
+            foldout.Q(className: Foldout.textUssClassName)?.AddBoldClass("iroca-fold__section-title");
+            return foldout;
+        }
+
         /// <summary>折りたたみの開閉を動かす(中身の高さは <see cref="FoldMotion"/>、三角の回転は USS)。</summary>
         public static Foldout DressFoldout(Foldout foldout) {
             foldout.AddToClassList(FoldClass);
@@ -325,75 +338,6 @@ namespace Iroca {
                     _caption.style.display = string.IsNullOrEmpty(value) ? DisplayStyle.None : DisplayStyle.Flex;
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// 色の帯の半分の面。上は色のまま、下は白い文字が読める濃さまで、境目を見せずに濃くする(USS にグラデーションは無い)。
-    /// 1 枚の絵で描く。色の面の上に濃い面を重ねると、板ごと薄く現れる間、重なった所だけ濃く見える。
-    /// </summary>
-    internal sealed class ColorBandFill : VisualElement {
-        private const int Rows = 54, Hold = 21, Ramp = 15;   // 帯の高さと、下から数えて濃いままの高さ・なじませる高さ
-        private Texture2D _tex;
-        private Color _color;
-
-        public ColorBandFill(string cls) {
-            AddToClassList(cls);
-            pickingMode = PickingMode.Ignore;
-            RegisterCallback<DetachFromPanelEvent>(_ => UnityEngine.Object.DestroyImmediate(_tex));
-        }
-
-        /// <summary>色の面を消す(まだ色を決めていない)。</summary>
-        public new void Clear() {
-            if (_tex != null) {
-                style.backgroundImage = StyleKeyword.Null;
-                UnityEngine.Object.DestroyImmediate(_tex);
-            }
-        }
-
-        public void Show(Color c) {
-            c.a = 1f;
-            if (_tex != null && c == _color) {
-                return;
-            }
-            _color = c;
-            if (_tex == null) {
-                _tex = new Texture2D(1, Rows, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
-                style.backgroundImage = _tex;
-            }
-            float shade = ShadeFor(c);
-            for (int up = 0; up < Rows; up++) {
-                float k = 1f - shade * Mathf.SmoothStep(1f, 0f, (up + 0.5f - Hold) / Ramp);
-                _tex.SetPixel(0, up, new Color(c.r * k, c.g * k, c.b * k));
-            }
-            _tex.Apply(false);
-            MarkDirtyRepaint();
-        }
-
-        private static float Luminance(Color c) {
-            var l = c.linear;
-            return 0.2126f * l.r + 0.7152f * l.g + 0.0722f * l.b;
-        }
-
-        /// <summary>
-        /// 白い文字がコントラスト比 4.5 で読めるように、地の色へ重ねる黒の濃さ(0〜1)。暗い色では 0 で、明るい色ほど無段階に濃くなる。
-        /// (文字の色のほうを白から黒へ無段階に動かすと、中間の明るさのどこかで地の色と同じになって読めなくなる)
-        /// </summary>
-        public static float ShadeFor(Color c) {
-            const float MaxLuminance = 1.05f / 4.5f - 0.05f;
-            if (Luminance(c) <= MaxLuminance) {
-                return 0f;
-            }
-            float lo = 0f, hi = 1f;
-            for (int i = 0; i < 12; i++) {
-                float mid = (lo + hi) * 0.5f;
-                if (Luminance(new Color(c.r * (1f - mid), c.g * (1f - mid), c.b * (1f - mid))) > MaxLuminance) {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            return hi;
         }
     }
 }

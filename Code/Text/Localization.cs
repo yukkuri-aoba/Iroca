@@ -105,12 +105,18 @@ namespace Iroca {
             ? "いろか\n\n制作: yukkuri__aoba\nAI 補助: Claude（Anthropic）\n\nAI マスク提案: MobileSAM（Apache License 2.0）を ONNX に変換して使用\n\n開発に使わせていただいたモデル・テクスチャの一覧は「一覧を開く」から\n\nCopyright (c) 2026 yukkuri__aoba\nPolyForm Shield License 1.0.0\nhttps://polyformproject.org/licenses/shield/1.0.0"
             : "Iroca\n\nDeveloper: yukkuri__aoba\nAI Assistance: Claude (Anthropic)\n\nAI Mask Suggestion: MobileSAM (Apache License 2.0), converted to ONNX\n\nModels and textures used in development: see \"Open Full List\"\n\nCopyright (c) 2026 yukkuri__aoba\nPolyForm Shield License 1.0.0\nhttps://polyformproject.org/licenses/shield/1.0.0";
 
+        // 手順の見出し（下の WorkflowHint と同じ番号）。
+        public static string StepTexture => IsJapanese ? "① 元テクスチャ" : "1. Source Texture";
+        public static string StepZones => IsJapanese ? "② カラーゾーン" : "2. Color Zones";
+        public static string StepPreview => IsJapanese ? "③ プレビュー" : "3. Preview";
         // ④ は NDMF があれば非破壊の登録、無ければテクスチャへの書き出し(書き出し欄の主ボタンと揃える)。
 #if IROCA_NDMF_PRESENT
+        public static string StepExport => IsJapanese ? "④ アバターに反映" : "4. Apply to Avatar";
         public static string WorkflowHint => IsJapanese
             ? "① 元テクスチャを選ぶ（このウィンドウへドラッグ＆ドロップ、または Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先の色を決める → ③ プレビューで確認 → ④ アバターに登録"
             : "1. Pick a source texture (or drop it onto this window, or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Register to Avatar (Non-Destructive)";
 #else
+        public static string StepExport => IsJapanese ? "④ 書き出し" : "4. Export";
         public static string WorkflowHint => IsJapanese
             ? "① 元テクスチャを選ぶ（このウィンドウへドラッグ＆ドロップ、または Scene でモデルをクリックしても開けます）→ ② 変えたい色をスポイトで選び、変更先の色を決める → ③ プレビューで確認 → ④ 適用して保存"
             : "1. Pick a source texture (or drop it onto this window, or click the model in the Scene view)  2. Pick the color to change with the eyedropper and choose the Target Color  3. Check the Preview  4. Apply & Save";
@@ -190,16 +196,12 @@ namespace Iroca {
         public static string AddZone => IsJapanese ? "空のゾーン" : "Empty Zone";
         public static string SampleColor => IsJapanese ? "元の色" : "Sample Color";
 
-        // 色の帯(ColorBand)の、まだ色を決めていない側の文字。
-        public static string BandColorNotSetFormat => IsJapanese ? "{0}（未設定）" : "{0} (not set)";
+        // 色の欄(ColorSwatch)の、まだ色を決めていないときの文字。
+        public static string ColorNotSet => IsJapanese ? "未設定" : "Not Set";
 
-        // 自動調整のボタンと 1 行に並べるための短い字（詳細説明は EyedropperTooltip が保持）。
-        public static string EyedropperIdle => IsJapanese
-            ? "スポイト"
-            : "Eyedropper";
-        public static string EyedropperActive => IsJapanese
-            ? "クリックで取得"
-            : "Click to Pick";
+        // 色の欄の右に並べるための短い字（詳細説明は EyedropperTooltip が保持。構えている間はボタンをオンの色にし、使い方はプレビューの
+        // 上の行に出す）。
+        public static string Eyedropper => IsJapanese ? "スポイト" : "Eyedropper";
         // スポイトのカーソルの横の見本(クリックしたら取れる色)に添える文字。見本は元のテクスチャの画素の色で、プレビューは色替えの
         // 結果や「アバターの色」で描くので、カーソルの下と違って見えることがある。
         public static string EyedropperSwatchLabel => IsJapanese ? "テクスチャの色" : "Texture Color";
@@ -742,15 +744,15 @@ namespace Iroca {
             ? "Ctrl+スクロール" + ZoomPinchNote + "で拡大・縮小します。100% はテクスチャ全体が枠に収まる大きさで、1 画素が見えるところまで拡大できます。拡大中は、スクロールか中ボタンドラッグで表示を動かせます。"
             : "Ctrl+scroll" + ZoomPinchNote + " to zoom. 100% fits the whole texture in the frame; you can zoom in until single pixels are visible. While zoomed in, scroll or middle-drag to move the view.");
         // ── プレビューの見せ方(見出しの並びと、「広げる」の道具) ──
-        public static string ResultMode => IsJapanese ? "結果" : "Result";
-        public static string ResultModeTooltip => IsJapanese ? "色を替えた結果だけを表示します" : "Show only the recolored result";
+        // どのボタンも、オンのときにもう一度押すと結果だけの表示に戻る（PreviewView.ToggleMode）。
+        private static string ModeOffNote => IsJapanese ? "もう一度押すと、結果だけの表示に戻ります。" : "Click again to show only the result.";
         public static string SplitModeTooltip => IsJapanese
-            ? "線の左に元、右に結果を表示します。線をドラッグして見比べます"
-            : "Show the original left of the line and the result right of it. Drag the line to compare";
+            ? "線の左に元、右に結果を表示します。線をドラッグして見比べます。\n" + ModeOffNote
+            : "Show the original left of the line and the result right of it. Drag the line to compare.\n" + ModeOffNote;
         public static string SideBySideMode => IsJapanese ? "横並び" : "Side by Side";
-        // 線の札（線の左右がどちらか）。
-        public static string SplitTagBefore => IsJapanese ? "元" : "Old";
-        public static string SplitTagAfter => IsJapanese ? "結果" : "New";
+        // どちらの画像かの札（前後比較の線の左右と、横並びの 2 枚。線の札に並べて入る長さにする）。
+        public static string PreviewBeforeTag => IsJapanese ? "元" : "Old";
+        public static string PreviewAfterTag => IsJapanese ? "結果" : "New";
         // 「広げる」の道具の短い名前（全文はツールチップ）。
         public static string SideBySideShort => IsJapanese ? SideBySideMode : "Side";
         public static string DiffModeShort => IsJapanese ? "差分" : "Diff";
@@ -819,8 +821,6 @@ namespace Iroca {
 
         public static string ComparisonMode => IsJapanese ? "前後比較" : "Compare";
         public static string DiffMode => IsJapanese ? "差分表示" : "Diff";
-        public static string Before => IsJapanese ? "変更前" : "Before";
-        public static string After => IsJapanese ? "変更後" : "After";
 
         // 実装は Unity 標準 Undo（Undo.PerformUndo）の薄いショートカットで、対象は「直前の操作」。
         // 直前がマスク編集とは限らない（スライダー変更やシーン編集かもしれない）ため、
@@ -1298,11 +1298,11 @@ namespace Iroca {
             : "When on, copies the import settings (texture type, compression, mipmaps, etc.) from the source texture to the output file. When off, uses Unity's default import settings.";
 
         public static string ComparisonModeTooltip => IsJapanese
-            ? "元と結果を横に並べます。拡大しているときも、両方とも同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で細部まで表示します"
-            : "Show before and after side by side. When zoomed in, both are shown in full detail at the same resolution (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
+            ? "元と結果を横に並べます。拡大しているときも、両方とも同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で細部まで表示します。\n" + ModeOffNote
+            : "Show before and after side by side. When zoomed in, both are shown in full detail at the same resolution (the import Max Size by default, or the original resolution when \"Full Res\" is on).\n" + ModeOffNote;
         public static string DiffModeTooltip => IsJapanese
-            ? "変更前後の差分（変化したピクセル）を強調表示します。変わっていない所を暗い灰色にし、変わった所は塗った色のまま見せます"
-            : "Highlight pixels that changed between before and after. Unchanged areas are dimmed to dark gray; changed areas keep their new colors.";
+            ? "変更前後の差分（変化したピクセル）を強調表示します。変わっていない所を暗い灰色にし、変わった所は塗った色のまま見せます。\n" + ModeOffNote
+            : "Highlight pixels that changed between before and after. Unchanged areas are dimmed to dark gray; changed areas keep their new colors.\n" + ModeOffNote;
 
         public static string PresetStorageProjectTooltip => IsJapanese
             ? "プリセットを Project の Assets フォルダ内に保存します。Git などでチームと共有できます"
@@ -1678,8 +1678,8 @@ namespace Iroca {
 
         public static string PeekOriginal => IsJapanese ? "元を表示" : "Original";
         public static string PeekOriginalTooltip => IsJapanese
-            ? "元の画像を表示します。\n拡大しているときも、結果と同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で表示します。"
-            : "Shows the original texture.\nWhen zoomed in, it is shown at the same resolution as the result (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
+            ? "オンの間は元の画像を、オフにすると結果を表示します。\n拡大しているときも、結果と同じ解像度（既定はインポート設定の Max Size の大きさ。「元の解像度」がオンなら元の解像度）で表示します。"
+            : "Shows the original texture while on, and the result when off.\nWhen zoomed in, it is shown at the same resolution as the result (the import Max Size by default, or the original resolution when \"Full Res\" is on).";
         public static string PreviewModeDisabledNoOriginal => IsJapanese
             ? "変更前の画像を用意している間は使えません。プレビューが出そろうと使えます。"
             : "Not available while the original image is being prepared. It becomes available once the preview is ready.";

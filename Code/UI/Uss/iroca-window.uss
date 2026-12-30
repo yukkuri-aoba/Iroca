@@ -12,6 +12,12 @@
 /* 横に並ぶ部品の間は 8。 */
 .iroca-gap { margin-left: 8px; }
 
+/* 欄の見出し(①〜④)。狭いウィンドウ(縦並び)では、場所を取らないように出さない。 */
+.iroca-heading { height: 20px; margin: 0; padding: 0; flex-shrink: 0; -unity-font-style: bold; -unity-text-align: middle-left; white-space: nowrap; }
+.iroca-window--stacked .iroca-heading { display: none; }
+/* 枠の無い欄(加工設定・マスク・プリセット)の見出し。 */
+.iroca-fold__section-title { -unity-font-style: bold; }
+
 /* ───── ウィンドウの殻(IrocaWindow.Shell) ───── */
 
 .iroca-window { flex-direction: column; flex-grow: 1; }
@@ -53,14 +59,13 @@
 /* ───── 上の行(IrocaWindow.Head) ───── */
 
 .iroca-head { flex-direction: row; align-items: center; flex-shrink: 0; padding: 8px 12px; }
-/* ロゴ・テクスチャの欄・「閉じる」。幅は C# が下のカードと同じにする(IrocaWindow.PutSettingsColumnWidth)。 */
-.iroca-head__column { flex-direction: row; align-items: center; flex-shrink: 1; min-width: 0; }
-/* 欄の左端は、カードのゾーン名の欄の左端(76)にそろえる。 */
-.iroca-head__texture { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-left: 8px; }
+/* 幅の下限は C# が決める(テクスチャの欄の左端を、カードの中の欄の左端にそろえる。IrocaWindow.PutHeadingWidth)。 */
+.iroca-head__heading { margin-left: 8px; }
+/* 右の余白は、「閉じる」のはみ出し(iroca-button--edge の 6)の分も空ける。 */
+.iroca-head__texture { flex-direction: row; align-items: center; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 0 14px 0 8px; }
 .iroca-head__texture-field { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; margin-right: 4px; }
-.iroca-window--stacked > .iroca-head > .iroca-spacer, .iroca-window--stacked > .iroca-head > .iroca-head__manual { display: none; }
-/* 右のはみ出し(iroca-button--edge)の分を空ける。空けないと「閉じる」と「…」が重なる。 */
-.iroca-window--stacked > .iroca-head > .iroca-head__column { flex-grow: 1; margin-right: 6px; }
+.iroca-window--stacked > .iroca-head > .iroca-head__manual { display: none; }
+.iroca-window--stacked > .iroca-head > .iroca-head__texture { margin-right: 6px; }
 
 /* ───── 案内(IrocaWindow.TopSection) ───── */
 
@@ -95,13 +100,14 @@
 .iroca-export__row { flex-direction: row; align-items: center; }
 /* 登録の付属の行(保存先のレシピ・影の色・知らせ)と、下のボタンの行との間。 */
 .iroca-export__detail { margin-bottom: 8px; }
-.iroca-export__note { flex-grow: 1; flex-shrink: 1; }
+.iroca-export__note { flex-shrink: 1; margin-left: 12px; }
 .iroca-export__foot-button { flex-shrink: 1; height: 32px; margin-left: 8px; padding: 0 15px; }
+.iroca-export__foot-button--main { flex-grow: 1; margin-left: 12px; }
 /* 横並びでもプレビューの列が狭いとき(ExportView.RefreshSection): ボタンの余白を詰めて字を入れる。 */
 .iroca-export--narrow .iroca-export__foot-button { padding: 0 4px; }
 .iroca-window--stacked > .iroca-export .iroca-export__note { display: none; }
 .iroca-window--stacked > .iroca-export .iroca-export__foot-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin-left: 0; padding: 0 4px; }
-.iroca-window--stacked > .iroca-export .iroca-gap { margin-left: 8px; }
+.iroca-window--stacked > .iroca-export .iroca-export__foot-button--main { margin-right: 8px; }
 /* 書き出しの設定の板。下の帯のすぐ上に浮かべる(下端は ExportView.PlaceBoard が決める)。 */
 .iroca-export__board { right: 12px; width: 300px; padding: 3px 11px 11px 11px; }
 .iroca-export__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; }
@@ -270,21 +276,20 @@
     flex-grow: 1;
 }
 
-/* ───── 設定列のカード ───── */
+/* ───── ゾーンのカード ───── */
 
-.iroca-card, .iroca-zone-card {
+.iroca-zone-card {
     flex-shrink: 0; margin: 0 12px 8px 12px; padding: 11px; border-width: 1px; border-radius: var(--iroca-radius);
     border-color: var(--iroca-line); background-color: var(--iroca-panel);
     transition-property: background-color, border-color; transition-duration: 0.12s;
 }
-.iroca-sections { margin-bottom: 12px; }
 
 /* ───── ゾーンの列(ZoneListSection・ZoneCard。設定列の先頭) ───── */
 
 .iroca-zones, .iroca-zones__cards { flex-shrink: 0; }
+.iroca-zones__heading { margin: 0 12px 8px 12px; }
 
-/* 「スポイトで変えたい色を選ぶ / 別の色を追加」と「空のゾーン」の行。有効なゾーンが無いときは大きく出す。
-   半分ずつにして、分かれ目をカードの中の「スポイト」と「自動調整」・スライダーの左端にそろえる。 */
+/* 「スポイトで変えたい色を選ぶ / 別の色を追加」と「空のゾーン」の行(半分ずつ)。有効なゾーンが無いときは大きく出す。 */
 .iroca-zones__add-row { flex-direction: row; margin: 0 12px 8px 12px; }
 .iroca-zones__add-color, .iroca-zones__add-empty { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; padding: 0 4px; overflow: hidden; }
 .iroca-zones__add-row--first > .iroca-zones__add-color, .iroca-zones__add-row--first > .iroca-zones__add-empty { height: 32px; }
@@ -325,6 +330,8 @@
 .iroca-zone-card__row { flex-direction: row; align-items: center; }
 /* 1 行に 2 つ並ぶボタン。 */
 .iroca-zone-card__half-button { flex-grow: 1; flex-shrink: 1; flex-basis: 0; padding: 0 4px; overflow: hidden; }
+/* 色の欄の右。残りの幅は色の欄が使う。 */
+.iroca-zone-card__eyedropper { min-width: 64px; margin-left: 8px; padding: 0 4px; }
 .iroca-zone-card__note { white-space: normal; font-size: 11px; margin: 8px 0 0 0; padding: 0; }
 .iroca-zone-card__group { -unity-font-style: bold; margin: 12px 0 0 0; padding: 0; }
 /* 字下げ(ほかの項目に従う項目・連続領域のシード)。 */
@@ -337,20 +344,17 @@
 .iroca-zone-chip__half--from { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
 .iroca-zone-chip__half--to { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 
-/* 色の帯(ColorBand)。角の丸みは面ごとに付ける。親で切り抜く(overflow: hidden)と縁がなめらかにならず、中の色の欄(IMGUI)は切り抜かれない。 */
-.iroca-color-band { flex-direction: row; flex-shrink: 0; height: 56px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); transition-property: border-color; transition-duration: 0.12s; }
-.iroca-color-band:hover { border-color: var(--unity-colors-input_field-border-hover); }
-.iroca-color-band__half { flex-grow: 1; flex-basis: 0; }
-.iroca-color-band__field { position: absolute; left: 2px; right: 2px; top: 2px; height: 18px; transform-origin: left top; scale: 1 2.7; }
-.iroca-color-band__back { position: absolute; left: 2px; right: 2px; top: 2px; bottom: 2px; display: none; background-color: var(--iroca-raised); }
-.iroca-color-band__half--empty > .iroca-color-band__back { display: flex; }
-.iroca-color-band__fill { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: var(--iroca-raised); -unity-background-scale-mode: stretch-to-fill; }
-.iroca-color-band__fill--source { border-top-left-radius: 2px; border-bottom-left-radius: 2px; }
-.iroca-color-band__fill--target { border-top-right-radius: 2px; border-bottom-right-radius: 2px; }
-.iroca-color-band__label { position: absolute; left: 11px; bottom: 3px; margin: 0; padding: 0; font-size: 12px; color: #ffffff; }
-.iroca-color-band__half--empty > .iroca-color-band__label { color: var(--iroca-ink); }
+/* 色の欄(ColorSwatch)。角の丸みは面に付ける。親で切り抜く(overflow: hidden)と縁がなめらかにならず、中の色の欄(IMGUI)は切り抜かれない。 */
+.iroca-swatch { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; height: 22px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--unity-colors-input_field-border); transition-property: border-color; transition-duration: 0.12s; }
+.iroca-swatch:hover { border-color: var(--unity-colors-input_field-border-hover); }
+.iroca-swatch__field, .iroca-swatch__back { position: absolute; left: 2px; right: 2px; top: 2px; height: 16px; }
+.iroca-swatch__back { background-color: var(--unity-colors-input_field-background); }
+.iroca-swatch__fill { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 2px; background-color: var(--unity-colors-input_field-background); }
+.iroca-swatch__note { position: absolute; left: 0; top: 0; right: 0; bottom: 0; margin: 0; padding: 0; font-size: 11px; -unity-text-align: middle-center; overflow: hidden; }
 
-/* ───── 加工設定・マスク・プリセット(1 枚のカードに並ぶ折りたたみ) ───── */
+/* ───── 加工設定・マスク・プリセット(ゾーンの下に並ぶ、枠の無い折りたたみ) ───── */
+
+.iroca-sections { flex-shrink: 0; margin: 4px 12px 12px 12px; }
 
 .iroca-processing, .iroca-mask, .iroca-presets { flex-shrink: 0; }
 .iroca-mask, .iroca-presets { margin-top: 8px; }
@@ -418,6 +422,10 @@
 .iroca-preview-header--tight > .iroca-preview-header__row > .iroca-preview-header__zoom > .iroca-preview-header__zoom-button { margin-left: 4px; padding: 0 5px; }
 
 .iroca-preview-header__mode-row { flex-direction: row; align-items: center; min-height: 15px; }
+.iroca-preview-header__heading { margin-right: 12px; }
+/* 見出し(③)を置くときは、下のボタンの行の上端を、設定列のカードの上端にそろえる。 */
+.iroca-preview-header__mode-row--titled { min-height: 20px; margin-bottom: 8px; }
+.iroca-window--stacked .iroca-preview-header__mode-row--titled { min-height: 15px; margin-bottom: 0; }
 /* 狭いときは欠ける(行がプレビューの列より広くならないように)。 */
 .iroca-preview-header__mini { font-size: 11px; margin: 0; padding: 0; flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 右の状態(生成中・ソロ表示)は縮めない。左の文と分け合って縮めると、生成中の文が出入りするたびに両方が欠けて戻る。 */
@@ -444,6 +452,8 @@
    2022.3 と同じ見た目になる(2026-12-10 に両方で確かめた。絵は dev_safe の docs/uitk_migration/capture/stage3_fontfix_*)。
    太字の規則を足すときは、ここにも足し、クラスは C# で AddBoldClass で付ける(IrocaFonts.cs。Windows では日本語の字を
    Meiryo UI に替えた主のフォントを、普通と太字で分けてインラインで付ける。ここの規則が使われるのは Mac・Linux)。 */
+.iroca-heading,
+.iroca-fold__section-title,
 .iroca-empty__title,
 .iroca-brush__heading,
 .iroca-inspector__caption--bold,

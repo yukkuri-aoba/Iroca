@@ -421,8 +421,6 @@ namespace Iroca {
 
             // 見出し(題名・比較/差分・元を表示・ズーム)とモードの行は PreviewHeader が描く(ここで決めた値を写す)。
             _headerShowsControls = true;
-            // 元の画像を見せるか(見せ方の「元を表示」)。
-            bool peekOriginal = originalMode && rawPreviewTexture != null;
 
             float effZoom = EffectiveZoom;
             _renderer.SyncMagnifyFilters(scale, DeviceZoom);
@@ -445,24 +443,22 @@ namespace Iroca {
             var before = ImageRect(previewZoom, ref _pan);
             var after = Shift(before, new Vector2(LeftPaneWidth, 0f));
             bool overflowsFrame = Overflows(before);
-            // 描く矩形(「広げる」や横並びに替えた直後は、前の場所から滑らせる)。入力と拡大表示の範囲は、行き先の矩形で決める。
-            Rect drawnAfter = after, drawnBefore = before;
-            float drawnPane = LeftPaneWidth;
-            GlideRects(ref drawnAfter, ref drawnBefore, ref drawnPane);
+            // 描く並べ方(「広げる」や横並びに替えた直後は、前の場所から滑らせる)。入力と拡大表示の範囲は、行き先の矩形で決める。
+            var drawn = ArrangedNow(after, before);
+            Rect drawnAfter = drawn.after;
+            // 境の左に変更前を描くか(横並び・線での比較と、その間を動いている途中)。
+            bool halves = rawPreviewTexture != null && (drawn.captions > 0f || drawn.line > 0f);
+            // 全体が元の画像か(見せ方の「元を表示」)。横並びから替わる途中は、境が右端に着くまで 2 枚のまま描く。
+            bool peekOriginal = originalMode && rawPreviewTexture != null && !halves;
 
             // 拡大表示を重ねてよいか(倍率が足りていて、ドラッグの追従で隠していない)と、重ねる位置を求めるもの。
             var detail = new DetailPlacement(detailActive && !_detailHiddenForDrag, detW, detH);
-            bool needsBefore = SideNow || SplitNow;
-            _renderer.DrawSingle(drawnAfter, peekOriginal, diffMode, detail, maskView, keepRaw: needsBefore);
-            if (SplitNow) {
-                // 線の左に変更前を重ねる(切り抜きの端は線と同じ画素)。
-                GUI.BeginClip(new Rect(0f, 0f, SplitX(drawnAfter), _frameSize.y));
-                _renderer.DrawBefore(drawnAfter, detail);
-                if (maskView.maskPaintActive) {
-                    // 線の左でも塗れるので、塗った所を見せる(DrawSingle と同じ理由)。
-                    _renderer.DrawMasks(drawnAfter, detail, maskView);
-                }
-                GUI.EndClip();
+            _renderer.DrawSingle(drawnAfter, peekOriginal, diffMode, detail, maskView, keepRaw: halves);
+            // 横並びと、そこへ・そこから動いている間は、下で描く目印も右の画像のもの。左の画像を後から描いて、左へはみ出した分ごと隠す。
+            bool beforeOnTop = drawn.captions > 0f;
+            if (halves && !beforeOnTop) {
+                // 線の左でも塗れるので、塗った所を見せる(DrawSingle と同じ理由)。
+                DrawBeforeHalf(drawn, detail, maskView.maskPaintActive ? maskView : null);
             }
 
             // 連続領域モードのシード(任意上書き)を十字オーバーレイで描画。
@@ -482,20 +478,16 @@ namespace Iroca {
                 DrawUvDetailHover(drawnAfter);
             }
 
-            if (drawnPane > 0.5f && rawPreviewTexture != null) {
-                // 横並びの左の半分。右の画像のはみ出しを地で隠してから、変更前を描く。
-                var pane = new Rect(0f, 0f, drawnPane, _frameSize.y);
-                GUI.BeginClip(pane);
-                EditorGUI.DrawRect(pane, IrocaColors.PreviewStage);
-                _renderer.DrawBefore(drawnBefore, detail);
-                GUI.EndClip();
+            if (halves && beforeOnTop) {
+                DrawBeforeHalf(drawn, detail, null);
             }
             if (Event.current.type == EventType.Repaint) {
-                if (SideNow) {
-                    DrawCaption(drawnBefore, new Rect(0f, 0f, drawnPane, _frameSize.y), Localization.Before);
-                    DrawCaption(drawnAfter, MainPane, Localization.After);
-                } else if (SplitNow) {
-                    DrawSplitLine(drawnAfter);
+                if (halves && drawn.captions > 0f) {
+                    DrawCaption(drawn.before, 0f, Localization.PreviewBeforeTag, drawn.captions);
+                    DrawCaption(drawnAfter, drawn.divide, Localization.PreviewAfterTag, drawn.captions);
+                }
+                if (halves && drawn.line > 0f) {
+                    DrawSplitLine(drawnAfter, drawn.divide, drawn.line);
                 }
                 // 見えている範囲と画像の矩形を記録する(拡大表示の切り出しの範囲と、描く位置の計算に使う)。横並びの 2 枚は同じ所を
                 // 見せているので、1 枚分だけでよい。

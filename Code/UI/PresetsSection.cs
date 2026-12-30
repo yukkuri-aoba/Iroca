@@ -42,7 +42,7 @@ namespace Iroca {
             name = "iroca-presets";
             AddToClassList(UssClass);
 
-            _foldout = IrocaParts.DressFoldout(new Foldout { name = "iroca-presets-foldout", value = false });
+            _foldout = IrocaParts.DressSection(new Foldout { name = "iroca-presets-foldout", value = false });
             _foldoutToggle = _foldout.Q<Toggle>();
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {

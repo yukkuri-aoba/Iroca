@@ -158,7 +158,7 @@ namespace Iroca.EditorTests {
             PreviewView.SmoothMagnify = true;
             _win.RefreshSections();
             var header = Header;
-            foreach (PreviewMode mode in System.Enum.GetValues(typeof(PreviewMode))) {
+            foreach (var mode in PreviewHeader.Modes) {
                 Assert.AreEqual(mode == PreviewMode.Side, On(ModeButton(header, mode)), $"{mode}: 見せ方が写らない");
                 Assert.IsFalse(string.IsNullOrEmpty(ModeButton(header, mode).tooltip), $"{mode} にツールチップが無い");
             }
@@ -176,7 +176,7 @@ namespace Iroca.EditorTests {
             View.comparisonMode = false;
             View.previewZoom = 1f;
             _win.RefreshSections();
-            Assert.IsTrue(On(ModeButton(header, PreviewMode.Result)), "結果へ戻したのが写らない");
+            Assert.IsFalse(PreviewHeader.Modes.Any(mode => On(ModeButton(header, mode))), "結果へ戻したのに、見せ方のボタンがオンのまま");
             StringAssert.Contains("100%", Q<Label>(header, "iroca-preview-header-zoom-label").text);
         }
 
@@ -192,7 +192,8 @@ namespace Iroca.EditorTests {
             View.SetMode(PreviewMode.Result);
         }
 
-        // ボタンを押すと PreviewView の入口を通って状態が変わる。前後比較と差分表示はどちらか 1 つ。表示の設定なので Undo には載せない。
+        // ボタンを押すと PreviewView の入口を通って状態が変わる。見せ方はどれか 1 つで、オンのボタンをもう一度押すと結果に戻る(戻すための
+        // ボタンは置かない。2026-12-30 のユーザーの指摘)。表示の設定なので Undo には載せない。
         [Test]
         public void PressingTheButtons_WritesTheViewState() {
             PretendDrawn();
@@ -206,12 +207,20 @@ namespace Iroca.EditorTests {
             int undoGroup = Undo.GetCurrentGroup();
 
             // 変更前の画像がある形にする(無いと、元と見比べる見せ方は押せない)。
-            foreach (PreviewMode mode in System.Enum.GetValues(typeof(PreviewMode))) {
+            CollectionAssert.DoesNotContain(PreviewHeader.Modes, PreviewMode.Result);
+            Assert.IsNull(header.Q<Button>("iroca-preview-header-result"), "結果へ戻すだけのボタンがある");
+            foreach (var mode in PreviewHeader.Modes) {
                 ModeButton(header, mode).SetEnabled(true);
             }
-            foreach (var mode in new[] { PreviewMode.Side, PreviewMode.Diff, PreviewMode.Split, PreviewMode.Original, PreviewMode.Result }) {
+            foreach (var mode in PreviewHeader.Modes) {
                 Press(ModeButton(header, mode));
                 Assert.AreEqual(mode, View.Mode, $"{mode} のボタンが写らない");
+            }
+            foreach (var mode in PreviewHeader.Modes) {
+                View.SetMode(PreviewMode.Result);
+                Press(ModeButton(header, mode));
+                Press(ModeButton(header, mode));
+                Assert.AreEqual(PreviewMode.Result, View.Mode, $"{mode} をオフにしても結果に戻らない");
             }
             Press(Q<Button>(header, "iroca-preview-header-smooth"));
             Assert.IsTrue(PreviewView.SmoothMagnify, "なめらかのボタンが写らない");

@@ -32,7 +32,7 @@ namespace Iroca {
             name = "iroca-mask";
             AddToClassList(UssClass);
 
-            _foldout = IrocaParts.DressFoldout(new Foldout { name = "iroca-mask-foldout", value = true });
+            _foldout = IrocaParts.DressSection(new Foldout { name = "iroca-mask-foldout", value = true });
             _foldoutToggle = _foldout.Q<Toggle>();
             _foldout.RegisterValueChangedCallback(e => {
                 if (e.target == _foldout) {

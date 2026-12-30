@@ -10,8 +10,8 @@ namespace Iroca {
     /// プレビューの見出しの欄(UI Toolkit。docs/ui-toolkit-migration.md の段 6)。プレビューの上に置く。
     /// 1 行目(モードの行): クリックがいま何をするか(スポイト・ブラシ・シード指定・AI の待ち)か、使い方の案内・Scene で
     /// クリックした所が別のテクスチャだった案内と「開く」。右端に生成状態とソロ表示。
-    /// 2 行目(ボタンの行): 見せ方の並び(結果・前後比較・横並び・差分表示・元を表示。どれか 1 つ)と、ズームの表示・なめらか・元の解像度・
-    /// アバターの色・リセット・広げる。1 行に入らない幅では 2 行にし、どちらの行も左右の端までそろえる。
+    /// 2 行目(ボタンの行): 見せ方の並び(前後比較・横並び・差分表示・元を表示。どれか 1 つがオンか、どれもオフ = 結果)と、ズームの表示・
+    /// なめらか・元の解像度・アバターの色・リセット・広げる。1 行に入らない幅では 2 行にし、どちらの行も左右の端までそろえる。
     /// ボタンは画像に効くので、画像のすぐ上に置く(2026-12-29 のユーザーの指摘。前は間にモードの行があり、出すものが無いと帯が空いて見えた)。
     /// プレビューを一度も描いていない間は出さない(テクスチャの切り替え・読み直しの間は、前のまま出しておく)。
     ///
@@ -28,6 +28,7 @@ namespace Iroca {
 
         private readonly VisualElement _row, _zoomGroup, _modeRow, _sceneOther;
         private readonly SegmentedBar _modes;
+        private readonly Label _heading;
         private readonly Button _appearance;
         private readonly Label _zoomLabel;
         private readonly Button _smooth, _fullRes, _reset, _expand;
@@ -52,10 +53,11 @@ namespace Iroca {
         private LanguageMode _oneLineLang = (LanguageMode)(-1);
         private bool _oneLineAppearance;
 
-        /// <summary>見せ方の一覧(並べる順)。「広げる」の道具も同じ順に並べる。</summary>
-        internal static readonly PreviewMode[] Modes = {
-            PreviewMode.Result, PreviewMode.Split, PreviewMode.Side, PreviewMode.Diff, PreviewMode.Original,
-        };
+        /// <summary>
+        /// ボタンにする見せ方(並べる順)。「広げる」の道具も同じ順に並べる。結果だけの表示はどのボタンもオフのときで、ボタンを置かない(「元を
+        /// 表示」と「結果」が別のボタンだと、行き来に 2 つを押し分けることになる。2026-12-30 のユーザーの指摘)。
+        /// </summary>
+        internal static readonly PreviewMode[] Modes = { PreviewMode.Split, PreviewMode.Side, PreviewMode.Diff, PreviewMode.Original };
 
         /// <param name="host">いろかのウィンドウ(見つからなければ null。そのときは隠す)。</param>
         /// <param name="shown">見出しを出すか(本体のウィンドウは、プレビューを本体に描いている間だけ)。</param>
@@ -70,6 +72,13 @@ namespace Iroca {
             _modeRow = new VisualElement { name = "iroca-preview-header-mode-row" };
             _modeRow.AddToClassList(UssClass + "__mode-row");
             Add(_modeRow);
+            if (expand != null) {
+                // 本体のウィンドウだけ、手順の見出しを左に置く(別ウィンドウは題名がタブに出ている)。
+                _heading = IrocaParts.Heading("iroca-preview-header-heading");
+                _heading.AddToClassList(UssClass + "__heading");
+                _modeRow.Add(_heading);
+                _modeRow.AddToClassList(UssClass + "__mode-row--titled");
+            }
 
             _row = new VisualElement { name = elementName + "-row" };
             _row.AddToClassList(UssClass + "__row");
@@ -78,7 +87,7 @@ namespace Iroca {
 
             _modes = new SegmentedBar(UssClass + "__modes") { name = "iroca-preview-header-modes" };
             foreach (var mode in Modes) {
-                _modes.Item(mode.ToString(), MakeButton("iroca-preview-header-" + mode.ToString().ToLowerInvariant(), () => View?.SetMode(mode)));
+                _modes.Item(mode.ToString(), MakeButton("iroca-preview-header-" + mode.ToString().ToLowerInvariant(), () => View?.ToggleMode(mode)));
             }
             _row.Add(_modes);
 
@@ -168,12 +177,11 @@ namespace Iroca {
         }
 
         private void RefreshModes(PreviewView view) {
-            // 変更前の画像がまだ無い間は、元と見比べる見せ方は選べない。
-            bool raw = view.HasRawPreview;
+            // どれも元と見比べる見せ方なので、変更前の画像がまだ無い間は選べない。
+            bool usable = view.HasRawPreview;
             foreach (var mode in Modes) {
                 var b = _modes.ButtonOf(mode.ToString());
                 ZoneCard.SetText(b, ModeName(mode));
-                bool usable = raw || mode == PreviewMode.Result;
                 ZoneCard.SetTooltip(b, usable ? ModeTooltip(mode) : Localization.PreviewModeDisabledNoOriginal);
                 if (b.enabledSelf != usable) {
                     b.SetEnabled(usable);
@@ -187,8 +195,7 @@ namespace Iroca {
                 case PreviewMode.Split: return Localization.ComparisonMode;
                 case PreviewMode.Side: return Localization.SideBySideMode;
                 case PreviewMode.Diff: return Localization.DiffMode;
-                case PreviewMode.Original: return Localization.PeekOriginal;
-                default: return Localization.ResultMode;
+                default: return Localization.PeekOriginal;
             }
         }
 
@@ -197,8 +204,7 @@ namespace Iroca {
                 case PreviewMode.Split: return Localization.SplitModeTooltip;
                 case PreviewMode.Side: return Localization.ComparisonModeTooltip;
                 case PreviewMode.Diff: return Localization.DiffModeTooltip;
-                case PreviewMode.Original: return Localization.PeekOriginalTooltip;
-                default: return Localization.ResultModeTooltip;
+                default: return Localization.PeekOriginalTooltip;
             }
         }
 
@@ -315,6 +321,9 @@ namespace Iroca {
         }
 
         private void RefreshModeRow(PreviewView view) {
+            if (_heading != null) {
+                ZoneCard.SetText(_heading, Localization.StepPreview);
+            }
             string mode = view.InteractionModeText();
             var hint = PreviewView.IdleHint.None;
             Texture2D other = null;

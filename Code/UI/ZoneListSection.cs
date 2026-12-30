@@ -18,6 +18,7 @@ namespace Iroca {
         internal IrocaWindow Host { get; }
 
         private readonly VisualElement _cards;
+        private readonly Label _heading;
         private readonly VisualElement _indicator, _ghost, _ghostSwatch;
         private readonly Label _ghostName;
         private readonly VisualElement _addRow;
@@ -82,7 +83,10 @@ namespace Iroca {
             // 「通常 / 上級」モードトグルは廃止した。ゾーンごとの「詳細設定」折りたたみと同じ「どこまで見せるか」の軸を二重に
             // 制御しており、どちらを触ればよいのか分からなかった。表示の深さは「畳まれた折りたたみを開く」の一段に統一している
             // (2026-09-11 の UX 見直し)。
-            // 欄ごと畳む見出しは置かない(2026-12-28)。ゾーンはこのウィンドウの主な中身で、畳むと何も直せなくなる。
+            // 見出しでは欄ごと畳めない(2026-12-28)。ゾーンはこのウィンドウの主な中身で、畳むと何も直せなくなる。
+            _heading = IrocaParts.Heading("iroca-zones-heading");
+            _heading.AddToClassList(UssClass + "__heading");
+            Add(_heading);
             _cards = new VisualElement { name = "iroca-zones-cards" };
             _cards.AddToClassList(UssClass + "__cards");
             Add(_cards);
@@ -283,6 +287,7 @@ namespace Iroca {
             ZoneCard.SetClass(_addRow, UssClass + "__add-row--first", !Host.AnyZoneEnabled);
             ZoneCard.SetText(_addEmpty, Localization.AddZone);
             ZoneCard.SetTooltip(_addEmpty, Localization.AddZoneTooltip);
+            ZoneCard.SetText(_heading, Localization.StepZones);
         }
 
         /// <summary>

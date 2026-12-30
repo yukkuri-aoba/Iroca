@@ -100,11 +100,11 @@ namespace Iroca {
             // ゾーンの列(段 4)・加工設定(段 5a)・マスク(段 5b)・プリセット(段 5c)。
             _zoneSection = new ZoneListSection(this);
             _settingsScroll.Add(_zoneSection);
-            // 毎回は触らない欄は、1 枚のカードに折りたたみを並べる。
+            // 毎回は触らない欄は、ゾーンの下に折りたたみを並べる。
             _processingSection = new ProcessingSection(this);
             _maskSection = new MaskSection(this);
             _presetsSection = new PresetsSection(this);
-            _settingsScroll.Add(IrocaParts.Div("iroca-card iroca-sections", _processingSection, _maskSection, _presetsSection));
+            _settingsScroll.Add(IrocaParts.Div("iroca-sections", _processingSection, _maskSection, _presetsSection));
             // ラベルの文字の幅を測る見えない欄(場所を取らない)。列の幅が変わったらラベルの幅を決め直す。
             _labelProbe = new TextField("-") { name = "iroca-label-probe" };
             _labelProbe.AddToClassList("iroca-window__label-probe");
@@ -389,19 +389,36 @@ namespace Iroca {
 
         // 設定列の欄のうち、ラベルの幅をそろえる欄へ写す(ゾーンの列・加工設定・マスク・プリセット)。
         private void RefreshLabelWidthSections() {
+            PutHeadingWidth();
             _zoneSection?.Refresh();
             RefreshProcessingSection();
             RefreshMaskSection();
             RefreshPresetsSection();
         }
 
-        // 加工設定の欄へ写す(ラベルの幅はゾーンの列と同じ)。
+        // 上の行の見出しの幅: テクスチャの欄の左端を、カードの中の欄の左端にそろえる(字のほうが長ければ、欄を右へ送る)。
+        private void PutHeadingWidth() {
+            if (_headHeading == null || _zoneSection == null) {
+                return;
+            }
+            float w = _zoneSection.layout.width;
+            float fields = CardInset + ZoneLabelWidth(float.IsNaN(w) ? 0f : w);
+            float left = _headHeading.layout.x;
+            _headHeading.style.minWidth = float.IsNaN(left) || left <= 0f || _stacked ? 0f : Mathf.Max(0f, fields - left - HeadingGap);
+        }
+
+        // ウィンドウの端からカードの中の部品まで(端の余白 12 と、枠の中の余白 12)と、見出しとテクスチャの欄の間(USS と同じ値)。
+        private const float CardInset = IrocaUiConsts.Layout.EdgeMargin * 2f, HeadingGap = 8f;
+        // 枠の無い欄(加工設定・マスク・プリセット)は、カードの中の部品より 12 左から始まる。欄の左端をそろえるため、ラベルをその分だけ広くする。
+        private const float SectionLabelExtra = IrocaUiConsts.Layout.EdgeMargin;
+
+        // 加工設定の欄へ写す(欄の左端はゾーンの列と同じ)。
         private void RefreshProcessingSection() {
             if (_processingSection == null) {
                 return;
             }
             float w = _processingSection.layout.width;
-            _processingSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w));
+            _processingSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w) + SectionLabelExtra);
             _processingSection.Refresh();
         }
 
@@ -411,7 +428,7 @@ namespace Iroca {
                 return;
             }
             float w = _maskSection.layout.width;
-            _maskSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w));
+            _maskSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w) + SectionLabelExtra);
             _maskSection.Refresh();
         }
 
@@ -421,7 +438,7 @@ namespace Iroca {
                 return;
             }
             float w = _presetsSection.layout.width;
-            _presetsSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w));
+            _presetsSection.ApplyLabelWidth(ZoneLabelWidth(float.IsNaN(w) ? 0f : w) + SectionLabelExtra);
             _presetsSection.Refresh();
         }
 
@@ -512,12 +529,9 @@ namespace Iroca {
             PutSettingsColumnWidth();
         }
 
-        // 設定列の幅を当てる。上の行の、ロゴからテクスチャの「閉じる」までも、下のカードと同じ幅にそろえる(縦並びでは、どちらも行いっぱい)。
-        private void PutSettingsColumnWidth() {
+        // 設定列の幅を当てる(縦並びでは行いっぱい)。
+        private void PutSettingsColumnWidth() =>
             _settingsScroll.style.width = _stacked ? new StyleLength(StyleKeyword.Null) : new StyleLength(_settingsColumnWidth);
-            _headColumn.style.width = _stacked ? new StyleLength(StyleKeyword.Null)
-                : new StyleLength(_settingsColumnWidth - IrocaUiConsts.Layout.EdgeMargin * 2f);
-        }
 
         // 配置の中で幅を当てる回数の上限(エディタの更新 1 回・ウィンドウの大きさ 1 つにつき)。1 回目で決まり、見出しの行数が変わったら 2 回目。
         private const int FitWritesPerUpdate = 2;

@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace Iroca {
     /// <summary>
     /// ゾーン 1 つ分のカード(UI Toolkit。docs/ui-toolkit-migration.md の段 4)。見出しの行(つかむ印・有効・名前・ソロ・×。畳んでいる間は
-    /// 名前と色の見本だけ)と、本文(色の帯・スポイト・自動調整・許容範囲・模様保持・出力彩度・「詳細設定」の折りたたみ)。
+    /// 名前と色の見本だけ)と、本文(元の色とスポイト・変更先・自動調整・許容範囲・模様保持・出力彩度・「詳細設定」の折りたたみ)。
     ///
     /// カードはゾーンの id ごとに 1 つで、並べ替えても作り直さない(欄の入力のフォーカス・色のウィンドウの行き先・押している途中のスライダーが
     /// そのゾーンに付いたまま残る。ListView の行の使い回しでは、外から並びが変わると別のゾーンを写した。dev_safe の
@@ -102,7 +102,7 @@ namespace Iroca {
             });
             _header.Add(_name);
             // 元の色と変更先の色の見本。畳んだカードでも、どのゾーンが何色を何色に変えるかが名前を読まずに分かる(表示だけ。開いている間は
-            // 本文の色の帯が同じことを見せる)。
+            // 本文の色の欄が同じことを見せる)。
             var swatches = new ZoneChip { name = "iroca-zone-swatches" };
             swatches.AddToClassList(UssClass + "__when-collapsed");
             swatches.From.name = "iroca-zone-swatch-from";
@@ -150,7 +150,7 @@ namespace Iroca {
             _clip.AddToClassList(UssClass + "__clip");
             _clip.Add(_body);
             Add(_clip);
-            BuildColorBand();
+            BuildColors();
 
             // スポイト位置が無いときだけ知らせる。自動調整はこの位置に AI マスク提案をかけて証拠にするため、位置が無いゾーン
             // (カラーフィールドで色を決めた／Undo で無効化された)では導出経路が変わる。押してから通知で知るのでは遅いので、事前に
@@ -168,14 +168,9 @@ namespace Iroca {
             });
 
             // スポイト1点から、パーツの濃淡(暗部/中間/明部)を内部で自動サンプリングして許容範囲などを最適化する。
-            var sampleRow = Row(UssClass + "__row");
-            sampleRow.AddToClassList(LineClass);
-            sampleRow.Add(BuildEyedropper());
             var autoTune = new Button(() => Host.RunAutoTuneFromCard(Zone)) { name = "iroca-zone-autotune" };
-            autoTune.AddToClassList(UssClass + "__half-button");
-            autoTune.AddToClassList("iroca-gap");
-            sampleRow.Add(autoTune);
-            _body.Add(sampleRow);
+            autoTune.AddToClassList(LineClass);
+            _body.Add(autoTune);
             _refreshers.Add(z => {
                 bool canSource = Host.CanSampleSource;
                 bool byColor = z.mode == SelectionMode.ColorPick;
@@ -246,30 +241,47 @@ namespace Iroca {
         /// <summary>本文を畳んでいるか(畳んだ本文も、全部開いたときの高さを測れるように、隠して並べてある)。</summary>
         public bool Collapsed => _collapsed;
 
-        // 元の色と変更先の色の帯。どちらも入力で、自動調整の上に置く(「元の色 → 変更先の色 → 自動調整」の順に並べ、入力が全てボタンの上・
-        // 書き換わる項目が全て下に揃う)。Unity 純正のスポイト(画面の色を取る)は出さない: 色取得は実テクスチャ画素を読む独自のスポイトに
-        // 一本化しており、純正のスポイトはガンマ空間のスクリーン色を読むため精度的に劣り、誤操作の元になる。
-        private void BuildColorBand() {
-            var band = new ColorBand("iroca-zone-sample-color", "iroca-zone-target-color",
-                c => Host.SetZoneSampleFromField(Zone, c), c => Host.SetZoneTargetFromField(Zone, c));
-            band.AddToClassList(LineClass);
-            _body.Add(band);
+        // 元の色(右に、それを取るスポイト)と変更先の色の行。どちらも入力で、自動調整の上に置く(「元の色 → 変更先の色 → 自動調整」の順に並べ、
+        // 入力が全てボタンの上・書き換わる項目が全て下に揃う)。
+        private void BuildColors() {
+            var sample = new ColorSwatch("iroca-zone-sample-color", c => Host.SetZoneSampleFromField(Zone, c));
+            var target = new ColorSwatch("iroca-zone-target-color", c => Host.SetZoneTargetFromField(Zone, c));
+            var sampleLabel = AddColorRow(sample, BuildEyedropper());
+            var targetLabel = AddColorRow(target, null);
             _refreshers.Add(z => {
-                band.Source.Show(Localization.SampleColor, z.sampleColor, z.HasSampleColor,
+                SetText(sampleLabel, Localization.SampleColor);
+                sample.Show(z.sampleColor, z.HasSampleColor,
                     z.UsesMaterialSelection ? Localization.SampleColorMaterialTooltip : Localization.SampleColorTooltip);
-                band.Target.Show(Localization.TargetColor, z.targetColor, z.HasTargetColor, Localization.TargetColorTooltip);
+                SetText(targetLabel, Localization.TargetColor);
+                target.Show(z.targetColor, z.HasTargetColor, Localization.TargetColorTooltip);
             });
         }
 
+        // 名前・色の欄・(あれば)ボタンの 1 行。名前の幅は、下のスライダーと同じにそろえる(ApplyLabelWidth)。
+        private Label AddColorRow(ColorSwatch swatch, Button button) {
+            var row = Row(UssClass + "__row");
+            row.AddToClassList(LineClass);
+            var label = new Label();
+            label.AddToClassList(UssClass + "__field-label");
+            _labels.Add((label, 0f));
+            row.Add(label);
+            row.Add(swatch);
+            if (button != null) {
+                row.Add(button);
+            }
+            _body.Add(row);
+            return label;
+        }
+
         private Button BuildEyedropper() {
-            var eyedropper = new IconButton("pip", () => Host.ToggleZoneEyedropper(Zone)) { name = "iroca-zone-eyedropper" };
-            eyedropper.AddToClassList(UssClass + "__half-button");
+            var eyedropper = new Button(() => Host.ToggleZoneEyedropper(Zone)) { name = "iroca-zone-eyedropper" };
+            eyedropper.AddToClassList(UssClass + "__eyedropper");
             _refreshers.Add(z => {
                 // 画素を取れないときだけ押せない(理由をツールチップに出す)。
                 bool canSource = Host.CanSampleSource;
                 bool canSample = canSource && z.mode == SelectionMode.ColorPick;
                 bool armed = !string.IsNullOrEmpty(z.id) && Host.EyedropperZoneId == z.id;
-                SetText(eyedropper, armed ? Localization.EyedropperActive : Localization.EyedropperIdle);
+                SetText(eyedropper, Localization.Eyedropper);
                 SetTooltip(eyedropper, canSample ? Localization.EyedropperTooltip
                     : !canSource ? Localization.EyedropperDisabledNoSource : Localization.EyedropperDisabledRectMode);
                 SetClass(eyedropper, "iroca-button--on", armed);

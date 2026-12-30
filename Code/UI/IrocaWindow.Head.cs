@@ -9,7 +9,8 @@ namespace Iroca {
     // ウィンドウの上の行(UI Toolkit): ロゴ・元テクスチャの欄と「閉じる」・マニュアル・「…」(言語・編集内容のリセット・クレジット)。
     // 毎回は使わないものは「…」にまとめる(前は言語の 3 つのボタンとリセットを並べていて、狭いウィンドウで右のボタンが押し出された)。
     public partial class IrocaWindow {
-        [System.NonSerialized] private VisualElement _head, _headColumn, _headTexture;
+        [System.NonSerialized] private VisualElement _head, _headTexture;
+        [System.NonSerialized] private Label _headHeading;
         [System.NonSerialized] private ObjectField _textureField;
         [System.NonSerialized] private Button _closeTextureButton, _manualButton, _moreButton;
 
@@ -42,8 +43,9 @@ namespace Iroca {
             _logo = new IrocaLogo { name = "iroca-head-logo" };
             _logo.DyeingChanged += RefreshLogo;
 
-            _headColumn = IrocaParts.Div("iroca-head__column", _logo, _headTexture);
-            _head = IrocaParts.Div("iroca-head", _headColumn, IrocaParts.Div("iroca-spacer"), _manualButton, _moreButton);
+            _headHeading = IrocaParts.Heading("iroca-head-heading");
+            _headHeading.AddToClassList("iroca-head__heading");
+            _head = IrocaParts.Div("iroca-head", _logo, _headHeading, _headTexture, _manualButton, _moreButton);
             _head.name = "iroca-head";
             return _head;
         }
@@ -61,6 +63,7 @@ namespace Iroca {
             // 場所は空けておく(テクスチャを開くたびに、欄の幅が変わらないように)。
             _closeTextureButton.style.visibility = shownTex != null ? Visibility.Visible : Visibility.Hidden;
             SetTooltip(_closeTextureButton, Localization.CloseTextureTooltip);
+            SetText(_headHeading, Localization.StepTexture);
             SetText(_manualButton, Localization.Manual);
             SetTooltip(_manualButton, Localization.ManualTooltip);
             SetTooltip(_moreButton, Localization.MoreMenuTooltip);

@@ -4,7 +4,7 @@
  *
  * 部品は Unity 標準の見た目のまま使う(2026-12-29 のユーザーの決定)。ここに書くのは次の 3 つだけ:
  *   1. 並びをそろえるための、標準の部品の余白と高さ
- *   2. Unity に無い部品(タブの並び・枠の無いボタン・浮かぶ板・色の帯・ゾーンのスイッチなど)の見た目
+ *   2. Unity に無い部品(タブの並び・枠の無いボタン・浮かぶ板・色の欄・ゾーンのスイッチなど)の見た目
  *   3. 色と回転の動き(高さと位置の動きは IrocaMotion.cs)
  * 標準の部品の色・枠・印の絵は書かない。
  *
@@ -14,9 +14,9 @@
  * 並びの決まり(ここから外れる値を足さない):
  *   余白  12 = ウィンドウの端・列と列の間・枠の中の余白 / 8 = 行と行の間・並んだ部品の間 / 4 = 同じ部品の中
  *   高さ  22 = ボタンと欄 / 20 = 設定の行(スライダー・チェックボックス・折りたたみの見出し) / 32 = 下の帯のボタンと、最初の操作のボタン
- *   左端  カードの外枠・見出し・下の帯はウィンドウの端から 12。カードの中の部品は、どれも枠の内側から 12。
+ *   左端  見出し(①〜④)・カードの外枠・枠の無い欄(加工設定・マスク・プリセット)・下の帯は、列の端から 12。カードの中の部品は、枠の内側から 12。
+ *         名前の右の欄(テクスチャ・色・スライダー・メッシュ・保存先)の左端は、カードの中でも外でも同じ線にそろえる。
  *   横幅  2 つ並ぶボタンは半分ずつ(分かれ目がカードの中も外も同じ線に来る)。行の右端のボタンは、数値の箱(44)か絵のボタン(28)と同じ幅。
- *         上の行のロゴからテクスチャの「閉じる」までは、下のカードと同じ幅。
  *   上下  画像に効くボタンは画像のすぐ上に置き、案内や生成中の表示はその上に置く(間にはさむと、空いた帯に見える)。
  *   枠線は幅に含まれるので、枠の中の余白は「12 - 枠線 1 = 11」と書く。
  *
@@ -35,13 +35,12 @@
 /* ───── いろかの部品 ───── */
 .iroca-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .iroca-logo { width: 56px; height: 17px; flex-shrink: 0; -unity-background-image-tint-color: var(--iroca-ink); }
-.iroca-spacer { flex-grow: 1; }
 .iroca-small { margin: 0; padding: 0; font-size: 11px; }
 .iroca-elide { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .iroca-reveal { flex-shrink: 0; overflow: hidden; }
 .iroca-reveal__in { flex-shrink: 0; }
 /* 透けない色の欄(IMGUI)は、板が薄い間は隠す。 */
-.iroca-ghost .iroca-color-band__field { visibility: hidden; }
+.iroca-ghost .iroca-swatch__field { visibility: hidden; }
 /* 浮かぶ板。 */
 .iroca-float { position: absolute; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--iroca-line); background-color: var(--iroca-bg); }
 /* 開いた印。Unity の折りたたみの三角の絵で、開くと 90 度回る(標準の Foldout は、開いた絵へ一瞬で替わる)。 */
@@ -78,7 +77,9 @@
 
 /* 1 つを選ぶ並び(選んだ印の面は SegmentedBar が動かす)。印は枠いっぱいに描く。枠の内側に控えると、下の行や右のボタンと端がずれて見える。 */
 .iroca-seg { flex-direction: row; flex-shrink: 0; height: 22px; border-width: 1px; border-radius: var(--iroca-radius); border-color: var(--unity-colors-button-border); background-color: var(--iroca-raised); }
-.iroca-seg__thumb { position: absolute; border-radius: var(--iroca-radius); background-color: var(--iroca-on); }
+.iroca-seg__thumb { position: absolute; border-radius: var(--iroca-radius); background-color: var(--iroca-on); transition-property: opacity; transition-duration: 0.12s; }
+/* どれも選んでいない。 */
+.iroca-seg__thumb--off { opacity: 0; }
 .iroca-seg > .iroca-seg__button { height: 20px; min-width: 71px; padding: 0 8px; border-color: rgba(0, 0, 0, 0); border-radius: 2px; background-color: rgba(0, 0, 0, 0); }
 .iroca-seg > .iroca-seg__button:hover { background-color: var(--iroca-hover); }
 .iroca-seg > .iroca-seg__button.iroca-button--on, .iroca-seg > .iroca-seg__button.iroca-button--on:hover { background-color: rgba(0, 0, 0, 0); }

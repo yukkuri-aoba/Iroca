@@ -37,8 +37,8 @@ namespace Iroca {
             : splitMode ? PreviewMode.Split : originalMode ? PreviewMode.Original : PreviewMode.Result;
 
         /// <summary>
-        /// 見せ方を替える。横並びとの行き来では、画像を前の場所から滑らせる(どの画像がどこへ移ったかを見失わないように)。ほかは、
-        /// 見比べられるように一瞬で替える。
+        /// 見せ方を替える。横並びとの行き来では、変更前と変更後の境(<see cref="DivideX"/>)から 2 枚に開く・1 枚に閉じる(どの画像がどこへ
+        /// 移ったかを見失わないように)。ほかは、見比べられるように一瞬で替える。
         /// </summary>
         internal void SetMode(PreviewMode mode) {
             var before = Mode;
@@ -59,6 +59,9 @@ namespace Iroca {
             }
             _host.RequestRepaint();
         }
+
+        /// <summary>見せ方のボタンを押した。オンのボタンをもう一度押すと、結果だけの表示に戻る(戻すためのボタンを別に置かない)。</summary>
+        internal void ToggleMode(PreviewMode mode) => SetMode(Mode == mode ? PreviewMode.Result : mode);
 
         // 変更前の画像がまだ無い間は、横並び・線での比較は結果だけを描く。
         private bool SideNow => comparisonMode && rawPreviewTexture != null;
@@ -193,24 +196,51 @@ namespace Iroca {
 
         // ── 滑る動き(「広げる」・横並び・ズームのリセット) ───────────────────
 
-        private const double GlideSeconds = 0.2;
+        private const double GlideSeconds = 0.24;
         // 1 コマで進める上限と、1 回の動きで抑えてよい合計(IrocaTween と同じ考え方)。
         private const double GlideStep = 0.034, GlideSpare = 0.08;
-        // 動きの始まりと、最後に描いた場所(ウィンドウの座標)。
-        [System.NonSerialized] private Rect _glideMain, _glideLeft, _shownMain, _shownLeft;
-        [System.NonSerialized] private float _glideLeftPane, _shownLeftPane;
+
+        /// <summary>変更前と変更後の並べ方。境の左に変更前、右に変更後を描く。</summary>
+        private struct Arrangement {
+            /// <summary>変更後の画像と、変更前の画像の矩形。</summary>
+            public Rect after, before;
+            /// <summary>境の x(<see cref="DivideX"/>)。</summary>
+            public float divide;
+            /// <summary>横並びの札と、見比べの線の濃さ(0〜1)。</summary>
+            public float captions, line;
+
+            public static Arrangement Lerp(in Arrangement a, in Arrangement b, float k) => new Arrangement {
+                after = IrocaParts.Lerp(a.after, b.after, k), before = IrocaParts.Lerp(a.before, b.before, k),
+                divide = Mathf.Lerp(a.divide, b.divide, k), captions = Mathf.Lerp(a.captions, b.captions, k), line = Mathf.Lerp(a.line, b.line, k),
+            };
+
+            public Arrangement MovedBy(Vector2 by) {
+                var a = this;
+                a.after.position += by;
+                a.before.position += by;
+                a.divide += by.x;
+                return a;
+            }
+        }
+
+        // 動きの始まりと、最後に描いた並べ方(ウィンドウの座標)。
+        [System.NonSerialized] private Arrangement _glideFrom, _shown;
         [System.NonSerialized] private double _glideT = 1.0, _glideAt, _glideLeftOver;
+
+        /// <summary>
+        /// 変更前と変更後の境の x(枠の座標)。横並びは枠の真ん中、前後比較は線。1 枚だけの見せ方では画像の端(変更後だけなら左端、変更前だけなら
+        /// 右端)にする。こうすると、横並びとの行き来の始まりと終わりが、替える前と替えた後の絵にそのまま重なる(前は境を 0 から動かしていて、
+        /// 前後比較から横並びへ替えた瞬間に、線の左が変更後の絵に入れ替わった。2026-12-30 のユーザーの指摘)。
+        /// </summary>
+        private float DivideX(Rect after) => SideNow ? LeftPaneWidth : SplitNow ? SplitX(after)
+            : originalMode && rawPreviewTexture != null ? after.xMax : after.x;
 
         /// <summary>いま見えている場所から、次の場所まで滑らせる。並べ替えの直前に呼ぶ。</summary>
         internal void Glide() {
-            if (!HasFrameForCurrentTexture || _shownMain.width <= 0f) {
+            if (!HasFrameForCurrentTexture || _shown.after.width <= 0f) {
                 return;
             }
-            bool side = _shownLeftPane > 0.5f;
-            _glideMain = _shownMain;
-            // 1 枚から 2 枚へ分かれるときは、同じ場所から左右へ分かれる。
-            _glideLeft = side ? _shownLeft : _shownMain;
-            _glideLeftPane = _shownLeftPane;
+            _glideFrom = _shown;
             _glideT = 0.0;
             _glideAt = -1.0;
             _glideLeftOver = GlideSpare;
@@ -234,21 +264,31 @@ namespace Iroca {
             _host.RequestPreviewRepaint();
         }
 
-        private float GlideK => 1f - Mathf.Pow(1f - (float)_glideT, 3f);
-
-        // 描く矩形(動いている間は、始まりの場所との間)。描いた場所はウィンドウの座標で覚えておく。
-        private void GlideRects(ref Rect main, ref Rect left, ref float leftPane) {
+        // いま描く並べ方(動いている間は、始まりとの間)。描いたものはウィンドウの座標で覚えておく。
+        private Arrangement ArrangedNow(Rect after, Rect before) {
+            var now = new Arrangement { after = after, before = before, divide = DivideX(after), captions = SideNow ? 1f : 0f, line = SplitNow ? 1f : 0f };
             if (_glideT < 1.0) {
-                float k = GlideK;
-                main = IrocaParts.Lerp(Shift(_glideMain, -_frameOrigin), main, k);
-                left = IrocaParts.Lerp(Shift(_glideLeft, -_frameOrigin), left, k);
-                leftPane = Mathf.Lerp(_glideLeftPane, leftPane, k);
+                now = Arrangement.Lerp(_glideFrom.MovedBy(-_frameOrigin), now, IrocaTween.Even((float)_glideT));
             }
             if (Event.current.type == EventType.Repaint) {
-                _shownMain = Shift(main, _frameOrigin);
-                _shownLeft = Shift(left, _frameOrigin);
-                _shownLeftPane = leftPane;
+                _shown = now.MovedBy(_frameOrigin);
             }
+            return now;
+        }
+
+        // 境の左に変更前を描く。下に描いた変更後のはみ出しは、地で隠す。masks = 塗っている途中のマスク(描かないなら null)。
+        private void DrawBeforeHalf(in Arrangement a, in DetailPlacement detail, MaskPaintView masks) {
+            var pane = new Rect(0f, 0f, a.divide, _frameSize.y);
+            if (pane.width <= 0f) {
+                return;
+            }
+            GUI.BeginClip(pane);
+            EditorGUI.DrawRect(pane, IrocaColors.PreviewStage);
+            _renderer.DrawBefore(a.before, detail);
+            if (masks != null) {
+                _renderer.DrawMasks(a.before, detail, masks);
+            }
+            GUI.EndClip();
         }
 
         private static Rect Shift(Rect r, Vector2 by) {
@@ -280,10 +320,12 @@ namespace Iroca {
             right = Mathf.Max(left + 1f, Mathf.Min(image.xMax, _frameSize.x));
         }
 
-        private Rect SplitTag(Rect image) {
+        private Rect SplitTag(Rect image) => SplitTag(image, SplitX(image));
+
+        private Rect SplitTag(Rect image, float line) {
             float top = Mathf.Max(image.y, 0f), bottom = Mathf.Min(image.yMax, _frameSize.y);
             // 線が枠の端にある間も、札は枠の中に残す。
-            float x = Mathf.Clamp(SplitX(image) - SplitTagWidth * 0.5f, 0f, Mathf.Max(0f, _frameSize.x - SplitTagWidth));
+            float x = Mathf.Clamp(line - SplitTagWidth * 0.5f, 0f, Mathf.Max(0f, _frameSize.x - SplitTagWidth));
             return new Rect(x, (top + bottom - SplitTagHeight) * 0.5f, SplitTagWidth, SplitTagHeight);
         }
 
@@ -381,39 +423,48 @@ namespace Iroca {
             _host.OnSplitHoldChanged();
         }
 
+        private static Color Faded(Color c, float opacity) => new Color(c.r, c.g, c.b, c.a * opacity);
+
+        private static void DrawChipText(Rect r, string text, float opacity) {
+            var prev = GUI.color;
+            GUI.color = Faded(prev, opacity);
+            GUI.Label(r, text, ChipStyle);
+            GUI.color = prev;
+        }
+
         // 線と札。白い線を暗い線ではさむ(白い布の上でも黒い布の上でも見える)。
-        private void DrawSplitLine(Rect image) {
-            float x = SplitX(image), top = Mathf.Max(image.y, 0f), h = Mathf.Min(image.yMax, _frameSize.y) - top;
-            EditorGUI.DrawRect(new Rect(x - 2f, top, 4f, h), IrocaColors.MarkOutline);
-            EditorGUI.DrawRect(new Rect(x - 1f, top, 2f, h), Color.white);
-            var tag = SplitTag(image);
-            DrawPlate(tag);
+        private void DrawSplitLine(Rect image, float x, float opacity) {
+            float top = Mathf.Max(image.y, 0f), h = Mathf.Min(image.yMax, _frameSize.y) - top;
+            EditorGUI.DrawRect(new Rect(x - 2f, top, 4f, h), Faded(IrocaColors.MarkOutline, opacity));
+            EditorGUI.DrawRect(new Rect(x - 1f, top, 2f, h), Faded(Color.white, opacity));
+            var tag = SplitTag(image, x);
+            DrawPlate(tag, opacity);
             var c = tag.center;
             // 真ん中の矢印の左右に 1 つずつ。
             float side = tag.width * 0.5f - SplitArrowHalf;
-            GUI.Label(new Rect(tag.x, tag.y, side, tag.height), Localization.SplitTagBefore, ChipStyle);
-            GUI.Label(new Rect(c.x + SplitArrowHalf, tag.y, side, tag.height), Localization.SplitTagAfter, ChipStyle);
+            DrawChipText(new Rect(tag.x, tag.y, side, tag.height), Localization.PreviewBeforeTag, opacity);
+            DrawChipText(new Rect(c.x + SplitArrowHalf, tag.y, side, tag.height), Localization.PreviewAfterTag, opacity);
             var prev = Handles.color;
-            Handles.color = IrocaColors.Ink;
+            Handles.color = Faded(IrocaColors.Ink, opacity);
             Handles.DrawAAPolyLine(2f, new Vector3(c.x - 3f, c.y - 4f), new Vector3(c.x - 7f, c.y), new Vector3(c.x - 3f, c.y + 4f));
             Handles.DrawAAPolyLine(2f, new Vector3(c.x + 3f, c.y - 4f), new Vector3(c.x + 7f, c.y), new Vector3(c.x + 3f, c.y + 4f));
             Handles.color = prev;
         }
 
-        // 横並びの札(変更前・変更後)。見えている画像の左下の角の内側に置く(上の左端には「広げる」の設定が浮かぶ)。
-        private void DrawCaption(Rect image, Rect pane, string text) {
+        // 横並びの札(元・結果)。見えている画像の左下の角の内側に置く(上の左端には「広げる」の設定が浮かぶ)。
+        private void DrawCaption(Rect image, float paneLeft, string text, float opacity) {
             var size = ChipStyle.CalcSize(TempContent.Of(text, ""));
-            float left = Mathf.Max(image.x, pane.x) + 8f, bottom = Mathf.Min(image.yMax, _frameSize.y - _cover.w) - 8f;
+            float left = Mathf.Max(image.x, paneLeft) + 8f, bottom = Mathf.Min(image.yMax, _frameSize.y - _cover.w) - 8f;
             var r = new Rect(left, bottom - 24f, size.x + 16f, 24f);
-            DrawPlate(r);
-            GUI.Label(r, text, ChipStyle);
+            DrawPlate(r, opacity);
+            DrawChipText(r, text, opacity);
         }
 
         // 札の地(浮かぶ板と同じ地・枠・角の丸み)。
-        private static void DrawPlate(Rect r) {
+        private static void DrawPlate(Rect r, float opacity) {
             const float radius = 3f;
-            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Panel, 0f, radius);
-            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, IrocaColors.Line, 1f, radius);
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Faded(IrocaColors.Panel, opacity), 0f, radius);
+            GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, Faded(IrocaColors.Line, opacity), 1f, radius);
         }
 
         private static GUIStyle s_messageStyle;

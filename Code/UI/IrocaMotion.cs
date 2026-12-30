@@ -373,18 +373,20 @@ namespace Iroca {
         }
     }
 
-    /// <summary>1 つを選ぶボタンの並び。選んだ印の面が、前の場所から滑って移る。横にも縦にも並べられる。</summary>
+    /// <summary>1 つを選ぶ(か、どれも選ばない)ボタンの並び。選んだ印の面が、前の場所から滑って移る。横にも縦にも並べられる。</summary>
     internal sealed class SegmentedBar : VisualElement {
         private readonly VisualElement _thumb = IrocaParts.Div("iroca-seg__thumb");
         private readonly List<(string id, Button button)> _items = new List<(string, Button)>();
         private readonly IrocaTween _tween;
         private Rect _shown;
         private Button _on;
+        private const string ThumbOffClass = "iroca-seg__thumb--off";
 
         public SegmentedBar(string cls) {
             AddToClassList("iroca-seg");
             AddToClassList(cls);
             _thumb.pickingMode = PickingMode.Ignore;
+            _thumb.AddToClassList(ThumbOffClass);
             Add(_thumb);
             _tween = new IrocaTween(this);
         }
@@ -423,19 +425,26 @@ namespace Iroca {
             IrocaParts.Put(_thumb, r);
         }
 
+        /// <summary><paramref name="id"/> のボタンを選んだ形にする(その id のボタンが無ければ、どれも選んでいない形)。</summary>
         public void Select(string id, bool animate) {
             Button next = null;
             foreach (var (key, b) in _items) {
                 b.EnableInClassList("iroca-button--on", key == id);
                 next = key == id ? b : next;
             }
-            if (next == null || next == _on) {
+            if (next == _on) {
                 return;
             }
-            bool first = _on == null;
+            // どれも選んでいなかったなら、滑ってくる元の場所が無い。その場で現す。
+            bool appear = _on == null;
             _on = next;
+            _thumb.EnableInClassList(ThumbOffClass, next == null);
+            if (next == null) {
+                _tween.Stop();
+                return;
+            }
             var from = _shown;
-            if (first || !animate || !(layout.width > 0f)) {
+            if (appear || !animate || !(layout.width > 0f)) {
                 _tween.Stop();
                 if (layout.width > 0f) {
                     Put(Target());
