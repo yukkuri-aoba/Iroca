@@ -107,6 +107,8 @@ namespace Iroca {
         FlatColorAdded = 40,
         /// <summary>平らに塗られた同じ色の部品の、広い方が塗らない側なので外した。量・しきいは無い。</summary>
         FlatColorDropped = 41,
+        /// <summary>色相の向きだけが芯の外だが、選んだ所に囲まれているので戻した(布の上の縫い目など)。Value = 続きの外(余白を除く)と接する長さのうち、選んだ領域と接する割合・Limit = 過半。</summary>
+        Enclosed = 43,
     }
 
     /// <summary>

@@ -418,10 +418,13 @@ namespace Iroca {
         // つながる分だけ選ぶ。陰影やグラデーションの続きは境なしで選び、離れた所にある色相や明るさの違う別の色は選ばない。
         // 管の段(ApplyTube)が幅だけで落とした領域(beforeTube にあって、明度は芯の下端から管の上端まで)も、同じ「なだらかな接触」でつながれば戻す。
         // ただし、管の明度の下端より暗い領域は、つながった一続きの過半が下端より明るい所だけ戻す(DropDarkParts)。
+        // 色相の向きだけが芯の外で、向きを分けずに測った幅には入る領域は、選んだ所に囲まれていれば戻す(KeepEnclosed)。塗る布の上の縫い目は布に、別の服の柄はその服の地に囲まれている。
         // つながりは到達できるかだけで決まるので、領域の番号(走査の順)に依らない。
         private void KeepCoreAndSoftlyJoined(bool[] selected, float[] tube, MaterialTrace trace = null, bool[] beforeTube = null) {
             CoreOf(tube, out double lo, out double hi, out double hueWidth);
             var outside = new bool[selected.Length];
+            // 芯から色相の向きだけで外れ、向きを分けずに測った幅には入る領域。
+            var offHue = new bool[selected.Length];
             // 幅の外で芯の上端より明るい、縁や点でない(AnchorArea 以上の)領域の、あとどれだけなだらかに接すれば戻すか(辺の数。ほかの領域は 0)。
             var needed = new double[selected.Length];
             var queue = new Queue<int>();
@@ -443,6 +446,7 @@ namespace Iroca {
                 if (core) {
                     TubeResidual(tube, L, _lab[r * 3 + 1], _lab[r * 3 + 2], out _, out tangential);
                     core = tangential <= hueWidth;
+                    offHue[r] = !core && tangential <= tube[0];
                 }
                 if (core) {
                     queue.Enqueue(r);
@@ -470,20 +474,70 @@ namespace Iroca {
                     needed[r] = SoftMergeContact * contact;
                 }
             }
-            while (queue.Count > 0) {
-                int r = queue.Dequeue();
-                for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
-                    int other = _neighbors[k];
-                    if (!outside[other] || selected[other] || _neighborSoft[k] < SoftEdgesMin) {
-                        continue;
-                    }
-                    needed[other] -= _neighborSoft[k];      // 選んだ領域は 1 度ずつ取り出すので、同じ組は 1 度だけ数える
-                    if (needed[other] <= 0.0) {
-                        selected[other] = true;
-                        queue.Enqueue(other);
-                        trace?.Enter(other, MaterialStage.KeepCore, MaterialReason.SoftJoined, _neighborSoft[k], 0.0);
+            do {
+                while (queue.Count > 0) {
+                    int r = queue.Dequeue();
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (!outside[other] || selected[other] || _neighborSoft[k] < SoftEdgesMin) {
+                            continue;
+                        }
+                        needed[other] -= _neighborSoft[k];      // 選んだ領域は 1 度ずつ取り出すので、同じ組は 1 度だけ数える
+                        if (needed[other] <= 0.0) {
+                            selected[other] = true;
+                            queue.Enqueue(other);
+                            trace?.Enter(other, MaterialStage.KeepCore, MaterialReason.SoftJoined, _neighborSoft[k], 0.0);
+                        }
                     }
                 }
+                KeepEnclosed(selected, offHue, queue, trace);
+            } while (queue.Count > 0);
+        }
+
+        // offHue の領域を、隣り合う続きごとに見て、続きの外と接する長さの過半が選んだ領域なら、その続きを選んで queue へ入れる。余白と透明な所は服の地ではないので、
+        // 接する長さに数えない(布の端の縁取りは、片側が余白)。選んだ領域は増えるだけなので、くり返しても、着く先は領域の番号に依らない。
+        private void KeepEnclosed(bool[] selected, bool[] offHue, Queue<int> queue, MaterialTrace trace) {
+            bool[] clear = _regions.Clear;
+            var reached = new bool[selected.Length];
+            var joined = new List<int>();
+            var enclosed = new List<(int Region, double Share)>();
+            for (int first = 1; first < selected.Length; first++) {
+                if (!offHue[first] || selected[first] || reached[first]) {
+                    continue;
+                }
+                joined.Clear();
+                joined.Add(first);
+                reached[first] = true;
+                double contact = 0.0, on = 0.0;
+                for (int i = 0; i < joined.Count; i++) {
+                    int r = joined[i];
+                    for (int k = _neighborStart[r]; k < _neighborStart[r + 1]; k++) {
+                        int other = _neighbors[k];
+                        if (offHue[other] && !selected[other]) {
+                            if (!reached[other]) {
+                                reached[other] = true;
+                                joined.Add(other);
+                            }
+                            continue;
+                        }
+                        if (!selected[other] && ((_background != null && _background[other]) || (clear != null && clear[other]))) {
+                            continue;
+                        }
+                        contact += _neighborContact[k];
+                        on += selected[other] ? _neighborContact[k] : 0.0;
+                    }
+                }
+                if (on > 0.0 && on >= RegionMap.MajorityShare * contact) {
+                    foreach (int r in joined) {
+                        enclosed.Add((r, on / contact));
+                    }
+                }
+            }
+            // 判定が済んでから、まとめて選ぶ(途中で選ぶと、後の続きの判定が見る順番で変わる)。
+            foreach ((int r, double share) in enclosed) {
+                selected[r] = true;
+                queue.Enqueue(r);
+                trace?.Enter(r, MaterialStage.KeepCore, MaterialReason.Enclosed, share, RegionMap.MajorityShare);
             }
         }
 
