@@ -263,11 +263,17 @@ namespace Iroca {
 
         private const float SplitHitHalf = 9f, SplitTagWidth = 96f, SplitTagHeight = 28f, SplitArrowHalf = 9f;
 
-        // 線の位置。画像の見えている幅の中の割合なので、拡大しても線はいつも画面の中にある。画素の境目にそろえる(切り抜きの端と合わせる)。
+        // 線の位置。split は画像全体の幅の中の割合なので、拡大・移動しても線は画像の同じ所に付いて動く。その所が枠の外にある間は、
+        // 線を見えている端で止める(見えているのは線の片側だけなので、絵は変わらず、線はつかめる)。画素の境目にそろえる(切り抜きの端と合わせる)。
         private float SplitX(Rect image) {
             SplitSpan(image, out float left, out float right);
-            return Mathf.Round(Mathf.Lerp(left, right, split) * _pixelsPerPoint) / _pixelsPerPoint;
+            float x = Mathf.Clamp(image.x + image.width * split, left, right);
+            return Mathf.Round(x * _pixelsPerPoint) / _pixelsPerPoint;
         }
+
+        /// <summary>画面の <paramref name="x"/> へ線を引いたときの割合。見えている幅の外は端にする。internal はテストが見るため。</summary>
+        internal static float SplitAt(Rect image, float visibleLeft, float visibleRight, float x) =>
+            Mathf.Clamp01((Mathf.Clamp(x, visibleLeft, visibleRight) - image.x) / Mathf.Max(1f, image.width));
 
         private void SplitSpan(Rect image, out float left, out float right) {
             left = Mathf.Max(image.x, 0f);
@@ -276,7 +282,9 @@ namespace Iroca {
 
         private Rect SplitTag(Rect image) {
             float top = Mathf.Max(image.y, 0f), bottom = Mathf.Min(image.yMax, _frameSize.y);
-            return new Rect(SplitX(image) - SplitTagWidth * 0.5f, (top + bottom - SplitTagHeight) * 0.5f, SplitTagWidth, SplitTagHeight);
+            // 線が枠の端にある間も、札は枠の中に残す。
+            float x = Mathf.Clamp(SplitX(image) - SplitTagWidth * 0.5f, 0f, Mathf.Max(0f, _frameSize.x - SplitTagWidth));
+            return new Rect(x, (top + bottom - SplitTagHeight) * 0.5f, SplitTagWidth, SplitTagHeight);
         }
 
         private Rect SplitHit(Rect image) => Rect.MinMaxRect(SplitX(image) - SplitHitHalf, Mathf.Max(image.y, 0f),
@@ -337,7 +345,7 @@ namespace Iroca {
                 case EventType.MouseDrag:
                     if (GUIUtility.hotControl == id) {
                         SplitSpan(image, out float left, out float right);
-                        split = Mathf.Clamp01((e.mousePosition.x - left) / (right - left));
+                        split = SplitAt(image, left, right, e.mousePosition.x);
                         _host.RequestPreviewRepaint();
                         e.Use();
                     }

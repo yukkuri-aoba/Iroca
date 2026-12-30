@@ -281,6 +281,17 @@ namespace Iroca.EditorTests {
             Assert.AreEqual(expected, PreviewView.SplitTakesPress(onTag, onLine, picking, painting));
         }
 
+        // 線は画像の中の割合で覚える。同じ画像の点を指せば、拡大して画像が枠より大きくなっても同じ値になる。
+        [Test]
+        public void SplitLine_IsAFractionOfTheWholeImage() {
+            var fitted = new Rect(100f, 0f, 400f, 400f);
+            var zoomed = new Rect(-300f, -200f, 1600f, 1600f);
+            Assert.AreEqual(0.25f, PreviewView.SplitAt(fitted, 100f, 500f, 200f), 1e-5f);
+            Assert.AreEqual(0.25f, PreviewView.SplitAt(zoomed, 0f, 600f, 100f), 1e-5f);
+            // 見えている幅の外へは引けない。
+            Assert.AreEqual(300f / 1600f, PreviewView.SplitAt(zoomed, 0f, 600f, -50f), 1e-5f);
+        }
+
         // Mac の Control+クリック(右クリック)では塗らない。Windows・Linux の Ctrl は今までどおり塗る。
         [Test]
         public void ControlClickOnMac_DoesNotPaint() {
