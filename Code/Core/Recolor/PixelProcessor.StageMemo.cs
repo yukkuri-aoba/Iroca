@@ -25,9 +25,9 @@ namespace Iroca {
         /// 処理の間はいつも 1 つある(<see cref="ZoneState.Memo"/>)。判定の段はここへ書き、塗りの段はここから読む。
         /// <list type="bullet">
         /// <item>判定(塗り先を読まない): 無彩の固めとデコンタミの後の強さ、デコンタミの縁の並び、基準色と領域 L(<see cref="StatsAnalysis"/>)、
-        ///   混色帯の並びと範囲、無彩のフチ消しの並び、操作中の領域ごとの印と写し(<see cref="SampledPaint"/>)。</item>
+        ///   混色帯の並びと範囲、無彩のフチ消しと塗り足しの並び、操作中の領域ごとの印と写し(<see cref="SampledPaint"/>)。</item>
         /// <item>塗り(塗り先で決まる最後の式): デコンタミの縁の色、成分の地図(色だけの手が続くときは畳んで持つ。<see cref="RegRef"/>)と含めるの適用、
-        ///   再着色のパラメータ、混色帯の塗り、合成、フチ消しの塗り。</item>
+        ///   再着色のパラメータ、混色帯の塗り、合成、フチ消しと塗り足しの塗り。</item>
         /// </list>
         /// 選択キャッシュの項目があるゾーン(復元したか、計算し直して保存した)では、終わった控えをその項目に添えて持つ(寿命は選択と同じ。
         /// <see cref="SelectionCache.Attachment"/>)。次の手で鍵(<see cref="BuildStageMemoKey"/>・含めるマスク・上のゾーンの控え)が
@@ -53,7 +53,7 @@ namespace Iroca {
 
             /// <summary>
             /// マスクに依らない判定(<see cref="Strength"/>・<see cref="Stats"/>・<see cref="RegRef"/>・<see cref="Paint"/>)が、前の手の控えのもの。<see cref="Ready"/> が偽でも
-            /// これが真なら、混色帯とフチ消しの判定だけを回す(除外・含めるマスクだけが変わった手。<see cref="TakeStats"/>)。
+            /// これが真なら、混色帯・フチ消し・塗り足しの判定だけを回す(除外・含めるマスクだけが変わった手。<see cref="TakeStats"/>)。
             /// </summary>
             internal bool StatsReady;
 
@@ -65,6 +65,7 @@ namespace Iroca {
             internal int MixMinX, MixMinY, MixMaxX, MixMaxY; // 混色帯が書いた範囲
             internal PaintList<int> MixRows;              // Mix は行の順・行の中は左から順で、行 MixMinY + r は [r] 番目から [r + 1] 番目の手前まで(混色帯が走らなければ null)
             internal PaintList<EdgePaint> Fringe;         // 無彩のフチ消し(走らなければ null)
+            internal PaintList<PaddingRun> Padding;       // 塗り足し(台紙を塗らずに残した絵だけ。ほかは null)
             internal SampledPaint Paint;                  // 操作中に元の解像度の地図から引いた領域ごとの印(それ以外の道・まだ引いていないなら null)
 
             /// <summary>
@@ -125,7 +126,7 @@ namespace Iroca {
             /// <summary>中身が持つヒープの外のバイト数(計測用)。</summary>
             internal override long Bytes =>
                 (Strength != null ? Strength.Bytes : 0) + (Decontam?.Bytes ?? 0) + (Mix?.Bytes ?? 0) + (MixRows?.Bytes ?? 0) + (Fringe?.Bytes ?? 0) + (Paint?.Bytes ?? 0)
-                + (RegRef?.Bytes ?? 0);
+                + (RegRef?.Bytes ?? 0) + (Padding?.Bytes ?? 0);
 
             internal override void Release() {
                 if (Interlocked.Exchange(ref _released, 1) != 0) {
@@ -136,6 +137,7 @@ namespace Iroca {
                 Mix?.Release();
                 MixRows?.Release();
                 Fringe?.Release();
+                Padding?.Release();
                 Paint?.Release();
                 RegRef?.Release();
                 _include?.Release();
@@ -146,6 +148,7 @@ namespace Iroca {
                 Mix = null;
                 MixRows = null;
                 Fringe = null;
+                Padding = null;
                 Paint = null;
                 RegRef = null;
             }

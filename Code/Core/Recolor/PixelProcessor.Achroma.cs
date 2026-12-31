@@ -260,6 +260,8 @@ namespace Iroca {
         /// paint: 新しい選択の色移りの升。升の画素(混色の画素を除く)は、強さの大小に依らず、領域が選ばれていれば強さ 1・いなければ 0 とみなす(強さ 0 =
         /// 除外・範囲外は 0 のまま)。included(null 可)を渡すと、含めた画素も選ばれた扱いにする。判定は <see cref="MarkComponentRow"/>。
         /// refFromCore: 地色の基準を、強さが芯(AnchorStrengthMin 以上)の画素だけで数える(芯が 1 つも無い成分は全画素)。
+        /// 塗らずに残した台紙(<see cref="PaintPixels.IsSheet"/>)に載った部品は、まとめて 1 つの成分にする(台紙の画素は基準には数えない)。部品ごとに基準を
+        /// 決めると、元が同じ灰色の部品が、部品ごとに違う明るさになる。
         /// 地図の値は、基準と、同じ成分の白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)の組の番号(<see cref="ComponentRef"/>)。
         /// 作業配列は <see cref="ComponentMapBytes"/> だけ借りる。
         /// preMap: 含めるマスクを足す前の強さで作った、この関数の地図
@@ -323,10 +325,10 @@ namespace Iroca {
                 // 依存せず、ヒストグラムは整数加算なので集計順にも依存しない = 出力ビット不変。
 
                 // 強さ・原本・帯の表を読むのは、印を付ける 1 回だけ(run の列挙は 2 回回るが、印だけを読む)。
-                marks = (ulong*)s_bytePool.Rent(checked(words * bh * sizeof(ulong)));
-                ulong* marksL = marks;
+                marks = (ulong*)s_bytePool.Rent(checked(words * bh * (paint.HasSheet ? 2 : 1) * sizeof(ulong)));
+                ulong* marksL = marks, onSheet = paint.HasSheet ? marks + (long)words * bh : null;
                 RowLoop.For(0, bh, bboxPo, ly =>
-                    MarkComponentRow(px, strength, thr, paint, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words));
+                    MarkComponentRow(px, strength, thr, paint, included, (ly + minY) * w + minX, bw, marksL + (long)ly * words, onSheet == null ? null : onSheet + (long)ly * words));
 
                 // run = 行の中で印が並ぶ区間(手順は RunLabeler)。
                 runs = RunLabeler.Label(bh, (ly, rx0, rx1) => {
@@ -350,6 +352,9 @@ namespace Iroca {
                 // 成分番号。番号の付き方は出力に影響しない(成分ごとの値を配るだけ)。
                 comp = s_intPool.Rent(R);
                 int compCount = RunLabeler.NumberComponents(runs, comp);
+                if (onSheet != null) {
+                    compCount = JoinOnSheet(runs, comp, compCount, onSheet, words);
+                }
 
                 // run を成分ごとに並べ(計数ソート)、成分ごとに並列でヒストグラムを取って代表 L を出す。
                 // ヒストグラムは整数加算なので、run を辿る順序に依存しない(旧: 全画素の逐次ループ)。
@@ -495,24 +500,58 @@ namespace Iroca {
         // 1 行(先頭の画素が row、幅 bw)の、成分に数える画素に印を付ける。
         // 色移りの升の画素は、領域が選ばれているか(included を渡したら、含めた画素も)だけで決める。それ以外は強さが thr を超える画素。
         // どちらも強さ 0 と、不透明でない画素は数えない。書くのは自分の行の語だけなので、行を回す順・本数に依らない。
+        // 塗らずに残した台紙は、塗らないが数える(部品どうしをつなぐ)。onSheet には、そのうち台紙の画素の印を書く(台紙の無い絵では null)。
         private static void MarkComponentRow(Color32* px, float* strength, float thr, in PaintPixels paint, bool* included, int row, int bw,
-            ulong* marks) {
-            bool hasTint = paint.Active;
+            ulong* marks, ulong* onSheet) {
+            bool hasTint = paint.Active, hasSheet = onSheet != null;
             for (int x0 = 0; x0 < bw; x0 += 64) {
                 int end = Math.Min(bw, x0 + 64);
-                ulong bits = 0;
+                ulong bits = 0, sheetBits = 0;
                 for (int lx = x0; lx < end; lx++) {
                     int i = row + lx;
                     float s = strength[i];
-                    if (!(s > 0f) || px[i].a < OpaqueAlphaMin) {
+                    bool sheet = hasSheet && paint.IsSheet(i);
+                    if ((!(s > 0f) && !sheet) || px[i].a < OpaqueAlphaMin) {
                         continue;
                     }
-                    bool on = hasTint && paint.IsPlainTint(i) ? paint.SelectedAt(i) || (included != null && included[i]) : s > thr;
+                    bool on = sheet || (hasTint && paint.IsPlainTint(i) ? paint.SelectedAt(i) || (included != null && included[i]) : s > thr);
                     if (on) {
                         bits |= 1UL << (lx - x0);
+                        sheetBits |= sheet ? 1UL << (lx - x0) : 0;
                     }
                 }
                 marks[x0 >> 6] = bits;
+                if (hasSheet) {
+                    onSheet[x0 >> 6] = sheetBits;
+                }
+            }
+        }
+
+        // 台紙の画素(印 onSheet。1 行 = words 語)のある成分を、まとめて 1 つ(番号 0)にし、残りを 1 から詰める。comp は run ごとの成分の番号で、書き換える。戻り値は成分の数。
+        private static int JoinOnSheet(in RunLabels runs, int* comp, int compCount, ulong* onSheet, int words) {
+            int* to = s_intPool.Rent(compCount);
+            try {
+                new Span<int>(to, compCount).Fill(1);
+                bool any = false;
+                for (int r = 0; r < runs.Count; r++) {
+                    if (to[comp[r]] != 0 && NextMark(onSheet + (long)runs.Y[r] * words, words, runs.X0[r], 0UL) <= runs.X1[r]) {
+                        to[comp[r]] = 0;
+                        any = true;
+                    }
+                }
+                if (!any) {
+                    return compCount;
+                }
+                int count = 1;
+                for (int c = 0; c < compCount; c++) {
+                    to[c] = to[c] == 0 ? 0 : count++;
+                }
+                for (int r = 0; r < runs.Count; r++) {
+                    comp[r] = to[comp[r]];
+                }
+                return count;
+            } finally {
+                s_intPool.Return(to);
             }
         }
 
@@ -631,14 +670,15 @@ namespace Iroca {
 
             /// <summary>
             /// 並びの [from, to) の run の画素を into へ数え足す。preOnly なら、含める前から地図に値があった画素だけ。
-            /// 選んだ素材と同じ色の余白(<see cref="PaintPixels.IsUncounted"/>)は、all でなければ数えない(余白だけの成分は、呼ぶ側が all で数え直す)。
+            /// 選んだ素材と同じ色の余白(<see cref="PaintPixels.IsUncounted"/>)と、塗らずに残した台紙は、all でなければ数えない(余白だけの成分は、呼ぶ側が all で数え直す)。
+            /// 台紙は、preOnly なら all でも数えない(台紙に載っているのが、足した部品だけの成分は、足した部品の画素で数える)。
             /// </summary>
             public void Count(int from, int to, bool preOnly, ComponentCounts into, bool all = false) {
                 Color32* px = Px;
                 float* strength = Strength;
                 int* index = Index, binOf = BinOf;
                 PaintPixels paint = Paint;
-                bool hasTint = paint.Active, skip = paint.HasUncounted && !all;
+                bool hasTint = paint.Active, skip = paint.HasUncounted && !all, skipSheet = paint.HasSheet && (!all || preOnly);
                 int total = 0;
                 fixed (int* core = into.Core, inBand = into.Band, rest = into.Rest) {
                     for (int q = from; q < to; q++) {
@@ -646,7 +686,7 @@ namespace Iroca {
                         int row = (Y[r] + MinY) * W + MinX;
                         int end = row + X1[r];
                         for (int i = row + X0[r]; i <= end; i++) {
-                            if (skip && paint.IsUncounted(i)) {
+                            if ((skip && paint.IsUncounted(i)) || (skipSheet && paint.IsSheet(i))) {
                                 continue;
                             }
                             if (preOnly) {

@@ -39,6 +39,8 @@ namespace Iroca {
         ExtraMaterial = 16,
         /// <summary>平らに塗られた同じ色の部品の扱いを、広い方にそろえる(<see cref="MaterialMap.AgreeOnFlatColors"/>)。</summary>
         FlatColor = 17,
+        /// <summary>押した布と同じ色の台紙を外す(<see cref="RegionMap.Sheet"/>。広げる前では、いちばん最後に走る)。</summary>
+        Sheet = 18,
     }
 
     /// <summary>判定の理由の種類。量(Value)としきい(Limit)の意味はそれぞれのコメントに書く。</summary>
@@ -134,6 +136,8 @@ namespace Iroca {
         ToleranceZero = 49,
         /// <summary>つまみで足す素材の領域なので、管で外れていても選んだ。Value = 領域の素材の番号・Limit は無い。</summary>
         ExtraMaterial = 50,
+        /// <summary>台紙か、台紙の側に付く所(見分けの付かない所・塗らない部品のぼけ)なので外した。量・しきいは無い。</summary>
+        SheetSkipped = 51,
     }
 
     /// <summary>画素の強さを決めた式(<see cref="PixelProcessor.MaterialStrengthRows"/>)。番号は記録の中でだけ使う(保存しない)。</summary>

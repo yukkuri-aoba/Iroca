@@ -19,6 +19,8 @@ namespace Iroca
         public int WidthMax;
         /// <summary>これより画素の少ない塊は領域にせず、縁や点として周りの領域へ割り当てる。</summary>
         public int MinArea;
+        /// <summary>台紙(<see cref="RegionMap.Sheet"/>)を、色が続いていても、ほかの塊と 1 つの領域にしない。</summary>
+        public bool ApartSheet;
 
         public static RegionMapSettings Default => new RegionMapSettings
         {
@@ -75,7 +77,7 @@ namespace Iroca
     /// そうでなければ色の近い隣へ割り当てる。
     /// 中身はヒープの外に持つので、使い終わったら <see cref="Dispose"/> する。
     /// </summary>
-    internal sealed unsafe class RegionMap : IDisposable
+    internal sealed unsafe partial class RegionMap : IDisposable
     {
         internal const int DefaultStepMax = 12;
         internal const int DefaultSoftStepMax = 12;
@@ -508,21 +510,27 @@ namespace Iroca
                 using (var scratch = new WorkScratch())
                 {
                     int flatCount = LabelFlat(px, w, h, map.Labels, scratch);
+                    if (settings.ApartSheet) {
+                        flatCount = CloseOutlines(px, w, h, map.Labels, flatCount);
+                    }
                     map.FlatCount = flatCount;
                     map.PhaseMs[0] = sw.ElapsedMilliseconds;
                     sw.Restart();
 
                     int* parent = scratch.Int(Math.Max(1, flatCount), clear: false);
                     int* area = scratch.Int(Math.Max(1, flatCount), clear: true);
-                    int* background = MergeFlat(px, w, h, map.Labels, flatCount, parent, area, out bool* clear, settings, map.StepHistogram, scratch);
+                    FlatMarks marks = MergeFlat(px, w, h, map.Labels, flatCount, parent, area, settings, map.StepHistogram, scratch);
                     map.PhaseMs[1] = sw.ElapsedMilliseconds;
                     sw.Restart();
 
-                    map.AssignSmall(px, parent, area, flatCount, settings.MinArea, background, clear, scratch);
+                    map.AssignSmall(px, parent, area, flatCount, settings.MinArea, marks, scratch);
                     map.PhaseMs[2] = sw.ElapsedMilliseconds;
                     sw.Restart();
                 }
                 map.BuildTables(px, settings.SoftStepMax);
+                if (map.PlainPixels != null) {
+                    map.MeasureSheetContact(px);
+                }
                 map.PhaseMs[3] = sw.ElapsedMilliseconds;
                 return map;
             }
@@ -675,16 +683,26 @@ namespace Iroca
             return next;
         }
 
-        // 同じ色の塊を、差の小さい辺から順につなぐ。つないだ先の色の幅が上限を超える辺は使わない。戻り値は背景の面に入る塊の印(BackgroundFlats)。
-        private static int* MergeFlat(Color32* px, int w, int h, int* labels, int flatCount,
-            int* parent, int* area, out bool* clear, in RegionMapSettings s, long[] hist, WorkScratch scratch)
+        // 同じ色の塊ごとの印(塊の番号で引く)。
+        private struct FlatMarks {
+            public bool* Clear;         // 透明な画素の塊か
+            public int* Background;     // 背景の面(BackgroundFlats)。無ければ null
+            public int* Sheet;          // 台紙(SheetFlats)。無ければ null
+            public int[] SheetTones;
+            public bool ApartSheet;     // 台紙を、ほかの塊とつながないか
+            public List<(int flat, int area)> Wide;     // 広くて平らな 1 色の塊と、その画素の数
+            public List<(int flat, int area)> Crisp;    // そのうち、くっきり塗り分けた面(KeepCrisp)。ApartSheet で台紙があるときだけ。ほかは null
+        }
+
+        // 同じ色の塊を、差の小さい辺から順につなぐ。つないだ先の色の幅が上限を超える辺は使わない。戻り値は塊の印。
+        private static FlatMarks MergeFlat(Color32* px, int w, int h, int* labels, int flatCount,
+            int* parent, int* area, in RegionMapSettings s, long[] hist, WorkScratch scratch)
         {
             int len = w * h;
             int stepMax = Math.Min(s.StepMax, 255);
             int* boxMin = scratch.Int(Math.Max(1, flatCount), clear: false);
             int* boxMax = scratch.Int(Math.Max(1, flatCount), clear: false);
-            clear = scratch.Bool(Math.Max(1, flatCount), clear: false);
-            bool* isClear = clear;
+            bool* isClear = scratch.Bool(Math.Max(1, flatCount), clear: false);
             for (int k = 0; k < flatCount; k++) parent[k] = k;
             // 1 回目の走査(塊の面積・色の範囲・隣の差の分布)と 2 回目(差の小さい順に並べる辺の書き出し)を、行の帯ごとに並列に回す。
             // 辺の並びは、差ごとに「画素の走査順」で決まる(つなぐ順が結果に効く)ので、帯ごとの辺の数を先に数え、帯の置き場を
@@ -745,10 +763,9 @@ namespace Iroca
                 total += hist[d];
             }
             offset[stepMax + 1] = total;
-            if (total == 0) return BackgroundFlats(labels, w, h, flatCount, null, 0, boxMin, area, scratch);
             if (total > int.MaxValue / 2)
                 throw new InvalidOperationException($"edges too many: {total}");
-            int* ends = scratch.Int((int)total * 2, clear: false);
+            int* ends = total > 0 ? scratch.Int((int)total * 2, clear: false) : null;
             // 帯 b の差 d の最初の置き場所 = 差 d の置き場所 + 前の帯の差 d の辺の数の合計。
             var blockFill = new long[blocks][];
             var running = (long[])offset.Clone();
@@ -771,7 +788,7 @@ namespace Iroca
                         if (x + 1 < w && labels[i + 1] >= 0 && labels[i + 1] != a)
                         {
                             int d = ColorStep(px[i], px[i + 1]);
-                            if (d <= stepMax)
+                            if (d > 0 && d <= stepMax)     // 差 0 は、台紙を切れ目で分けた所(CloseOutlines)
                             {
                                 long at = fill[d]++ * 2;
                                 ends[at] = a;
@@ -781,7 +798,7 @@ namespace Iroca
                         if (y + 1 < h && labels[i + w] >= 0 && labels[i + w] != a)
                         {
                             int d = ColorStep(px[i], px[i + w]);
-                            if (d <= stepMax)
+                            if (d > 0 && d <= stepMax)
                             {
                                 long at = fill[d]++ * 2;
                                 ends[at] = a;
@@ -793,14 +810,24 @@ namespace Iroca
             });
 
             // 辺は差の小さい順に並んでいるので、差 BackgroundStep(= 1)の辺は先頭にまとまっている。
-            int* background = BackgroundFlats(labels, w, h, flatCount, ends, stepMax >= BackgroundStep ? hist[BackgroundStep] : 0, boxMin, area, scratch);
+            long unseen = stepMax >= BackgroundStep ? hist[BackgroundStep] : 0;
+            int* background = BackgroundFlats(labels, w, h, flatCount, ends, unseen, boxMin, area, scratch);
+            var marks = new FlatMarks { Clear = isClear, Background = background, ApartSheet = s.ApartSheet, Wide = WideFlats(area, isClear, flatCount) };
+            marks.Sheet = SheetFlats(labels, w, h, flatCount, boxMin, marks.Wide, scratch, out marks.SheetTones);
+            int* sheet = s.ApartSheet ? marks.Sheet : null;
+            if (sheet != null) {
+                marks.Crisp = KeepCrisp(px, labels, w, h, flatCount, marks.Wide, boxMin, marks.SheetTones, scratch);
+                if (marks.SheetTones.Length > 1) {
+                    AddToneEdges(labels, w, h, flatCount, boxMin, sheet, marks.SheetTones, scratch);
+                }
+            }
             int widthMax = s.WidthMax;
-            // 背景の面は、色が近くても、ほかの塊とつながない(白い布の裾が余白と 1 つの領域になると、余白と一緒に選択から外れる)。
+            // 背景の面は、色が近くても、ほかの塊とつながない(白い布の裾が余白と 1 つの領域になると、余白と一緒に選択から外れる)。台紙を分けるときは、台紙も。
             // 透明な所は、見える所とつながない(Clear)。つなぐのは 1 本ずつなので、表を引くのは先に並列で済ませ、またぐ辺に印(端の番号 −1)を付けておく。
             RowLoop.For(0, (int)((total + FlatChunk - 1) / FlatChunk), po, c => {
                 for (long e = (long)c * FlatChunk, end = Math.Min(total, e + FlatChunk); e < end; e++) {
                     int a = ends[e * 2], b = ends[e * 2 + 1];
-                    if (isClear[a] != isClear[b] || (background != null && background[a] != background[b])) {
+                    if (isClear[a] != isClear[b] || (background != null && background[a] != background[b]) || (sheet != null && sheet[a] != sheet[b])) {
                         ends[e * 2] = -1;
                     }
                 }
@@ -826,12 +853,14 @@ namespace Iroca
                 boxMin[ra] = rMin | (gMin << 8) | (bMin << 16);
                 boxMax[ra] = rMax | (gMax << 8) | (bMax << 16);
             }
-            return background;
+            return marks;
         }
 
         // 塊に領域の番号を付ける。小さな塊の画素は、混色なら被覆率の高い側へ、そうでなければ色の近い隣へ割り当てる。
-        private void AssignSmall(Color32* px, int* parent, int* area, int flatCount, int minArea, int* background, bool* clear, WorkScratch scratch)
+        private void AssignSmall(Color32* px, int* parent, int* area, int flatCount, int minArea, in FlatMarks marks, WorkScratch scratch)
         {
+            int* background = marks.Background;
+            bool* clear = marks.Clear;
             const int Pending = -2, InFrontier = -3;
             int w = Width, h = Height;
             int* labels = Labels;
@@ -863,6 +892,7 @@ namespace Iroca
             // 根でない塊も、根と同じ番号を表に持たせる(画素ごとの付け替えは表を読むだけにして、並列に回す)。
             for (int k = 0; k < flatCount; k++)
                 regionOf[k] = regionOf[Find(parent, k)];
+            MarkSheet(marks, regionOf, flatCount, regions);
             int rowsPerBlock = Math.Max(8, (h + 127) / 128);
             int blocks = (h + rowsPerBlock - 1) / rowsPerBlock;
             var smallOf = new int[blocks];
@@ -1011,10 +1041,12 @@ namespace Iroca
             Background = Grown(Background, regions + 1);
             BackgroundFace = Grown(BackgroundFace, regions + 1);
             Clear = Grown(Clear, regions + 1);
+            Sheet = Grown(Sheet, regions + 1);
+            PlainPixels = Grown(PlainPixels, regions + 1);
         }
 
-        // 領域の印を、後から増えた領域の分まで伸ばす(増えた分は偽。null は null のまま)。
-        private static bool[] Grown(bool[] marks, int length) {
+        // 領域ごとの表を、後から増えた領域の分まで伸ばす(増えた分は偽・0。null は null のまま)。
+        private static T[] Grown<T>(T[] marks, int length) {
             if (marks != null && marks.Length < length) {
                 Array.Resize(ref marks, length);
             }
