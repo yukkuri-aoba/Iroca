@@ -40,6 +40,16 @@
 
 <p>黒は明度の情報がほとんどなく、模様保持の効果が出にくくなります。模様保持を 0〜0.3 にします。保護したい部分は先に「ここは塗らない」か除外マスクで囲っておきます。</p>
 
+<h3 id="trouble-duplicate-assembly">いろかを入れたらコンパイルが止まり、VRChat SDK も動かない</h3>
+
+<p>Console に <code>com.yukkuri-aoba.iroca</code> や <code>Iroca.…</code> の名前で「Assembly with name '…' already exists」と出るときは、<code>Assets</code> の下にいろかのコードが残っていて（GitHub のソースを手で入れた場合など）、パッケージのいろかとぶつかっています。次の順で直します。</p>
+
+<ol>
+  <li>Unity を閉じ、プロジェクトをバックアップします</li>
+  <li><code>Assets/Iroca</code> の中の <code>Editor</code> と <code>Runtime</code> を、<code>Editor.meta</code> と <code>Runtime.meta</code> も含めて削除します。<code>Assets/Iroca</code> ごとは削除しないでください（<code>Presets</code>・<code>Recipes</code>・<code>Exports</code> はあなたが作ったデータです）</li>
+  <li>VCC か ALCOM で、このプロジェクトからいろかを一度外して、追加し直します。外して追加し直さないと、「Iroca Recolor」とレシピが Missing のままになることがあります</li>
+</ol>
+
 <h3 id="trouble-upload-blocked">「いろか: アップロードを止めました」と出る</h3>
 
 <p>NDMF が入っていない、または対応していないバージョンなので、「Iroca Recolor」の付いたアバターを色替えできません。色替えされないまま上がらないよう、いろかがアップロードを止めています。メッセージにある直し方（NDMF を追加する・NDMF を新しくする・いろかを新しくする）に従ってから、アップロードし直してください。色替えせずに上げたいときは、アバターから「Iroca Recolor」を外します（→「<a href="#nondestructive" class="xref">アバターに反映（NDMF）</a>」）。</p>
