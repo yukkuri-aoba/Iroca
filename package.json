@@ -19,6 +19,10 @@
   ],
   "dependencies": {},
   "vpmDependencies": {},
+  "legacyFolders": {
+    "Assets\\Iroca\\Editor": "",
+    "Assets\\Iroca\\Runtime": ""
+  },
   "url": "https://github.com/yukkuri-aoba/Iroca/releases/download/v0.4.0/com.yukkuri-aoba.iroca-0.4.0.zip",
   "changelogUrl": "https://github.com/yukkuri-aoba/Iroca/blob/main/CHANGELOG.md",
   "documentationUrl": "https://github.com/yukkuri-aoba/Iroca/blob/main/README.md",
