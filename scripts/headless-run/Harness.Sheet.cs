@@ -108,6 +108,7 @@ namespace Iroca {
                 }
             }
             CheckGapInOutline(check);
+            CheckClothInsideLine(check);
             CheckFaintOnSheet(check);
             CheckBlurOnSheet(check);
             CheckSheetTurned(check);
@@ -124,6 +125,57 @@ namespace Iroca {
             CheckSheetToneInCloth(check);
             CheckSkinBetweenOtherParts(check, wide: true);
             CheckSkinBetweenOtherParts(check, wide: false);
+        }
+
+        // 白い台紙の上の、淡い線で囲んで描いた白い束。束の中は台紙とちょうど同じ白で、下へ行くほど灰色になる。線には小さな切れ目があり、中は外の台紙とつながっている。
+        // 人は線をつないで見るので、束の中は塗る。線の太さ・濃さ・傾き・切れ目の長さを振る。同じ絵にある、輪になっていないひもの横と、ひもの輪の中は、台紙なので塗らない。
+        private static void CheckClothInsideLine(Action<bool, string> check) {
+            const int N = 1024, Sheet = 255;
+            Color32[] Draw(float thick, int depth, int gap, float angle) {
+                float cos = Mathf.Cos(angle * Mathf.Deg2Rad), sin = Mathf.Sin(angle * Mathf.Deg2Rad);
+                return Enumerable.Range(0, N * N).Select(i => {
+                    int x = i % N, y = i / N, grain = (x * 7 + y * 13) % 5;
+                    float u = (x - 300) * cos + (y - 420) * sin, v = (y - 420) * cos - (x - 300) * sin, edge = Math.Min(70f - Math.Abs(u), 260f - Math.Abs(v));
+                    float value = Sheet;
+                    if (edge >= 0f) {
+                        float gray = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((v + 20f) / 220f)) * 110f;
+                        bool open = u < 0f && Math.Abs(v + 120f) < gap * 0.5f && edge < thick;
+                        value = Sheet - (edge < thick && !open ? Math.Max(gray, depth + grain) : gray);
+                    } else if (x >= 560 && x < 940 && y >= 120 && y < 620) {
+                        value = 246 - 34f * (0.5f + 0.5f * Mathf.Sin((x + 30f * Mathf.Sin(y / 70f)) / 26f)) - grain;
+                    } else if (Ring(x, y, 250f, 880f, 60f) < 2.5f || (Ring(x, y, 720f, 840f, 90f) < 2.5f && y < 850)) {
+                        value = 224 - grain;
+                    }
+                    byte tone = (byte)Mathf.RoundToInt(value);
+                    return new Color32(tone, tone, tone, 255);
+                }).ToArray();
+            }
+            float Ring(int x, int y, float cx, float cy, float radius) => Math.Abs(Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - radius);
+            foreach ((float thick, int depth, int gap, float angle) in new[] { (2f, 20, 1, 0f), (3f, 8, 2, 20f), (6f, 20, 2, 0f), (6f, 20, 2, 35f), (6f, 60, 6, 45f), (7f, 14, 4, 70f), (5f, 20, 0, 15f) }) {
+                Color32[] art = Draw(thick, depth, gap, angle), painted = PaintByMaterial(art, N, N, PressAt(art, N, N, 700, 300));
+                float cos = Mathf.Cos(angle * Mathf.Deg2Rad), sin = Mathf.Sin(angle * Mathf.Deg2Rad);
+                int inside = 0, left = 0, sheet = 0;
+                for (int i = 0; i < art.Length; i++) {
+                    int x = i % N, y = i / N;
+                    float u = (x - 300) * cos + (y - 420) * sin, v = (y - 420) * cos - (x - 300) * sin, edge = Math.Min(70f - Math.Abs(u), 260f - Math.Abs(v));
+                    bool same = painted[i].Equals(art[i]);
+                    if (edge > thick + 1f && v < 0f) {
+                        inside++;
+                        left += same ? 1 : 0;
+                    } else if (edge < -12f && !(x >= 548 && x < 952 && y >= 108 && y < 632) && Ring(x, y, 250f, 880f, 60f) > 15f && Ring(x, y, 720f, 840f, 90f) > 15f) {
+                        sheet += same ? 0 : 1;
+                    }
+                }
+                check(left <= inside / 200 && sheet == 0, $"淡い線で囲まれた、台紙と同じ白の束(線の太さ {thick}・濃さ {depth}・切れ目 {gap}・傾き {angle} 度): 束の中は塗り、台紙とひもの輪の中は塗らない(塗り残し {left} / {inside}・変わった台紙 {sheet})");
+            }
+            // 左右・上下に反転しても、同じ所を塗る。
+            Color32[] source = Draw(6f, 20, 2, 35f), plain = PaintByMaterial(source, N, N, PressAt(source, N, N, 700, 300));
+            foreach ((bool acrossX, bool acrossY) in new[] { (true, false), (false, true), (true, true) }) {
+                int To(int i) => (acrossY ? N - 1 - i / N : i / N) * N + (acrossX ? N - 1 - i % N : i % N);
+                Color32[] turned = Enumerable.Range(0, N * N).Select(i => source[To(i)]).ToArray(), result = PaintByMaterial(turned, N, N, PressAt(turned, N, N, acrossX ? N - 1 - 700 : 700, acrossY ? N - 1 - 300 : 300));
+                int differ = Enumerable.Range(0, N * N).Count(i => !result[i].Equals(plain[To(i)]));
+                check(differ == 0, $"淡い線で囲まれた束: 絵を反転しても同じ所を塗る(左右 {acrossX}・上下 {acrossY}・違う画素 {differ})");
+            }
         }
 
         // 白い台紙の上の、織り目のある白い布(押す)と、同じ色合いの脚。脚の輪郭には陰が付いているが、上の辺の真ん中(open 画素)だけは輪郭が無く、台紙とちょうど同じ色の中身が、そのまま台紙へ続いている。

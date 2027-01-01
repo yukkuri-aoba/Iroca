@@ -13,6 +13,12 @@ namespace Iroca {
     internal unsafe delegate int RowRunScanner(int row, int* x0, int* x1);
 
     /// <summary>
+    /// 行 <paramref name="row"/> の run(左端 <paramref name="above"/>)と、その次の行の run(左端 <paramref name="below"/>)を結んでよいか。
+    /// 種類の違う run を一度に列挙するときに渡す。別々のスレッドから呼ばれる。
+    /// </summary>
+    internal delegate bool RunJoin(int row, int above, int below);
+
+    /// <summary>
     /// <see cref="RunLabeler"/> の結果: 行ごとの run と、その連結成分(4 近傍)。配列はプールから借りているので、使い終えたら
     /// Dispose で返す(run が 1 つも無ければ何も借りていない)。
     /// </summary>
@@ -53,9 +59,10 @@ namespace Iroca {
     internal static unsafe class RunLabeler {
         /// <summary>
         /// <paramref name="rows"/> 行の run を列挙して(行並列)、連結成分にまとめる。<paramref name="withRows"/> なら run の行
-        /// (<see cref="RunLabels.Y"/>)も作る。取り消されたら、借りた配列を返して OperationCanceledException。
+        /// (<see cref="RunLabels.Y"/>)も作る。<paramref name="joins"/> を渡すと、x の範囲が重なっても、結んでよいと答えた組だけを結ぶ。
+        /// 取り消されたら、借りた配列を返して OperationCanceledException。
         /// </summary>
-        public static RunLabels Label(int rows, RowRunScanner scan, ParallelOptions po, CancellationToken ct, bool withRows = false) {
+        public static RunLabels Label(int rows, RowRunScanner scan, ParallelOptions po, CancellationToken ct, bool withRows = false, RunJoin joins = null) {
             var runs = new RunLabels { RowStart = new int[rows + 1] };
             int[] rowStart = runs.RowStart;
             Parallel.For(0, rows, po, r => rowStart[r + 1] = scan(r, null, null));
@@ -90,17 +97,17 @@ namespace Iroca {
                     for (int k = 0; k < count; k++) {
                         parent[k] = k;
                     }
-                    LinkRows(rowStart, x0, x1, parent, 0, rows - 1, ct);
+                    LinkRows(rowStart, x0, x1, parent, 0, rows - 1, joins, ct);
                 } else {
                     Parallel.For(0, bands, po, b => {
                         int first = BandStart(rows, bands, b), end = BandStart(rows, bands, b + 1);
                         for (int k = rowStart[first]; k < rowStart[end]; k++) {
                             parent[k] = k;
                         }
-                        LinkRows(rowStart, x0, x1, parent, first, end - 1, ct);
+                        LinkRows(rowStart, x0, x1, parent, first, end - 1, joins, ct);
                     });
                     for (int b = 1; b < bands; b++) {
-                        LinkRowPair(rowStart, x0, x1, parent, BandStart(rows, bands, b) - 1);
+                        LinkRowPair(rowStart, x0, x1, parent, BandStart(rows, bands, b) - 1, joins);
                     }
                 }
                 // 根を確定させる。親はいつも自分以下の番号(小さい方を親にし、経路の短縮も親を小さくするだけ)なので、番号の小さい順に
@@ -167,21 +174,21 @@ namespace Iroca {
         private static int BandStart(int rows, int bands, int b) => (int)((long)rows * b / bands);
 
         // 行 firstRow..lastRow の中で、隣り合う 2 行の run を結ぶ。
-        private static void LinkRows(int[] rowStart, int* x0, int* x1, int* parent, int firstRow, int lastRow, CancellationToken ct) {
+        private static void LinkRows(int[] rowStart, int* x0, int* x1, int* parent, int firstRow, int lastRow, RunJoin joins, CancellationToken ct) {
             for (int r = firstRow; r < lastRow; r++) {
                 if ((r & 255) == 0) {
                     ct.ThrowIfCancellationRequested();
                 }
-                LinkRowPair(rowStart, x0, x1, parent, r);
+                LinkRowPair(rowStart, x0, x1, parent, r, joins);
             }
         }
 
         // 行 r と r + 1 の run のうち、x の範囲が重なるものを結ぶ。どちらの行も左から並んでいるので、2 本の列を併合の要領で進める。
-        private static void LinkRowPair(int[] rowStart, int* x0, int* x1, int* parent, int r) {
+        private static void LinkRowPair(int[] rowStart, int* x0, int* x1, int* parent, int r, RunJoin joins) {
             int i = rowStart[r], iEnd = rowStart[r + 1];
             int j = iEnd, jEnd = rowStart[r + 2];
             while (i < iEnd && j < jEnd) {
-                if (x0[i] <= x1[j] && x0[j] <= x1[i]) {
+                if (x0[i] <= x1[j] && x0[j] <= x1[i] && (joins == null || joins(r, x0[i], x0[j]))) {
                     int a = Find(parent, i), b = Find(parent, j);
                     if (a != b) {
                         // 小さい方の根を親にする(根 = 成分でいちばん小さい run 番号)。

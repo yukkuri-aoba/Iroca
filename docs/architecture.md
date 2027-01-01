@@ -73,7 +73,7 @@ Code/Core/
                SelectionResult（選択と再着色の境目）・強度の範囲
   Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
                どちらで選ぶかはゾーンが持つ（`ColorZone.selectionMethod`）。下の 3 つは素材の領域で選ぶ新しい選択
-    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap。部品の後ろの台紙を見分ける所は `RegionMap.Sheet.cs`）・向きに依らない結果のための画像の正準の向き（ImageOrientation）・いちばん短い境で 2 つに分ける計算（BorderCut）
+    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap。部品の後ろの台紙を見分ける所は `RegionMap.Sheet.cs`、線で囲まれた中を台紙から切り離す所は `RegionMap.LineGaps.cs`）・向きに依らない結果のための画像の正準の向き（ImageOrientation）・いちばん短い境で 2 つに分ける計算（BorderCut）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所・境の升・自動調整も同じクラスで、`MaterialMap.*.cs` に分ける）・色移りの升・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から領域ごとの印・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
   Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch。

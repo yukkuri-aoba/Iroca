@@ -19,6 +19,8 @@ namespace Iroca {
         internal const double WideFlatShare = 2e-4;
         // 部品に囲まれた塊を、部品の穴(台紙)とみるのに要る、見える輪郭の割合。
         internal const float SheetEnclosedShare = 0.75f;
+        // 台紙に載った物を、面の形とみる太さの下限(画像の長い辺 / この値。塗り足しの幅の 2 倍)。これより細い物は、線(輪郭・刺しゅう・柄・縫い目)とみる。
+        internal const int SheetFaceShare = 128;
 
         /// <summary>
         /// 台紙の画素を持つ領域の印(添字は領域の番号)。台紙が無ければ null。<see cref="RegionMapSettings.ApartSheet"/> で作った地図では、台紙だけの領域の印になる。
@@ -48,7 +50,10 @@ namespace Iroca {
         internal int[] VagueContact { get; private set; }
 
         // 広くて平らな 1 色の塊(見える画素の WideFlatShare 以上。透明な塊は除く)と、その画素の数。番号の昇順。
-        private static List<(int flat, int area)> WideFlats(int* area, bool* clear, int flatCount) {
+        private static List<(int flat, int area)> WideFlats(int* area, bool* clear, int flatCount) => WideFlats(area, clear, flatCount, out _);
+
+        // least = 広い塊とみた、画素の数の下限。
+        private static List<(int flat, int area)> WideFlats(int* area, bool* clear, int flatCount, out long least) {
             int chunks = (flatCount + FlatChunk - 1) / FlatChunk;
             long visible = 0;
             RowLoop.For(0, chunks, CoreParallelism.Options(), c => {
@@ -58,11 +63,11 @@ namespace Iroca {
                 }
                 Interlocked.Add(ref visible, own);
             });
-            long least = Math.Max(1, (long)(WideFlatShare * visible));
+            long floor = least = Math.Max(1, (long)(WideFlatShare * visible));
             var wide = new List<(int flat, int area)>();
             RowLoop.For(0, chunks, CoreParallelism.Options(), c => {
                 for (int k = c * FlatChunk, end = Math.Min(flatCount, k + FlatChunk); k < end; k++) {
-                    if (area[k] >= least && !clear[k]) {
+                    if (area[k] >= floor && !clear[k]) {
                         lock (wide) {
                             wide.Add((k, area[k]));
                         }
@@ -75,16 +80,16 @@ namespace Iroca {
 
         // 台紙の塊の印(塊の番号で引く。1 = 台紙)を作る。台紙が無ければ null。tones = 台紙の色。
         // 台紙の色は、広い塊が合わせて 4 辺すべてに届く色のうち、ふちでいちばん多い色と、それに近い濃さ(DefaultStepMax 以内)の、同じ条件を満たす色(濃さの違う 2 色で塗り分けた背景がある)。
-        // その色の広い塊のうち、輪郭の過半が目に見える物が台紙。部品に囲まれた塊は、輪郭のほとんど(SheetEnclosedShare)が、すぐそばで見えるときだけ(部品の穴。布の中の、背景と同じくらい明るい所は、陰がなだらかに消えていく)。
+        // その色の広い塊のうち、輪郭の過半が目に見える物が台紙。部品に囲まれた塊は、輪郭のほとんど(SheetEnclosedShare。線の縁は数えない)が、すぐそばで見えるときだけ(部品の穴。布の中の、背景と同じくらい明るい所は、陰がなだらかに消えていく)。
         // 台紙と決めた塊が、画像のふちの過半を占めなければ、台紙は無いとみる。
-        // colorOf は塊ごとの色(PackRgb)、wide は広い塊(WideFlats)。
-        private static int* SheetFlats(int* labels, int w, int h, int flatCount, int* colorOf, List<(int flat, int area)> wide, WorkScratch scratch, out int[] tones) {
+        // colorOf は塊ごとの色(PackRgb)、wide は広い塊(WideFlats)。spare = 返す配列を、塊の数より余分に取る数。
+        private static int* SheetFlats(int* labels, int w, int h, int flatCount, int* colorOf, List<(int flat, int area)> wide, WorkScratch scratch, out int[] tones, int spare = 0) {
             tones = null;
             HashSet<int> tone = TonesOnRim(labels, w, h, colorOf, wide);
             if (tone == null) {
                 return null;
             }
-            int* block = scratch.Int(flatCount, clear: true);     // 塊 → 台紙の候補の番号(1 から)
+            int* block = scratch.Int(flatCount + spare, clear: true);     // 塊 → 台紙の候補の番号(1 から)
             int blocks = 0;
             foreach ((int k, _) in wide) {
                 block[k] = tone.Contains(colorOf[k]) ? ++blocks : 0;
@@ -93,7 +98,7 @@ namespace Iroca {
             AlongRim(labels, w, h, (k, side) => atRim[block[k]] = true);
             MeasureOutlines(labels, w, h, colorOf, block, blocks, atRim, out long[] outline, out long[] seen, out bool[] facing);
             // 輪郭が、台紙のほかの候補とだけ接している塊は、台紙の中の濃さの違う所。
-            bool IsSheet(int b) => b > 0 && (outline[b] == 0 ? facing[b] : seen[b] >= (double)(atRim[b] ? MajorityShare : SheetEnclosedShare) * outline[b]);
+            bool IsSheet(int b) => b > 0 && (atRim[b] && outline[b] > 0 ? seen[b] >= (double)MajorityShare * outline[b] : IsHole(outline[b], seen[b], facing[b]));
             long onRim = 0;
             AlongRim(labels, w, h, (k, side) => onRim += IsSheet(block[k]) ? 1 : 0);
             if (onRim < (double)MajorityShare * (2L * (w + h))) {
@@ -107,6 +112,9 @@ namespace Iroca {
             Array.Sort(tones);
             return block;
         }
+
+        // 部品に囲まれた、台紙の色の塊が、部品の穴(台紙)か。outline・seen・facing は MeasureOutlines の答え。
+        private static bool IsHole(long outline, long seen, bool facing) => outline == 0 ? facing : seen >= (double)SheetEnclosedShare * outline;
 
         // 画像の 4 辺の印がそろった値(辺 0〜3 のビット)。
         private const int AllSides = 15;
@@ -231,12 +239,12 @@ namespace Iroca {
         private static long StepTo(int side, int w) => side == 0 ? -1 : side == 1 ? 1 : side == 2 ? -(long)w : w;
 
         // 台紙の候補の塊(block の番号 1〜blocks)ごとの、輪郭の辺の数 outline と、そのうち目に見える辺の数 seen、ほかの候補と向き合うか facing。
-        // 画像のふちに届かない塊(atRim が偽)では、すぐそば(縁のにじみの幅と、見る幅 SeenReach の真ん中まで)で見える辺だけを seen に数える。
+        // 画像のふちに届かない塊(atRim が偽)では、すぐそば(縁のにじみの幅と、見る幅 SeenReach の真ん中まで)で見える辺だけを seen に数える。線(IsLine)に接する辺は、ほかに辺があれば、どちらにも数えない。
         private static void MeasureOutlines(int* labels, int w, int h, int* colorOf, int* block, int blocks, bool[] atRim, out long[] outline, out long[] seen, out bool[] facing) {
-            long[] allOutline = new long[blocks + 1], allSeen = new long[blocks + 1];
+            long[] allOutline = new long[blocks + 1], allSeen = new long[blocks + 1], allLine = new long[blocks + 1], allSeenLine = new long[blocks + 1];
             var allFacing = new bool[blocks + 1];
-            int reach = SeenReach(w, h), near = (MixtureWindowRadius + reach) / 2;
-            RowLoop.For(0, h, CoreParallelism.Options(), () => (outline: new long[blocks + 1], seen: new long[blocks + 1], facing: new bool[blocks + 1]), (y, found) => {
+            int reach = SeenReach(w, h), near = (MixtureWindowRadius + reach) / 2, thin = LineReach(w, h);
+            RowLoop.For(0, h, CoreParallelism.Options(), () => (outline: new long[blocks + 1], seen: new long[blocks + 1], line: new long[blocks + 1], seenLine: new long[blocks + 1], facing: new bool[blocks + 1]), (y, found) => {
                 int* row = labels + (long)y * w;
                 int last = -1, own = 0;     // 直前に見た画素の塊と、その候補の番号
                 for (int x = 0; x < w; x++) {
@@ -253,9 +261,14 @@ namespace Iroca {
                         if (kind == Outline.None) {
                             continue;
                         }
+                        int seenHere = kind == Outline.Seen && (atRim[own] || LookOut(row, x, y, w, h, side, near, colorOf, block) == Outline.Seen) ? 1 : 0;
                         found.outline[own] += kind == Outline.OtherSheet ? 0 : 1;
-                        found.seen[own] += kind == Outline.Seen && (atRim[own] || LookOut(row, x, y, w, h, side, near, colorOf, block) == Outline.Seen) ? 1 : 0;
+                        found.seen[own] += seenHere;
                         found.facing[own] |= kind == Outline.OtherSheet;
+                        if (!atRim[own] && kind == Outline.Seen && IsLine(labels, x, y, w, h, side, thin, block)) {
+                            found.line[own]++;
+                            found.seenLine[own] += seenHere;
+                        }
                     }
                 }
                 return found;
@@ -264,24 +277,33 @@ namespace Iroca {
                     for (int b = 1; b <= blocks; b++) {
                         allOutline[b] += found.outline[b];
                         allSeen[b] += found.seen[b];
+                        allLine[b] += found.line[b];
+                        allSeenLine[b] += found.seenLine[b];
                         allFacing[b] |= found.facing[b];
                     }
                 }
             });
+            for (int b = 1; b <= blocks; b++) {
+                if (allOutline[b] > allLine[b]) {
+                    allOutline[b] -= allLine[b];
+                    allSeen[b] -= allSeenLine[b];
+                }
+            }
             outline = allOutline;
             seen = allSeen;
             facing = allFacing;
         }
 
         // 台紙が、輪郭の切れ目から、台紙とちょうど同じ色の布の中へ続いている所(肌の絵の、上の端に輪郭の無い脚など)を、切れ目で分けて新しい塊にし、labels を書き換える。戻り値は塊の数。
-        // 人は、途切れた輪郭をつないで見る。同じことを、台紙を升に区切った片を、「布の中らしい縁」の側と「背景らしい縁」の側へ、切り口の長さと、反対の側に入った縁の長さの合計がいちばん短くなるように
+        // 人は、途切れた輪郭をつないで見る。線に開いた切れ目は、先に PartInsideLines で閉じる。線でない輪郭の切れ目は、台紙を升に区切った片を、「布の中らしい縁」の側と「背景らしい縁」の側へ、切り口の長さと、反対の側に入った縁の長さの合計がいちばん短くなるように
         // 分けて行う(BorderCut)。布の中らしい縁 = 目に見える差が近くに無く、なだらかに始まる縁(StartsGently)か、向こう側にも同じ台紙の色が続く細い線の縁(白い毛並みの線など。何かが描いてある)。
         private static int CloseOutlines(Color32* px, int w, int h, int* labels, int flatCount) {
             if (flatCount == 0) {
                 return 0;
             }
             using var work = new WorkScratch();
-            int* area = work.Int(flatCount, clear: true), colorOf = work.Int(flatCount, clear: false);
+            // colorOf と sheet は、PartInsideLines が作る塊の分だけ余分に取る。
+            int* area = work.Int(flatCount, clear: true), colorOf = work.Int(flatCount + MostWideFlats, clear: false);
             bool* clear = work.Bool(flatCount, clear: false);
             RowLoop.For(0, h, CoreParallelism.Options(), y => {
                 int* row = labels + (long)y * w;
@@ -297,10 +319,11 @@ namespace Iroca {
                     start = x + 1;
                 }
             });
-            int* sheet = SheetFlats(labels, w, h, flatCount, colorOf, WideFlats(area, clear, flatCount), work, out _);
+            int* sheet = SheetFlats(labels, w, h, flatCount, colorOf, WideFlats(area, clear, flatCount, out long least), work, out _, MostWideFlats);
             if (sheet == null) {
                 return flatCount;
             }
+            flatCount = PartInsideLines(labels, w, h, flatCount, sheet, colorOf, least, work);
             int size = SeenReach(w, h);
             int* part = work.Int(checked(w * h), clear: true);      // 画素 → 片の番号(1 から。0 は台紙でない)
             int parts = PartsOfSheet(labels, w, h, size, sheet, part);

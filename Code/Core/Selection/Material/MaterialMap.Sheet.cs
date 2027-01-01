@@ -12,8 +12,6 @@ namespace Iroca {
         internal const float SheetGuessShare = 0.025f;
         // 台紙に載った物のうち、塗る色がこの割合より少ない物は、その色の布とはみない(ほかの色の物の縁・刺しゅうや柄のすき間。ShowsCloth)。
         internal const float SheetObjectShare = 0.2f;
-        // 面の形とみる太さの下限(画像の長い辺 / この値。塗り足しの幅の 2 倍)。これより細い物は、線(刺しゅう・柄・縫い目)とみる(ShowsCloth)。
-        internal const int SheetFaceShare = 128;
         // 台紙と同じ色の囲まれた面が、塗る布のこの割合より広ければ、台紙の色は布の地の色でもあるとみる(UsesSheetInside)。
         internal const float SheetInsideShare = 0.1f;
 
@@ -71,9 +69,9 @@ namespace Iroca {
         }
 
         // 塗る色 selected の布が、台紙に載った物(台紙でない領域のつながり)として見えているか。塗る色の物 = 広さの SheetObjectShare 以上が塗る色の物。それより少ない物の中の塗る色は、ほかの色の物の縁か、刺しゅうや柄のすき間。
-        // 塗る色の物が 1 つも無いか、その台紙との境の過半が線(太さが SheetFaceShare より細い物)なら、見えていない(布の上に描いた刺しゅうや柄とみる)。太さ = 広さの 2 倍 / 台紙との境の長さ(帯なら、ちょうど幅になる)。
+        // 塗る色の物が 1 つも無いか、その台紙との境の過半が線(太さが RegionMap.SheetFaceShare より細い物)なら、見えていない(布の上に描いた刺しゅうや柄とみる)。太さ = 広さの 2 倍 / 台紙との境の長さ(帯なら、ちょうど幅になる)。
         private bool ShowsCloth(bool[] selected) {
-            double thinnest = Math.Max(_regions.Width, _regions.Height) / (double)SheetFaceShare;
+            double thinnest = Math.Max(_regions.Width, _regions.Height) / (double)RegionMap.SheetFaceShare;
             bool any = false;
             long border = 0, faces = 0;
             var seen = new bool[selected.Length];
