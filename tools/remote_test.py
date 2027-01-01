@@ -938,7 +938,7 @@ def needs_desktop(argv: list[str]) -> bool:
 # スロットを配る。前の実行が使えるスロットが空いていなければ、後ろの実行が使える別のスロットへ先に回る）。
 DEFAULT_SLOTS = 2
 _STATELESS_SCRIPTS = ("abcheck.py", "generalization_report.py", "highlight_recall.py", "color_report.py", "click_bridge.py",
-                      "tolerance_sweep_report.py")
+                      "tolerance_sweep_report.py", "moves_report.py")
 _STATELESS_PREFIXES = ("probe_", "measure_", "sweep_")
 
 
