@@ -342,7 +342,7 @@ def _measure_subjects(sids, snapshot: bool, prior: dict | None = None) -> dict:
             # 元に無い線が増えた所(変更前があり、出力が変わったときだけ数える)
             phantom = ph_row = None
             if changed_any:
-                ph = vr.phantom_change(rgba, before, output, region)
+                ph = vr.phantom_change(rgba, before, output)
                 phantom = {k: v for k, v in ph.items() if not k.startswith("_")}
                 ph_row = vr.phantom_crop_row(rgba, before, output, ph)
                 del ph

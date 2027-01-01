@@ -23,8 +23,6 @@ namespace Iroca {
                 settings.WidthMax = int.Parse(args[4]);
                 settings.MinArea = int.Parse(args[5]);
             }
-            // IROCA_REGIONS_APART=1: 台紙を分けた地図(押した布と同じ色の台紙があるときだけ、選択が使う)を書き出す。
-            settings.ApartSheet = Environment.GetEnvironmentVariable("IROCA_REGIONS_APART") == "1";
             var sw = Stopwatch.StartNew();
             IrocaNativeMemory.ResetPeaks();
             fixed (byte* p = rgba)
@@ -47,12 +45,6 @@ namespace Iroca {
                     bw.Write(h);
                     bw.Write(new ReadOnlySpan<byte>(map.Mix, w * h));
                 }
-                // 台紙の画素を持つ領域(RegionMap.Sheet)の画素 = 1。
-                var sheet = new byte[w * h];
-                for (int i = 0; map.Sheet != null && i < sheet.Length; i++) {
-                    sheet[i] = (byte)(map.Labels[i] > 0 && map.Sheet[map.Labels[i]] ? 1 : 0);
-                }
-                File.WriteAllBytes(prefix + "_sheet.raw", sheet);
                 using (var fs = new FileStream(prefix + "_regions.bin", FileMode.Create, FileAccess.Write))
                 using (var bw = new BinaryWriter(fs))
                 {
@@ -109,7 +101,6 @@ namespace Iroca {
                     regions = map.RegionCount, flat = map.FlatCount,
                     smallPixels = map.SmallPixels, mixturePixels = map.MixturePixels,
                     adjacency = map.AdjacencyCount,
-                    sheet = sheet.Count(v => v != 0),
                     ms, phaseMs = map.PhaseMs, peakWork, peakSelection,
                     stepHistogram = map.StepHistogram,
                 }));

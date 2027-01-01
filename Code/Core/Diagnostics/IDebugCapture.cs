@@ -93,8 +93,6 @@ namespace Iroca {
         public const string MixtureBand = "MixtureBand";
         /// <summary>合成(強さは変えない。合成に入ったときの強さの配列をそのまま記録する)。</summary>
         public const string Recolor = "Recolor";
-        /// <summary>塗り足し(塗らずに残した台紙のうち、塗った所のすぐまわり)。強さの配列は変えない段なので、塗り足した画素を 1 にした、実効の強さを記録する。</summary>
-        public const string Padding = "Padding";
     }
 
     /// <summary>

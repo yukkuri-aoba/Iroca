@@ -42,11 +42,6 @@ namespace Iroca {
             /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.RegionPaint.Uncounted"/>)か。</summary>
             public bool IsUncounted(int i) => HasUncounted && _paint.Uncounted[_labels[i]];
             public bool HasUncounted => _paint != null && _paint.Uncounted != null;
-            /// <summary>塗らずに残した台紙(<see cref="MaterialMap.RegionPaint.Sheet"/>)の画素か(HasSheet のときだけ)。</summary>
-            public bool IsSheet(int i) => _paint.Sheet[_labels[i]];
-            public bool HasSheet => _paint != null && _paint.Sheet != null;
-            /// <summary>画素の種類(<see cref="RegionMap.Mix"/>。印の無いゾーンでは null)。</summary>
-            public byte* Mix => _mix;
             /// <summary>画素の領域が選ばれているか(Active のときだけ)。</summary>
             public bool SelectedAt(int i) => _paint.Selected[_labels[i]];
         }
@@ -60,14 +55,18 @@ namespace Iroca {
             if (!z.MaterialSelected) {
                 return default;
             }
+            Color32* original = run.Original;
+            int w = run.W, h = run.H;
             ZoneBuffers zb = z.Buffers;
             if (zb.PaintFromFull) {
                 return PaintPixelsFromFull(run, z);
             }
-            MaterialScene scene = MaterialsOf(run, z.Zone);
+            var scene = run.Materials ??= run.SelectionCache != null
+                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(original, w, h), run.Ct)
+                : new MaterialScene(original, w, h);
             if (!zb.PaintKnown) {
-                if (!run.Materials.PaintOf(zb.Kept, out zb.Paint)) {
-                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.W, run.H).Paint;
+                if (!scene.PaintOf(zb.Kept, out zb.Paint)) {
+                    zb.Paint = DecideMaterialRegions(scene, z.Zone, w, h).Paint;
                 }
                 zb.PaintKnown = true;
             }
@@ -98,7 +97,7 @@ namespace Iroca {
             SampledPaint sampled = z.Memo.Paint;
             if (sampled == null) {
                 ZoneBuffers zb = z.Buffers;
-                MaterialScene scene = FullMaterialsOf(run, z.Zone);
+                MaterialScene scene = FullMaterialsOf(run);
                 if (!zb.PaintKnown) {
                     zb.Paint = DecideMaterialRegions(scene, z.Zone, run.FullSource.W, run.FullSource.H).Paint;
                     zb.PaintKnown = true;
@@ -176,7 +175,10 @@ namespace Iroca {
                         ThinLeftover thin = default;
                         // 元の解像度の選択を縮めたゾーン(操作中)では、細い画素も選択が決めた割合で塗る。縮小した画像の地図は作らない。
                         if (z.MaterialSelected && !z.Buffers.PaintFromFull) {
-                            thin = ThinLeftoverOf(MaterialsOf(run, zone), originalPixels);
+                            var materialScene = run.Materials ??= run.SelectionCache != null
+                                ? run.SelectionCache.AcquireScene(w, h, () => new MaterialScene(originalPixels, w, h), run.Ct)
+                                : new MaterialScene(originalPixels, w, h);
+                            thin = ThinLeftoverOf(materialScene, originalPixels);
                         }
                         using (var builder = new PaintListBuilder<MixPaint>()) {
                             AnalyzeMixtureBand(originalPixels, strengthForRecolor, w, h, decontaminationRadius,

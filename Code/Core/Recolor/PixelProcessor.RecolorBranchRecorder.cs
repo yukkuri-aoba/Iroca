@@ -84,14 +84,10 @@ namespace Iroca {
         /// </summary>
         private static class MixtureStrengthRecorder {
             internal static void Record(RunContext run, ColorZone zone, float* strength, float* mixAlpha,
-                int x0, int y0, int x1, int y1) =>
-                run.Debug.RecordStage(zone.id, DebugStages.MixtureBand, Effective(run, strength, mixAlpha, x0, y0, x1, y1), run.W, run.H);
-
-            /// <summary>合成が実際に使う重み。mixAlpha が null(混色帯が走らなかった)なら、強さのまま。</summary>
-            internal static float[] Effective(RunContext run, float* strength, float* mixAlpha, int x0, int y0, int x1, int y1) {
-                int w = run.W;
+                int x0, int y0, int x1, int y1) {
+                int w = run.W, h = run.H;
                 float[] eff = ToManaged(strength, run.Len);
-                if (mixAlpha != null && x1 >= x0 && y1 >= y0) {
+                if (x1 >= x0 && y1 >= y0) {
                     Parallel.For(y0, y1 + 1, run.Po, y => {
                         int rowOff = y * w;
                         for (int x = x0; x <= x1; x++) {
@@ -105,7 +101,7 @@ namespace Iroca {
                         }
                     });
                 }
-                return eff;
+                run.Debug.RecordStage(zone.id, DebugStages.MixtureBand, eff, w, h);
             }
         }
     }

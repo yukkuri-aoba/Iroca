@@ -58,7 +58,7 @@ namespace Iroca {
             bool* evidence, int evW, int evH, CancellationToken ct, SelectionCache selections = null) {
             ct.ThrowIfCancellationRequested();
             var tuned = zone.Clone();
-            PixelProcessor.TuneZoneByMaterial(pixels, width, height, tuned, evidence, evW, evH, selections, ct);
+            PixelProcessor.TuneZoneByMaterial(pixels, width, height, tuned, evidence, evW, evH, selections);
             ct.ThrowIfCancellationRequested();
             return new TuneResult {
                 material = new MaterialTune {

@@ -28,7 +28,7 @@ namespace Iroca
     /// </para>
     /// <para>
     /// このファイルは地図を作る所。使う所は、スポイトの場所から素材を決める(Sample)・領域を選ぶ(Select)・平らな同じ色の扱いをそろえる(FlatColors)・AI の提案の色の管(Tube)・色移りの升(Tint)・
-    /// グラデーションの途中の境(Ramps)・押した布と同じ色の台紙を塗らない所(Sheet)・自動調整(Tune)に分けて、MaterialMap.*.cs に置く。
+    /// グラデーションの途中の境(Ramps)・自動調整(Tune)に分けて、MaterialMap.*.cs に置く。
     /// </para>
     /// </summary>
     internal sealed unsafe partial class MaterialMap
@@ -241,7 +241,7 @@ namespace Iroca
             _neutralSub = new bool[Count + 1];
             _shadeSub = new bool[Count + 1];
             MergeMaterials(planeA, planeB);
-            if (_marginFace != null || _regions.PlainPixels != null) {
+            if (_marginFace != null) {
                 MeasureFaces();
             }
         }

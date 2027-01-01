@@ -160,21 +160,19 @@ namespace Iroca {
             /// 無ければ null。
             /// </summary>
             public bool[] Uncounted;
-            /// <summary>塗らずに残した、部品と同じ素材の台紙(<see cref="Unwidened.Bare"/>)。塗り足し(SheetPaddingStage)が読む。無ければ null。</summary>
-            public bool[] Sheet;
 
             public bool IsTint(int region) => Tint != null && Tint.IsOn(region);
 
             /// <summary>領域 region の升の扱い(升か・その式)が、a と b(どちらも null 可)で同じか。</summary>
             public static bool SameTint(RegionPaint a, RegionPaint b, int region) => Tint.SameAt(a?.Tint, b?.Tint, region);
 
-            /// <summary>選んだ領域・升・数えない印・台紙の印が全部同じか(null どうしは同じ)。</summary>
+            /// <summary>選んだ領域・升・数えない印が全部同じか(null どうしは同じ)。</summary>
             public static bool Same(RegionPaint a, RegionPaint b) {
                 if (a == null || b == null) {
                     return a == b;
                 }
                 return a.Selected.AsSpan().SequenceEqual(b.Selected) && a.Uncounted.AsSpan().SequenceEqual(b.Uncounted)
-                    && a.Sheet.AsSpan().SequenceEqual(b.Sheet) && Tint.Same(a.Tint, b.Tint);
+                    && Tint.Same(a.Tint, b.Tint);
             }
         }
 
@@ -193,11 +191,9 @@ namespace Iroca {
         /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
         /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。pressed は押した領域(<see cref="PressedRegion"/>。0 = 無い)。
-        /// sheet は選択から外した台紙の印(<see cref="Unwidened.Sheet"/>。null 可)。
         /// </summary>
-        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, bool[] glints = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0, bool[] sheet = null) {
+        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, bool[] glints = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0) {
             int n = selected.Length;
-            var back = new Backdrop(this, sheet);
             // 仮の選択 E(ツヤの免除が決め手で足した淡い領域)は、島の材料として「選んでいない」ものに数える。升に採った島の E は最後に硬い選択から外す。
             bool[] hard = selected;
             if (glintDecisive != null) {
@@ -246,7 +242,7 @@ namespace Iroca {
                 }
             }
             if (tail == 0) {
-                return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, null, trace, margin, back), trace, back), trace, margin, pressed, back);
+                return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, null, trace, margin), trace), trace, margin, pressed);
             }
             while (head < tail) {
                 int r = queue[head++];
@@ -369,7 +365,7 @@ namespace Iroca {
                     }
                 }
             }
-            return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, result, trace, margin, back), trace, back), trace, margin, pressed, back);
+            return AddRamps(hard, AddUnseenFade(hard, AddSoftTint(hard, result, trace, margin), trace), trace, margin, pressed);
         }
 
         // 選んだ領域から、なだらかな接触だけを伝って続く、白・灰に近い素材の淡い領域(白へ消えるグラデーション・ぼかした模様の縁)も升にする。色の条件は島と同じ(F の色みの線の上・
@@ -378,7 +374,7 @@ namespace Iroca {
         // 余白(margin。余白を押したときも、余白の地)へは広げない: 余白を伝って、離れた別の部品まで升になる。
         // 選んだ部品とはっきりした輪郭で接する別の面へも広げない: 伝わったかたまり全体で、選んだ領域との境の過半がなだらかなときだけ升にする。JPEG のにじみのように、
         // 輪郭のどこか 1 辺がなだらかになっただけで、小さい領域を足がかりに、面全体が薄く染まるのを防ぐ。
-        private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin, Backdrop back) {
+        private Tint AddSoftTint(bool[] selected, Tint result, MaterialTrace trace, bool[] margin) {
             int n = selected.Length;
             RegionInfo* table = _regions.Regions;
             // 領域ごとの、伝ってきた元の番号(選んだ領域に接する種は自分。0 = 届いていない)と、種の基準(F)の明度・彩度・色(種の所だけ書く)。
@@ -418,7 +414,7 @@ namespace Iroca {
                     }
                 }
             });
-            bool Fits(int r, in Reference f) => (margin == null || !margin[r]) && !back.Has(r) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.Light && Chroma(r) <= f.Chroma && OnLine(table, r, f.Red, f.Green, f.Blue, TintLineWidth);
+            bool Fits(int r, in Reference f) => (margin == null || !margin[r]) && !IsGround(r) && _neutralSub[SubOfRegion[r]] && _lab[r * 3] >= f.Light && Chroma(r) <= f.Chroma && OnLine(table, r, f.Red, f.Green, f.Blue, TintLineWidth);
             // 並び(どの領域も 1 度しか入らない)。種は番号の昇順。
             int* queue = scratch.Int(n, clear: false);
             int head = 0, tail = 0;
@@ -543,7 +539,7 @@ namespace Iroca {
         // 布の色が白・灰の面へ、元の絵では見えない差(1 階調以内)で消えている所(余白の地との境は、AddRamps が受け持つ)。勾配の終わりは、その面と 1 つの領域になるので、面の領域を升にして、残った色の
         // 濃さだけ塗る(塗らないと、勾配の途中で塗りが切れて、その先に元の色が残る)。面のほかの辺が布とはっきりした輪郭で接していてもよい: 面の色そのものは割合 0 で変わらない。
         // 面は行き止まりで、面の先の部品へは伝わせない。
-        private Tint AddUnseenFade(bool[] selected, Tint result, MaterialTrace trace, Backdrop back) {
+        private Tint AddUnseenFade(bool[] selected, Tint result, MaterialTrace trace) {
             RegionInfo* table = _regions.Regions;
             var sums = new Dictionary<int, (double weight, double red, double green, double blue)>();
             RegionAdjacency* adjacency = _regions.Adjacency;
@@ -557,7 +553,7 @@ namespace Iroca {
                     continue;
                 }
                 (int cloth, int face, bool cell) = selected[a] || cellA ? (a, b, cellA) : (b, a, cellB);
-                if (!_neutralSub[SubOfRegion[face]] || _lab[face * 3] < _lab[cloth * 3] || back.Has(face)) {
+                if (!_neutralSub[SubOfRegion[face]] || _lab[face * 3] < _lab[cloth * 3] || IsGround(face)) {
                     continue;
                 }
                 double c = adjacency[k].UnseenContact, red = cell ? result.CellOf(cloth).R : table[cloth].R, green = cell ? result.CellOf(cloth).G : table[cloth].G, blue = cell ? result.CellOf(cloth).B : table[cloth].B;

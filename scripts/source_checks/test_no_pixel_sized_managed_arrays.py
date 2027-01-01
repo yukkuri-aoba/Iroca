@@ -77,10 +77,6 @@ NOT_PIXEL_SIZED: dict[tuple[str, str], str] = {
         "領域の数(KeepCoreAndSoftlyJoined の、戻すのに足りない接触の長さ)",
     ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new bool[core.Length]"):
         "領域の数(DropDarkParts が、つながりを 1 度ずつたどる印)",
-    ("Code/Core/Selection/Material/MaterialMap.Sheet.cs", "new bool[skip.Length]"):
-        "領域の数の大きさ(塗らずに残した台紙の印)",
-    ("Code/Core/Selection/Material/MaterialMap.Sheet.cs", "new int[selected.Length]"):
-        "領域の数の大きさ(領域ごとの、縁の先の部品の番号と、色の順に並べた領域の番号)",
     ("Code/Core/Selection/Material/MaterialMap.Select.cs", "new bool[selected.Length]"):
         "領域の数の長さ(4K で多くて数万)。画素数ではない",
     ("Code/Core/Selection/Material/MaterialMap.Tube.cs", "new int[selected.Length]"):

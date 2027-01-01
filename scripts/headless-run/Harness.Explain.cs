@@ -241,7 +241,6 @@ namespace Iroca {
             [DebugStages.Include] = new Color32(0, 255, 200, 255),
             [DebugStages.MixtureBand] = new Color32(140, 90, 255, 255),
             [DebugStages.Recolor] = new Color32(255, 255, 255, 255),
-            [DebugStages.Padding] = new Color32(255, 110, 199, 255),
         };
         // 選ばれなかった画素: 照合から一度も選ばれていない / 除外マスクの画素 / 出力だけ変わった(このゾーンの強さは 0)。
         private static readonly Color32 s_neverColor = new Color32(0, 0, 0, 255);
