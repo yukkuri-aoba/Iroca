@@ -507,16 +507,17 @@ def _densest_change_window(changed: np.ndarray, size: int) -> tuple[int, int]:
     return int(ys[iy]), int(xs[ix])
 
 
-def phantom_change(orig: np.ndarray, before: np.ndarray, after: np.ndarray) -> dict:
+def phantom_change(orig: np.ndarray, before: np.ndarray, after: np.ndarray, inside: np.ndarray | None = None) -> dict:
     """出力にだけある線(元では同じ色の隣が出力で分かれた所。dev_safe の regression/phantom_edges.py)の変化。
 
     変化画素の数では、塗る範囲が広がった・狭まったのと、元に無い線が増えたのとを見分けられない。
     線の組の数を変更前後で数え、変更後にだけある線の画素(new)を返す。等倍クロップはそこを中心にする。
+    inside は部品の範囲（評価する範囲。無ければ None）。背景の中だけの境（塗り足しの外側の縁）は数えない。
     """
     from regression import phantom_edges as pe
     lab = pe.input_lab(orig)      # 入力の OkLab は変更前後で同じなので 1 回(2026-12-24)
-    pb = pe.analyze(orig, before, want_marks=True, inp_lab=lab)
-    pa = pe.analyze(orig, after, want_marks=True, inp_lab=lab)
+    pb = pe.analyze(orig, before, want_marks=True, inp_lab=lab, inside=inside)
+    pa = pe.analyze(orig, after, want_marks=True, inp_lab=lab, inside=inside)
     del lab
     new = pa["marks"] & ~pb["marks"]
     return {"before": pb["pairs"], "after": pa["pairs"],
@@ -1254,7 +1255,7 @@ def cmd_compare(engine: str = "csharp", source: str = "worktree", allow_external
                                f"等倍 変更後 (最大差 {stats['max_delta']})", (30, 140, 60)),
                 ]))
                 # 次の段: 元に無い線が増えた所(変化の密な所とは別の場所のことが多い)
-                ph = phantom_change(input_rgba, before_rgba, after_rgba)
+                ph = phantom_change(input_rgba, before_rgba, after_rgba, (item["ctx"] or {}).get("region"))
                 stats["phantom"] = {k: v for k, v in ph.items() if not k.startswith("_")}
                 ph_row = phantom_crop_row(input_rgba, before_rgba, after_rgba, ph)
                 if ph_row is not None:

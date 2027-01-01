@@ -168,14 +168,14 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 地色の領域: 素材の中の、仲間(sub。0 ならそれを問わない)でいちばん大きい領域。仲間の領域が無ければ素材の全体から。
+        /// 地色の領域: 素材の中の、仲間(sub。0 ならそれを問わない)でいちばん大きい領域。仲間の領域が無ければ素材の全体から。台紙を分けた地図では、台紙からは選ばない。
         /// </summary>
         private int GroundRegion(int material, int sub) {
             RegionInfo* table = _regions.Regions;
             int largest = 0;
             for (int pass = 0; pass < 2 && largest == 0; pass++) {
                 for (int r = 1; r <= _regions.RegionCount; r++) {
-                    if (MaterialOfRegion[r] != material || (pass == 0 && sub > 0 && SubOfRegion[r] != sub)) {
+                    if (MaterialOfRegion[r] != material || (pass == 0 && sub > 0 && SubOfRegion[r] != sub) || (_regions.PlainPixels != null && _regions.Sheet[r])) {
                         continue;
                     }
                     if (largest == 0 || table[r].Area > table[largest].Area) {

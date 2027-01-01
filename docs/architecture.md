@@ -73,7 +73,7 @@ Code/Core/
                SelectionResult（選択と再着色の境目）・強度の範囲
   Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
                どちらで選ぶかはゾーンが持つ（`ColorZone.selectionMethod`）。下の 3 つは素材の領域で選ぶ新しい選択
-    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap）・向きに依らない結果のための画像の正準の向き（ImageOrientation）
+    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap。部品の後ろの台紙を見分ける所は `RegionMap.Sheet.cs`）・向きに依らない結果のための画像の正準の向き（ImageOrientation）・いちばん短い境で 2 つに分ける計算（BorderCut）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所・境の升・自動調整も同じクラスで、`MaterialMap.*.cs` に分ける）・色移りの升・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から領域ごとの印・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
   Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch。
@@ -125,9 +125,9 @@ Code/Core/
 メモリを返す窓口・ヒストグラムの集計と分位点 `Histogram`・ビット数 `Bits`・連結成分のラベル付け `RunLabeler`（行の run と union-find。選択・無彩・ハイライトの帯・閉領域・AI 提案の後処理が、どの画素を run にするかだけを渡して使う）。`PixelProcessor` の `OpaqueAlphaMin`・
 `ReleaseWorkBuffers` は、ここへの転送役。並列度は `CoreParallelism` を直接呼ぶ。並列のループの設定は `CoreParallelism.Options(ct)` で作り、ほかの所に `new ParallelOptions` を書かない: `test_parallel_options_factory` が見張る。操作中の 1 コマが通る段のループは `RowLoop.For` で回す（`Parallel.For` は 1 回ごとの手間と割り当てが、512 行の画像では仕事そのものに近い大きさになる）。スレッドごとの小さな作業配列は `ThreadArray` から借りる）、`Color/`（色空間の `OkLab`。自動化の手がかりも同じ変換を使う。画素の HSV と色の表は `PixelProcessor` の
 partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・ゾーン 1 つ分の流れ `RunZone`・`RunContext` /
-`RunBuffers` / `ZoneState` / `ZoneBuffers` / `SelectionResult`・強度の範囲）、`Recolor/`（再着色の段 6 つ
+`RunBuffers` / `ZoneState` / `ZoneBuffers` / `SelectionResult`・強度の範囲）、`Recolor/`（再着色の段 7 つ
 `AchromaSolidifyStage` → `DecontamStage` → `RecolorStatsStage` → `MixtureBandStage` → `ComposeStage` →
-`AchromaFringeStage` と、その下回り・再着色の核・デバッグの分岐の観察者・スポイト補正の `HighlightSampleCorrector`）。段は `PixelProcessor` の入れ子の static
+`AchromaFringeStage` → `SheetPaddingStage` と、その下回り・再着色の核・デバッグの分岐の観察者・スポイト補正の `HighlightSampleCorrector`）。段は `PixelProcessor` の入れ子の static
 クラスで、`Run(RunContext, ZoneState)` を持つ（入れ子にしたのは、移した本体が `PixelProcessor` の private の下回りを
 そのまま呼べるようにするため）。強度の範囲（`PixelProcessor.Bounds.cs`）は再着色の段も使うので `Pipeline/` に置いた。
 
@@ -141,7 +141,7 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
   （`BuildStageMemoKey`）へ足し、ハーネスの `--stagememo-audit` で控えあり・なしが一致することを確かめる。足し忘れは回帰の契約テスト
   `test_stagememo_key_audit.py` が捕まえる。
 - **選択と再着色の境目は `SelectionResult`。** 再着色が選択から読むもの（強度。内部は 1、縁は被覆率。混色帯の判定に
-  要るもの）だけを持つ。新しい選択（`ColorZone.UsesMaterialSelection` のゾーン）では、ほかに領域ごとの印（色移りの升・統計に数えない領域。`PaintPixelsOf` が返す `PaintPixels`）・素材の色
+  要るもの）だけを持つ。新しい選択（`ColorZone.UsesMaterialSelection` のゾーン）では、ほかに領域ごとの印（色移りの升・統計に数えない領域・塗らずに残した台紙。`PaintPixelsOf` が返す `PaintPixels`）・素材の色
   （`ZoneState.MaterialColor`）・領域の地図が説明しなかった細い画素（`ThinLeftoverOf`）を読む。地図（`MaterialScene`）を開くのは
   `MixtureBandStage.cs` だけにする。
   - 領域の選択から領域ごとの印（`MaterialMap.RegionPaint`）までは `DecideMaterialRegions` だけが決め、選択も、選択キャッシュから戻したゾーンの再着色もここを通る。
@@ -310,6 +310,8 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
   縮小の画素の再着色が、確定と同じ順（統計の後）で掛けるので、鍵に入れなくてよい。
   操作中のコマは確定側の選択キャッシュへ項目を置かない（強さの配列を作らないので。作ったときだけ置く）。離した後の確定は、許容範囲が変わっていれば選び直す。
   その確定が終わるまでの間は、右クリックの宛先（`TryReadLatest`）が前の確定の選択で決まる（項目を置かないので。0.4.0 までの、縮小した画像で選ぶ道と同じ）。
+- 押した布と同じ色の台紙がある絵では、台紙を分けて作った地図をもう 1 つ持つ（画素あたり 5 バイト。`docs/pipeline-stages.md` の「台紙」）。作るのは、それを使うゾーンが初めて来たときに 1 度だけで、
+  持ち主はふつうの地図（`MaterialScene`）。一緒に手放す。作っても使わない絵（台紙ごと塗る絵）では、その場で手放す。どちらを使うかは `MaterialScene.For` だけが決め、ゾーンの選び方の鍵ごとに控える（許容範囲には依らない）。選択・再着色・自動調整は、地図をじかに読まず、必ず `For` を通す。
 - 選択の項目に添える「選択を決めた材料」（`MaterialDecisionNote`）は、領域の番号で書くので、どの地図の番号か（`MaterialScene.Id`）も持って比べる。
   縮小用の選択キャッシュには、縮小した画像の地図で選んだ項目（最初の 1 回）と元の解像度の地図で選んで縮めた項目の両方が入り、領域の少ない絵では番号の並びまで同じになる。
 - 作りかけの地図（スポイトを構えた時点の先読み。`PixelProcessor.PrefetchMaterialScene` → `SelectionCache.BeginSceneBuild`）の

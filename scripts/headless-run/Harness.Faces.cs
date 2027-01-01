@@ -231,6 +231,7 @@ namespace Iroca {
             CheckTintHue(check);
             CheckPressedMinority(check);
             CheckPartBesideWideFace(check);
+            CheckSheet(check);
         }
 
         // 灰色の線をはさんだ黒い布の、わずかに紫へにじんだ所(押した所)と、にじみの無い所。JPEG の 3 階調ほどのにじみなので、同じ黒い布として両方塗る

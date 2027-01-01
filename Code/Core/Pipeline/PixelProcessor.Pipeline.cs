@@ -9,7 +9,7 @@ namespace Iroca {
         /// 1 つのゾーンの処理。ここがパイプラインの仕様(0.4.0 の計画の 3-7b で ProcessPixelsArrayCore のゾーンの
         /// ループの中身を書き換えずに切り出した)。ゾーンの入力(マスク・混色帯モード・サンプルの HSV・含めるマスク)を
         /// 揃え、選択 → マスクの契約 → 再着色の段(無彩の固め → デコンタミ → 再着色の統計 → 混色帯 → 合成 →
-        /// 無彩のフチ消し)の順に呼ぶ。段どうしは <see cref="ZoneState"/> で値を受け渡す。
+        /// 無彩のフチ消し → 塗り足し)の順に呼ぶ。段どうしは <see cref="ZoneState"/> で値を受け渡す。
         /// 段の順と条件は出力のビット一致に効くので、変えるときは abcheck で確かめる。
         /// </summary>
         private static void RunZone(RunContext run, MaskSnapshot masks, ColorZone zone) {
@@ -189,8 +189,10 @@ namespace Iroca {
                     DecontamStage.Paint(run, z);
                     RecolorStatsStage.Run(run, z);
                     MixtureBandStage.Run(run, z);
+                    SheetPaddingStage.Analyze(run, z);
                     ComposeStage.Run(run, z);
                     AchromaFringeStage.Run(run, z);
+                    SheetPaddingStage.Paint(run, z);
                     CloseStageMemo(run, z, sel.CacheEntryId);
                 } finally {
                     // 例外で抜けたときは控えを手放す(選択キャッシュへは戻さない)。下のゾーンは回らない。

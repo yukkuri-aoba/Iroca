@@ -29,8 +29,11 @@ namespace Iroca {
         /// 同じ。glints(null 可。長さは領域の数 + 1)へは、ツヤとして足した領域と、その色と同じなので足した片の印を書く(塗るが、基準色には数えない)。
         /// glintDecisive は、ツヤの足し方(<see cref="AddGlints"/>)で「淡い側の、ごく小さいことの免除が決め手で足した領域」の印(仮の選択 E。選んだ領域の部分集合)。
         /// </summary>
-        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null) {
-            Unwidened fresh = null;
+        public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null) => SelectedRegions(zone, w, h, out glintDecisive, out _, trace, glints);
+
+        /// <summary>同じ。fresh = つまみで広げる前の選び方。</summary>
+        internal bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, out Unwidened fresh, MaterialTrace trace = null, bool[] glints = null) {
+            fresh = null;
             bool[] selected = SelectedRegions(zone, w, h, ref fresh, trace);
             glintDecisive = fresh.GlintDecisive;
             if (glints != null) {
@@ -53,6 +56,12 @@ namespace Iroca {
             internal bool[] BeforeAlign, Selected;
             internal bool[] GlintDecisive, Glints;
             internal int[] Unit;    // 領域ごとの、面でそろえた単位(AlignWithinFaces)
+            /// <summary>塗らない台紙と、台紙の側に付く所の印(<see cref="SheetToSkip"/>)。選択からは外してある。台紙を分けていない地図では null。</summary>
+            internal bool[] Sheet;
+            /// <summary>Sheet のうち、塗った所のまわりに塗り足す台紙の印(<see cref="BareSheet"/>)。無ければ null。</summary>
+            internal bool[] Bare;
+            /// <summary>台紙が布の地か、布と見分けられないか(<see cref="MayBeGroundOfCloth"/>)。台紙を分けていない地図では偽。</summary>
+            internal bool SheetIsCloth;
             /// <summary>選んだ部分の、スポイト色からの遠さ(<see cref="NarrowByParts"/>)。許容範囲を既定より下げるまでは null。</summary>
             internal PartDistances Parts;
         }
@@ -82,6 +91,7 @@ namespace Iroca {
                 WidenInMaterial(selected, zone, unwidened.Wanted, trace, SkipWhenWidening(skipBackground, clicked));
                 AlignWidened(selected, unwidened.BeforePattern, unwidened.Selected, unwidened.Pattern, trace, MaterialReason.WidenPatternRejoined, MaterialReason.PatternDropped);
                 AlignWidened(selected, unwidened.BeforeAlign, unwidened.Selected, unwidened.Unit, trace, MaterialReason.WidenRejoined, MaterialReason.FaceDropped);
+                Drop(unwidened.Sheet, selected, null, null, trace);
                 trace?.EndStage(MaterialStage.Widen, selected);
             } else if (zone.tolerance < ToleranceStandard) {
                 unwidened.Parts ??= MeasureParts(unwidened, zone, ClickedRegions(zone, w, h));
@@ -128,6 +138,9 @@ namespace Iroca {
 
         // 領域 r が、押した素材(wanted)か。余白そのものを押したとき(wanted[0])は、余白と地続きの布かもしれないので、余白の素材に入っていた布も押した素材とみなす。
         private bool IsWanted(bool[] wanted, int r) => wanted[MaterialOfRegion[r]] || (wanted[0] && _besideMargin != null && _besideMargin[r]);
+
+        /// <summary>標準の許容範囲での選び方(つまみで足す素材は無い)。</summary>
+        internal Unwidened SelectAtStandard(ColorZone zone, int w, int h) => SelectUnwidened(zone, w, h, ClickedMaterials(zone, w, h), null, null);
 
         // 広げる段より前の全部。許容範囲(zone.tolerance)を読まないこと(読む段を足すなら、使い回す条件 = Extra の一致に加える)。
         private Unwidened SelectUnwidened(ColorZone zone, int w, int h, bool[] wanted, bool[] ladderExtra, MaterialTrace trace) {
@@ -193,9 +206,14 @@ namespace Iroca {
                 AddBlurredDots(selected, zone.materialTube, trace);
                 trace?.EndStage(MaterialStage.BlurredDot, selected);
             }
+            bool[] sheet = SheetToSkip(selected);
+            bool[] bare = BareSheet(sheet, selected, wantedAll);
+            Drop(sheet, selected, glintDecisive, glints, trace);
+            trace?.EndStage(MaterialStage.Sheet, selected);
+            bool sheetIsCloth = sheet != null && MayBeGroundOfCloth(selected, wantedAll);
             return new Unwidened {
                 Clicked = wanted, Extra = ladderExtra, Wanted = wantedAll, BeforeAlign = beforeAlign, Selected = selected,
-                GlintDecisive = glintDecisive, Glints = glints, Unit = unit, BeforePattern = beforePattern, Pattern = pattern,
+                GlintDecisive = glintDecisive, Glints = glints, Unit = unit, BeforePattern = beforePattern, Pattern = pattern, Sheet = sheet, Bare = bare, SheetIsCloth = sheetIsCloth,
             };
         }
 
