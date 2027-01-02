@@ -261,7 +261,7 @@ namespace Iroca {
         /// 除外・範囲外は 0 のまま)。included(null 可)を渡すと、含めた画素も選ばれた扱いにする。判定は <see cref="MarkComponentRow"/>。
         /// refFromCore: 地色の基準を、強さが芯(AnchorStrengthMin 以上)の画素だけで数える(芯が 1 つも無い成分は全画素)。
         /// 塗らずに残した台紙(<see cref="PaintPixels.IsSheet"/>)に載った部品は、まとめて 1 つの成分にする(台紙の画素は基準には数えない)。部品ごとに基準を
-        /// 決めると、元が同じ灰色の部品が、部品ごとに違う明るさになる。
+        /// 決めると、元が同じ灰色の部品が、部品ごとに違う明るさになる。布に描いた文字や線の輪の中も、まわりの布と同じ成分にする(JoinInsideMarks)。
         /// 地図の値は、基準と、同じ成分の白側の余白(AchromaHeadroomPercentile 参照、AchromaFormOffset 以下)の組の番号(<see cref="ComponentRef"/>)。
         /// 作業配列は <see cref="ComponentMapBytes"/> だけ借りる。
         /// preMap: 含めるマスクを足す前の強さで作った、この関数の地図
@@ -355,6 +355,7 @@ namespace Iroca {
                 if (onSheet != null) {
                     compCount = JoinOnSheet(runs, comp, compCount, onSheet, words);
                 }
+                compCount = JoinInsideMarks(px, w, h, minX, minY, bw, runs, comp, compCount, marks, words, bboxPo);
 
                 // run を成分ごとに並べ(計数ソート)、成分ごとに並列でヒストグラムを取って代表 L を出す。
                 // ヒストグラムは整数加算なので、run を辿る順序に依存しない(旧: 全画素の逐次ループ)。

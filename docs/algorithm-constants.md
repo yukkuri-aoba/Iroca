@@ -141,6 +141,7 @@
 | `Code/Core/Recolor/PixelProcessor.Achroma.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaFringeStage.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.AchromaSolidifyStage.cs` | 0 |
+| `Code/Core/Recolor/PixelProcessor.ComponentJoin.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.ComposeStage.cs` | 3 |
 | `Code/Core/Recolor/PixelProcessor.Decontam.cs` | 0 |
 | `Code/Core/Recolor/PixelProcessor.DecontamStage.cs` | 0 |
@@ -527,6 +528,14 @@
 | 定数 | 値 | 種類 | 段 | 根拠 |
 |---|---|---|---|---|
 | `DownsampledMemberMin` | `0.5f` | 設計 | — | 操作中のプレビューだけ。元の解像度の強さを平均で縮めた画素を、成分の地図で選ばれた画素と数える下限（過半）。確定の 0.05 のままでは、細い境を挟んだ部品がつながり、無彩の面が確定より暗くなった。0.25・0.5・0.75 で結果はほぼ同じ（2026-12-22） |
+
+## `Code/Core/Recolor/PixelProcessor.ComponentJoin.cs`
+
+布に描いた文字や模様の輪の中を、まわりの布と同じ成分にする所（`docs/pipeline-stages.md` の R3）。過半・色の続き・縁のにじみの幅は、`RegionMap` の値（`DefaultStepMax`・`MixtureWindowRadius`）を使う。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `Block` | `256` | 計算 | — | 縦の走査を分ける帯の列の数。速さだけに効き、結果は変わらない |
 
 ## `Code/Core/Recolor/PixelProcessor.ComposeStage.cs`
 

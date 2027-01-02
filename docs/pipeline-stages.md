@@ -546,8 +546,11 @@
   部品ごとに基準を決めると、元が同じ灰色の部品が、部品ごとに違う明るさになり、灰色の小物が白い上着と同じ明るさになった（2027-01-01）。つながり方に依らないので、操作中の縮めた絵とも食い違わない。
 - **島の外の背景を残す絵**（3 章の「布の場所」）では、島の中の画素だけを数える（`RegionPaint.CountsClothOnly`。島の外の部品を押したときは全部を数える）。島の外はアバターに写らない。数えると、島の外の明るい描き込みが基準になって、布が暗く塗られた（2027-01-02）。
   部品どうしのつながりでは、塗らずに残した縁や面も、背景と同じに数える（`PaintPixels.IsLeft`）。数えないと、飾り線の端の数画素を残しただけで、線が背景から切れて、線だけの基準で塗られた。
+- **布に描いた文字や模様の輪の中**（「O」の中など）は、まわりの布と同じ成分にする（`JoinInsideMarks`。`PixelProcessor.ComponentJoin.cs`）。成分は画素のつながりで数えるので、輪の中は別の部品になり、自分だけの基準を持つ。
+  布の暗い所に描いた文字では、輪の中だけが塗り先の明るさまで持ち上がって、薄く見えた（ユーザーの指摘、2027-01-01。式の場面では 122 階調の差）。つなぐのは、縁の過半の向こうに同じ 1 つの成分があり、色が続いている（差 12 階調まで）ときだけ。
 - **テスト**: 回帰 `test_recolor_anchor_brightness.py` [契約]、`test_recolor_anchor_contamination.py` [契約]、`test_anchor_ignores_claimed_pixels.py` [契約]、
   `test_dark_target_brightness.py`、`test_specular_wash.py` [物差し]、`test_pale_target_parts_same_lightness.py` [契約]。
+  輪の中の色は、ハーネスの自己検査（`--regionselftest` の「布の文字」。`Harness.Marks.cs`）。
 - **定数**: `AnchorIntentQLo/Hi`・`AnchorMaterialKappa`・`AnchorMaterialSigmaFloor`・`AnchorCumulativeFrac`（実測）、`AnchorStrengthMin`（不明）、`AchromaRegionCoreThr`（不明）ほか。
 - **前後**: R1・R2 の後（含める前の強さを読む）。R4・R5 がこの値を読む。
 

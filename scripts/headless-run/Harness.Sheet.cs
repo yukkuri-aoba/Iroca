@@ -112,6 +112,7 @@ namespace Iroca {
             CheckFaintOnSheet(check);
             CheckBlurOnSheet(check);
             CheckSheetTurned(check);
+            CheckClothInsideMarks(check);
             CheckSheetLeftAlone(check);
             CheckSheetOfOtherStyles(check);
             CheckTwoToneSheet(check);
