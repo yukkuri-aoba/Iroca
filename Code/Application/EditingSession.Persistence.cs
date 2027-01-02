@@ -50,7 +50,7 @@ namespace Iroca {
             bool ok = MaskFileStore.SaveMask(path, ms, MaskLoadFailed);
 
             // 有効な内容を書き込めたら通常動作へ復帰する（空保存スキップの場合は
-            // 解除しない: 解除すると次の空保存が未読ファイルを削除してしまう）。
+            // 解除しない: 解除すると次の空保存が未読ファイルを削除してしまう）。布の場所だけの中身は数えない(層を書くまで守る)。
             bool hasContent = ms != null &&
                 (!string.IsNullOrEmpty(ms.commonMaskBase64)
                  || (ms.zones != null && ms.zones.Count > 0)
@@ -67,6 +67,7 @@ namespace Iroca {
         /// ファイルを 2 回読まないように返す)。テクスチャがアセットでなければ何もしない(false)。
         /// </summary>
         internal bool RestoreMasksFromFile() {
+            Masks.DropClothArea();
             string path = StorageKey;
             if (path == null) {
                 return false;
@@ -76,6 +77,10 @@ namespace Iroca {
             MaskLoadFailed = false;
 
             var fileState = MaskFileStore.LoadMask(path, out bool unreadable);
+            Masks.LoadClothAreaFrom(fileState);
+            if (IsClothOnly(fileState)) {
+                return false;
+            }
             if (fileState != null && fileState.width > 0 && fileState.height > 0) {
                 // 展開規則(寸法不一致・壊れた項目は捨てる)は Core の MaskStateCodec と同じ(MaskWorkspace.DecodeFrom)。
                 Masks.DecodeFrom(fileState, out int dropped);
@@ -112,8 +117,27 @@ namespace Iroca {
                 return;
             }
             var fileState = MaskFileStore.LoadMask(path, out bool unreadable);
-            MaskLoadFailed = unreadable || (fileState != null && (fileState.width <= 0 || fileState.height <= 0))
-                || (fileState != null && !MaskFileStore.IsEmpty(fileState) && !Masks.HasLayers);
+            bool clothOnly = IsClothOnly(fileState);
+            MaskLoadFailed = unreadable || (fileState != null && !clothOnly && (fileState.width <= 0 || fileState.height <= 0))
+                || (fileState != null && !clothOnly && !MaskFileStore.IsEmpty(fileState) && !Masks.HasLayers);
+        }
+
+        // 布の場所だけを持つ保存(層が 1 枚も無いテクスチャ。寸法は 0)。読めなかった保存とは違う。
+        private static bool IsClothOnly(MaskState ms) =>
+            ms != null && !string.IsNullOrEmpty(ms.clothArea) && !MaskFileStore.HasLayerData(ms);
+
+        /// <summary>
+        /// 布の場所を、今のテクスチャの保存(結び付いたレシピ、無ければ MaskCache ファイル)から読み直す。Undo でテクスチャが戻ったとき
+        /// (布の場所は Undo の履歴に載らない)。
+        /// </summary>
+        internal void ReloadClothArea() {
+            var recipe = BoundRecipe;
+            var masks = recipe != null ? RecipeStore.Load(recipe)?.maskState : null;
+            string path = StorageKey;
+            if (masks == null && path != null) {
+                masks = MaskFileStore.LoadMask(path, out _);
+            }
+            Masks.LoadClothAreaFrom(masks);
         }
 
         /// <summary>
@@ -124,10 +148,17 @@ namespace Iroca {
             var recipe = BoundRecipe;
             var state = recipe != null ? RecipeStore.Load(recipe) : null;
             var masks = state?.maskState;
-            if (masks == null || masks.width <= 0 || masks.height <= 0) {
+            if (masks == null) {
+                return false;
+            }
+            if (masks.width <= 0 || masks.height <= 0) {
+                if (!string.IsNullOrEmpty(masks.clothArea)) {
+                    Masks.LoadClothAreaFrom(masks);
+                }
                 return false;
             }
             Masks.DecodeFrom(masks);
+            Masks.LoadClothAreaFrom(masks);
             return true;
         }
 
@@ -137,6 +168,7 @@ namespace Iroca {
         /// テクスチャがアセットでなければ何もしない(false)。
         /// </summary>
         internal bool RestoreMasksFromRecipeState() {
+            Masks.DropClothArea();
             if (StorageKey == null) {
                 return false;
             }
@@ -144,6 +176,7 @@ namespace Iroca {
             var session = State;
             if (session.maskState != null) {
                 Masks.DecodeFrom(session.maskState);
+                Masks.LoadClothAreaFrom(session.maskState);
             }
             session.maskState = new MaskState();
             return true;

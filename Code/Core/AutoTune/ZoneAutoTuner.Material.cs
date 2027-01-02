@@ -55,10 +55,10 @@ namespace Iroca {
         /// 結果は <see cref="TuneResult.material"/> に入り、<see cref="TuneResult.ApplyTo"/> はそれだけを当てる。
         /// </summary>
         internal static TuneResult AnalyzeByMaterial(Color32* pixels, int width, int height, ColorZone zone,
-            bool* evidence, int evW, int evH, CancellationToken ct, SelectionCache selections = null) {
+            bool* evidence, int evW, int evH, CancellationToken ct, SelectionCache selections = null, ClothArea cloth = default) {
             ct.ThrowIfCancellationRequested();
             var tuned = zone.Clone();
-            PixelProcessor.TuneZoneByMaterial(pixels, width, height, tuned, evidence, evW, evH, selections, ct);
+            PixelProcessor.TuneZoneByMaterial(pixels, width, height, tuned, evidence, evW, evH, selections, ct, cloth);
             ct.ThrowIfCancellationRequested();
             return new TuneResult {
                 material = new MaterialTune {

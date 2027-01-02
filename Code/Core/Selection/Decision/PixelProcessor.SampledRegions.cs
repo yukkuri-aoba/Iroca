@@ -1,6 +1,8 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 
+using UnityEngine;
+
 namespace Iroca {
     internal static unsafe partial class PixelProcessor {
         /// <summary>
@@ -39,6 +41,23 @@ namespace Iroca {
                 return this;
             }
             internal void Release() => _buffer.Release();
+        }
+
+        /// <summary>fullW × fullH の画像の 1 画素 1 ビットの印を、縮小の画素へ写したもの(<see cref="SampledRegions"/> と同じ 1 画素ずつ抜いた写し)。呼び出し側が参照を 1 つ持つ。</summary>
+        private static NativeBitMask SampleBits(ulong* from, int fullW, int fullH, int w, int h) {
+            float scale = fullW >= fullH ? (float)(w / (float)fullW) : (float)(h / (float)fullH);
+            NativeBitMask into = NativeBitMask.Allocate(w, h);
+            ulong* bits = into.Bits;
+            // 語(64 画素)ごとに受け持つので、行の境をまたぐ語を 2 つの仕事が書くことはない。
+            RowLoop.For(0, into.Words, CoreParallelism.Options(), k => {
+                ulong word = 0UL;
+                for (int i = k << 6, end = Mathf.Min(into.Length, i + 64), bit = 0; i < end; i++, bit++) {
+                    int at = PointSampleIndex(i % w, i / w, fullW, fullH, scale);
+                    word |= ((from[at >> 6] >> (at & 63)) & 1UL) << bit;
+                }
+                bits[k] = word;
+            });
+            return into;
         }
     }
 }

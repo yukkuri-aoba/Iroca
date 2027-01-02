@@ -405,7 +405,7 @@ namespace Iroca {
                 var excluded = _excluded;
                 _excluded = null;   // 除外は解析だけが使うので渡しきる
                 return AutoTuneWork.ForAnalysis(_pixels.AddRef(), _evidence?.AddRef(), EvidenceWidth, EvidenceHeight,
-                    _evidence != null ? _masks?.AddRef() : null, excluded, _zone, _mw, _mh, in _settings, packEvidence,
+                    _evidence != null || _masks?.clothArea != null ? _masks?.AddRef() : null, excluded, _zone, _mw, _mh, in _settings, packEvidence,
                     _checkLeaks, _selections);
             }
             Expect(Stage.Leak);
@@ -1074,7 +1074,7 @@ namespace Iroca {
                 if (_zone.UsesMaterialSelection) {
                     // 新しい選択: 素材を決めてスポイト色を地色へ(AI 提案は投票と管に使う)。T5 には漏れの確かめが無いので回さない。
                     outcome.Result = ZoneAutoTuner.AnalyzeByMaterial(_px.Ptr, _px.Width, _px.Height, _zone,
-                        _ev != null ? _ev.Ptr : null, _evW, _evH, ct, _selections);
+                        _ev != null ? _ev.Ptr : null, _evW, _evH, ct, _selections, ClothArea.Of(_masks?.clothArea));
                     outcome.EvidencePacked = _packEvidence ? MaskSnapshot.Pack(_ev) : null;
                     report?.Invoke(1.0f);
                     return outcome;

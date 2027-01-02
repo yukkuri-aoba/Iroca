@@ -161,22 +161,41 @@ namespace Iroca {
                 if (!windowIsTarget) {
                     return "the Iroca window was closed or switched to another texture or recipe";
                 }
-                return JsonUtility.ToJson(EditingWindows.Current.EditingStateOf(job.tex)) != job.windowJsonAtRequest
+                return JsonWithoutClothArea(EditingWindows.Current.EditingStateOf(job.tex))
+                        != JsonWithoutClothArea(job.windowJsonAtRequest)
                     ? "the texture was edited in the Iroca window" : null;
             }
-            if (job.recipe != null && job.recipe.sessionJson != job.recipeJsonAtRequest) {
+            if (job.recipe != null && job.recipe.sessionJson != job.recipeJsonAtRequest
+                && JsonWithoutClothArea(job.recipe.sessionJson) != JsonWithoutClothArea(job.recipeJsonAtRequest)) {
                 return "the recipe was changed (for example, edited in the Iroca window)";
             }
             if (windowIsTarget) {
                 // 待つ間にウィンドウで開かれた。ウィンドウの中身が土台(レシピ)と同じでなければ、
                 // 読み直しでウィンドウの手直しを置き換えてしまう。
-                string expected = job.recipe != null ? JsonUtility.ToJson(RecipeStore.Load(job.recipe)) : null;
-                if (expected == null || JsonUtility.ToJson(EditingWindows.Current.EditingStateOf(job.tex)) != expected) {
+                string expected = job.recipe != null ? JsonWithoutClothArea(RecipeStore.Load(job.recipe)) : null;
+                if (expected == null || JsonWithoutClothArea(EditingWindows.Current.EditingStateOf(job.tex)) != expected) {
                     return "the texture was opened and edited in the Iroca window";
                 }
             }
             return null;
         }
+
+        // 布の場所を除いた編集状態の JSON。布の場所はメッシュから裏で足されるもので、利用者の編集ではないので、
+        // 待つ間に編集されたかの比較に入れない。
+        private static string JsonWithoutClothArea(IrocaSessionState state) {
+            if (state == null) {
+                return JsonUtility.ToJson(state);
+            }
+            var masks = JsonUtility.FromJson<MaskState>(JsonUtility.ToJson(state.maskState ?? new MaskState()));
+            masks.clothArea = "";
+            if (masks.width == 0) {
+                masks.schemaVersion = 0;
+            }
+            return JsonUtility.ToJson(state.WithMasks(masks));
+        }
+
+        private static string JsonWithoutClothArea(string json) =>
+            string.IsNullOrEmpty(json) ? json : JsonWithoutClothArea(JsonUtility.FromJson<IrocaSessionState>(json));
 
         /// <summary>png の仕上げで背景のスレッドが作るもの。</summary>
         private sealed class PngExport {

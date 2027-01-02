@@ -831,6 +831,11 @@ namespace Iroca {
                 return;
             }
 
+            // 布の場所は Undo の履歴に載らない。テクスチャが戻ったなら、そのテクスチャの保存から読み直す。
+            if (textureChanged) {
+                Editing.ReloadClothArea();
+            }
+
             // ☰ で掴んだ番号は、ゾーンの並びが戻ると別のゾーン(か無いゾーン)を指す。
             CancelZoneDrag();
             AbortAutoTuneForEditChange();
@@ -913,6 +918,7 @@ namespace Iroca {
             // 編集中のマスク(ヒープの外)も返す。手放すのはここだけで、マスクは直前に保存済み(OnDisable は保存より前に
             // 後片付けを呼ぶので、そこでは手放さない。空のマスクを保存してファイルを消してしまう)。
             _editing?.Masks.Clear();
+            _editing?.Masks.DropClothArea();
             _editing?.MaskHistory.Clear();
             ReleaseDocument();
             // 閉じた後も AI の推論のワーカーが GPU のメモリを持ち続けないように(次に開いたら作り直す)。
@@ -931,6 +937,11 @@ namespace Iroca {
         internal void ResetActiveMaskTarget() => _maskView?.ResetActiveTarget();
 
         internal MaskSnapshot BuildMaskSnapshot() => _maskView?.BuildSnapshot();
+
+        /// <summary>
+        /// 裏で作っている布の場所(モデルの UV の島の中)を、届くまで待って編集内容へ入れる。編集内容を外へ出す前(書き出し・登録・ビルド・自動化が読むとき)に呼ぶ。
+        /// </summary>
+        internal void FinishClothArea(bool always = false) => _maskView?.MeshParts?.FinishClothArea(always);
 
         // ─────────────── セッション永続化（テクスチャ GUID 単位） ───────────────
         // マスクは MaskFileStore、ゾーン・色・処理設定は SessionFileStore が、それぞれ

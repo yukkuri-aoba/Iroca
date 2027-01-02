@@ -23,12 +23,14 @@ namespace Iroca {
         /// (縮小表示 = ミップマップは、近くの画素を混ぜて読む)に、残した色が部品の縁へにじみ、縫い目に筋が出る。
         /// 除外と含めるを掛け終えた「実際に塗る所」から広げるので、除外した部品のまわりには塗り足さない。除外した画素・ほかのゾーンが塗った画素・塗らない部品の方が近い画素には書かない。
         /// 広げる元は、塗り足しの幅の半分より厚く塗った所だけ(ほかの部品の縁に残った細い線や点から広げると、塗り足しの幅の帯や斑点になる)。
+        /// 布の場所が分かるときは、アバターに写るのは島の中だけなので、島の中の塗った所から広げ(細くても)、避けるのも島の中の塗らない所だけにする。作者が島の外まで塗り足した所からは広げない(外側に、元に無い縁取りが付く)。
+        /// 島から離れた部品(まだ見つかっていないメッシュの布)は、分からないときと同じ。
         /// 選んだ範囲(<see cref="SimulateSelection"/>)・再着色の統計には入れない(部品ではない)。台紙ごと塗る絵と、部品と違う色の台紙では何もしない。
         /// </summary>
         private static class SheetPaddingStage {
             // 画素の種類。Painted = 塗った所、Kept = 塗らない部品(上のゾーンが塗った所も。そのまわりは、上のゾーンが塗り足す)、Sheet = 塗らずに残した台紙、Edge・PaintedEdge = 半端に塗った縁(PaintedEdge は、塗りが半分以上で、塗り足しの元にもする物)、
-            // None = 塗った細い線や点(塗り足しの元にも、妨げにもしない)と、透明な所。
-            private enum Class : byte { None, Painted, Kept, Sheet, Edge, PaintedEdge }
+            // None = 塗った細い線や点(塗り足しの元にも、妨げにもしない)と、透明な所と、島のまわりに描いてある物。PaintedCloth = 塗った所のうち、島の中の物(細くても、塗り足しの元にする)。
+            private enum Class : byte { None, Painted, Kept, Sheet, Edge, PaintedEdge, PaintedCloth }
 
             // 縦の相手が、塗り足しの幅の中に無い印。
             private const byte Far = byte.MaxValue;
@@ -139,24 +141,35 @@ namespace Iroca {
                 public bool Classify() {
                     float* strength = _z.Strength, claimed = _run.Buf.Claimed;
                     byte* mix = _paint.Mix;
-                    bool tint = _paint.Active, painted = false, sheet = false;
+                    bool tint = _paint.Active, cloth = _paint.KnowsCloth, painted = false, sheet = false;
                     for (int r = 0; r < _rows; r++) {
                         Class* row = _class + (long)r * _across;
                         long i = (long)(_y0 + r) * _run.W + _x0;
                         for (int x = 0; x < _across; x++, i++) {
                             float s = strength[i];
-                            bool most = s >= RegionMap.MajorityShare, bare = _paint.IsSheet((int)i);
+                            bool most = s >= RegionMap.MajorityShare, bare = _paint.LabelAt((int)i) > 0 && _paint.IsLeft((int)i, s);
                             Class c = _paint.LabelAt((int)i) <= 0 ? Class.None : claimed != null && claimed[i] >= RegionMap.MajorityShare ? Class.Kept : bare && !most ? Class.Sheet
                                 : !bare && s < 1f && (s > 0f || mix[i] != RegionMap.MixInterior) && !(tint && _paint.IsTint((int)i)) ? most ? Class.PaintedEdge : Class.Edge
                                 : most ? Class.Painted : Class.Kept;
-                            row[x] = c;
-                            painted |= c == Class.Painted || c == Class.PaintedEdge;
+                            row[x] = c = cloth ? AtCloth(c, (int)i) : c;
+                            painted |= IsPainted(c);
                             sheet |= c == Class.Sheet;
                         }
                         MarkBand(_y0 + r, row);
                     }
                     return painted && sheet;
                 }
+
+                // 布の場所が分かるときの、画素の種類。島のまわりに描いてある物は、塗ってあっても元にせず、塗らない物でも避けない。
+                private Class AtCloth(Class c, int i) {
+                    if (_paint.IsCloth(i)) {
+                        return c == Class.Painted ? Class.PaintedCloth : c;
+                    }
+                    bool at = (c == Class.Painted || c == Class.PaintedEdge || c == Class.Kept) && !IsClaimed(i) && _paint.IsAtIslands(i);
+                    return !at ? c : c == Class.PaintedEdge ? Class.Edge : Class.None;
+                }
+
+                private bool IsClaimed(int i) => _run.Buf.Claimed != null && _run.Buf.Claimed[i] >= RegionMap.MajorityShare;
 
                 // 選択の外でも、混色帯が被覆率で塗る画素は縁。
                 private void MarkBand(int y, Class* row) {
@@ -181,7 +194,7 @@ namespace Iroca {
                         byte* row = square + (long)r * _across;
                         for (int x = 0; x < _across; x++) {
                             int before = r > 0 && x > 0 ? Mathf.Min(row[x - 1], Mathf.Min(row[x - _across], row[x - _across - 1])) : 0;
-                            row[x] = own[x] == Class.Painted || own[x] == Class.PaintedEdge ? (byte)Mathf.Min(side, before + 1) : (byte)0;
+                            row[x] = IsPainted(own[x]) ? (byte)Mathf.Min(side, before + 1) : (byte)0;
                         }
                     }
                     // 正方形の右下の角から、左と上へ side 画素の中が、正方形の中。
@@ -204,13 +217,12 @@ namespace Iroca {
                 /// <summary>縦にいちばん近い、塗った画素・塗らない部品の画素までの行の数を書く。</summary>
                 public void LookAlongColumns() {
                     for (int pass = 0; pass < 2; pass++) {
-                        Class one = pass == 0 ? Class.Painted : Class.Kept, other = pass == 0 ? Class.PaintedEdge : Class.Kept;
                         byte* near = pass == 0 ? _painted : _kept;
                         for (int r = 0; r < _rows; r++) {
                             Class* own = _class + (long)r * _across;
                             byte* row = near + (long)r * _across;
                             for (int x = 0; x < _across; x++) {
-                                row[x] = own[x] == one || own[x] == other ? (byte)0 : r > 0 ? Next(row[x - _across]) : Far;
+                                row[x] = (pass == 0 ? IsPainted(own[x]) : own[x] == Class.Kept) ? (byte)0 : r > 0 ? Next(row[x - _across]) : Far;
                             }
                         }
                         for (int r = _rows - 2; r >= 0; r--) {
@@ -221,6 +233,8 @@ namespace Iroca {
                         }
                     }
                 }
+
+                private static bool IsPainted(Class c) => c == Class.Painted || c == Class.PaintedEdge || c == Class.PaintedCloth;
 
                 private byte Next(byte rows) => rows < _reach ? (byte)(rows + 1) : Far;
 

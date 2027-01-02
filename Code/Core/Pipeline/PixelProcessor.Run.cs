@@ -31,6 +31,8 @@ namespace Iroca {
             public ulong* CommonBits;
             public int MaskW, MaskH;
             public int[] MaskColOf, MaskRowBase;
+            // 布の場所(持ち主は MaskSnapshot。メッシュが分からなければ IsKnown が偽)。
+            public ClothArea Cloth;
             // 全体設定(RecolorSettings を展開したもの)。
             public float EdgeFeather, RelaxedSatMin;
             public int AntiAliasCleanup, HoleFillPasses, HoleFillMinNeighbors;

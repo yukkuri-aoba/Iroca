@@ -448,6 +448,12 @@ namespace Iroca {
             if (enabledCount == 0) { result.error = "no enabled zones."; return result; }
             foreach (var z in state.zones) { if (z != null && z.enabled) { z.EnsureId(); } }
 
+            // 布の場所が状態に無ければ、ウィンドウと同じようにメッシュから求める。
+            string assetPath = PathUtils.ToAssetsRelativeOrNull(srcAbs);
+            if (assetPath != null) {
+                EnsureClothArea(state, AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath));
+            }
+
             // ── ディスクの PNG を直接読む（import 設定/readable に依存せず製品経路と一致させる） ──
             // imported が null なら ExportPipeline のフォールバックは起きず PNG/JPG のみを受け付ける。
             var kind = ExportPipeline.ReadSource(srcAbs, null, workingSize: false, out NativePixels pixels, out string openError);

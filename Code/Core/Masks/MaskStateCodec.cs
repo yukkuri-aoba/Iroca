@@ -80,7 +80,7 @@ namespace Iroca {
         }
 
         /// <summary>
-        /// 保存形式から処理用スナップショットを作る。マスクが無ければ null
+        /// 保存形式から処理用スナップショットを作る。マスクも布の場所も無ければ null
         /// (<see cref="PixelProcessor.ProcessPixelsArray"/> は null を「マスクなし」として扱う)。
         /// 作業用の bool[] を経由せず、保存形式からヒープの外のマスクへ直接展開する(<see cref="MaskRle.DecodeBits"/>。
         /// 非破壊ビルド・シーンのプレビュー・自動化の入口で、8K ならマスクごとに 64MB の配列を作らずに済む)。
@@ -88,14 +88,25 @@ namespace Iroca {
         /// (読み飛ばす項目・同じゾーン id の扱い・全 false の含めるマスクを載せないことも同じ)。
         /// </summary>
         public static MaskSnapshot ToSnapshot(MaskState ms) {
-            if (ms == null || ms.width <= 0 || ms.height <= 0) {
+            if (ms == null) {
                 return null;
+            }
+            var cloth = ClothAreaCodec.Decode(ms.clothArea);
+            if (ms.width <= 0 || ms.height <= 0) {
+                // 層が 1 枚も無くても、布の場所があれば渡す(寸法は布の場所のもの)。
+                return cloth == null ? null : new MaskSnapshot {
+                    width = cloth.Width,
+                    height = cloth.Height,
+                    zones = new Dictionary<string, NativeBitMask>(),
+                    clothArea = cloth,
+                };
             }
             int width = ms.width, height = ms.height;
             var snap = new MaskSnapshot {
                 width = width,
                 height = height,
                 zones = new Dictionary<string, NativeBitMask>(),
+                clothArea = cloth,
             };
             if (!string.IsNullOrEmpty(ms.commonMaskBase64)) {
                 snap.common = DecodeLayer(ms.commonMaskBase64, width, height);

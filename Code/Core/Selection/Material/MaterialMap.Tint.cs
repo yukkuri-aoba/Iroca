@@ -162,19 +162,23 @@ namespace Iroca {
             public bool[] Uncounted;
             /// <summary>塗らずに残した、部品と同じ素材の台紙(<see cref="Unwidened.Bare"/>)。塗り足し(SheetPaddingStage)が読む。無ければ null。</summary>
             public bool[] Sheet;
+            /// <summary>塗らずに残す、島の外の背景(画素ごと)。選んだ領域に入っている画素があるときだけ。無ければ null。持ち主は地図の持ち主。</summary>
+            public BareGround Ground;
+            /// <summary>再着色の統計(基準色・部品ごとの明るさ)を、島の中の画素だけで数えるか(<see cref="Ground"/> があって、押した所が島の中のとき)。島の外はアバターに写らない。</summary>
+            public bool CountsClothOnly;
 
             public bool IsTint(int region) => Tint != null && Tint.IsOn(region);
 
             /// <summary>領域 region の升の扱い(升か・その式)が、a と b(どちらも null 可)で同じか。</summary>
             public static bool SameTint(RegionPaint a, RegionPaint b, int region) => Tint.SameAt(a?.Tint, b?.Tint, region);
 
-            /// <summary>選んだ領域・升・数えない印・台紙の印が全部同じか(null どうしは同じ)。</summary>
+            /// <summary>選んだ領域・升・数えない印・台紙の印・島の外の背景が全部同じか(null どうしは同じ)。</summary>
             public static bool Same(RegionPaint a, RegionPaint b) {
                 if (a == null || b == null) {
                     return a == b;
                 }
                 return a.Selected.AsSpan().SequenceEqual(b.Selected) && a.Uncounted.AsSpan().SequenceEqual(b.Uncounted)
-                    && a.Sheet.AsSpan().SequenceEqual(b.Sheet) && Tint.Same(a.Tint, b.Tint);
+                    && a.Sheet.AsSpan().SequenceEqual(b.Sheet) && a.Ground == b.Ground && a.CountsClothOnly == b.CountsClothOnly && Tint.Same(a.Tint, b.Tint);
             }
         }
 
@@ -193,11 +197,11 @@ namespace Iroca {
         /// 使い回すのは GlintContact・GlintChromaMargin と「淡い方は白との混色」という前提だけ。色空間は RGB。
         /// 基準の受け継ぎは番号の昇順の幅優先で決める(同じ入力なら同じ結果)。
         /// 島の条件に合わなくても、選んだ領域からなだらかに続く淡い所は升にする(<see cref="AddSoftTint"/>)。margin は余白の印(<see cref="BackgroundToSkip"/>。null 可)。pressed は押した領域(<see cref="PressedRegion"/>。0 = 無い)。
-        /// sheet は選択から外した台紙の印(<see cref="Unwidened.Sheet"/>。null 可)。
+        /// sheet は選択から外した台紙の印(<see cref="Unwidened.Sheet"/>。null 可)。ground は塗らずに残す島の外の背景(null 可)。
         /// </summary>
-        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, bool[] glints = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0, bool[] sheet = null) {
+        internal Tint TintRegions(bool[] selected, bool[] glintDecisive = null, bool[] glints = null, MaterialTrace trace = null, bool[] margin = null, int pressed = 0, bool[] sheet = null, BareGround ground = null) {
             int n = selected.Length;
-            var back = new Backdrop(this, sheet);
+            var back = new Backdrop(this, sheet, ground);
             // 仮の選択 E(ツヤの免除が決め手で足した淡い領域)は、島の材料として「選んでいない」ものに数える。升に採った島の E は最後に硬い選択から外す。
             bool[] hard = selected;
             if (glintDecisive != null) {

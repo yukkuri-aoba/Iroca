@@ -370,9 +370,9 @@ namespace Iroca
             return a;
         }
 
-        private static int PackRgb(Color32 c) => c.r | (c.g << 8) | (c.b << 16);
+        internal static int PackRgb(Color32 c) => c.r | (c.g << 8) | (c.b << 16);
 
-        private static int ColorStep(Color32 a, Color32 b)
+        internal static int ColorStep(Color32 a, Color32 b)
         {
             int d = Math.Abs(a.r - b.r);
             d = Math.Max(d, Math.Abs(a.g - b.g));
@@ -520,6 +520,7 @@ namespace Iroca
                     int* parent = scratch.Int(Math.Max(1, flatCount), clear: false);
                     int* area = scratch.Int(Math.Max(1, flatCount), clear: true);
                     FlatMarks marks = MergeFlat(px, w, h, map.Labels, flatCount, parent, area, settings, map.StepHistogram, scratch);
+                    map.GroundTones = marks.GroundTones;
                     map.PhaseMs[1] = sw.ElapsedMilliseconds;
                     sw.Restart();
 
@@ -584,7 +585,7 @@ namespace Iroca
         }
 
         // どの色(PackRgb は 0 以上)とも違う値。
-        private const int NoColor = -1;
+        internal const int NoColor = -1;
 
         // 候補の色 color(リード lead)に、色 other の count 票を足す。違う色の票は打ち消し合う。
         private static void Majority(ref int color, ref long lead, int other, long count) {
@@ -691,6 +692,7 @@ namespace Iroca
             public int[] SheetTones;
             public bool ApartSheet;     // 台紙を、ほかの塊とつながないか
             public List<(int flat, int area)> Wide;     // 広くて平らな 1 色の塊と、その画素の数
+            public int[] GroundTones;   // ふちの背景の色(GroundTonesOf)。無ければ null
             public List<(int flat, int area)> Crisp;    // そのうち、くっきり塗り分けた面(KeepCrisp)。ApartSheet で台紙があるときだけ。ほかは null
         }
 
@@ -813,6 +815,7 @@ namespace Iroca
             long unseen = stepMax >= BackgroundStep ? hist[BackgroundStep] : 0;
             int* background = BackgroundFlats(labels, w, h, flatCount, ends, unseen, boxMin, area, scratch);
             var marks = new FlatMarks { Clear = isClear, Background = background, ApartSheet = s.ApartSheet, Wide = WideFlats(area, isClear, flatCount) };
+            marks.GroundTones = GroundTonesOf(labels, w, h, boxMin, marks.Wide);
             marks.Sheet = SheetFlats(labels, w, h, flatCount, boxMin, marks.Wide, scratch, out marks.SheetTones);
             int* sheet = s.ApartSheet ? marks.Sheet : null;
             if (sheet != null) {

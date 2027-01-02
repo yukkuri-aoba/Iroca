@@ -510,7 +510,7 @@ namespace Iroca {
                 for (int lx = x0; lx < end; lx++) {
                     int i = row + lx;
                     float s = strength[i];
-                    bool sheet = hasSheet && paint.IsSheet(i);
+                    bool sheet = hasSheet && paint.IsLeft(i, s);
                     if ((!(s > 0f) && !sheet) || px[i].a < OpaqueAlphaMin) {
                         continue;
                     }
@@ -686,7 +686,7 @@ namespace Iroca {
                         int row = (Y[r] + MinY) * W + MinX;
                         int end = row + X1[r];
                         for (int i = row + X0[r]; i <= end; i++) {
-                            if ((skip && paint.IsUncounted(i)) || (skipSheet && paint.IsSheet(i))) {
+                            if ((skip && paint.IsUncounted(i)) || (skipSheet && paint.IsLeft(i, strength[i]))) {
                                 continue;
                             }
                             if (preOnly) {

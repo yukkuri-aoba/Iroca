@@ -100,15 +100,17 @@ namespace Iroca {
                 return fades;
             }
             // 面の組ごとの境。過半がなだらかな組だけを見る(JPEG のにじみなどで、はっきりした輪郭のどこか 1 辺がなだらかになっただけの所を、階調の途中とみなさない)。
+            // 島の外の背景を残すゾーンでは、島の中の境だけで決める(ほかの部品と背景の輪郭を、塗る所の境に数えない)。島の中に境の無い組(まだ見つかっていないメッシュの布)は、全部で決める。
             int[] face = Faces.FaceOfRegion;
-            var borders = new Dictionary<(int own, int other), (double soft, double contact)>();
+            var borders = new Dictionary<(int own, int other), (double soft, double contact, double inSoft, double inContact)>();
             double* across = scratch.Double(n, clear: true);    // 境の向こう側との、なだらかな接触の長さ
             for (int k = 0; k < pairCount; k++) {
                 if (Crosses(k, out int own, out int other, out _)) {
                     across[own] += pairs[k].SoftContact;
                     across[other] += pairs[k].SoftContact;
                     borders.TryGetValue((face[own], face[other]), out var b);
-                    borders[(face[own], face[other])] = (b.soft + pairs[k].SoftContact, b.contact + pairs[k].Contact);
+                    (int contact, int soft) = back.ContactsInside(pairs[k]);
+                    borders[(face[own], face[other])] = (b.soft + pairs[k].SoftContact, b.contact + pairs[k].Contact, b.inSoft + soft, b.inContact + contact);
                 }
             }
             double* fits = scratch.Double(n, clear: true);      // そのうち、階調の途中で、厚みも向こう側と合う長さ
@@ -127,7 +129,7 @@ namespace Iroca {
                 if (crosses) {
                     // 余白の地とは、輪郭のほかの所がはっきりしていてもよい(部品の一方の端だけが、余白へ消える)。
                     var border = borders[(face[inner], face[outer])];
-                    if (!fades && border.soft < RegionMap.MajorityShare * border.contact) {
+                    if (!fades && (border.inContact > 0.0 ? border.inSoft < RegionMap.MajorityShare * border.inContact : border.soft < RegionMap.MajorityShare * border.contact)) {
                         continue;
                     }
                     double thin = Math.Min(table[a].Area, table[b].Area) / soft;
@@ -231,11 +233,13 @@ namespace Iroca {
             private readonly bool[] _marks;     // 領域の印(null = 無い)
             private readonly float[] _away;     // 領域ごとの、台紙の色との差(台紙を外していなければ null)
             private readonly RegionMap _regions;
+            private readonly BareGround _ground;    // 塗らずに残す島の外の背景(無ければ null)
             /// <summary>いちばん広い領域(無ければ 0)。</summary>
             public readonly int Widest;
 
-            public Backdrop(MaterialMap map, bool[] sheet) {
+            public Backdrop(MaterialMap map, bool[] sheet, BareGround ground) {
                 _regions = map._regions;
+                _ground = ground;
                 _marks = map._background;
                 Widest = map._marginGround;
                 if (sheet == null) {
@@ -252,6 +256,9 @@ namespace Iroca {
             }
 
             public bool Has(int r) => _marks != null && _marks[r];
+
+            /// <summary>組 pair の接触の数(全部と、なだらかな物)。島の外の背景を残すゾーンでは、島の外どうしの分を除く(<see cref="BareGround.ContactsInside"/>)。</summary>
+            public (int contact, int soft) ContactsInside(in RegionAdjacency pair) => _ground == null ? (pair.Contact, pair.SoftContact) : _ground.ContactsInside(pair);
 
             /// <summary>台紙の色から見分けの付かない領域か(台紙を外していなければ、いつも偽)。</summary>
             public bool IsFaint(int r) => _away != null && _away[r] < RegionMap.SheetSeenStep;

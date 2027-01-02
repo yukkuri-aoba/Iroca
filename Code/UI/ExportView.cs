@@ -356,6 +356,7 @@ namespace Iroca {
                 texH = shared.Height;
             }
 
+            _host.FinishClothArea();
             var session = _host.Session;
             // リスト先頭のゾーンほど先に処理され、重なった領域を占有する。
             // ゾーンは Clone してから BG へ渡す(プレビュー系と同じ防御コピー)。書き出し中も

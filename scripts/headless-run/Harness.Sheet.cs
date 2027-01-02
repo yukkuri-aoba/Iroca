@@ -118,6 +118,7 @@ namespace Iroca {
             CheckBlankMiddleOfCloth(check);
             CheckSheetLostByClosing(check);
             CheckSheetWhileDragging(check);
+            CheckClothArea(check);
             CheckPadding(check);
             CheckSameGrayAcrossParts(check);
             CheckPartsOffSheet(check);
@@ -310,22 +311,22 @@ namespace Iroca {
                 using var scene = new PixelProcessor.MaterialScene(p, art.N, art.N);
                 bool stopped = false;
                 try {
-                    scene.For(cloth, p, new System.Threading.CancellationToken(canceled: true));
+                    scene.For(cloth, p, default, new System.Threading.CancellationToken(canceled: true));
                 } catch (OperationCanceledException) {
                     stopped = true;
                 }
                 check(stopped, "布と同じ色の台紙: 取り消された処理は、分けた地図を作らない(原本が替わった後の地図に、古い画素から作った物を残さない)");
-                check(scene.For(cloth, p, default) != scene && scene.For(art.Press(150f, 250f), p, default) == scene.For(cloth, p, default), "布と同じ色の台紙: 布を押したゾーンだけが、台紙を分けた地図を使う(作るのは 1 度だけ)");
-                check(scene.For(art.Press(5f, 5f), p, default) == scene, "布と同じ色の台紙: 台紙そのものを押したら、台紙も塗る(地図を替えない)");
-                check(scene.For(art.Press(450f, 250f), p, default) == scene, "布と同じ色の台紙: ほかの色の部品を押したときは、地図を替えない");
-                check(scene.For(added, p, default) == scene, "布と同じ色の台紙: 台紙の色もゾーンに足してあるときは、台紙も塗る(地図を替えない)");
+                check(scene.For(cloth, p, default, default) != scene && scene.For(art.Press(150f, 250f), p, default, default) == scene.For(cloth, p, default, default), "布と同じ色の台紙: 布を押したゾーンだけが、台紙を分けた地図を使う(作るのは 1 度だけ)");
+                check(scene.For(art.Press(5f, 5f), p, default, default) == scene, "布と同じ色の台紙: 台紙そのものを押したら、台紙も塗る(地図を替えない)");
+                check(scene.For(art.Press(450f, 250f), p, default, default) == scene, "布と同じ色の台紙: ほかの色の部品を押したときは、地図を替えない");
+                check(scene.For(added, p, default, default) == scene, "布と同じ色の台紙: 台紙の色もゾーンに足してあるときは、台紙も塗る(地図を替えない)");
             }
             Color32[] ground = PaintByMaterial(art.Px, art.N, art.N, art.Press(5f, 5f));
             check(ground[5 * art.N + 5].r < 200, $"布と同じ色の台紙: 台紙を押すと、台紙が塗られる({ground[5 * art.N + 5].r})");
             var plain = new ClothOnSheet(1, new byte[] { 255 }, flat: true);
             fixed (Color32* p = plain.Px) {
                 using var scene = new PixelProcessor.MaterialScene(p, plain.N, plain.N);
-                check(scene.Regions.Sheet != null && scene.For(plain.Press(150f, 250f), p, default) == scene, "平塗りの布と同じ色の台紙: 平らなことは台紙の証拠にならないので、地図を替えない");
+                check(scene.Regions.Sheet != null && scene.For(plain.Press(150f, 250f), p, default, default) == scene, "平塗りの布と同じ色の台紙: 平らなことは台紙の証拠にならないので、地図を替えない");
             }
         }
 
@@ -340,7 +341,7 @@ namespace Iroca {
                 fixed (Color32* p = px) {
                     using var scene = new PixelProcessor.MaterialScene(p, N, N);
                     found = scene.Regions.Sheet != null;
-                    bool apart = scene.For(PressAt(px, N, N, x, y), p, default) != scene;
+                    bool apart = scene.For(PressAt(px, N, N, x, y), p, default, default) != scene;
                     bool held = typeof(PixelProcessor.MaterialScene).GetField("_apart", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(scene) != null;
                     check(held == apart, "台紙ごと塗ると決めた絵: 作ってみた、台紙を分けた地図を持ち続けない");
                     return apart;

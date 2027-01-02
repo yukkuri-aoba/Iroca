@@ -31,10 +31,10 @@ namespace Iroca {
         /// </summary>
         public bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, MaterialTrace trace = null, bool[] glints = null) => SelectedRegions(zone, w, h, out glintDecisive, out _, trace, glints);
 
-        /// <summary>同じ。fresh = つまみで広げる前の選び方。</summary>
-        internal bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, out Unwidened fresh, MaterialTrace trace = null, bool[] glints = null) {
+        /// <summary>同じ。fresh = つまみで広げる前の選び方。groundOf は下の版と同じ。</summary>
+        internal bool[] SelectedRegions(ColorZone zone, int w, int h, out bool[] glintDecisive, out Unwidened fresh, MaterialTrace trace = null, bool[] glints = null, Func<bool[], BareGround> groundOf = null) {
             fresh = null;
-            bool[] selected = SelectedRegions(zone, w, h, ref fresh, trace);
+            bool[] selected = SelectedRegions(zone, w, h, ref fresh, trace, groundOf);
             glintDecisive = fresh.GlintDecisive;
             if (glints != null) {
                 Array.Copy(fresh.Glints, glints, glints.Length);
@@ -77,8 +77,10 @@ namespace Iroca {
         /// <summary>
         /// 同じ。unwidened に、許容範囲のほかは同じゾーンで前に作った物を渡すと、つまみで足す素材が同じ間は、広げる段より前を求め直さない(null 可。使った物か、
         /// 作り直した物が入る)。追跡(trace)を記録するときは null を渡す。
+        /// groundOf = 選んだ領域から、塗らずに残す島の外の背景を引く(MaterialScene.GroundOf。null 可)。背景を残すゾーンでは、シードからのつながりを、余白の領域も通ってたどる:
+        /// 何も描いていない布が余白と同じ領域に入るので、ここでは切らず、島の外の背景を壁にして画素で切る(PixelProcessor.CutBehindExclusion)。
         /// </summary>
-        internal bool[] SelectedRegions(ColorZone zone, int w, int h, ref Unwidened unwidened, MaterialTrace trace = null) {
+        internal bool[] SelectedRegions(ColorZone zone, int w, int h, ref Unwidened unwidened, MaterialTrace trace = null, Func<bool[], BareGround> groundOf = null) {
             bool[] clicked = unwidened != null ? unwidened.Clicked : ClickedMaterials(zone, w, h);
             bool[] extra = zone.tolerance > ToleranceStandard ? LadderExtra(clicked, (float)(zone.tolerance / ToleranceStandard)) : null;
             if (unwidened == null || !extra.AsSpan().SequenceEqual(unwidened.Extra)) {
@@ -101,7 +103,7 @@ namespace Iroca {
             if (zone.useFloodFill && zone.seedUV.x >= 0f)
             {
                 int seed = HomeRegionOfUv(zone.seedUV, w, h);
-                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, skipBackground, trace);
+                if (seed > 0 && selected[seed]) KeepConnected(selected, seed, groundOf?.Invoke(selected) != null ? null : skipBackground, trace);
                 trace?.EndStage(MaterialStage.KeepConnected, selected);
             }
             if (trace != null) {

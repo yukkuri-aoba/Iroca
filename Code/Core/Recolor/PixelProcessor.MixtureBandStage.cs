@@ -13,16 +13,20 @@ namespace Iroca {
             private readonly byte* _mix;
             private readonly MaterialMap.RegionPaint _paint;
             private readonly MaterialMap.Tint _tint;
+            private readonly ulong* _ground, _cloth;        // 塗らずに残す島の外の背景と、島の中(画素 i のビットは、語 i >> 6 の i & 63 ビット目)。布の場所が分からないか、残す背景が無ければ null
             /// <summary>新しい選択のゾーンか(印が 1 つも無くても真)。基準色の集計に、真っ黒の画素を数えない(<see cref="IsAnchorCore"/>)。</summary>
             public readonly bool Material;
             /// <summary>印の無い、新しい選択のゾーン。</summary>
             public static PaintPixels Unmarked => new PaintPixels(null, null, null);
-            public PaintPixels(int* labels, byte* mix, MaterialMap.RegionPaint paint) {
+            /// <summary>ground・cloth = paint の島の外の背景(<see cref="MaterialMap.RegionPaint.Ground"/>)と島の中を、labels と同じ画素の並びで引く物(無ければ null)。</summary>
+            public PaintPixels(int* labels, byte* mix, MaterialMap.RegionPaint paint, ulong* ground = null, ulong* cloth = null) {
                 Material = true;
                 _labels = labels;
                 _mix = mix;
                 _paint = paint;
                 _tint = paint?.Tint;
+                _ground = ground;
+                _cloth = cloth;
             }
             /// <summary>色移りの升があるか。</summary>
             public bool Active => _tint != null;
@@ -39,12 +43,26 @@ namespace Iroca {
             /// 升が無い・旧い選択のゾーンではいつも真。再着色の段が強さを書き換える所は、必ずここで確かめる(source_checks が見張る)。
             /// </summary>
             public bool MayAdjust(int i) => !Active || !IsTint(i);
-            /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.RegionPaint.Uncounted"/>)か。</summary>
-            public bool IsUncounted(int i) => HasUncounted && _paint.Uncounted[_labels[i]];
-            public bool HasUncounted => _paint != null && _paint.Uncounted != null;
-            /// <summary>塗らずに残した台紙(<see cref="MaterialMap.RegionPaint.Sheet"/>)の画素か(HasSheet のときだけ)。</summary>
-            public bool IsSheet(int i) => _paint.Sheet[_labels[i]];
-            public bool HasSheet => _paint != null && _paint.Sheet != null;
+            /// <summary>塗るが、再着色の統計には数えない画素(<see cref="MaterialMap.RegionPaint.Uncounted"/> の領域と、島の中だけを数えるゾーンの島の外)か。</summary>
+            public bool IsUncounted(int i) => _paint != null && ((_paint.Uncounted != null && _paint.Uncounted[_labels[i]]) || (_cloth != null && _paint.CountsClothOnly && !IsCloth(i)));
+            public bool HasUncounted => _paint != null && (_paint.Uncounted != null || (_cloth != null && _paint.CountsClothOnly));
+            /// <summary>塗らずに残した台紙(<see cref="MaterialMap.RegionPaint.Sheet"/>。布の場所が分かるときは、選んだ領域に入っている島の外の背景 <see cref="MaterialMap.RegionPaint.Ground"/>)の画素か(HasSheet のときだけ)。</summary>
+            public bool IsSheet(int i) => _ground == null ? _paint.Sheet[_labels[i]] : (_ground[i >> 6] & (1UL << (i & 63))) != 0UL && IsWanted(i);
+            /// <summary>
+            /// 塗る領域に入っているのに、塗らずに残した画素か: 台紙(<see cref="IsSheet"/>)と、島の外の、塗らない島に合わせた面・縁・細い線。strength = 画素の強さ(除外を掛ける前。掛けた後なら、除外した画素も入る)。
+            /// 部品どうしのつながりと塗り足しでは、どちらも同じに扱う(HasSheet のときだけ)。
+            /// </summary>
+            public bool IsLeft(int i, float strength) => IsSheet(i) || (strength <= 0f && IsOutsideCloth(i) && IsWanted(i));
+            public bool HasSheet => _ground != null || (_paint != null && _paint.Sheet != null);
+            /// <summary>画素が島の中か(KnowsCloth のときだけ)。</summary>
+            public bool IsCloth(int i) => (_cloth[i >> 6] & (1UL << (i & 63))) != 0UL;
+            public bool KnowsCloth => _cloth != null;
+            /// <summary>画素が島の外か(島が分からなければ偽)。島の外で、選択が塗らないと決めた画素は、後ろの段も塗らない(塗り足しを除く)。</summary>
+            public bool IsOutsideCloth(int i) => _cloth != null && !IsCloth(i);
+            /// <summary>画素の領域が、塗る領域か(KnowsCloth のときだけ)。塗る領域に入っていても、島の外の背景と、塗らない島に合わせた所は塗らない。</summary>
+            public bool IsWanted(int i) => _paint.Selected[_labels[i]] || _paint.IsTint(_labels[i]);
+            /// <summary>画素の領域が、島の中か島のまわりにあるか(<see cref="BareGround.AtIslands"/>。KnowsCloth のときだけ)。</summary>
+            public bool IsAtIslands(int i) => _paint.Ground.AtIslands[_labels[i]];
             /// <summary>画素の種類(<see cref="RegionMap.Mix"/>。印の無いゾーンでは null)。</summary>
             public byte* Mix => _mix;
             /// <summary>画素の領域が選ばれているか(Active のときだけ)。</summary>
@@ -67,11 +85,15 @@ namespace Iroca {
             MaterialScene scene = MaterialsOf(run, z.Zone);
             if (!zb.PaintKnown) {
                 if (!run.Materials.PaintOf(zb.Kept, out zb.Paint)) {
-                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.W, run.H).Paint;
+                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.W, run.H, run.Original, run.Cloth, run.Ct).Paint;
                 }
                 zb.PaintKnown = true;
             }
-            return zb.Paint == null ? PaintPixels.Unmarked : new PaintPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Paint);
+            if (zb.Paint == null) {
+                return PaintPixels.Unmarked;
+            }
+            BareGround ground = zb.Paint.Ground;
+            return ground == null ? new PaintPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Paint) : new PaintPixels(scene.Regions.Labels, scene.Regions.Mix, zb.Paint, ground.Bits, ground.ClothBits);
         }
 
         /// <summary>
@@ -81,13 +103,23 @@ namespace Iroca {
         private sealed class SampledPaint {
             internal readonly MaterialMap.RegionPaint Paint;    // null = このゾーンに印は無い
             internal readonly SampledRegions Regions;           // 参照を 1 つ持つ(Paint が null なら null)
+            private readonly NativeBitMask _ground, _cloth;     // 塗らずに残す島の外の背景と、島の中。参照を 1 つずつ持つ(残す背景が無ければ null)
 
-            internal SampledPaint(MaterialMap.RegionPaint paint, SampledRegions regions) {
+            internal SampledPaint(MaterialMap.RegionPaint paint, MaterialScene scene, int w, int h) {
                 Paint = paint;
-                Regions = regions;
+                Regions = paint != null ? scene.AcquireSampled(w, h) : null;
+                if (paint?.Ground != null) {
+                    _ground = SampleBits(paint.Ground.Bits, scene.Width, scene.Height, w, h);
+                    _cloth = SampleBits(paint.Ground.ClothBits, scene.Width, scene.Height, w, h);
+                }
             }
-            internal long Bytes => Regions?.Bytes ?? 0;
-            internal void Release() => Regions?.Release();
+            internal PaintPixels Pixels => Paint == null ? PaintPixels.Unmarked : new PaintPixels(Regions.Labels, Regions.Mix, Paint, NativeBitMask.BitsOf(_ground), NativeBitMask.BitsOf(_cloth));
+            internal long Bytes => (Regions?.Bytes ?? 0) + (_ground != null ? 2L * _ground.Words * sizeof(ulong) : 0);
+            internal void Release() {
+                Regions?.Release();
+                _ground?.Release();
+                _cloth?.Release();
+            }
         }
 
         /// <summary>
@@ -100,12 +132,12 @@ namespace Iroca {
                 ZoneBuffers zb = z.Buffers;
                 MaterialScene scene = FullMaterialsOf(run, z.Zone);
                 if (!zb.PaintKnown) {
-                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.FullSource.W, run.FullSource.H).Paint;
+                    zb.Paint = DecideMaterialRegions(scene, z.Zone, run.FullSource.W, run.FullSource.H, run.FullSource.Pixels, run.Cloth, run.Ct).Paint;
                     zb.PaintKnown = true;
                 }
-                sampled = z.Memo.Paint = new SampledPaint(zb.Paint, zb.Paint != null ? scene.AcquireSampled(run.W, run.H) : null);
+                sampled = z.Memo.Paint = new SampledPaint(zb.Paint, scene, run.W, run.H);
             }
-            return sampled.Paint == null ? PaintPixels.Unmarked : new PaintPixels(sampled.Regions.Labels, sampled.Regions.Mix, sampled.Paint);
+            return sampled.Pixels;
         }
 
         /// <summary>

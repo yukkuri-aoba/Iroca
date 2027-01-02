@@ -486,6 +486,7 @@ namespace Iroca {
                     MaskH = maskH,
                     MaskColOf = maskColOf,
                     MaskRowBase = maskRowBase,
+                    Cloth = ClothArea.Of(masks?.clothArea),
                     EdgeFeather = edgeFeather,
                     RelaxedSatMin = relaxedSatMin,
                     AntiAliasCleanup = antiAliasCleanup,

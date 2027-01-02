@@ -135,6 +135,7 @@ CLAUDE.md / `.claude/instructions/improvement-cycle.md` が「テスト構成の
 | `--sam-propose <in.raw> --u <u> --v <v> --gran auto\|fine\|coarse --use evidence\|region --out <mask.raw>`（`SamPropose.cs`） | AI 提案 1 クリック分。標準出力は `SAMPROPOSE {…}`（ズームの有無・切り出し・背景まで広がった印・選んだチャネル・スコア・推論の来歴）。`--emit-dir` で段ごとの中間を書く | `SamProposalFlow.RunSynchronously`（後処理は Ops の `SamProposalSteps` ほか） |
 | `--oneshot <in.raw> <mask.raw> <zones.json> <out.raw> --zone i`（`Harness.Oneshot.cs`） | 状態 (b)。ゾーン i を自動調整し、外す範囲を「ここは塗らない」として書き、全ゾーンを塗る。標準出力は `ONESHOT {…}`（調整後のゾーンの全項目・method・provenance・leak・evidence・failure・evidenceDiag）。`--emit-dir` で証拠・漏れの塊ごとの提案・調整後の zones JSON を書く。スポイト位置が無いゾーンは製品どおり証拠なしで回る | `AutoTuneFlow`（証拠と漏れの提案は `SamProposalFlow`）→ `TuneResult.ApplyTo` → `AutoTuneFlow.DropIncluded` → `MaskWorkspace.ApplyRegion(DontPaintHere)` → `PixelProcessor` |
 | `--script <scenario.json> <in.raw> <out-dir>`（`Harness.Oneshot.cs`） | 窓の操作の列を再生する。手ごとに標準出力の `SCRIPT {…}` の 1 行と、出力・zones JSON・マスク（台本の `emit` が all なら手ごと、last なら最後の手だけ） | 下の表 |
+| `--cloth-area <mask.raw>`（`--oneshot` と、ふつうの実行に付ける。`--script` では台本の、`--session` では手ごとの `"clothArea": "<mask.raw>"`） | 布の場所（テクスチャを貼るメッシュの UV の島の中。0/255・下原点。製品では `MaskSnapshot.clothArea`）を渡す。渡さなければ、メッシュが見つからないときと同じ。`--viastate` を付けると、保存の形（`MaskState.clothArea`）を通してから塗る。`oneshot.py` では `cloth=`（bool の配列・上原点） | `MaskWorkspace.SetClothArea`・`ClothAreaCodec` |
 | `--sam-mirror`（`--oneshot`・`--script` に付ける。**切り分け専用**） | 推論の側だけ画像と UV を上下反転して渡し、返った範囲を戻す。2026-11-21 までの Python の写し（鏡写しの世界）を再現し、向きの差とほかの差を分けるのに使った。製品には無い | — |
 
 `--script` の手（UV は下原点）:

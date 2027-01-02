@@ -26,9 +26,12 @@ namespace Iroca {
             private const int MaxStackRow = 16384;
             private readonly RegionMap _regions;
             private readonly MaterialMap.RegionPaint _paint;
+            private readonly BareGround _ground;        // 塗らずに残す島の外の背景(無ければ null)
             private readonly Color32* _px;
             private readonly int _w, _h;
             private readonly bool[] _selected;
+            private readonly bool[] _painted;           // 塗る領域(MostlyPainted。_ground が無ければ null)
+            private readonly bool[] _left;              // そのうち、島の外の画素を塗らずに残す物(BareGround.LeftRegions。無ければ null)
             private readonly Kind[] _kindOf;
             // 強さが 0 より大きくなりうる升の印。升は高さ 1 << TileRowShift 行・幅 1 << _tileShift 列(横に 64 個まで)で、横の 1 並びを 1 つの値に持つ。
             // 印の無い升の画素は読まない。
@@ -40,11 +43,16 @@ namespace Iroca {
             public MaterialStrengthRows(RegionMap regions, MaterialMap.RegionPaint paint, Color32* px, int w, int h, bool[] selected, bool[] backgroundSkip) {
                 _regions = regions;
                 _paint = paint;
+                _ground = paint?.Ground;
                 _px = px;
                 _w = w;
                 _h = h;
                 _selected = selected;
                 _kindOf = new Kind[regions.RegionCount + 1];
+                if (_ground != null) {
+                    _painted = MostlyPainted(selected, paint);
+                    _left = _ground.LeftRegions(regions, _painted);
+                }
                 RegionInfo* table = regions.Regions;
                 for (int r = 0; r < _kindOf.Length; r++) {
                     bool tint = IsTint(r);
@@ -76,7 +84,7 @@ namespace Iroca {
 
             // 領域 r の外接矩形を、混色の相手を探す距離だけ広げた所に掛かる升へ印を付ける。
             private void MarkTiles(ulong[] tiles, int r) {
-                int reach = System.Math.Max(RegionMap.MixtureWindowRadius, ThinEdgeReach);
+                int reach = System.Math.Max(System.Math.Max(RegionMap.MixtureWindowRadius, ThinEdgeReach), _ground?.EdgeReach ?? 0);
                 RegionInfo* info = _regions.Regions + r;
                 if (info->MaxX < info->MinX) {
                     return;
@@ -169,7 +177,107 @@ namespace Iroca {
                         rules[x] = Noted(thin ? MaterialPixelRule.ThinCoverage : (kind & Kind.Selected) != 0 ? MaterialPixelRule.Region : (kind & Kind.Tint) != 0 ? MaterialPixelRule.TintCell : rule, s);
                     }
                 }
-                return MixtureRow(y, x0, x1, row, rules) || translucent;
+                translucent |= MixtureRow(y, x0, x1, row, rules);
+                if (_ground != null) {
+                    LeaveGround(y, x0, x1, row, rules);
+                }
+                return translucent;
+            }
+
+            // 行 y の列 [x0, x1) のうち、島の外の背景と、塗らない島のまわりに描いてある面と縁(BareGround.LeftRegions・Follow)と、そばに塗る物の無い縁・細い線・点(EdgeBits)を、塗らない所にする。
+            private void LeaveGround(int y, int x0, int x1, float* row, byte* rules) {
+                ulong* bits = _ground.Bits, edges = _ground.EdgeBits;
+                long rowOff = (long)y * _w;
+                for (int x = x0, end; x < x1; x = end) {
+                    long i = rowOff + x;
+                    end = System.Math.Min(x1, x + 64 - (int)(i & 63));
+                    ulong word = bits[i >> 6] >> (int)(i & 63), edge = edges[i >> 6] >> (int)(i & 63);
+                    for (int k = x; (word | edge) != 0UL && k < end; k++, word >>= 1, edge >>= 1) {
+                        if ((word & 1UL) != 0UL || ((edge & 1UL) != 0UL && row[k] > 0f && !IsBesidePainted(k, y))) {
+                            Leave(k, row, rules);
+                        }
+                    }
+                }
+                for (int x = x0; _left != null && x < x1; x++) {
+                    if (row[x] > 0f && IsLeft((int)(rowOff + x))) {
+                        Leave(x, row, rules);
+                    }
+                }
+                foreach (BareGround.Follower near in _ground.Follow(y)) {
+                    if (near.X1 < x0 || near.X0 >= x1 || _painted[near.Label]) {
+                        continue;
+                    }
+                    for (int k = System.Math.Max(x0, near.X0), last = System.Math.Min(x1 - 1, near.X1); k <= last; k++) {
+                        Leave(k, row, rules);
+                    }
+                }
+            }
+
+            // 領域ごとの、塗るかの印。割合で塗る升(色移りの升)は、平均の色の割合が半分以上のときだけ塗る(塗らない面の、ツヤの裾などは、ほとんど塗らない升になる)。
+            private bool[] MostlyPainted(bool[] selected, MaterialMap.RegionPaint paint) {
+                var painted = new bool[_regions.RegionCount + 1];
+                for (int r = 1; r < painted.Length; r++) {
+                    ref RegionInfo info = ref _regions.Regions[r];
+                    painted[r] = paint != null && paint.IsTint(r)
+                        ? paint.Tint.CellOf(r).ShareOf(new Color32((byte)info.R, (byte)info.G, (byte)info.B, 255)) >= RegionMap.MajorityShare : selected[r];
+                }
+                return painted;
+            }
+
+            // 画素 i が、塗る領域の、塗らずに残す島の外か。
+            private bool IsLeft(int i) => _left != null && _left[_regions.Labels[i]] && !_ground.IsCloth(i);
+
+            // 面ではない画素 (x, y) が、島の中まで続く塗る線の一部か、上下左右の、縁の幅(BareGround.EdgeReach)の中に、塗る面か塗る線があるか。
+            // 背景の色からなだらかに続く画素は、自分が淡い面の一部のことがあるので、背景に接する側の反対側が、塗らない所か、また背景のときだけ、無いとみる(塗らない物の縁のぼけか、背景に描いてある細い線)。
+            private bool IsBesidePainted(int x, int y) {
+                int at = y * _w + x, own = _regions.Labels[at];
+                bool soft = _ground.PixelsIn[own] > 0;
+                if (!soft && _ground.InIslands[own] && _painted[own]) {
+                    return true;
+                }
+                for (int side = 0; side < 4; side++) {
+                    Sight near = See(at, x, y, side);
+                    if (!soft && near == Sight.Painted) {
+                        return true;
+                    }
+                    if (soft && near == Sight.Ground && See(at, x, y, side ^ 1) is Sight.Ground or Sight.Unpainted) {
+                        return false;
+                    }
+                }
+                return soft;
+            }
+
+            private enum Sight { Nothing, Ground, Painted, Unpainted }
+
+            // 画素 at = (x, y) から、向き side へ縁の幅だけ見て、最初に当たる物。塗る領域の縁の画素は、面か、島の中まで続く線に当たるまで先を見る。
+            private Sight See(int at, int x, int y, int side) {
+                int step = (int)RegionMap.StepTo(side, _w);
+                for (int t = System.Math.Min(_ground.EdgeReach, RegionMap.RoomAt(x, y, _w, _h, side)); t > 0; t--) {
+                    at += step;
+                    int label = _regions.Labels[at];
+                    if (label <= 0) {
+                        break;
+                    }
+                    if (_ground.Has(at)) {
+                        return Sight.Ground;
+                    }
+                    if (!_painted[label] || IsLeft(at)) {
+                        return Sight.Unpainted;
+                    }
+                    if (_ground.IsCloth(at) || _ground.IsFace(_regions, at) || (_ground.InIslands[label] && _ground.PixelsIn[label] == 0)) {
+                        return Sight.Painted;
+                    }
+                }
+                return Sight.Nothing;
+            }
+
+            private static void Leave(int x, float* row, byte* rules) {
+                if (row[x] > 0f) {
+                    row[x] = 0f;
+                    if (rules != null) {
+                        rules[x] = (byte)MaterialPixelRule.OutsideCloth;
+                    }
+                }
             }
 
             private static byte Noted(MaterialPixelRule rule, float strength) => (byte)((byte)rule | (strength > 0f ? MaterialTrace.PixelRuleOn : 0));
@@ -539,13 +647,32 @@ namespace Iroca {
 
             /// <summary>
             /// 前のコマの選んだ領域 selected・領域ごとの印 paint から、画素の強さの式が変わる領域に掛かる升の印(1 つの値が、升の横の 1 並び)。強さは、画素の領域と、
-            /// 混色の相手を探す距離の中の領域だけで決まるので、印の無い升の強さは前のコマのまま。
+            /// 混色の相手を探す距離の中の領域だけで決まるので、印の無い升の強さは前のコマのまま。島の外の背景を残すゾーンでは、島の外の画素が、離れた島の領域に合わせて
+            /// 塗る・残すを決めるので、合わせる先の変わった画素にも印を付ける。
             /// </summary>
             public ulong[] TilesMovedFrom(bool[] selected, MaterialMap.RegionPaint paint) {
                 ulong[] tiles = NoTiles();
                 for (int r = 1; r < _kindOf.Length; r++) {
                     if (selected[r] != _selected[r] || !MaterialMap.RegionPaint.SameTint(paint, _paint, r)) {
                         MarkTiles(tiles, r);
+                    }
+                }
+                if (_ground == null) {
+                    return tiles;
+                }
+                bool[] painted = MostlyPainted(selected, paint), left = _ground.LeftRegions(_regions, painted);
+                bool same = true;
+                for (int r = 1; r < painted.Length; r++) {
+                    same &= painted[r] == _painted[r];
+                    if ((left != null && left[r]) != (_left != null && _left[r])) {
+                        MarkTiles(tiles, r);
+                    }
+                }
+                for (int y = 0; y < _h && !same; y++) {
+                    foreach (BareGround.Follower near in _ground.Follow(y)) {
+                        if (painted[near.Label] != _painted[near.Label]) {
+                            tiles[y >> TileRowShift] |= TilesBetween(near.X0, near.X1);
+                        }
                     }
                 }
                 return tiles;

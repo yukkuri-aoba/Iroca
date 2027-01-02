@@ -26,11 +26,13 @@ namespace Iroca {
         /// </summary>
         public bool RestoreFromSession() {
             if (MaskTexturePath() == null) {
+                Workspace.DropClothArea();   // 前のテクスチャの布の場所を持ち越さない
                 return false;
             }
             // テクスチャ(セッション)切替: AI 提案の積み上げ・進行中推論は旧テクスチャ由来なので破棄
             _suggestController?.OnSourceChangedOrClosing();
             bool fileHasLayers = _host.Editing.RestoreMasksFromFile();
+            _meshParts?.ApplyClothArea();
             maskDirty = true;
             return fileHasLayers;
         }
@@ -46,6 +48,7 @@ namespace Iroca {
             if (_host.Editing.RestoreMasksFromBoundRecipe()) {
                 maskDirty = true;
             }
+            _meshParts?.ApplyClothArea();
         }
 
         /// <summary>
@@ -54,10 +57,12 @@ namespace Iroca {
         /// </summary>
         public void RestoreFromRecipeState() {
             if (MaskTexturePath() == null) {
+                Workspace.DropClothArea();
                 return;
             }
             _suggestController?.OnSourceChangedOrClosing();
             _host.Editing.RestoreMasksFromRecipeState();
+            _meshParts?.ApplyClothArea();
             maskDirty = true;
         }
 

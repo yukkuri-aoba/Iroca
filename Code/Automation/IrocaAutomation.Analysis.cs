@@ -111,6 +111,7 @@ namespace Iroca {
             IrocaSessionState state, float[] pointsUv, MeshUvLocator.Result found) {
             int w = work.Width, h = work.Height;
             int pointCount = pointsUv != null ? pointsUv.Length / 2 : 0;
+            // 布の場所は足さない: レシピに無ければ、ビルドも無いまま塗る(ウィンドウの編集内容には、EditingStateOf が入れてある)。
             var input = state != null ? RecolorInput.FromSaved(state) : null;
 
             // 色替えが無くても、聞かれた場所の元の色とメッシュは返す。

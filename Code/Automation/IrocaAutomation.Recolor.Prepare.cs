@@ -150,6 +150,11 @@ namespace Iroca {
             }
             state.zones ??= new List<ColorZone>();
             state.maskState ??= new MaskState();
+            // プリセットは布の場所を持たない。当てても、今の布の場所(ウィンドウ、無ければレシピのもの)はそのまま。
+            if (!string.IsNullOrWhiteSpace(req.preset)) {
+                var current = windowState ?? (job.recipe != null ? RecipeStore.Load(job.recipe) : null);
+                state.maskState.clothArea = current?.maskState?.clothArea ?? "";
+            }
             job.state = state;
 
             // ── 原本の画素 ──
@@ -166,7 +171,7 @@ namespace Iroca {
             // ── ゾーンの変更 ──
             if (req.reset) {
                 state.zones.Clear();
-                state.maskState = new MaskState();
+                state.maskState = new MaskState { clothArea = state.maskState.clothArea };   // 布の場所は編集ではないので残す
             }
             foreach (var name in req.remove ?? new List<string>()) {
                 int removed = state.zones.RemoveAll(z => z != null && z.name == name);
@@ -199,7 +204,25 @@ namespace Iroca {
                 }
                 job.maskEditList.Add(edit);
             }
+            EnsureClothArea(state, tex);
             return null;
+        }
+
+        // 布の場所が状態に無ければ(ウィンドウで開いていないテクスチャ)、ウィンドウと同じ条件でメッシュから求めて入れる(背景を塗らないための手掛かり。
+        // MeshClothArea)。マスク操作・自動調整・色替え・保存は、この状態を読む。効くゾーンが無ければ、ウィンドウの保存と同じく付けない。
+        internal static void EnsureClothArea(IrocaSessionState state, Texture2D tex) {
+            state.maskState ??= new MaskState();
+            if (!state.UsesClothArea) {
+                state.maskState.clothArea = "";
+                return;
+            }
+            if (!string.IsNullOrEmpty(state.maskState.clothArea)) {
+                return;
+            }
+            state.maskState.clothArea = MeshClothArea.EncodeFromMeshes(tex);
+            if (state.maskState.clothArea.Length > 0) {
+                state.maskState.schemaVersion = MaskState.CurrentSchemaVersion;
+            }
         }
 
         // マスク操作の依頼を確かめて、当てる形にする。AI・メッシュが使えないことは、待つ前にここで断る。エラーなら文言、よければ null。

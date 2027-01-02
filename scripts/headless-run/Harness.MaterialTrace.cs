@@ -126,6 +126,7 @@ namespace Iroca {
             MaterialPixelRule.TintBeside => new Color32(145, 90, 255, 255),
             MaterialPixelRule.CutByExclusion => new Color32(128, 0, 0, 255),
             MaterialPixelRule.DetachedTranslucent => new Color32(128, 128, 0, 255),
+            MaterialPixelRule.OutsideCloth => new Color32(0, 0, 128, 255),
             _ => new Color32(255, 0, 255, 255),
         };
 

@@ -55,9 +55,15 @@ namespace Iroca {
                 return () => true;
             }
             string dir = CacheDir;
-            bool empty = state == null || IsEmpty(state);
+            // 読めなかった保存が残っている間は、布の場所だけの内容で上書きしない。
+            bool empty = state == null || IsEmpty(state) || (lastLoadFailed && !HasLayerData(state));
             if (!empty) {
                 state.schemaVersion = MaskState.CurrentSchemaVersion;
+                if (!HasLayerData(state)) {
+                    // 布の場所だけのファイル。0.4.0 までは、寸法が 0 のファイルを「読めなかったマスク」とみなす(前のバージョンへ戻すと、開くたびに帯が出る)ので、
+                    // 1×1 の空のマスクとして書く。読むときは、層が無ければ寸法を見ない(EditingSession.IsClothOnly)。
+                    state = new MaskState { width = 1, height = 1, clothArea = state.clothArea, schemaVersion = MaskState.CurrentSchemaVersion };
+                }
             }
             return () => Write(path, dir, empty ? null : state, lastLoadFailed);
         }
@@ -157,12 +163,16 @@ namespace Iroca {
             Files.CleanupOrphans();
         }
 
-        internal static bool IsEmpty(MaskState state) {
+        internal static bool IsEmpty(MaskState state) =>
+            state == null || (!HasLayerData(state) && string.IsNullOrEmpty(state.clothArea));
+
+        /// <summary>層(除外・含める)を 1 枚でも持つか。布の場所は数えない。</summary>
+        internal static bool HasLayerData(MaskState state) {
             if (state == null) {
-                return true;
+                return false;
             }
             bool hasCommon = !string.IsNullOrEmpty(state.commonMaskBase64);
-            return !hasCommon && !HasAnyEntry(state.zones) && !HasAnyEntry(state.zoneIncludes);
+            return hasCommon || HasAnyEntry(state.zones) || HasAnyEntry(state.zoneIncludes);
         }
 
         private static bool HasAnyEntry(System.Collections.Generic.List<MaskZoneEntry> entries) {

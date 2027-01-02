@@ -812,7 +812,8 @@ namespace Iroca {
                             int i = row + x;
                             // 新しい選択では、色移りの升の画素(混色の画素も含む)は選択が決めた最終の値。縁の候補にしない
                             // (素材そのもの・混色と判定して全強度に固めると、元に無い段差ができる)。ふつうの経路が強さのぶんだけ塗る。
-                            if (!interiorMix.MayAdjust(i)) {
+                            // 島の外で塗らないと決めた画素(残した背景と、塗らない物の縁)も同じ: 塗った所の縁から離れた背景に、半端に塗った線が出る。
+                            if (!interiorMix.MayAdjust(i) || (strength[i] <= 0f && interiorMix.IsOutsideCloth(i))) {
                                 continue;
                             }
                             bool wasSolid = (solid & xBit) != 0;

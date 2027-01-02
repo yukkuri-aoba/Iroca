@@ -121,26 +121,8 @@ namespace Iroca {
 
         // 台紙の色(PackRgb)。無ければ null。
         private static HashSet<int> TonesOnRim(int* labels, int w, int h, int* colorOf, List<(int flat, int area)> wide) {
-            var isWide = new HashSet<int>();
-            foreach ((int k, _) in wide) {
-                isWide.Add(k);
-            }
-            var rim = new Dictionary<int, (long pixels, int sides)>();      // 広い塊の色 → ふちの画素の数と、届いた辺
-            AlongRim(labels, w, h, (k, side) => {
-                if (isWide.Contains(k)) {
-                    rim.TryGetValue(colorOf[k], out (long pixels, int sides) at);
-                    rim[colorOf[k]] = (at.pixels + 1, at.sides | 1 << side);
-                }
-            });
-            int ground = NoColor;
-            long most = 0;
-            foreach (var kv in rim) {
-                // 同じ数なら色の値で決める(塊の番号 = 走査の順に依らない)。
-                if (kv.Value.sides == AllSides && (kv.Value.pixels > most || (kv.Value.pixels == most && kv.Key < ground))) {
-                    ground = kv.Key;
-                    most = kv.Value.pixels;
-                }
-            }
+            Dictionary<int, (long pixels, int sides)> rim = WideOnRim(labels, w, h, colorOf, wide);
+            int ground = MostOnRim(rim, AllSides);
             if (ground == NoColor) {
                 return null;
             }
@@ -151,6 +133,68 @@ namespace Iroca {
                 }
             }
             return tones;
+        }
+
+        /// <summary>
+        /// ふちの背景の色(<see cref="PackRgb"/>。昇順): 画像のふちに届く、広くて平らな 1 色の塊の色のうち、ふちでいちばん多い色。濃さの違う色(<see cref="DefaultStepMax"/> 以内)で塗り分けた背景では、4 辺すべてに
+        /// 届くほかの濃さも。無ければ null。それが背景か、ふちまで描いた布かは、絵だけからは言えないことがある(言える所だけを台紙とするのが <see cref="Sheet"/>)。布の場所が分かるときに、島の外から背景を探す
+        /// 手掛かりにする(<see cref="BareGround"/>)。
+        /// </summary>
+        internal int[] GroundTones { get; private set; }
+
+        private static int[] GroundTonesOf(int* labels, int w, int h, int* colorOf, List<(int flat, int area)> wide) {
+            Dictionary<int, (long pixels, int sides)> rim = WideOnRim(labels, w, h, colorOf, wide);
+            int ground = MostOnRim(rim, 0);
+            if (ground == NoColor) {
+                return null;
+            }
+            var tones = new List<int>();
+            foreach (var kv in rim) {
+                if (kv.Key == ground || (kv.Value.sides == AllSides && PackedStep(kv.Key, ground) <= DefaultStepMax)) {
+                    tones.Add(kv.Key);
+                }
+            }
+            tones.Sort();
+            return tones.ToArray();
+        }
+
+        // 画像のふちに届く広い塊の色 → ふちの画素の数と、届いた辺。
+        private static Dictionary<int, (long pixels, int sides)> WideOnRim(int* labels, int w, int h, int* colorOf, List<(int flat, int area)> wide) {
+            var isWide = new HashSet<int>();
+            foreach ((int k, _) in wide) {
+                isWide.Add(k);
+            }
+            var rim = new Dictionary<int, (long pixels, int sides)>();
+            AlongRim(labels, w, h, (k, side) => {
+                if (isWide.Contains(k)) {
+                    rim.TryGetValue(colorOf[k], out (long pixels, int sides) at);
+                    rim[colorOf[k]] = (at.pixels + 1, at.sides | 1 << side);
+                }
+            });
+            return rim;
+        }
+
+        // ふちでいちばん多い色のうち、辺 sides(ビット)の全部に届く物。無ければ NoColor。同じ数なら色の値で決める(塊の番号 = 走査の順に依らない)。
+        private static int MostOnRim(Dictionary<int, (long pixels, int sides)> rim, int sides) {
+            int ground = NoColor;
+            long most = 0;
+            foreach (var kv in rim) {
+                if ((kv.Value.sides & sides) == sides && (kv.Value.pixels > most || (kv.Value.pixels == most && kv.Key < ground))) {
+                    ground = kv.Key;
+                    most = kv.Value.pixels;
+                }
+            }
+            return ground;
+        }
+
+        /// <summary>色 color(<see cref="PackRgb"/>)が、ふちの背景の色(<see cref="GroundTones"/>)のどれかと、目では見分けの付かない濃さか。</summary>
+        internal bool LooksLikeGround(int color) {
+            foreach (int tone in GroundTones) {
+                if (PackedStep(color, tone) < SheetSeenStep) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 画像の 4 辺の画素の塊を順に見る(look の引数は塊の番号と辺の番号。透明な塗りつぶしは飛ばす。角の画素は 2 回)。
@@ -166,7 +210,7 @@ namespace Iroca {
         }
 
         // 輪郭の外側で色の差を探す幅(画素)。
-        private static int SeenReach(int w, int h) => Math.Max(MixtureWindowRadius, (int)Math.Round(Math.Max(w, h) / (double)SheetSeenReach));
+        internal static int SeenReach(int w, int h) => Math.Max(MixtureWindowRadius, (int)Math.Round(Math.Max(w, h) / (double)SheetSeenReach));
 
         // 台紙の候補の塊の画素から見た、外側を向いた辺の種類。
         private enum Outline { None, Seen, Unseen, OtherSheet }
@@ -235,8 +279,8 @@ namespace Iroca {
         }
 
         // 向き side(0〜3 = 左・右・下・上)へ、画像の端まで進める画素の数と、1 画素進むときの番号の差。
-        private static int RoomAt(int x, int y, int w, int h, int side) => side == 0 ? x : side == 1 ? w - 1 - x : side == 2 ? y : h - 1 - y;
-        private static long StepTo(int side, int w) => side == 0 ? -1 : side == 1 ? 1 : side == 2 ? -(long)w : w;
+        internal static int RoomAt(int x, int y, int w, int h, int side) => side == 0 ? x : side == 1 ? w - 1 - x : side == 2 ? y : h - 1 - y;
+        internal static long StepTo(int side, int w) => side == 0 ? -1 : side == 1 ? 1 : side == 2 ? -(long)w : w;
 
         // 台紙の候補の塊(block の番号 1〜blocks)ごとの、輪郭の辺の数 outline と、そのうち目に見える辺の数 seen、ほかの候補と向き合うか facing。
         // 画像のふちに届かない塊(atRim が偽)では、すぐそば(縁のにじみの幅と、見る幅 SeenReach の真ん中まで)で見える辺だけを seen に数える。線(IsLine)に接する辺は、ほかに辺があれば、どちらにも数えない。

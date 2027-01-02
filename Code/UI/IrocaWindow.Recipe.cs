@@ -262,6 +262,7 @@ namespace Iroca {
             if (BoundRecipe == null) {
                 return;
             }
+            FinishClothArea();
             SaveSessionToBoundRecipe(Editing.ToSaveState());
         }
 
@@ -293,7 +294,9 @@ namespace Iroca {
             if (win == null) {
                 return null;
             }
-            return JsonUtility.FromJson<IrocaSessionState>(JsonUtility.ToJson(win.Editing.ToSaveState()));
+            // 布の場所は、今のゾーンに効かなくても渡す(自動化がこれから足すゾーンに効く。自動化が自分で探すと、ウィンドウで指定したメッシュと違うことがある)。
+            win.FinishClothArea(always: true);
+            return JsonUtility.FromJson<IrocaSessionState>(JsonUtility.ToJson(win.Editing.ToSaveState(keepClothArea: true)));
         }
 
         /// <summary>
@@ -674,6 +677,7 @@ namespace Iroca {
         /// </summary>
         internal IrocaRecolor CommitRegistration(RegistrationService.Plan plan, IrocaRecipe recipe, int choice) {
             // マスク込みで保存する。
+            FinishClothArea();
             var saved = Editing.ToSaveState();
             // 結び付いていないウィンドウから、ほかのレシピ(登録先にある・プロジェクトにひとつだけある同じテクスチャのもの)を流用するか
             // (登録し直し = 更新)。中身をウィンドウの内容で置き換えるので、下の Undo のまとまりの中で書く。

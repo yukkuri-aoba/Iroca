@@ -21,6 +21,24 @@ namespace Iroca {
 #endif
         }
 
+        /// <summary>ビット列 bits の、[from, to) を立てる(ビット i は語 i &gt;&gt; 6 の i &amp; 63)。</summary>
+        internal static unsafe void SetRange(ulong* bits, long from, long to) {
+            if (to <= from) {
+                return;
+            }
+            long first = from >> 6, last = (to - 1) >> 6;
+            ulong head = ~0UL << (int)(from & 63), tail = ~0UL >> (int)(63 - ((to - 1) & 63));
+            if (first == last) {
+                bits[first] |= head & tail;
+                return;
+            }
+            bits[first] |= head;
+            for (long k = first + 1; k < last; k++) {
+                bits[k] = ~0UL;
+            }
+            bits[last] |= tail;
+        }
+
         /// <summary>1 行ぶんのビット列 row の、列 x から n 個(1〜63)のビット。列 x のビットが最下位に来る。x + n は行の幅まで。</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static unsafe ulong Window(ulong* row, int x, int n) {

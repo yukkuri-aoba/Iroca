@@ -54,9 +54,10 @@ namespace Iroca
             /// ゾーンが使う地図。この地図で選ぶ領域に台紙(<see cref="RegionMap.Sheet"/>)が入り、押した所が台紙でないなら、台紙を分けて作った地図。ほかのゾーンは、この地図のまま。
             /// 分けた地図は、この地図が持つ(一緒に手放す)。許容範囲には依らない(つまみの途中で地図が替わると、塗る所が飛ぶ)。pixels は、この地図を作った画素。
             /// ct = 呼び出し側の処理の取り消し。
+            /// 布の場所 cloth から背景が分かるときは、分けない。背景は、この地図の答えから引く(<see cref="GroundOf"/>)。
             /// </summary>
-            internal MaterialScene For(ColorZone zone, Color32* pixels, CancellationToken ct) {
-                if (Regions.Sheet == null || _isApart) {
+            internal MaterialScene For(ColorZone zone, Color32* pixels, in ClothArea cloth, CancellationToken ct) {
+                if (Regions.Sheet == null || _isApart || GroundOutside(pixels, cloth, ct) != null) {
                     return this;
                 }
                 string key = ZoneKey(zone);
@@ -95,6 +96,47 @@ namespace Iroca
                 }
             }
 
+            // 島の外の背景の控え(布の場所ごとに 1 つ。背景が無い画像では ground が null)。布の場所が替わるのはメッシュを見つけ直したときだけなので、地図と一緒に手放すまで持つ。
+            private readonly List<(ulong cloth, BareGround ground)> _grounds = new List<(ulong, BareGround)>();
+
+            /// <summary>島の外の背景(<see cref="BareGround.Find"/>)。布の場所が分からないか、背景が無ければ null。pixels は、この地図を作った画素。</summary>
+            internal BareGround GroundOutside(Color32* pixels, in ClothArea cloth, CancellationToken ct) {
+                if (!cloth.IsKnown || _isApart) {
+                    return null;
+                }
+                ulong key = cloth.Key;
+                lock (_grounds) {
+                    int at = _grounds.FindIndex(held => held.cloth == key);
+                    if (at < 0) {
+                        at = _grounds.Count;
+                        _grounds.Add((key, BareGround.Find(pixels, Regions, cloth, ct)));
+                    }
+                    return _grounds[at].ground;
+                }
+            }
+
+            /// <summary>島の外の背景が分かっていて、ゾーンが押した所が、背景そのものではないか。</summary>
+            internal bool LeavesGround(ColorZone zone, Color32* pixels, in ClothArea cloth, CancellationToken ct) {
+                BareGround ground = GroundOutside(pixels, cloth, ct);
+                int pressed = PressedPixel(zone);
+                return ground != null && !(pressed >= 0 && ground.Has(pressed));
+            }
+
+            /// <summary>領域 selected を選んだゾーンが、塗らずに残す背景。選んだ所に背景が無いか(<see cref="BareGround.IsIn"/>)、背景そのものを押したゾーンでは null(背景ごと塗る)。</summary>
+            internal BareGround GroundOf(ColorZone zone, bool[] selected, Color32* pixels, in ClothArea cloth, CancellationToken ct) {
+                BareGround ground = LeavesGround(zone, pixels, cloth, ct) ? GroundOutside(pixels, cloth, ct) : null;
+                return ground != null && ground.IsIn(selected) ? ground : null;
+            }
+
+            /// <summary>ゾーンのスポイトの位置の画素(無ければ -1)。</summary>
+            internal int PressedPixel(ColorZone zone) {
+                if (!zone.HasSampleUV) {
+                    return -1;
+                }
+                PreviewCoords.UvToPixel(zone.sampleUV.x, zone.sampleUV.y, Width, Height, out int x, out int y);
+                return y * Width + x;
+            }
+
             // ゾーンの、この地図での選び方を決める物の全部(許容範囲を除く)。
             private static string ZoneKey(ColorZone zone) => BuildSelectionKey(zone, 0f, 0, 0, 0, 0f, 0, 0, false, material: true, anyTolerance: true);
 
@@ -122,6 +164,9 @@ namespace Iroca
                         DropShrunk(held => true);
                     }
                     _apart?.Dispose();
+                    foreach ((_, BareGround ground) in _grounds) {
+                        ground?.Release();
+                    }
                     Regions.Dispose();
                 }
             }
@@ -238,6 +283,8 @@ namespace Iroca
                 internal bool HasSampleUv;
                 /// <summary>押した領域(<see cref="MaterialMap.PressedRegion"/>。升の割合が変わる)。</summary>
                 internal int Pressed;
+                /// <summary>塗らずに残す島の外の背景(<see cref="GroundOf"/>。無ければ null)。升の探し方が変わる。</summary>
+                internal BareGround Ground;
                 /// <summary>領域ごとの印(色移りの升・統計に数えない領域。1 つも無ければ null)。</summary>
                 public MaterialMap.RegionPaint Paint;
             }
@@ -245,9 +292,9 @@ namespace Iroca
             /// <summary>
             /// ゾーン zone の領域の選び方。key は、許容範囲のほかにこれを決める物の全部(許容範囲を抜いた選択の鍵)。許容範囲が違っても
             /// 選ぶ領域が同じなら、同じ控えを使う。標準の許容範囲より下げると、部分ごとに、平均の色がスポイト色から遠い順に外す(NarrowByParts)。
-            /// 許容範囲が 0 のとき(何も塗らない)は呼ばない。
+            /// 許容範囲が 0 のとき(何も塗らない)は呼ばない。groundOf は <see cref="MaterialMap.SelectedRegions(ColorZone,int,int,ref MaterialMap.Unwidened,MaterialTrace,Func{bool[],BareGround})"/> と同じ(key に布の場所が入っているので、同じ key では同じ答え)。
             /// </summary>
-            internal RegionChoice ChooseRegions(string key, ColorZone zone) {
+            internal RegionChoice ChooseRegions(string key, ColorZone zone, Func<bool[], BareGround> groundOf = null) {
                 float tolerance = zone.tolerance;
                 MaterialMap.Unwidened unwidened;
                 lock (_choices) {
@@ -257,14 +304,15 @@ namespace Iroca
                     }
                     unwidened = _choices.Find(c => c.Key == key)?.Unwidened ?? (_prepared != null && _preparedKey == ZoneKey(zone) ? _prepared : null);
                 }
-                bool[] before = Materials.SelectedRegions(zone, Width, Height, ref unwidened);
+                bool[] before = Materials.SelectedRegions(zone, Width, Height, ref unwidened, groundOf: groundOf);
                 bool[] glint = unwidened.GlintDecisive, glints = unwidened.Glints;
                 bool[] margin = Materials.BackgroundToSkip(zone, Width, Height);
                 int pressed = Materials.PressedRegion(zone, Width, Height);
+                BareGround ground = groundOf?.Invoke(before);
                 RegionChoice same;
                 lock (_choices) {
                     // 許容範囲が違っても、選んだ領域が同じなら、升は探し直さない。
-                    bool Same(RegionChoice c) => c.Margin == margin && c.HasSampleUv == zone.HasSampleUV && c.Pressed == pressed && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints)
+                    bool Same(RegionChoice c) => c.Margin == margin && c.Ground == ground && c.HasSampleUv == zone.HasSampleUV && c.Pressed == pressed && c.BeforeTint.AsSpan().SequenceEqual(before) && c.Glint.AsSpan().SequenceEqual(glint) && c.Glints.AsSpan().SequenceEqual(glints)
                         && c.Unwidened.Sheet.AsSpan().SequenceEqual(unwidened.Sheet) && c.Unwidened.Bare.AsSpan().SequenceEqual(unwidened.Bare);
                     same = _choices.Find(c => c.Key == key && Same(c));
                     if (same != null) {
@@ -274,7 +322,7 @@ namespace Iroca
                     }
                     same = _choices.Find(Same);
                 }
-                var made = new RegionChoice { Key = key, Margin = margin, HasSampleUv = zone.HasSampleUV, Pressed = pressed, Glints = glints, Unwidened = unwidened };
+                var made = new RegionChoice { Key = key, Margin = margin, Ground = ground, HasSampleUv = zone.HasSampleUV, Pressed = pressed, Glints = glints, Unwidened = unwidened };
                 made.Tolerances.Add(tolerance);
                 if (same != null) {
                     made.BeforeTint = same.BeforeTint;
@@ -285,7 +333,7 @@ namespace Iroca
                     made.BeforeTint = before;
                     made.Glint = glint;
                     made.Selected = (bool[])before.Clone();
-                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, glints, null, margin, pressed, unwidened.Sheet);
+                    MaterialMap.Tint tint = Materials.TintRegions(made.Selected, glint, glints, null, margin, pressed, unwidened.Sheet, ground);
                     made.Paint = BuildRegionPaint(zone, made.Selected, tint, margin != null ? Regions.BackgroundFace : null, glints, unwidened.Bare);
                 }
                 lock (_choices) {
@@ -328,7 +376,7 @@ namespace Iroca
         }
 
         // この処理の画像の地図のうち、ゾーンが使う物(MaterialScene.For)。処理の終わりに手放すのは run.Materials。
-        private static MaterialScene MaterialsOf(RunContext run, ColorZone zone) => WholeMaterialsOf(run).For(zone, run.Original, run.Ct);
+        private static MaterialScene MaterialsOf(RunContext run, ColorZone zone) => WholeMaterialsOf(run).For(zone, run.Original, run.Cloth, run.Ct);
 
         private static MaterialScene WholeMaterialsOf(RunContext run) {
             int w = run.W, h = run.H;
@@ -355,7 +403,7 @@ namespace Iroca
             Color32* full = fs.Pixels;
             int fw = fs.W, fh = fs.H;
             run.FullMaterials ??= fs.Cache.AcquireScene(fw, fh, () => new MaterialScene(full, fw, fh), run.Ct);
-            return run.FullMaterials.For(zone, full, run.Ct);
+            return run.FullMaterials.For(zone, full, run.Cloth, run.Ct);
         }
 
         /// <summary>新しい選択が領域の単位で決めたもの(<see cref="DecideMaterialRegions"/>)。画素数の大きさの配列は持たない。</summary>
@@ -382,9 +430,9 @@ namespace Iroca
                 return other is MaterialDecisionNote o && SameButRegions(o) && Selected.AsSpan().SequenceEqual(o.Selected) && MaterialMap.RegionPaint.Same(Paint, o.Paint);
             }
 
-            /// <summary>選んだ領域・色移りの升のほかは同じか(同じ地図の、許容範囲だけが違う選択)。</summary>
+            /// <summary>選んだ領域・色移りの升のほかは同じか(同じ地図・同じ背景の、許容範囲だけが違う選択)。</summary>
             internal bool SameButRegions(SelectionCache.DecisionNote other) {
-                return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance;
+                return other is MaterialDecisionNote o && Map == o.Map && KeyWithoutTolerance == o.KeyWithoutTolerance && Paint?.Ground == o.Paint?.Ground;
             }
         }
 
@@ -393,15 +441,31 @@ namespace Iroca
         /// 選択キャッシュから戻したゾーンの再着色の段(<see cref="PaintPixelsOf"/>)の両方がここを通る。手順を分けて書くと、強さと升が食い違う。
         /// 地図・ゾーンの値・原本だけで決まるので、同じ入力なら同じ結果になる。
         /// key(許容範囲を抜いた選択の鍵。null 可)があれば、領域の選び方を地図の控えから引く(<see cref="MaterialScene.ChooseRegions"/>)。
+        /// 布の場所 cloth が分かるときは、塗らずに残す島の外の背景も決める(<see cref="MaterialScene.GroundOf"/>)。pixels は地図を作った画素。
         /// </summary>
-        private static MaterialDecision DecideMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h,
+        private static MaterialDecision DecideMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h, Color32* pixels, in ClothArea cloth, CancellationToken ct,
             MaterialTrace trace = null, string key = null) {
+            ClothArea area = cloth;
+            BareGround GroundOf(bool[] selected) => scene.GroundOf(zone, selected, pixels, area, ct);
+            MaterialDecision decision = ChooseMaterialRegions(scene, zone, w, h, trace, key, GroundOf);
+            BareGround ground = GroundOf(decision.Selected);
+            if (ground != null) {
+                int pressed = scene.PressedPixel(zone);
+                decision.Paint = new MaterialMap.RegionPaint {
+                    Selected = decision.Selected, Tint = decision.Paint?.Tint, Uncounted = decision.Paint?.Uncounted, Ground = ground, CountsClothOnly = pressed < 0 || ground.IsCloth(pressed),
+                };
+            }
+            return decision;
+        }
+
+        // groundOf = 選んだ領域から、塗らずに残す背景を引く(MaterialScene.GroundOf)。
+        private static MaterialDecision ChooseMaterialRegions(MaterialScene scene, ColorZone zone, int w, int h, MaterialTrace trace, string key, Func<bool[], BareGround> groundOf) {
             if (key != null && trace == null && zone.tolerance > 0f && DebugCaptureHooks.Tint) {
-                MaterialScene.RegionChoice choice = scene.ChooseRegions(key, zone);
+                MaterialScene.RegionChoice choice = scene.ChooseRegions(key, zone, groundOf);
                 return new MaterialDecision { Selected = choice.Selected, Paint = choice.Paint };
             }
             var glints = new bool[scene.Materials.MaterialOfRegion.Length];
-            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, out MaterialMap.Unwidened chosen, trace, glints);
+            bool[] selected = scene.Materials.SelectedRegions(zone, w, h, out bool[] glintDecisive, out MaterialMap.Unwidened chosen, trace, glints, groundOf);
             // 広さ 0 は何も塗らない(スポイト色と同じ画素だけを塗ると、グラデの等高線に沿った点々になる)。
             if (zone.tolerance <= 0f) {
                 for (int r = 1; trace != null && r < selected.Length; r++) {
@@ -413,7 +477,7 @@ namespace Iroca
             }
             // 色移りの升: 升に採った島の仮の選択 E は硬い選択から外れる(selected を書き換える)。
             bool[] margin = scene.Materials.BackgroundToSkip(zone, w, h);
-            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, glints, trace, margin, scene.Materials.PressedRegion(zone, w, h), chosen.Sheet) : null;
+            MaterialMap.Tint tint = DebugCaptureHooks.Tint ? scene.Materials.TintRegions(selected, glintDecisive, glints, trace, margin, scene.Materials.PressedRegion(zone, w, h), chosen.Sheet, groundOf(selected)) : null;
             trace?.EndStage(MaterialStage.Tint, selected, tint);
             return new MaterialDecision { Selected = selected, Paint = BuildRegionPaint(zone, selected, tint, margin != null ? scene.Regions.BackgroundFace : null, glints, chosen.Bare) };
         }
@@ -467,9 +531,9 @@ namespace Iroca
                 float edgeFeather = run.EdgeFeather, relaxedSatMin = run.RelaxedSatMin;
                 int antiAliasCleanup = run.AntiAliasCleanup, holeFillPasses = run.HoleFillPasses, holeFillMinNeighbors = run.HoleFillMinNeighbors;
                 selKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses, holeFillMinNeighbors,
-                    relaxedSatMin, maskW, maskH, zMixMode, match, material: true);
+                    relaxedSatMin, maskW, maskH, zMixMode, match, material: true, cloth: run.Cloth.Key);
                 anyToleranceKey = BuildSelectionKey(zone, edgeFeather, antiAliasCleanup, holeFillPasses, holeFillMinNeighbors,
-                    relaxedSatMin, maskW, maskH, zMixMode, match, material: true, anyTolerance: true);
+                    relaxedSatMin, maskW, maskH, zMixMode, match, material: true, anyTolerance: true, cloth: run.Cloth.Key);
                 SelectionCache.MaskReuseCheck exclusionUnchanged = MaterialExclusionCheck(zone, maskW, maskH, commonMask, zoneMask);
                 // 縮小後の強さを写し側が控えていれば、ここで止まる(元の解像度の取り出し・縮小をしない)。
                 if (probe != null) {
@@ -512,7 +576,7 @@ namespace Iroca
             RegionMap regions = scene.Regions;
             // 追跡(新しい選択の領域ごとの理由)は、デバッグの記録があるときだけ作る。無ければ null で、段は何も記録しない。
             MaterialTrace trace = run.Debug != null ? new MaterialTrace(regions.RegionCount + 1) : null;
-            MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, trace, anyToleranceKey);
+            MaterialDecision decision = DecideMaterialRegions(scene, zone, w, h, original, run.Cloth, run.Ct, trace, anyToleranceKey);
             if (probe == null && selectionCache != null) {
                 run.Materials.KeepNewest(zone.id);
             }
@@ -553,7 +617,7 @@ namespace Iroca
             }
             // 操作中の縮小の写しは、元の解像度の強さの配列を作らずに、行ごとに求めながら縮める。行をまたぐ段のうち除外の壁(下)が要るときは、配列を作る。
             if (probe != null && probe.Cache != null && note != null && trace == null
-                && !(seeded && maskColOf != null && MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) != null)
+                && !(seeded && (paint?.Ground != null || (maskColOf != null && MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) != null)))
                 && MaterialStrengthRows.CanShrink(w, probe.W, scene.Translucent)) {
                 ShrinkStrength(run, scene, rows, note, keepX, keepY, probe);
                 return new SelectionResult { Served = true };
@@ -568,7 +632,8 @@ namespace Iroca
             });
 
             // 除外は壁: 連続領域のシードがあるとき、除外した画素で切り離された面は塗らない(領域のつながり KeepConnected は除外を見ず、
-            // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。
+            // 1 つの領域が線の両側にまたがることもあるので、画素でたどる)。除外が 1 画素も無ければ何もしない。塗らずに残す島の外の背景も、同じ壁とみる
+            // (背景と同じ色の布は、地図の上では背景とひと続きの領域なので、背景をはさんで離れた部品までつながってしまう)。
             if (seeded) {
                 PreviewCoords.UvToPixel(zone.seedUV.x, zone.seedUV.y, w, h, out int seedX, out int seedY);
                 CutBehindExclusion(strength, original, regions.Clear != null, w, h, seedX, seedY, regions.Labels, selected, paint, maskColOf, maskRowBase, maskW, maskH, commonMask, zoneMask, run.Po);
@@ -614,12 +679,13 @@ namespace Iroca
         /// 届かないものの強さを 0 にする。シードの画素が塗られない・除外されているときは何もしない。
         /// たどる単位は行の中の連続(ラン)で、作業配列の大きさはランの数に比例する(画素数の大きさの配列は持たない)。
         /// 塗るランと壁のランを 1 つの一覧に並べ、先に塗るランどうしだけをつなぎ(除外を避けたつながり)、続けて壁も通してつなぐ
-        /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。
+        /// (除外が無かったときのつながり)。画素を読むのは、数えるときと書き出すときの 2 回だけ。塗らずに残す島の外の背景(paint.Ground)も壁とみる。
         /// </summary>
         private static void CutBehindExclusion(float* strength, Color32* px, bool hasClear, int w, int h, int seedX, int seedY, int* labels, bool[] selected,
             MaterialMap.RegionPaint paint, int[] maskColOf, int[] maskRowBase, int maskW, int maskH, ulong* commonMask, ulong* zoneMask, ParallelOptions po) {
             bool[] maskRows = maskColOf != null ? MaskRowsWithBits(maskW, maskH, commonMask, zoneMask) : null;
-            if (maskRows == null || !(strength[seedY * w + seedX] > 0f)
+            BareGround ground = paint?.Ground;
+            if ((maskRows == null && ground == null) || !(strength[seedY * w + seedX] > 0f)
                 || IsExcludedAt(maskColOf, maskRowBase, seedX, seedY, commonMask, zoneMask)) {
                 return;
             }
@@ -674,7 +740,7 @@ namespace Iroca
                 int count = 0, width = w;
                 float* row = strength + (long)y * width;
                 hasWall = false;
-                if (!skipClear && !maskRows[maskRowBase[y] / maskW]) {
+                if (!skipClear && ground == null && !maskRows[maskRowBase[y] / maskW]) {
                     // 除外の無い行(ほとんどの行): 塗る画素の連続だけ。同じ値の並び(0 か 1)は 2 画素ずつ読む。
                     int x = 0;
                     while (true) {
@@ -710,7 +776,7 @@ namespace Iroca
                 for (int x = 0; x <= width; x++) {
                     RunKind here = RunKind.None;
                     if (x < width) {
-                        if (IsExcludedAt(colOf, rowBase, x, y, common, own)) {
+                        if (IsExcludedAt(colOf, rowBase, x, y, common, own) || (ground != null && ground.Has(y * width + x))) {
                             here = Passable(rowLabels[x]) ? RunKind.Wall : RunKind.None;
                         } else {
                             here = row[x] > 0f && !(skipClear && px[(long)y * width + x].a == 0) ? RunKind.Open : RunKind.None;
@@ -934,7 +1000,7 @@ namespace Iroca
                 Cache = keep ? cache : null,
                 ZoneId = zone.id,
                 KeyTail = BuildSelectionKey(zone, run.EdgeFeather, run.AntiAliasCleanup, run.HoleFillPasses, run.HoleFillMinNeighbors,
-                    run.RelaxedSatMin, maskW, maskH, zMixMode, SelectionMatch.Paint, material: true, anyTolerance: true),
+                    run.RelaxedSatMin, maskW, maskH, zMixMode, SelectionMatch.Paint, material: true, anyTolerance: true, cloth: run.Cloth.Key),
                 CommonMask = run.CommonMask,
                 ZoneMask = zoneMaskLayer,
                 ExclusionUnchanged = MaterialExclusionCheck(zone, maskW, maskH, commonMask, zoneMask),
@@ -1069,16 +1135,17 @@ namespace Iroca
         /// AI 提案(無ければ null)は、クリックが端の色や縁に当たったときに素材を選び直す投票に使う。
         /// </summary>
         internal static void TuneZoneByMaterial(Color32* pixels, int w, int h, ColorZone zone, bool* evidence, int evidenceW, int evidenceH,
-            SelectionCache selections = null, CancellationToken ct = default)
+            SelectionCache selections = null, CancellationToken ct = default, ClothArea cloth = default)
         {
             using var scene = selections != null
                 ? selections.AcquireScene(w, h, () => new MaterialScene(pixels, w, h))
                 : new MaterialScene(pixels, w, h);
             Color pressed = zone.sampleColor;
             Vector2 pressedUv = zone.sampleUV;
-            scene.Materials.TuneZone(zone, w, h, evidence, evidenceW, evidenceH, pixels);
+            BareGround ground = scene.GroundOutside(pixels, cloth, ct);
+            scene.Materials.TuneZone(zone, w, h, evidence, evidenceW, evidenceH, pixels, ground, onGround: ground != null && !scene.LeavesGround(zone, pixels, cloth, ct));
             // 塗るときに台紙を分けた地図を使うなら、素材の色も、押した所から、その地図で決め直す。
-            MaterialScene used = scene.For(zone, pixels, ct);
+            MaterialScene used = scene.For(zone, pixels, cloth, ct);
             if (used != scene) {
                 zone.sampleColor = pressed;
                 zone.sampleUV = pressedUv;

@@ -37,6 +37,9 @@ namespace Iroca {
 
         public static IrocaSessionState CreateDefault() => new IrocaSessionState();
 
+        /// <summary>布の場所(<see cref="MaskState.clothArea"/>)が絵に効くゾーンがあるか(素材の領域で選ぶゾーン)。</summary>
+        public bool UsesClothArea => zones != null && zones.Exists(z => z != null && z.UsesMaterialSelection);
+
         /// <summary>同じゾーンと処理パラメータを指す写しで、マスクだけが <paramref name="masks"/> のもの(保存に渡す。ゾーンは写さない)。</summary>
         public IrocaSessionState WithMasks(MaskState masks) {
             var copy = (IrocaSessionState)MemberwiseClone();

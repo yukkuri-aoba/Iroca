@@ -1192,12 +1192,12 @@ namespace Iroca {
         }
 
         // 新しい選択で、ゾーン 1 つを塗った出力。
-        private static Color32[] PaintByMaterial(Color32[] source, int w, int h, ColorZone zone, bool[] excluded = null, bool[] included = null) {
+        private static Color32[] PaintByMaterial(Color32[] source, int w, int h, ColorZone zone, bool[] excluded = null, bool[] included = null, bool[] cloth = null) {
             zone.EnsureId();
             zone.selectionMethod = SelectionMethod.Material;
             var px = (Color32[])source.Clone();
-            MaskSnapshot masks = excluded == null && included == null ? null
-                : MaskSnapshot.FromBuffers(w, h, excluded, null, included == null ? null : new Dictionary<string, bool[]> { { zone.id, included } });
+            MaskSnapshot masks = excluded == null && included == null && cloth == null ? null
+                : MaskSnapshot.FromBuffers(w, h, excluded, null, included == null ? null : new Dictionary<string, bool[]> { { zone.id, included } }, cloth);
             try {
                 PixelProcessor.ProcessPixelsArray(px, w, h, masks, new List<ColorZone> { zone }, new SettingsCfg().ToRecolorSettings(), default);
                 // どの場面でも、追跡に記録しながら塗って、出力が同じことと、記録せずに選択を変えた段が無いことを見る。

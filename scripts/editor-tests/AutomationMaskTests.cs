@@ -304,12 +304,16 @@ namespace Iroca.EditorTests {
             var mat = new Material(Shader.Find("Standard")) { mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(src) };
             var go = MeshObject("IrocaIslandTest", TwoQuads(0), mat);
             try {
+                // 2 つの島は同じ大きさ。メッシュが分かるので、同じ赤の背景は塗らない。何も外さなければ両方の島、外せば押していない島だけを塗る。
+                float both = RunOk(Request(src, RedZone, "[]")).changedFraction;
+                Assert.Greater(both, 0.15f, "テストの前提: 両方の島を塗る");
+                Assert.Less(both, 0.35f, "テストの前提: 背景は塗らない");
                 var r = RunOk(Request(src, RedZone, "[{\"op\":\"dont_paint\",\"at\":[0.25,0.25],\"by\":\"island\"}]"));
                 var edit = r.maskEdits.Single();
                 Assert.AreEqual("island", edit.by);
                 Assert.Greater(edit.regionFraction, 0.05f);
                 Assert.Less(edit.regionFraction, 0.25f, "もう 1 つの島まで広げない");
-                Assert.AreEqual(1f - edit.regionFraction, r.changedFraction, 1e-3f);
+                Assert.AreEqual(both / 2f, r.changedFraction, 1e-3f);
             } finally {
                 Object.DestroyImmediate(go);
                 Object.DestroyImmediate(mat);

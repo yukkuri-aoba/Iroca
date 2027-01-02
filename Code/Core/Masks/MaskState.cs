@@ -33,7 +33,9 @@ namespace Iroca {
         // 旧バージョンの Iroca は zoneIncludes を無視して読む(含めるマスクだけが落ちる)。
         // v3: patches(範囲の操作が塗った画素の記録)を追加。旧 JSON は欠落フィールド=空リスト(記録なし)として読める。
         // 旧バージョンの Iroca は patches を無視して読む(マスクはそのまま。記録だけが落ちる)。
-        public const int CurrentSchemaVersion = 3;
+        // v4: clothArea(布の場所)を追加。旧 JSON は欠落フィールド=空文字列(分からない)として読める。
+        // 旧バージョンの Iroca は clothArea を無視して読む(絵に描いてある境だけで背景を見分ける)。
+        public const int CurrentSchemaVersion = 4;
         public int schemaVersion;
 
         public int width;
@@ -44,6 +46,9 @@ namespace Iroca {
         public List<MaskZoneEntry> zoneIncludes = new List<MaskZoneEntry>();
         // 範囲の操作が塗った画素の記録(古い順)。塗った画素が残っている操作の分だけを持つ。
         public List<MaskPatchEntry> patches = new List<MaskPatchEntry>();
+        // 布の場所(テクスチャを貼るメッシュの UV の島の中)。書き方と寸法は ClothAreaCodec が持ち、上の width・height とは別。
+        // 空 = 分からない。ゾーンの範囲ではないので、ゾーンを消しても残る(プリセットには入れない)。
+        public string clothArea = "";
 
         /// <summary>
         /// <paramref name="keep"/> に無いゾーンの項目(除外・含める・塗った範囲の記録)を外す。全ゾーン共通の除外の記録

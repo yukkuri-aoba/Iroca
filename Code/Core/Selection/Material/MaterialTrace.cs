@@ -164,6 +164,8 @@ namespace Iroca {
         CutByExclusion = 9,
         /// <summary>塗るはずが、どこにもつながらない半透明なので 0 にした。</summary>
         DetachedTranslucent = 10,
+        /// <summary>塗る領域だが、島の外の背景か、塗らない島のまわりに描いてある物(<see cref="BareGround"/>)なので 0 にした。</summary>
+        OutsideCloth = 11,
     }
 
     /// <summary>

@@ -66,13 +66,22 @@ namespace Iroca {
                     // (デコンタミ側の充填は ppMin/Max±decontaminationRadius かつ
                     //  useDecontamination 時のみなので、ここは独立に埋める必要がある)。
                     bool* fringeExcluded = null;
-                    if (commonMask != null || zoneMask != null) {
+                    PaintPixels paint = PaintPixelsOf(run, z);
+                    if (commonMask != null || zoneMask != null || paint.KnowsCloth) {
                         fringeExcluded = z.Buffers.MaskExcludedOrRent(len);
                         const int fm = AchromaFringeExclusionMargin;
                         int fy0 = Mathf.Max(0, rcMinY - fm), fy1 = Mathf.Min(h - 1, rcMaxY + fm);
                         int fx0 = Mathf.Max(0, rcMinX - fm), fx1 = Mathf.Min(w - 1, rcMaxX + fm);
                         FillExcludedRect(fringeExcluded, w, fx0, fy0, fx1, fy1,
                             maskColOf, maskRowBase, commonMask, zoneMask, po);
+                        if (paint.KnowsCloth) {
+                            // 島の外で塗らないと決めた画素(残した背景と、塗らない物の縁)も、除外した画素と同じ。塗った所と同じ色の背景なので、書き換えると、塗った所から 2 画素離れて線が出る。
+                            RowLoop.For(fy0, fy1 + 1, po, y => {
+                                for (int x = fx0, i = y * w + fx0; x <= fx1; x++, i++) {
+                                    fringeExcluded[i] |= strengthForRecolor[i] <= 0f && paint.IsOutsideCloth(i);
+                                }
+                            });
+                        }
                     }
                     // 前景(サンプル)は塗り先そのものでなく、内側と同じ写し方に通した色へ置き換える(点検 D-16。EdgeForeground)。
                     // フチ消しの画素はマッチの外側で成分の地図に載らないので、白側の余白は地図なしと同じ AchromaFormOffset

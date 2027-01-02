@@ -393,6 +393,7 @@
       "zoneId"
     ],
     "MaskState": [
+      "clothArea",
       "commonMaskBase64",
       "height",
       "patches",

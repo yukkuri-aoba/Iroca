@@ -966,6 +966,7 @@ namespace Iroca {
             _meshParts?.ReleaseMap();
             _meshParts = null;
             _hostlessWorkspace?.Clear();
+            _hostlessWorkspace?.DropClothArea();
         }
 
         public void SuspendTransientState() {

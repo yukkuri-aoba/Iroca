@@ -27,6 +27,8 @@ namespace Iroca {
         // 除外(common/zones)と違い共通版は持たない(「どのゾーンの選択に含めるか」が
         // 定まらないため、含めるは常にゾーン単位)。除外と重なった画素は除外が勝つ。
         public Dictionary<string, NativeBitMask> zoneIncludes;
+        // 布の場所。テクスチャごとの 1 枚の層で、テクスチャを貼るメッシュの UV の島の中(ClothArea)。ゾーンの範囲ではなく、背景を見分ける手掛かり。null = メッシュが分からない。
+        public NativeBitMask clothArea;
 
         private int _refs = 1;
 
@@ -50,6 +52,7 @@ namespace Iroca {
                 throw new InvalidOperationException("MaskSnapshot の参照を返しすぎました");
             }
             common?.Release();
+            clothArea?.Release();
             if (zones != null) {
                 foreach (var m in zones.Values) {
                     m?.Release();
@@ -176,16 +179,18 @@ namespace Iroca {
         /// 保存済みマスクから作り直す <see cref="MaskStateCodec.ToSnapshot"/> が作る(載せる規則はここと同じ)。
         /// 全 false の含めるマスクは載せない。載せると処理側が空の includedPx 展開(全画素ループ)を
         /// 毎回行い、選択キャッシュキーも「含めるなし」と別になってしまう(出力は同じなのにミスが増える)。
+        /// clothArea は布の場所(null 可)。
         /// </summary>
         public static MaskSnapshot FromBuffers(int width, int height, bool[] common,
             IEnumerable<KeyValuePair<string, bool[]>> zones,
-            IEnumerable<KeyValuePair<string, bool[]>> includes) {
+            IEnumerable<KeyValuePair<string, bool[]>> includes, bool[] clothArea = null) {
             var snap = new MaskSnapshot {
                 width = width,
                 height = height,
                 zones = new Dictionary<string, NativeBitMask>()
             };
             snap.common = ToLayer(common, width, height);
+            snap.clothArea = ToLayer(clothArea, width, height);
             if (zones != null) {
                 foreach (var kv in zones) {
                     var layer = ToLayer(kv.Value, width, height);

@@ -32,6 +32,9 @@ namespace Iroca {
         private readonly Dictionary<string, NativeBitMask> _includes = new Dictionary<string, NativeBitMask>();
         // 範囲の操作が塗った画素の記録(古い順)。
         private readonly List<MaskPatch> _patches = new List<MaskPatch>();
+        // 布の場所(無ければ null)と、その保存の文字列(まだ作っていなければ null)。層ではない(下の「布の場所」)。
+        private NativeBitMask _cloth;
+        private string _clothText;
 
         // 1 つの層について持つ記録の数の上限。超えたら古いものから手放す(手放した操作の範囲は、つながったかたまりで消すことになる)。
         // 記録 1 つは 4K の部分 1 つで 10〜40KB ほど。
@@ -183,6 +186,88 @@ namespace Iroca {
             ReleaseAll(_excludes);
             ReleaseAll(_includes);
             ReleasePatches();
+        }
+
+        // ─────────────── 布の場所 ───────────────
+        // テクスチャを貼るメッシュの UV の島の中。層ではなく、テクスチャごとの手掛かりなので、HasLayers・Undo の履歴・Clear・Reset・
+        // Rescale・RetainZones・範囲の操作・DecodeFrom は触らない。寸法も層の Width・Height とは別。入れ替わるのは、テクスチャを
+        // 替えたとき・ファイルやレシピから読み直したとき(LoadClothAreaFrom)と、メッシュから求め直したときだけ。
+
+        /// <summary>布の場所(分からなければ null)。読むだけ。</summary>
+        public NativeBitMask Cloth => _cloth;
+
+        /// <summary>
+        /// 布の場所を置き換える(<paramref name="mask"/> の参照を預かる。null で消す)。中身が変わったら true。
+        /// </summary>
+        public bool SetClothArea(NativeBitMask mask) {
+            if (mask != null && _cloth != null && SameContent(_cloth, mask)) {
+                mask.Release();
+                return false;
+            }
+            bool changed = mask != null || _cloth != null;
+            _cloth?.Release();
+            _cloth = mask;
+            _clothText = null;
+            return changed;
+        }
+
+        /// <summary>
+        /// 布の場所に足し合わせる(<paramref name="mask"/> の参照を預かる)。寸法が違えば置き換える。中身が変わったら true。
+        /// </summary>
+        public bool AddClothArea(NativeBitMask mask) {
+            if (mask == null) {
+                return false;
+            }
+            if (_cloth == null || _cloth.Width != mask.Width || _cloth.Height != mask.Height) {
+                return SetClothArea(mask);
+            }
+            try {
+                ulong* add = mask.Bits, now = _cloth.Bits;
+                int words = _cloth.Words, first = 0;
+                while (first < words && (add[first] & ~now[first]) == 0UL) {
+                    first++;
+                }
+                if (first == words) {
+                    return false;
+                }
+                _cloth = _cloth.Writable();   // 背景で読んでいる持ち主がいれば写す
+                now = _cloth.Bits;
+                for (int i = first; i < words; i++) {
+                    now[i] |= add[i];
+                }
+                _clothText = null;
+                return true;
+            } finally {
+                mask.Release();
+            }
+        }
+
+        /// <summary>布の場所を手放す。</summary>
+        public void DropClothArea() => SetClothArea(null);
+
+        /// <summary>
+        /// 布の場所を保存形式のもので置き換える(ファイル・レシピから読み直すとき。無ければ消す)。読んだ文字列は覚えて、中身が
+        /// 変わらないかぎりそのまま書き戻す。
+        /// </summary>
+        public void LoadClothAreaFrom(MaskState ms) {
+            string text = ms?.clothArea;
+            var mask = ClothAreaCodec.Decode(text);
+            DropClothArea();
+            _cloth = mask;
+            _clothText = mask != null ? text : null;
+        }
+
+        private static bool SameContent(NativeBitMask a, NativeBitMask b) {
+            if (a.Width != b.Width || a.Height != b.Height) {
+                return false;
+            }
+            ulong* x = a.Bits, y = b.Bits;
+            for (int i = 0; i < a.Words; i++) {
+                if (x[i] != y[i]) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         // ─────────────── 範囲の操作が塗った画素の記録 ───────────────
@@ -554,6 +639,8 @@ namespace Iroca {
                 }
             }
 
+            ms.clothArea = _cloth == null ? "" : _clothText ??= ClothAreaCodec.Encode(_cloth);
+
             // 保存のたびに同じ文字列になるようにする。レシピの中身が揺れると .asset が書き換わり、シーンのプレビューとビルドのキャッシュの
             // 鍵も変わって作り直しになる(バージョン(schemaVersion)はファイルへ書くときだけ記録していた。層が無いのに
             // 寸法だけ書くと、開いて保存するだけで変わる)。
@@ -561,7 +648,7 @@ namespace Iroca {
             if (ms.commonMaskBase64.Length == 0 && ms.zones.Count == 0 && ms.zoneIncludes.Count == 0) {
                 ms.width = 0;
                 ms.height = 0;
-                ms.schemaVersion = 0;
+                ms.schemaVersion = ms.clothArea.Length == 0 ? 0 : MaskState.CurrentSchemaVersion;
             }
         }
 
@@ -692,13 +779,14 @@ namespace Iroca {
 
         /// <summary>
         /// 処理用のスナップショット(<see cref="MaskSnapshot.FromBuffers"/> と同じ組み立て: 共通は無ければ null、ゾーンの除外は
-        /// 全部、含めるは立っている画素がある層だけ)。層は参照で共有し(写さない)、書く側が書く前に写すので、この後に層を書き換えても変わらない。
+        /// 全部、含めるは立っている画素がある層だけ)。布の場所も載せる(層の寸法がまだ決まっていなければ、寸法は布の場所のもの)。層は参照で共有し(写さない)、書く側が書く前に写すので、この後に層を書き換えても変わらない。
         /// </summary>
         public MaskSnapshot ToSnapshot() {
             var snap = new MaskSnapshot {
-                width = Width,
-                height = Height,
+                width = Width > 0 || _cloth == null ? Width : _cloth.Width,
+                height = Height > 0 || _cloth == null ? Height : _cloth.Height,
                 zones = new Dictionary<string, NativeBitMask>(),
+                clothArea = _cloth?.AddRef(),
             };
             snap.common = _common?.AddRef();
             foreach (var kv in _excludes) {

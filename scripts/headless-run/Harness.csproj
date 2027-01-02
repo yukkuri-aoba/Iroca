@@ -81,6 +81,7 @@
     <Compile Include="Harness.Faces.cs" />
     <!-- 押した布と同じ色の台紙を塗らない段の契約(regionselftest の一部)。 -->
     <Compile Include="Harness.Sheet.cs" />
+    <Compile Include="Harness.Cloth.cs" />
     <!-- ゾーンが持つ選び方(ColorZone.selectionMethod)の決まりの自己検査。 -->
     <Compile Include="Harness.SelectionMethod.cs" />
   </ItemGroup>

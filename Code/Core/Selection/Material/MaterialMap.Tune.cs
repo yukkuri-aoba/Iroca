@@ -12,8 +12,10 @@ namespace Iroca {
         /// <summary>
         /// クリックの素材を決め(AI 提案は投票に使う)、スポイト色をその素材の地色(いちばん大きい領域の色)にする。
         /// px は地図を作った画素(スポイト位置を移すとき、移し先の画素を色で選ぶ。null なら領域の最初の画素)。
+        /// ground は島の外の背景(null 可)。スポイト位置の移し先には選ばない(背景へ移すと、背景を押したのと同じになる)。onGround = 背景そのものを押したか。そのときは、移し先も背景の中から選ぶ
+        /// (背景の外へ移すと、背景を塗らないゾーンになる)。
         /// </summary>
-        public void TuneZone(ColorZone zone, int w, int h, bool* evidence, int evidenceW, int evidenceH, UnityEngine.Color32* px = null)
+        public void TuneZone(ColorZone zone, int w, int h, bool* evidence, int evidenceW, int evidenceH, UnityEngine.Color32* px = null, BareGround ground = null, bool onGround = false)
         {
             int n = _regions.RegionCount;
             int home = zone.HasSampleUV ? HomeRegionOfSample(zone.sampleColor, zone.sampleUV, w, h) : 0;
@@ -42,12 +44,12 @@ namespace Iroca {
             int material = PickMaterial(home, perRegion);
             UnityEngine.Color pressedColor = zone.sampleColor;
             UnityEngine.Vector2 pressedUv = zone.sampleUV;
-            TuneToMaterial(zone, home, material, perRegion, w, h, px);
+            TuneToMaterial(zone, home, material, perRegion, w, h, px, ground, onGround);
             // 縁や点を押したら隣の大きな面や提案の素材へ寄せるが、寄せた先を塗っても押した所が塗られないなら、縁ではなく、それ自身の色の線や点。押した領域の素材に戻す。
             if (MaterialOfRegion[home] != material && !IsPainted(SelectedRegions(zone, w, h), home)) {
                 zone.sampleColor = pressedColor;
                 zone.sampleUV = pressedUv;
-                TuneToMaterial(zone, home, MaterialOfRegion[home], perRegion, w, h, px);
+                TuneToMaterial(zone, home, MaterialOfRegion[home], perRegion, w, h, px, ground, onGround);
             }
         }
 
@@ -85,7 +87,7 @@ namespace Iroca {
         }
 
         // ゾーンを素材に合わせる: 提案に見えた色で管と色の一覧を作り、クリックの色が素材の色でなければ、スポイト色と位置を素材の地色へ移す。
-        private void TuneToMaterial(ColorZone zone, int home, int material, float[] perRegion, int w, int h, UnityEngine.Color32* px) {
+        private void TuneToMaterial(ColorZone zone, int home, int material, float[] perRegion, int w, int h, UnityEngine.Color32* px, BareGround ground, bool onGround) {
             int n = _regions.RegionCount;
             zone.materialTube = perRegion != null ? FitTube(material, perRegion) : null;
             zone.materialSeenColors = null;
@@ -129,18 +131,21 @@ namespace Iroca {
             }
             RegionInfo* table = _regions.Regions;
             // 地色は、その素材でいちばん大きい領域。
-            int largest = GroundRegion(material, 0);
+            int largest = GroundRegion(material, 0, ground, onGround);
+            largest = largest == 0 && onGround ? GroundRegion(material, 0) : largest;      // 背景の画素がある領域が無い素材
             if (largest == 0) return;
+            // 移す先に選べる画素か: 背景を押したのでなければ、背景の外。背景を押したなら、背景の中(その領域に背景が無ければ、どこでも)。
+            bool anywhere = ground == null || (onGround && ground.PixelsIn[largest] == 0);
             float alpha = zone.sampleColor.a;
             zone.sampleColor = new UnityEngine.Color(table[largest].R / 255f, table[largest].G / 255f, table[largest].B / 255f, alpha);
             // スポイト位置も地色の領域へ移す(投票で素材を移したとき、元の位置を見て元の素材へ戻らないように)。
             // 移す先は、領域の代表色にいちばん近い色の画素。領域の端の画素は、ぼけの途中の色のことがあり、走査で最初に当たった画素にすると、画像の向きによって違う端に当たる。
             int* regionOf = _regions.Labels;
-            RegionInfo ground = table[largest];
+            RegionInfo filling = table[largest];
             (int distance, int color, int at) best = (int.MaxValue, 0, -1);
-            RowLoop.For(ground.MinY, ground.MaxY + 1, CoreParallelism.Options(), () => (near: (distance: int.MaxValue, color: 0, at: -1), last: -1), (y, found) => {
-                for (int i = y * w + ground.MinX, end = y * w + ground.MaxX; i <= end; i++) {
-                    if (regionOf[i] != largest) {
+            RowLoop.For(filling.MinY, filling.MaxY + 1, CoreParallelism.Options(), () => (near: (distance: int.MaxValue, color: 0, at: -1), last: -1), (y, found) => {
+                for (int i = y * w + filling.MinX, end = y * w + filling.MaxX; i <= end; i++) {
+                    if (regionOf[i] != largest || (!anywhere && ground.Has(i) != onGround)) {
                         continue;
                     }
                     int color = px == null ? 0 : (px[i].r << 16) | (px[i].g << 8) | px[i].b;
@@ -148,7 +153,7 @@ namespace Iroca {
                         continue;   // 直前に見た画素と同じ色なら、先に見た方が残る
                     }
                     found.last = color;
-                    int distance = px == null ? 0 : (int)Math.Round(256.0 * Math.Max(Math.Abs((float)(px[i].r - ground.R)), Math.Max(Math.Abs((float)(px[i].g - ground.G)), Math.Abs((float)(px[i].b - ground.B)))));
+                    int distance = px == null ? 0 : (int)Math.Round(256.0 * Math.Max(Math.Abs((float)(px[i].r - filling.R)), Math.Max(Math.Abs((float)(px[i].g - filling.G)), Math.Abs((float)(px[i].b - filling.B)))));
                     if ((distance, color, i).CompareTo(found.near) < 0) {
                         found.near = (distance, color, i);
                     }
@@ -169,16 +174,18 @@ namespace Iroca {
 
         /// <summary>
         /// 地色の領域: 素材の中の、仲間(sub。0 ならそれを問わない)でいちばん大きい領域。仲間の領域が無ければ素材の全体から。台紙を分けた地図では、台紙からは選ばない。
+        /// 島の外の背景 ground(null 可)の画素は、広さに数えない。onGround(背景そのものを押した)なら、逆に、背景の画素だけを数える。
         /// </summary>
-        private int GroundRegion(int material, int sub) {
+        private int GroundRegion(int material, int sub, BareGround ground = null, bool onGround = false) {
             RegionInfo* table = _regions.Regions;
+            int AreaOf(int r) => ground == null ? table[r].Area : onGround ? ground.PixelsIn[r] : table[r].Area - ground.PixelsIn[r];
             int largest = 0;
             for (int pass = 0; pass < 2 && largest == 0; pass++) {
                 for (int r = 1; r <= _regions.RegionCount; r++) {
-                    if (MaterialOfRegion[r] != material || (pass == 0 && sub > 0 && SubOfRegion[r] != sub) || (_regions.PlainPixels != null && _regions.Sheet[r])) {
+                    if (MaterialOfRegion[r] != material || (pass == 0 && sub > 0 && SubOfRegion[r] != sub) || (_regions.PlainPixels != null && _regions.Sheet[r]) || AreaOf(r) <= 0) {
                         continue;
                     }
-                    if (largest == 0 || table[r].Area > table[largest].Area) {
+                    if (largest == 0 || AreaOf(r) > AreaOf(largest)) {
                         largest = r;
                     }
                 }

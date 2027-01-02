@@ -537,11 +537,13 @@ namespace Iroca {
             ? "このテクスチャを使っているメッシュ（FBX・Prefab）。右クリックメニューの「メッシュの形で」と、UV の島の表示に使います。\n"
               + "開いているシーン → テクスチャと同じ素材フォルダの Prefab の順に自動で探します。\n"
               + "見つからないときや違うものを拾ったときは、Project か Hierarchy から FBX・Prefab をここへ（ウィンドウのどこへ落としても可）ドラッグするか、◎ で選びます。\n"
-              + "欄を空にする（選んで Delete）と自動に戻ります"
+              + "欄を空にする（選んで Delete）と自動に戻ります。\n"
+              + "見つかったメッシュは、背景を塗らないためにも使います"
             : "The meshes (FBX or prefab) that use this texture. Used by the \"By Mesh Shape\" items of the right-click menu and to show the UV islands.\n"
               + "Searched automatically in the open scene, then in prefabs in the texture's asset folder.\n"
               + "If nothing is found or the wrong one is picked, drag an FBX or prefab here from the Project or Hierarchy, or pick one with ◎.\n"
-              + "Clearing the field (select it and press Delete) goes back to automatic.";
+              + "Clearing the field (select it and press Delete) goes back to automatic.\n"
+              + "Found meshes are also used to keep the background from being painted.";
         public static string MeshResearch => IsJapanese ? "探し直す" : "Rescan";
         public static string MeshResearchTooltip => IsJapanese
             ? "メッシュを自動で探し直します（アバターをシーンに置いた・FBX の Read/Write を変えたあと。シーンを開き直したときは自動で探し直します）。手動の指定は外れます"

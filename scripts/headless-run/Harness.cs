@@ -110,6 +110,8 @@ namespace Iroca {
     internal sealed class BatchCase {
         public string zones { get; set; }
         public string @out { get; set; }
+        // 布の場所の raw(--cloth-area と同じ形式)。省略 = 無し。
+        public string clothArea { get; set; } = null;
     }
 
     internal sealed class BatchConfig {
@@ -131,6 +133,8 @@ namespace Iroca {
     internal sealed class SessionStep {
         public string zones { get; set; }
         public string mask { get; set; }
+        // 布の場所の raw(--cloth-area と同じ形式)。省略 = 無し。手ごとに違ってよい(ウィンドウでは、クリックの後に届く)。
+        public string clothArea { get; set; }
         public string @out { get; set; }
         // true なら、確定ではなく操作中のコマ(ドラッグ中の追従)として処理する。出力は縮小寸法(ProxyMaxSize)。
         public bool drag { get; set; }
@@ -315,6 +319,22 @@ namespace Iroca {
             WriteInts(outPrefix + "_raster.raw", map.Raster);
             WriteInts(outPrefix + "_owner.raw", map.Owner);
             WriteInts(outPrefix + "_dist.raw", map.OwnerDistance);
+            // 布の場所(島の中)と、その保存の文字列。
+            sw.Restart();
+            NativeBitMask cloth = UvIslands.Cover(w, h, sources, default);
+            long clothMs = sw.ElapsedMilliseconds;
+            string clothText = ClothAreaCodec.Encode(cloth);
+            NativeBitMask read = ClothAreaCodec.Decode(clothText);
+            bool clothSame = cloth != null && read != null && cloth.ToWords().AsSpan().SequenceEqual(read.ToWords());
+            if (cloth != null) {
+                var inside = new bool[w * h];
+                for (int i = 0; i < inside.Length; i++) {
+                    inside[i] = cloth.Get(i);
+                }
+                WriteMaskRaw(outPrefix + "_cloth.raw", w, h, inside);
+            }
+            cloth?.Release();
+            read?.Release();
             var names = new List<string>();
             foreach (var s in sources) {
                 names.Add(s.name);
@@ -326,6 +346,9 @@ namespace Iroca {
                 paddingRadius = map.DefaultPaddingRadius,
                 buildMs,
                 padMs,
+                clothMs,
+                clothChars = clothText.Length,
+                clothSame,
             }));
             return 0;
         }
@@ -670,7 +693,7 @@ namespace Iroca {
             // (dev_safe/docs/oklab_matching_conclusion.md)。フラグを増やしたらここにも足すこと。
             for (int i = 3; i < args.Length; i++) {
                 switch (args[i]) {
-                    case "--zones": case "--stage": i++; break;   // 値を 1 つ消費
+                    case "--zones": case "--stage": case "--cloth-area": i++; break;   // 値を 1 つ消費
                     case "--autotune": case "--selcache": case "--selcache-mask": case "--viastate": case "--proxy-from-full": case "--proxy-no-full": case "--proxy-first-call": break;
                     default:
                         // 後方互換の位置引数(sample/target/tolerance の数値 7 個)だけ許す。
@@ -721,11 +744,18 @@ namespace Iroca {
                 return 2;
             }
 
+            // --cloth-area <raw>: 布の場所(テクスチャごと。形式・寸法は mask.raw と同じ。1 = UV の島の中)。
+            // 製品の MaskSnapshot.clothArea。zones JSON には載らない。--viastate では保存形式(MaskState.clothArea)を通す。
+            string clothPath = null;
+            for (int i = 3; i < args.Length - 1; i++) {
+                if (args[i] == "--cloth-area") { clothPath = args[i + 1]; break; }
+            }
             var (w, h, pixels) = ReadRgbaRaw(inPath);
 
             var (mw, mh, common) = ReadMaskRaw(maskPath);
             // MaskSnapshot はヒープの外の層。autotune/exCount は下で bool[] common を使うので両方保持する。
             var masks = new MaskSnapshot { common = NativeBitMask.FromBools(common, mw, mh), width = mw, height = mh, zones = null };
+            AttachClothArea(masks, clothPath);
 
             List<ColorZone> zoneList;
             SettingsCfg st;
@@ -1339,6 +1369,7 @@ namespace Iroca {
             int n = masks.width * masks.height;
             MaskStateCodec.Encode(state.maskState, masks.width, masks.height,
                 UnpackMask(masks.common, n), UnpackMasks(masks.zones, n), UnpackMasks(masks.zoneIncludes, n));
+            state.maskState.clothArea = ClothAreaCodec.Encode(masks.clothArea);
             return state;
         }
 
@@ -1594,6 +1625,18 @@ namespace Iroca {
             }
         }
 
+        // 布の場所の raw(ReadRaw の 1 バイト/画素)を読んで MaskSnapshot へ取り付ける。path が空なら何もしない。
+        private static void AttachClothArea(MaskSnapshot masks, string path) {
+            if (string.IsNullOrEmpty(path)) {
+                return;
+            }
+            var (hw, hh, bytes) = ReadRaw(path, 1);
+            if (hw != masks.width || hh != masks.height) {
+                throw new InvalidOperationException($"布の場所の寸法 {hw}x{hh} が mask.raw 寸法 {masks.width}x{masks.height} と不一致: {path}");
+            }
+            masks.clothArea = NativeBitMask.FromBools(ToBoolMask(bytes, hw * hh), hw, hh);
+        }
+
         // ─── --batch: 同一入力・複数ゾーン設定をまとめて処理 ───
         // 各ケースは元入力のクローンから始め、マスクも複製して渡す。shareSelection が false なら
         // ケースを跨いだ状態の持ち越しは無い。true なら選択の結果だけを製品のプレビューと同じ規則で持ち越す
@@ -1625,6 +1668,7 @@ namespace Iroca {
                         zones = null,
                     };
                     AttachZoneMasks(masks, zoneMasks);
+                    AttachClothArea(masks, c.clothArea);
                     ProcessZones(pixels, w, h, masks, zoneList, st, selCache, source: basePixels);
                     masks.Release();
                     WriteRawRgba(c.@out, w, h, pixels);
@@ -1672,6 +1716,7 @@ namespace Iroca {
                 };
                 var (zoneList, st, zoneMasks, _) = LoadZones(s.zones, ids);
                 AttachZoneMasks(masks, zoneMasks);
+                AttachClothArea(masks, s.clothArea);
                 if (s.drag) {
                     var frame = (Color32[])proxyRaw.Clone();
                     fixed (Color32* fullPx = basePixels) {

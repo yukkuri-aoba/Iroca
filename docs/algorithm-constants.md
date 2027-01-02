@@ -130,6 +130,7 @@
 | `Code/Core/Foundation/PixelRules.cs` | 0 |
 | `Code/Core/Foundation/RowLoop.cs` | 0 |
 | `Code/Core/Foundation/RunLabeler.cs` | 0 |
+| `Code/Core/Masks/ClothAreaCodec.cs` | 0 |
 | `Code/Core/Recolor/HighlightSampleCorrector.cs` | 0 |
 | `Code/Core/Masks/PixelProcessor.Masks.cs` | 0 |
 | `Code/Core/Pipeline/PixelProcessor.Bounds.cs` | 0 |
@@ -177,6 +178,9 @@
 | `Code/Core/Selection/Material/MaterialMap.Tune.cs` | 0 |
 | `Code/Core/Selection/Material/MaterialMap.cs` | 0 |
 | `Code/Core/Selection/Material/TubeFitter.cs` | 0 |
+| `Code/Core/Selection/Regions/BareGround.cs` | 0 |
+| `Code/Core/Selection/Regions/BareGround.Around.cs` | 0 |
+| `Code/Core/Selection/Regions/ClothArea.cs` | 0 |
 | `Code/Core/Selection/Regions/BorderCut.cs` | 0 |
 | `Code/Core/Selection/Regions/ImageOrientation.cs` | 0 |
 | `Code/Core/Selection/Regions/RegionMap.LineGaps.cs` | 0 |
@@ -184,6 +188,7 @@
 | `Code/Core/Selection/Regions/RegionMap.cs` | 0 |
 | `Code/Core/Settings/ColorZone.cs` | 6 |
 | `Code/Core/Uv/UvChartMap.cs` | 0 |
+| `Code/Core/Uv/UvIslands.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestGranularity.cs` | 0 |
 | `Code/MaskSuggest/Ops/MaskSuggestUse.cs` | 0 |
 | `Code/MaskSuggest/Ops/ProposalMaskTransfer.cs` | 0 |
@@ -603,6 +608,38 @@ T5（選択の再設計）の L1。0.5.0 の作り直しで移した（段 A）�
 |---|---|---|---|---|
 | `MostWideFlats` | `(int)(1 / WideFlatShare) + 1` | 定義 | — | 広い塊の数の上限（1 つの広さの下限 `WideFlatShare` から決まる）。離した面の分の配列の余白 |
 | `Band` | `64` | 設計 | — | ふくらませる計算を分ける帯の行の数。速さだけに効き、結果は変わらない |
+
+## `Code/Core/Masks/ClothAreaCodec.cs`
+
+布の場所（メッシュの UV の島の中）の、保存の書き方。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MaxSide` | `8192` | 設計 | — | 書ける一辺の上限。いろかが元の解像度で処理する上限と同じ。超える絵では、この寸法へ縮めた布の場所を持つ |
+| `Format` | `1` | 定義 | — | 形式の番号 |
+| `HeaderBytes` | `5` | 定義 | — | 先頭の、形式の番号・幅・高さの大きさ |
+| `MaxMove` | `63` | 定義 | — | 1 バイト（ジグザグ）で書ける、境の動きの最大 |
+| `MatchReach` | `8` | 計算 | — | 前の行の境と対応づける距離。大きさだけに効き、読んだ結果は変わらない |
+| `MaxBodyBytes` | `256 << 20` | 計算 | — | 展開した後の量の上限。壊れた文字列が大きなメモリを取らないように |
+
+## `Code/Core/Uv/UvIslands.cs`
+
+メッシュの三角形を、布の場所のマスクへ描く所。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `MaxTiles` | `64` | 設計 | — | 1 つの三角形が覆ってよい 0〜1 のマスの数。超えるのは壊れた UV か、何十回もくり返して貼る面で、描くと絵の全部が布になる |
+| `MinDoubleArea` | `1e-6` | 量子化 | — | これ以下の面積（画素² の 2 倍）の三角形は、つぶれているとみて描かない |
+| `CancelCheckInterval` | `1024` | 計算 | — | 取り消しを見る間隔（三角形の数）。結果は変わらない |
+
+## `Code/Core/Selection/Regions/BareGround.cs`
+
+メッシュの UV の島（布の場所）が分かる絵で、島の外の背景を見分ける所（`docs/pipeline-stages.md` の「布の場所」）。背景とみなす色の差・広さの下限・過半は、`RegionMap.Sheet.cs` と `RegionMap.cs` の値（`SheetSeenStep`・`WideFlatShare`・`DefaultStepMax`・`MajorityShare`）を使う。
+
+| 定数 | 値 | 種類 | 段 | 根拠 |
+|---|---|---|---|---|
+| `GutterShare` | `64` | 実測 | — | 島のまわり（作者の塗り足し・縁のぼけや陰）とみる幅 = 画像の長い辺 / この値（4096 で 64 画素）。塗り足しだけなら 1/256〜1/128 だが、縁のぼけや陰はその外まで続く。掃引（UV の分かる 54 枚、1/128・1/96・1/64・1/48・1/32）では、島の外の「元の絵に無い境」が 43,252〜43,519 組、残る点が 2,821〜3,063 画素で、島の中は変わらない（台地の中ほどを取った。2027-01-02。縁をたどる距離を縮める前の版）。面はまるごと・ぼけはたどって島に合わせる（`BareGround.Around.cs`）ので、幅はほとんど効かない |
+| `Block` | `256` | 計算 | — | 縦の走査を分ける帯の列の数。速さだけに効き、結果は変わらない |
 
 ## `Code/Core/Selection/Regions/BorderCut.cs`
 

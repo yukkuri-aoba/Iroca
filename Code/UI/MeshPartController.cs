@@ -1,7 +1,9 @@
 // Copyright 2026 yukkuri__aoba https://github.com/yukkuri-aoba/Iroca
 // Licensed under PolyForm Shield License 1.0.0 https://polyformproject.org/licenses/shield/1.0.0
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -17,6 +19,9 @@ namespace Iroca {
     /// 地図はメッシュが見つかった時点で背景で作り始める(4K で数百 ms。以前は初回の右クリックでメニューを
     /// 作る前にメインスレッドで作っていた)。UV の読み取り(Unity の API)は探索の中でメインスレッドで済んでいて、
     /// 背景でするのはラスタライズとにじみ代の割り当て(どちらも計算だけ)。
+    ///
+    /// 見つかったメッシュの UV の島の中(布の場所。<see cref="UvIslands"/>)も背景で作り、編集中のマスク(<see cref="MaskWorkspace.Cloth"/>)へ
+    /// 渡す。背景を塗らないために使う手掛かりで、右クリックの操作とは別。
     /// </summary>
     internal sealed class MeshPartController {
         IrocaWindow _host;
@@ -35,6 +40,16 @@ namespace Iroca {
         Vector2[] _outline;
         // 探したときに開いていたシーンの組(SceneStamp)。自動の探索結果は、これが替わったら探し直す。
         int _sceneStamp;
+
+        // 布の場所(UvIslands.Cover)。背景で作っている間は _clothTask、できたら _cloth。作ったか、作らないと決めたら _clothBuilt。
+        Task<NativeBitMask> _clothTask;
+        CancellationTokenSource _clothCancel;
+        NativeBitMask _cloth;
+        bool _clothBuilt;
+        // _cloth を作ったテクスチャ(別のテクスチャへ替わった後に届いた結果は渡さない)。
+        Texture2D _clothFor;
+        // 利用者がメッシュを指定した・探し直したので、次に届く布の場所は足さずに置き換える。
+        bool _clothReplaces;
 
         public void Initialize(IrocaWindow host, MaskPaintView maskView) {
             _host = host;
@@ -57,6 +72,7 @@ namespace Iroca {
                     _searched = true;
                 }
                 StartMapBuild();
+                StartClothBuild();
                 return _found;
             }
         }
@@ -77,6 +93,7 @@ namespace Iroca {
                 }
                 // 地図を手放した後(閉じる・リロードの前に返す。MaskPaintView.SuspendTransientState)も、描かれた時点で作り直し始める。
                 StartMapBuild();
+                StartClothBuild();
                 return _found;
             }
         }
@@ -175,6 +192,7 @@ namespace Iroca {
         public void Research() {
             Reset();
             _searchedFor = _host != null ? _host.SourceTexture : null;
+            _clothReplaces = true;
         }
 
         /// <summary>
@@ -193,7 +211,9 @@ namespace Iroca {
             _searched = true;
             _manualObject = obj;
             _sceneStamp = SceneStamp();
+            _clothReplaces = true;
             StartMapBuild();
+            StartClothBuild();
             return true;
         }
 
@@ -201,16 +221,133 @@ namespace Iroca {
             _searched = false;
             _found = null;
             ReleaseMap();
+            _clothReplaces = false;
             _manualObject = null;
             _outline = null;
         }
 
-        /// <summary>チャート地図(ヒープの外。4K で 64MB)を手放す。次に引くときに作り直す。</summary>
+        /// <summary>チャート地図(ヒープの外。4K で 64MB)と布の場所の控えを手放す。次に引くときに作り直す。</summary>
         public void ReleaseMap() {
+            ReleaseCloth();
             _map?.Dispose();
             _map = null;
             DiscardMapTask();
             _prebuildSkipped = false;
+        }
+
+        // ─────────────── 布の場所 ───────────────
+
+        /// <summary>
+        /// 布の場所を背景で作り始める(探索が済んでいて、まだ作っていないとき。何度呼んでもよい)。使えない探索結果
+        /// (<see cref="MeshClothArea.Usable"/>)なら作らず、今ある布の場所はそのままにする。
+        /// </summary>
+        void StartClothBuild() {
+            if (_clothBuilt || _clothTask != null || _maskView == null || !_searched) {
+                return;
+            }
+            if (!MeshClothArea.Usable(_found)) {
+                _clothBuilt = true;
+                _clothReplaces = false;
+                return;
+            }
+            _maskView.CanvasSize(out int w, out int h);
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            MeshClothArea.SizeFor(ref w, ref h);
+            var sources = _found.Sources();
+            var cancel = _clothCancel = new CancellationTokenSource();
+            var token = cancel.Token;
+            _clothFor = _searchedFor;
+            NativeMemoryLifecycle.WorkStarted();
+            // 取り消しのトークンは Task.Run に渡さない(始まる前に取り消されると中身が走らず、WorkEnded が呼ばれない)。
+            _clothTask = Task.Run(() => {
+                try { return UvIslands.Cover(w, h, sources, token); } finally { NativeMemoryLifecycle.WorkEnded(); }
+            });
+            EditorWake.When(_clothTask);
+            EditorApplication.update -= PollCloth;
+            EditorApplication.update += PollCloth;
+        }
+
+        // 背景の布の場所が届いたら受け取って渡す(EditorApplication.update)。Unity はそこで例外を受け止めないので、ここで受け止める。
+        void PollCloth() {
+            var task = _clothTask;
+            if (task != null && !task.IsCompleted) {
+                return;
+            }
+            EditorApplication.update -= PollCloth;
+            if (task == null) {
+                return;
+            }
+            try {
+                _clothTask = null;
+                _clothBuilt = true;
+                bool replaces = _clothReplaces;
+                _clothReplaces = false;
+                _cloth = task.GetAwaiter().GetResult();
+                DeliverCloth(replaces);
+                _host?.RequestRepaint();
+            } catch (System.Exception ex) { IrocaLog.Unexpected(ex); }
+        }
+
+        /// <summary>
+        /// 布の場所を、届くまで待って渡す(まだ探していなければ、その場で探す)。書き出し・登録・ビルドの前に呼ぶ: 届く前の内容で書き出すと、
+        /// すぐ後に届いて描き直したプレビューと違う絵になる。絵に効くゾーンが無ければ何もしない(always なら、ゾーンに依らず待つ)。メインスレッドで呼ぶ。
+        /// 失敗しても例外は投げない(書き出し・ビルドは、布の場所が分からないときと同じに続ける)。
+        /// </summary>
+        public void FinishClothArea(bool always = false) {
+            if (_host == null || _host.SourceTexture == null || _host.Session == null || (!always && !_host.Editing.UsesClothArea)) {
+                return;
+            }
+            try {
+                _ = Found;
+                _clothTask?.Wait();
+            } catch (System.AggregateException) {
+                // 布の場所を作る仕事の失敗・取り消し。すぐ下で受け取って知らせる。
+            } catch (System.Exception ex) {
+                IrocaLog.Unexpected(ex);
+                return;
+            }
+            PollCloth();
+        }
+
+        /// <summary>
+        /// 作ってある布の場所を、編集中のマスクへ足し直す。マスクと布の場所をファイルやレシピから読み直した後に呼ぶ
+        /// (読み直したものに、今のシーンのメッシュの島が無いことがある)。
+        /// </summary>
+        public void ApplyClothArea() => DeliverCloth(false);
+
+        // 作った布の場所を、作ったテクスチャを開いているときだけ編集中のマスクへ渡す。足し合わせる(一度分かった島は忘れない)か、
+        // replaces なら置き換える。変わったら、絵に効くゾーンがあればプレビューを作り直して自動保存を予約する。Undo には載せず、
+        // マスクの版も動かさない。
+        void DeliverCloth(bool replaces) {
+            if (_cloth == null || _host == null || _clothFor == null || _host.SourceTexture != _clothFor) {
+                return;
+            }
+            var masks = _maskView.Workspace;
+            bool changed = replaces ? masks.SetClothArea(_cloth.AddRef()) : masks.AddClothArea(_cloth.AddRef());
+            if (changed && _host.Session != null && _host.Editing.UsesClothArea) {
+                _host.Editing.NotifyChanged(EditChange.Content);
+            }
+        }
+
+        // 布の場所の控えと、作りかけの仕事を手放す。作っている途中のものは、取り消して、作り終わってから手放す。
+        void ReleaseCloth() {
+            EditorApplication.update -= PollCloth;
+            var task = _clothTask;
+            _clothTask = null;
+            _clothCancel?.Cancel();
+            _clothCancel = null;
+            task?.ContinueWith(t => {
+                if (t.Status == TaskStatus.RanToCompletion) {
+                    t.Result?.Release();
+                } else {
+                    _ = t.Exception;   // 取り消しは例外で終わる。観測しておく
+                }
+            }, TaskScheduler.Default);
+            _cloth?.Release();
+            _cloth = null;
+            _clothBuilt = false;
         }
 
         /// <summary>

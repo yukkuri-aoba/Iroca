@@ -319,6 +319,7 @@ namespace Iroca {
             _masks = new MaskWorkspace();
             if (_state.maskState != null) {
                 _masks.DecodeFrom(_state.maskState);
+                _masks.LoadClothAreaFrom(_state.maskState);
             }
             if (_masks.Width != w || _masks.Height != h) {
                 if (_masks.HasLayers && _masks.Width > 0 && _masks.Height > 0) {
@@ -363,6 +364,7 @@ namespace Iroca {
             // 見つけたメッシュの UV と三角形(管理配列。メッシュの数だけある)。終わった依頼が残る間、持ち続けていた。
             _found = null;
             _masks?.Clear();
+            _masks?.DropClothArea();
             _masks = null;
         }
     }

@@ -410,6 +410,14 @@ namespace Iroca {
             // マスクの由来(--explain のときだけ。Harness.MaskOrigin.cs)。手でマスクを書くたびに Sync する。
             public readonly MaskOriginTracker Origins;
 
+            /// <summary>布の場所(ウィンドウでは、見つかったメッシュから裏で求めて渡す)を、raw(mask.raw と同じ形式)から読む。path が空なら何もしない。</summary>
+            public void UseClothArea(string path) {
+                if (!string.IsNullOrEmpty(path)) {
+                    var (cw, ch, bytes) = ReadRaw(path, 1);
+                    Masks.SetClothArea(NativeBitMask.FromBools(ToBoolMask(bytes, cw * ch), cw, ch));
+                }
+            }
+
             public EditSession(Color32[] pixels, int w, int h, List<ColorZone> zones, SettingsCfg settings,
                                bool[] common, int mw, int mh, List<(string zoneId, string path, bool include)> zoneMasks) {
                 W = w;
@@ -841,7 +849,7 @@ namespace Iroca {
             var inv = CultureInfo.InvariantCulture;
             var pos = new List<string>();
             int zi = 0;
-            string emit = null;
+            string emit = null, clothArea = null;
             var o = new SamOptions();
             for (int i = 1; i < args.Length; i++) {
                 if (o.TryParse(args, ref i)) {
@@ -852,6 +860,8 @@ namespace Iroca {
                     zi = int.Parse(args[++i], inv);
                 } else if (a == "--emit-dir" && i + 1 < args.Length) {
                     emit = args[++i];
+                } else if (a == "--cloth-area" && i + 1 < args.Length) {
+                    clothArea = args[++i];      // 布の場所(mask.raw と同じ形式。寸法は違ってよい)
                 } else if (a.StartsWith("--", StringComparison.Ordinal)) {
                     Console.Error.WriteLine($"--oneshot: 知らない引数 {a}");
                     return 2;
@@ -860,7 +870,7 @@ namespace Iroca {
                 }
             }
             if (pos.Count != 4) {
-                Console.Error.WriteLine("usage: --oneshot <in.raw> <mask.raw> <zones.json> <out.raw> --zone i [--sam-*] [--emit-dir dir] [--sam-mirror]");
+                Console.Error.WriteLine("usage: --oneshot <in.raw> <mask.raw> <zones.json> <out.raw> --zone i [--sam-*] [--emit-dir dir] [--sam-mirror] [--cloth-area raw]");
                 return 2;
             }
             if (emit != null) {
@@ -881,6 +891,7 @@ namespace Iroca {
                 return 2;
             }
             using var s = new EditSession(pixels, w, h, zoneList, st, common, mw, mh, zoneMasks);
+            s.UseClothArea(clothArea);
             if (o.MaskPixelsPath != null) {
                 var (pw, ph, mp) = ReadRgbaRaw(o.MaskPixelsPath);
                 s.MaskPixels = NativePixels.CopyOf(mp, pw, ph);
@@ -1004,6 +1015,9 @@ namespace Iroca {
                 return 3;
             }
             using var s = new EditSession(pixels, w, h, zoneList, st, common, mw, mh, zoneMasks);
+            if (root.TryGetProperty("clothArea", out JsonElement clothEl) && clothEl.ValueKind == JsonValueKind.String) {
+                s.UseClothArea(clothEl.GetString());
+            }
             if (o.MaskPixelsPath != null) {
                 var (pw, ph, mp) = ReadRgbaRaw(o.MaskPixelsPath);
                 s.MaskPixels = NativePixels.CopyOf(mp, pw, ph);

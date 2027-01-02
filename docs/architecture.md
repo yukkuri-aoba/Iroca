@@ -73,7 +73,7 @@ Code/Core/
                SelectionResult（選択と再着色の境目）・強度の範囲
   Selection/   選択の段（`RunSelection`）・`ColorZone` の照合 `ColorZone.Matcher`・選択キャッシュ（SelectionCache）とその鍵。
                どちらで選ぶかはゾーンが持つ（`ColorZone.selectionMethod`）。下の 3 つは素材の領域で選ぶ新しい選択
-    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap。部品の後ろの台紙を見分ける所は `RegionMap.Sheet.cs`、線で囲まれた中を台紙から切り離す所は `RegionMap.LineGaps.cs`）・向きに依らない結果のための画像の正準の向き（ImageOrientation）・いちばん短い境で 2 つに分ける計算（BorderCut）
+    Regions/   テクスチャを色の境目で区切った領域の地図（RegionMap。部品の後ろの台紙を見分ける所は `RegionMap.Sheet.cs`、線で囲まれた中を台紙から切り離す所は `RegionMap.LineGaps.cs`）・メッシュの UV の島の外の背景（BareGround。島の外に描いてある物の扱いは `BareGround.Around.cs`）・向きに依らない結果のための画像の正準の向き（ImageOrientation）・いちばん短い境で 2 つに分ける計算（BorderCut）
     Material/  領域を色の分布の谷で素材に分けた地図（MaterialMap。素材と領域を選ぶ所・境の升・自動調整も同じクラスで、`MaterialMap.*.cs` に分ける）・色移りの升・領域ごとの追跡
     Decision/  2 つの地図の持ち主（MaterialScene）と、選ぶ領域から領域ごとの印・強度までを決める段（`RunMaterialSelection`・`DecideMaterialRegions`）
   Masks/       マスクの形と符号化（MaskSnapshot・MaskState・MaskStateCodec・MaskRle）・編集中のマスク（MaskWorkspace・範囲の操作の規則 MaskRegionEdit・塗った範囲の記録 MaskPatch。
@@ -163,7 +163,7 @@ partial のまま置いた）、`Pipeline/`（入口の `PixelProcessor.cs`・�
 |---|---|
 | `EditingSession` | 編集中の文書。文書の中身（`IrocaEditingDocument`）を包み、原本の画素（`SourcePixelCache`）・編集中のマスク（`MaskWorkspace`）・マスクの履歴（`MaskHistory`）の持ち主、ゾーンの操作（追加・削除・並べ替え・スポイト・起点・調整のリセット）、編集の通知 `Changed`（`Content`・`Masks`・`Replaced`。ウィンドウがプレビューと重ね表示へ回し、自動保存の予定 `AutosaveSchedule` は直接購読する）。保存に渡す編集状態は `ToSaveState()` が作る。新しいゾーンの規則（名前の番号・初期の許容範囲）は自動化もここを使う。保存と復元（`EditingSession.Persistence.cs`）: マスクのファイルとセッションのファイルを読んで文書とマスクへ当てる順、保存の順（マスク → セッション → 結び付いたレシピ）、ファイルを読めなかった印（`MaskLoadFailed`・`SessionLoadFailed`。立っている間は空の保存でファイルを消さない） |
 | `IrocaEditingDocument` | 文書の中身（ゾーン・設定・テクスチャ・レシピ・マスクの版の番号）。`HideAndDontSave` の ScriptableObject で、**Undo の対象はこれ**（ウィンドウではないので、ズーム・開閉などの表示の状態は巻き戻らない）。ウィンドウの `sourceTexture`・`_session`・`_boundRecipe` は保存の控えで、保存の直前に文書を指し直すだけ（6 章。`test_window_document_mirror`） |
-| `MaskWorkspace` | （Core の `Masks/`。保存形式から読むときの警告は呼び手が出す: エディタの側は `MaskWorkspaceLog`）編集中のマスク（1 画素 1 ビットのヒープの外のマスク）。層は参照の数で共有し（重ね表示のワーカー・処理へ渡すスナップショット `MaskSnapshot`・選択キャッシュ）、書く前に写す。保存形式との変換・スナップショットは bool[] の経路と同じ結果。持ち主は `EditingSession`（4-2 の 7）で、ブラシ・範囲の操作はマスクの編集（`MaskPaintView`）が書く |
+| `MaskWorkspace` | （Core の `Masks/`。保存形式から読むときの警告は呼び手が出す: エディタの側は `MaskWorkspaceLog`）編集中のマスク（1 画素 1 ビットのヒープの外のマスク）。層は参照の数で共有し（重ね表示のワーカー・処理へ渡すスナップショット `MaskSnapshot`・選択キャッシュ）、書く前に写す。保存形式との変換・スナップショットは bool[] の経路と同じ結果。持ち主は `EditingSession`（4-2 の 7）で、ブラシ・範囲の操作はマスクの編集（`MaskPaintView`）が書く。布の場所（テクスチャを貼るメッシュの UV の島の中。1 画素 1 ビット。`SetClothArea`・`AddClothArea`）も、テクスチャごとにここが持つ。利用者が描く層ではないので、Undo・消去・プリセットの対象にせず、保存形式（版 4 の `clothArea`。`ClothAreaCodec`）でセッションとレシピに残す。作るのは Infra の `MeshClothArea`（メッシュが見つかったときに裏で作る。メッシュの候補が自動なら足し合わせ、手で指定したら置き換える）。届く前に、書き出し・登録・ビルドの直前・自動化が編集内容を読むときは、待って受け取る（`IrocaWindow.FinishClothArea`。待たないと、すぐ後に届いたプレビューと違う絵が出る） |
 | `MaskPatch` | （Core の `Masks/`）範囲の操作 1 回（右クリックの「ここも塗る」など）が 1 つの層で新しく立てた画素（ヒープの外の RLE）。`MaskWorkspace` が持ち、マスクと一緒に Undo の履歴と保存形式（`MaskState.patches`）へ載る。「ここのマスクを消す」が、入れたときの範囲をそっくり消すのに使う。色替えの結果には関わらない |
 | `MaskHistory` | マスクの履歴。Undo に載るのは文書の版の番号だけで、中身はここがヒープの外に RLE で持つ。マスクを書き換える操作は `EditingSession.RecordMaskEdit` → 書き換え → `CommitMaskEdit` の順にする（記録を飛ばすと Undo で戻らない）。変わっていない層は前の版と共有する。再読み込みで Undo の記録が残るかは Unity の版で違う（2022.3 は捨て、Unity 6 は残す）ので、履歴はファイルへ退避して読み戻す（`UndoReloadScenario` を両方の版で回す） |
 | `SaveQueue` | （Infra）自動保存のファイルの書き込みを、メインスレッドの外で順に行う列。書く中身は頼むときに写し取る。同じファイルを読む・書く・消す入口（`SessionFileStore`・`MaskFileStore`）は、先に `Finish` で終わらせる。レシピは Unity のアセットなので載せない（手が止まるのを待って、メインスレッドで保存する） |
@@ -312,6 +312,9 @@ GC は大きな塊を動かせない。8K の原本は 6,700 万画素あり、`
   その確定が終わるまでの間は、右クリックの宛先（`TryReadLatest`）が前の確定の選択で決まる（項目を置かないので。0.4.0 までの、縮小した画像で選ぶ道と同じ）。
 - 押した布と同じ色の台紙がある絵では、台紙を分けて作った地図をもう 1 つ持つ（画素あたり 5 バイト。`docs/pipeline-stages.md` の「台紙」）。作るのは、それを使うゾーンが初めて来たときに 1 度だけで、
   持ち主はふつうの地図（`MaterialScene`）。一緒に手放す。作っても使わない絵（台紙ごと塗る絵）では、その場で手放す。どちらを使うかは `MaterialScene.For` だけが決め、ゾーンの選び方の鍵ごとに控える（許容範囲には依らない）。選択・再着色・自動調整は、地図をじかに読まず、必ず `For` を通す。
+- 布の場所（メッシュの UV の島の中）が分かる絵では、地図を分けずに、島の外の背景（`BareGround`。画素あたり 3 ビットと、背景からなだらかに続く描き込みのひと続きごとに 8 バイト、領域と領域の組ごとの表）を持つ。地図と布の場所だけで決まり、ゾーンには依らない。
+  持ち主はふつうの地図（`MaterialScene`。布の場所ごとに 1 つ。一緒に手放す）。領域ごとの印（`RegionPaint.Ground`）はそれを指すだけなので、地図より長く持つ控え（`StageMemo`）には、縮小の画素へ写した自分の分を持たせる（`SampledPaint`）。
+  鍵には布の場所の中身の見分け（`ClothArea.Key`）を入れる。メッシュが見つかった・替わったときは、選択からやり直す。
 - 選択の項目に添える「選択を決めた材料」（`MaterialDecisionNote`）は、領域の番号で書くので、どの地図の番号か（`MaterialScene.Id`）も持って比べる。
   縮小用の選択キャッシュには、縮小した画像の地図で選んだ項目（最初の 1 回）と元の解像度の地図で選んで縮めた項目の両方が入り、領域の少ない絵では番号の並びまで同じになる。
 - 作りかけの地図（スポイトを構えた時点の先読み。`PixelProcessor.PrefetchMaterialScene` → `SelectionCache.BeginSceneBuild`）の

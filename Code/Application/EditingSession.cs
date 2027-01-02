@@ -137,13 +137,23 @@ namespace Iroca {
             return true;
         }
 
+        /// <summary>布の場所(<see cref="MaskWorkspace.Cloth"/>)が絵に効くゾーンがあるか。</summary>
+        internal bool UsesClothArea => State.UsesClothArea;
+
         /// <summary>
         /// 保存に渡す編集状態(ゾーンと設定は今のものを指す写しで、マスクを保存形式にして付けたもの)。書き込み規則(全 false は
-        /// 書かない)は Core の MaskStateCodec と同じ(MaskWorkspace.EncodeTo)。
+        /// 書かない)は Core の MaskStateCodec と同じ(MaskWorkspace.EncodeTo)。keepClothArea なら、絵に効くゾーンが無くても布の場所を付ける。
         /// </summary>
-        internal IrocaSessionState ToSaveState() {
+        internal IrocaSessionState ToSaveState(bool keepClothArea = false) {
             var masks = new MaskState();
             Masks.EncodeTo(masks);
+            // 布の場所は、絵に効くときだけ保存する(開いただけのテクスチャのファイルを作らない・前の選び方のゾーンだけのレシピを、開いただけで書き換えない)。
+            if (!UsesClothArea && !keepClothArea) {
+                masks.clothArea = "";
+                if (masks.width == 0) {
+                    masks.schemaVersion = 0;
+                }
+            }
             return State.WithMasks(masks);
         }
 

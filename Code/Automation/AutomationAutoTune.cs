@@ -94,7 +94,7 @@ namespace Iroca {
                 if (_run == null) {
                     NativeBools excluded = CombinedExclusion(zone.id, out int mw, out int mh);
                     // 漏れの確かめで選択を回すときのマスク(この依頼の設定・マスク。持ち主は自動調整になる)。
-                    MaskSnapshot snapshot = _masks.Width > 0 && _masks.Height > 0 ? _masks.ToSnapshot() : null;
+                    MaskSnapshot snapshot = (_masks.Width > 0 && _masks.Height > 0) || _masks.Cloth != null ? _masks.ToSnapshot() : null;
                     _run = AutoTuneService.Start(zone, _pixels, _key, excluded, mw, mh,
                         RecolorSettings.From(_state), snapshot, retryAiError: !_askedAi);
                     _askedAi |= _run.AskedAi;
@@ -231,6 +231,7 @@ namespace Iroca {
             _masks = new MaskWorkspace();
             if (_state.maskState != null) {
                 _masks.DecodeFrom(_state.maskState);
+                _masks.LoadClothAreaFrom(_state.maskState);
             }
         }
 
@@ -260,6 +261,7 @@ namespace Iroca {
             _pixels = null;
             px?.Release();
             _masks?.Clear();
+            _masks?.DropClothArea();
             _masks = null;
         }
 

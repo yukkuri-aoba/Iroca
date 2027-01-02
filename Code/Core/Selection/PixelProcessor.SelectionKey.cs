@@ -22,13 +22,17 @@ namespace Iroca {
         internal static string BuildSelectionKey(
             ColorZone z, float edgeFeather, int aaCleanup, int holeFillPasses, int holeFillMinNeighbors,
             float relaxedSatMin, int maskW, int maskH, bool mixtureBand, SelectionMatch match = SelectionMatch.Paint,
-            bool material = false, bool anyTolerance = false) {
+            bool material = false, bool anyTolerance = false, ulong cloth = 0) {
             var sb = new StringBuilder(320);
             void F(float v) { sb.Append(BitConverter.SingleToInt32Bits(v)); sb.Append(','); }
             void I(int v) { sb.Append(v); sb.Append(','); }
             void B(bool v) { sb.Append(v ? '1' : '0'); sb.Append(','); }
             void C(Color c) { F(c.r); F(c.g); F(c.b); F(c.a); }
 
+            // 布の場所(ClothArea)の見分け。分からない画像では入れない(鍵は前と同じ)。
+            if (cloth != 0) {
+                sb.Append("cloth "); sb.Append(cloth); sb.Append(',');
+            }
             I((int)z.mode); I((int)z.selectionMethod); B(z.enabled);
             C(z.sampleColor);
             int extraN = z.extraSamples?.Count ?? 0;
